@@ -10,6 +10,6 @@
 "Encryption:" = "Şifreleme:";
 "Require encryption" = "Şifrelemesiz kullanıcıları yok say ";
 "Automatically update weekly" = "Haftalık olarak güncelle";
-"Use DHT to find more peers for public torrents" = "Genel torrentler için komut tablosu (DHT) kullan";
+"Use DHT to find more peers for public torrents" = "Genel torrentlerde daha fazla eş bulmak için DHT kullan";
 "Use Local Peer Discovery to find more peers for public torrents" = "Genel torrentler için yerel kullanıcıları bul";
 "URL:" = "URL:";

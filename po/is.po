@@ -265,7 +265,7 @@ msgstr "Jafningi fannst með DHT"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
-msgstr "Jafningi er í þann mund að tengjast"
+msgstr "Jafningi er innkomandi tenging"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"

@@ -8,13 +8,13 @@
 "%lu Trackers" = "%lu Відстежувачів";
 
 /* quicklook web seed header */
-"%lu Web Seeds" = "%lu Висівів";
+"%lu Web Seeds" = "%lu сайтів роздачі";
 
 /* quicklook tracker header */
 "1 Tracker" = "1 Відстежувач";
 
 /* quicklook web seed header */
-"1 Web Seed" = "1 Висів";
+"1 Web Seed" = "1 сайт роздачі";
 
 /* quicklook creation info */
 "Created on %@" = "Створено %@";

@@ -261,7 +261,7 @@ msgstr "Торап DHT арқылы табылды"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
-msgstr "Торап қабылдау режимінде жұмыс істеп тұр"
+msgstr "Торап кіріс байланысы арқылы қосылған"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"

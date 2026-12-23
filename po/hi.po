@@ -315,7 +315,7 @@ msgstr "साधन"
 
 #: ../gtk/DetailsDialog.cc:1658
 msgid "Flags"
-msgstr "उपनाम"
+msgstr "फ़्लैग"
 
 #: ../gtk/DetailsDialog.cc:1706
 msgid "Web Seeds"

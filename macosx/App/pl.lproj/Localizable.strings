@@ -511,7 +511,7 @@
 "Last updated" = "Ostatnia aktualizacja";
 
 /* tracker peer stat */
-"Leechers" = "Niewysyłający";
+"Leechers" = "Pobierający";
 
 /* About window -> license button */
 "License" = "Licencja";

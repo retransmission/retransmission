@@ -1828,7 +1828,7 @@ msgstr "మరిన్ని పీర్లను కనుగొనుటక�
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1364 ../gtk/ui/gtk4/PrefsDialog.ui:1002
 msgid "PEX is a tool for exchanging peer lists with the peers you're connected to."
-msgstr "పీరు జాబితాలు మార్పిడికోసం PEX అనేది ఒక సాధనం మీరు అనుసంధానమయిన పీర్లను దీని ద్వారా మార్చవచ్చు."
+msgstr "మీరు అనుసంధానమైన పీర్లతో పీర్ జాబితాలను మార్పిడి చేసుకోవడానికి PEX అనేది ఒక సాధనం."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1378 ../gtk/ui/gtk4/PrefsDialog.ui:1015
 msgid "Use _DHT to find more peers"

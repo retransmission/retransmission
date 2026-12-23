@@ -243,7 +243,7 @@ msgstr "Сега е активен"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
-msgstr "Изтеглянето сега ще започне"
+msgstr "Оптимистично отблокиране"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
@@ -283,7 +283,7 @@ msgstr "Участника беше намерен чрез DHT"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
-msgstr "Участника е намерен при свъзрване с нас"
+msgstr "Участникът е входяща връзка"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"

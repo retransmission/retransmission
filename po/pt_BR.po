@@ -289,7 +289,7 @@ msgstr "Ativo"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
-msgstr "Disponibilidade animadora"
+msgstr "Desbloqueio otimista"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
@@ -309,7 +309,7 @@ msgstr "Poderíamos enviar para este par se solicitasse"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "O par tem disponibilidade, mas não estamos interessados"
+msgstr "O par nos desbloqueou, mas não estamos interessados"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"

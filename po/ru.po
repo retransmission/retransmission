@@ -231,7 +231,7 @@ msgstr "Активен сейчас"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
-msgstr "Загрузка сейчас начнётся"
+msgstr "Оптимистичная разблокировка"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"

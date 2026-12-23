@@ -214,7 +214,7 @@ msgstr "Hozir faol"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
-msgstr "Hozir yuklab olish boshlanadi"
+msgstr "Optimistik blokdan chiqarish"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
@@ -238,7 +238,7 @@ msgstr "Manba tarqatishga tayyor, ammo biz qiziqmayapmiz"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Biz yuklab olishga tayyormiz, lekin ular qiziqishmayapti"
+msgstr "Biz tarqatishga tayyormiz, lekin ular qiziqishmayapti"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -307,7 +307,7 @@ msgstr "Klient"
 
 #: ../gtk/DetailsDialog.cc:1658
 msgid "Flags"
-msgstr "Байроқлар"
+msgstr "Bayroqlar"
 
 #: ../gtk/DetailsDialog.cc:1706
 msgid "Web Seeds"

@@ -726,7 +726,7 @@ msgstr ""
 
 #: ../gtk/PrefsDialog.cc:315
 msgid "Prefer encryption"
-msgstr "ใช้การเข้ารหัส"
+msgstr "เลือกใช้การเข้ารหัสก่อน"
 
 #: ../gtk/PrefsDialog.cc:316
 msgid "Require encryption"

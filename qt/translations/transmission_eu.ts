@@ -1992,7 +1992,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>DHT is a tool for finding peers without a tracker.</source>
-        <translation>DHT aztarnari gabeko kideak bilatzeko tresna bat da.</translation>
+        <translation>DHT kideak aztarnaririk gabe bilatzeko tresna bat da.</translation>
     </message>
     <message>
         <location line="+13"/>
@@ -2651,8 +2651,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform> eta{markup_begin} {leecher_count:L} izain{markup_end} {time_span}</numerusform>
-            <numerusform> eta{markup_begin} {leecher_count:L} izain{markup_end} {time_span}</numerusform>
+            <numerusform> eta{markup_begin} hartzaile {leecher_count:L}{markup_end} duela {time_span}</numerusform>
+            <numerusform> eta{markup_begin} {leecher_count:L} hartzaile{markup_end} duela {time_span}</numerusform>
         </translation>
     </message>
     <message>

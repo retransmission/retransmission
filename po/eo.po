@@ -269,7 +269,7 @@ msgstr "Ĉifrita konekto"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
-msgstr "Samtavolano estis trovita per kolektado de kunhavigantoj"
+msgstr "Samtavolano estis trovita per interŝanĝo de samtavolanoj (PEX)"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
@@ -330,7 +330,7 @@ msgstr "Kliento"
 
 #: ../gtk/DetailsDialog.cc:1658
 msgid "Flags"
-msgstr "Etikedoj"
+msgstr "Flagoj"
 
 #: ../gtk/DetailsDialog.cc:1706
 msgid "Web Seeds"
@@ -752,7 +752,7 @@ msgstr "Preferi ĉifradon"
 
 #: ../gtk/PrefsDialog.cc:316
 msgid "Require encryption"
-msgstr "Bezoni ĉifradon"
+msgstr "Postuli ĉifradon"
 
 #: ../gtk/PrefsDialog.cc:382
 msgid "Every Day"
@@ -1852,7 +1852,7 @@ msgstr "Uzi _DHT por serĉi pli da samtavolanoj"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1382 ../gtk/ui/gtk4/PrefsDialog.ui:1017
 msgid "DHT is a tool for finding peers without a tracker."
-msgstr "DHT estas ilo por serĉi kundividantojn sen ŝanĝospurilo"
+msgstr "DHT estas ilo por trovi samtavolanojn sen spurilo."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"

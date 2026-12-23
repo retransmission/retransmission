@@ -239,7 +239,7 @@ msgstr "Цяпер актыўны"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
-msgstr "Хутка пачнецца спампоўванне"
+msgstr "Аптымістычнае разблакаванне"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
@@ -279,7 +279,7 @@ msgstr "Вузел быў знойдзены праз DHT"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
-msgstr "Вузел працуе ў рэжыме прыёму"
+msgstr "Уваходнае злучэнне ад вузла"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"

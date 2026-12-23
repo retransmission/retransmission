@@ -179,12 +179,12 @@
     <message>
         <location line="+4"/>
         <source>Peer has unchoked us, but we&apos;re not interested</source>
-        <translation>このピアをアンチョークしたがピアへの影響なし</translation>
+        <translation>ピアがこちらをアンチョークしているが、こちらは関心なし</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>We unchoked this peer, but they&apos;re not interested</source>
-        <translation>私はアンチョークだが大勢への影響なし</translation>
+        <translation>このピアをアンチョークしたが、相手は関心なし</translation>
     </message>
     <message>
         <location line="+8"/>

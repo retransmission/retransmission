@@ -335,7 +335,7 @@ msgstr[2] "Réception d’une liste de {markup_begin}{peer_count:L} pairs{marku
 #. {markup_begin} and {markup_end} should surround the time_span
 #: ../gtk/DetailsDialog.cc:1786
 msgid "Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry"
-msgstr "La demande de liste de pairs {markup_begin}est arrivée au bout de son délai il y a {time_span_ago}{markup_end} ; une nouvelle tentative est prévue"
+msgstr "La demande de liste de pairs {markup_begin}est arrivée au bout de son délai {time_span_ago}{markup_end} ; une nouvelle tentative est prévue"
 
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795
@@ -361,7 +361,7 @@ msgstr "Demande d’autres pairs {markup_begin}{time_span_ago}{markup_end}"
 
 #: ../gtk/DetailsDialog.cc:1856
 msgid "Tracker had {markup_begin}{seeder_count:L} {seeder_or_seeders} and {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
-msgstr "Le traceur avait {markup_begin}{seeder_count:L} {seeder_or_seeders} et {leecher_count:L} {leecher_or_leechers}{markup_end} il y a {time_span_ago}"
+msgstr "Le traceur avait {markup_begin}{seeder_count:L} {seeder_or_seeders} et {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1858
 msgid "seeder"

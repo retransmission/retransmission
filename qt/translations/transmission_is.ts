@@ -202,7 +202,7 @@
     <message>
         <location line="+4"/>
         <source>Peer is an incoming connection</source>
-        <translation>Jafningi er í þann mund að tengjast</translation>
+        <translation>Jafningi er innkomandi tenging</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -2607,7 +2607,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>Beiðni um jafningjalista {markup_begin}rann út{markup_end} {time_span}; mun reyna aftur</translation>
+        <translation>Beiðni um jafningjalista {markup_begin}rann út{markup_end} fyrir {time_span} síðan; mun reyna aftur</translation>
     </message>
     <message>
         <location line="+8"/>

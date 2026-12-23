@@ -154,7 +154,7 @@
     <message>
         <location line="-28"/>
         <source>Optimistic unchoke</source>
-        <translation>开放式unchoke</translation>
+        <translation>乐观取消阻塞</translation>
     </message>
     <message>
         <location line="+4"/>

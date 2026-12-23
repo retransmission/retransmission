@@ -329,7 +329,7 @@
 "DL" = "İN";
 
 /* Inspector -> Peers tab -> peers */
-"DL from %lu" = "%lu konumundan İN";
+"DL from %lu" = "%lu eşten İN";
 
 /* Torrent disk space alert -> button */
 "Do not check disk space again" = "Disk alanını bir daha denetleme";
@@ -1083,7 +1083,7 @@
 "UL" = "KY";
 
 /* Inspector -> Peers tab -> peers */
-"UL to %lu" = "%lu için KY";
+"UL to %lu" = "%lu eşe KY";
 
 /* File Outline -> Menu */
 "Uncheck Selected" = "Seçilinin İmini Kaldır";

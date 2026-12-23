@@ -50,7 +50,7 @@
 "%lu Files" = "%lu Arquivos";
 
 /* Inspector -> Peers tab -> peers */
-"%lu incoming" = "%lu a receber";
+"%lu incoming" = "%lu de entrada";
 
 /* Prefs -> blocklist -> message */
 "%lu IP address rules in list" = "%lu regras de endereços IP na lista";

@@ -221,7 +221,7 @@ msgstr "Aktiv no"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
-msgstr "Optimistisk avkveling"
+msgstr "Optimistisk oppheving av struping"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
@@ -241,7 +241,7 @@ msgstr "Me ville lasta opp til denne delaren om dei spurde"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "Likemannen har avkvelt oss, me er ikkje interessert"
+msgstr "Likemannen har slutta å strupe oss, men me er ikkje interesserte"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"

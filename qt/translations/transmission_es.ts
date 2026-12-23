@@ -2642,8 +2642,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Tracker had{markup_begin} {seeder_count:L} seeder(s){markup_end}</source>
         <extracomment>First part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup</extracomment>
         <translation>
-            <numerusform>El seguidor tenía{markup_begin} {seeder_count:L} compartiendo{markup_end}</numerusform>
-            <numerusform>El seguidor tenía{markup_begin} {seeder_count:L} compartiendos{markup_end}</numerusform>
+            <numerusform>El rastreador tenía{markup_begin} {seeder_count:L} sembrador{markup_end}</numerusform>
+            <numerusform>El rastreador tenía{markup_begin} {seeder_count:L} sembradores{markup_end}</numerusform>
         </translation>
     </message>
     <message numerus="yes">

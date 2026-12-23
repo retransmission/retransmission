@@ -1935,7 +1935,7 @@ seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jä
     <message>
         <location line="+254"/>
         <source>µTP is a tool for reducing network congestion.</source>
-        <translation>uTP on työkalu, jonka avulla vähennetään verkon ruuhkaa.</translation>
+        <translation>µTP on työkalu, jonka avulla vähennetään verkon ruuhkaa.</translation>
     </message>
     <message>
         <location line="+3"/>

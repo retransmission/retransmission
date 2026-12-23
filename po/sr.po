@@ -1886,7 +1886,7 @@ msgstr "Користи месно _откривање парњака да про
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."
-msgstr "ЛОП је алат за проналажење парњака на вашој локалној мрежи."
+msgstr "LPD је алат за проналажење парњака на вашој локалној мрежи."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1429 ../gtk/ui/gtk4/PrefsDialog.ui:1051
 msgid "Default Public Trackers"

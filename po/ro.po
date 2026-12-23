@@ -762,15 +762,15 @@ msgstr ""
 
 #: ../gtk/PrefsDialog.cc:314
 msgid "Allow encryption"
-msgstr "Permite torente criptate"
+msgstr "Permite criptarea"
 
 #: ../gtk/PrefsDialog.cc:315
 msgid "Prefer encryption"
-msgstr "Preferă torente criptate"
+msgstr "Preferă criptarea"
 
 #: ../gtk/PrefsDialog.cc:316
 msgid "Require encryption"
-msgstr "Folosește doar torente criptate"
+msgstr "Necesită criptare"
 
 #: ../gtk/PrefsDialog.cc:382
 msgid "Every Day"

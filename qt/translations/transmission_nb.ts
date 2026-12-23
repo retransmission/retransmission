@@ -2626,8 +2626,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Tracker had{markup_begin} {seeder_count:L} seeder(s){markup_end}</source>
         <extracomment>First part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup</extracomment>
         <translation>
-            <numerusform>Sporeren har{markup_begin} {seeder_count:L} likemann{markup_end}</numerusform>
-            <numerusform>Sporeren har{markup_begin} {seeder_count:L} likemenn{markup_end}</numerusform>
+            <numerusform>Sporeren hadde{markup_begin} {seeder_count:L} deler{markup_end}</numerusform>
+            <numerusform>Sporeren hadde{markup_begin} {seeder_count:L} delere{markup_end}</numerusform>
         </translation>
     </message>
     <message numerus="yes">

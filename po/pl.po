@@ -416,10 +416,10 @@ msgstr[3] "wysyłających"
 #: ../gtk/DetailsDialog.cc:1860
 msgid "leecher"
 msgid_plural "leechers"
-msgstr[0] "niewysyłającego"
-msgstr[1] "niewysyłających"
-msgstr[2] "niewysyłających"
-msgstr[3] "niewysyłających"
+msgstr[0] "pobierającego"
+msgstr[1] "pobierających"
+msgstr[2] "pobierających"
+msgstr[3] "pobierających"
 
 #. {markup_begin} and {markup_end} should surround the error text
 #: ../gtk/DetailsDialog.cc:1869

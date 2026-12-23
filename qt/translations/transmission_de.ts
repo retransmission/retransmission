@@ -167,7 +167,7 @@
     <message>
         <location line="+4"/>
         <source>We would download from this peer if they would let us</source>
-        <translation>Wir würden von diesem Peer herunterladen, wenn Sie uns lassen würden</translation>
+        <translation>Wir würden von diesem Peer herunterladen, wenn er uns lassen würde</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -207,7 +207,7 @@
     <message>
         <location line="+4"/>
         <source>Peer is connected over µTP</source>
-        <translation>Peer ist über uTP verbunden</translation>
+        <translation>Peer ist über µTP verbunden</translation>
     </message>
     <message>
         <location line="+161"/>

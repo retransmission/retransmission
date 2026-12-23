@@ -1992,7 +1992,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>DHT is a tool for finding peers without a tracker.</source>
-        <translation>DHT is ’n nutsmiddel wat spoorderlose eweknieë vind.</translation>
+        <translation>DHT is ’n nutsmiddel om eweknieë sonder ’n spoorder te vind.</translation>
     </message>
     <message>
         <location line="+13"/>

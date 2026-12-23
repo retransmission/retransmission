@@ -235,11 +235,11 @@ msgstr "ピアから要求されればアップロード可能"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "ピアはこちらのチョークを解除しましたが影響はありません"
+msgstr "ピアはこちらのチョークを解除しましたが、こちらは興味がありません"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "このピアのチョークを解除したが、ピアはへの影響はありません"
+msgstr "このピアのチョークを解除しましたが、ピアは興味がありません"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"

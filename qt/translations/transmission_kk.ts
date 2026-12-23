@@ -198,7 +198,7 @@
     <message>
         <location line="+4"/>
         <source>Peer is an incoming connection</source>
-        <translation>Торап қабылдау режимінде жұмыс істеп тұр</translation>
+        <translation>Торап кіріс байланысы арқылы қосылған</translation>
     </message>
     <message>
         <location line="+4"/>

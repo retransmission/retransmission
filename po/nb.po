@@ -1859,7 +1859,7 @@ msgstr "DHT er et verktøy som kan finne likemenn uten en stifinner."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"
-msgstr "Bruk _lokal likemannskatalog til å finne flere likemenn"
+msgstr "Bruk _lokal oppdaging av likemenn for å finne flere likemenn"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."

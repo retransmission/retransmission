@@ -2682,9 +2682,9 @@ Nowy podstawowy adres URL należy dodać po pustym wierszu.</translation>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform> i{markup_begin} {leecher_count:L} niewysyłającego{markup_end} {time_span} temu</numerusform>
-            <numerusform> i{markup_begin} {leecher_count:L} niewysyłających{markup_end} {time_span} temu</numerusform>
-            <numerusform> i{markup_begin} {leecher_count:L} niewysyłających{markup_end} {time_span} temu</numerusform>
+            <numerusform> i{markup_begin} {leecher_count:L} pobierającego{markup_end} {time_span} temu</numerusform>
+            <numerusform> i{markup_begin} {leecher_count:L} pobierających{markup_end} {time_span} temu</numerusform>
+            <numerusform> i{markup_begin} {leecher_count:L} pobierających{markup_end} {time_span} temu</numerusform>
         </translation>
     </message>
     <message>

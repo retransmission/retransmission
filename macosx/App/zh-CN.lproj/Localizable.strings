@@ -511,7 +511,7 @@
 "Last updated" = "最后更新";
 
 /* tracker peer stat */
-"Leechers" = "吸血鬼";
+"Leechers" = "下载用户";
 
 /* About window -> license button */
 "License" = "认证";

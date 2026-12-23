@@ -227,7 +227,7 @@ msgstr "ამ პარტნიორისგან გადმოწერ�
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
-msgstr "პარტნიორისგან უფლების მიღების შემთხვევაში ამასმისგან გადმოვწერ"
+msgstr "ამ პარტნიორისგან გადმოვწერთ, თუ უფლებას მოგვცემს"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"

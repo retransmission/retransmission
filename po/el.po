@@ -252,7 +252,7 @@ msgstr "Ενεργό τώρα"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
-msgstr "Βελτιωτική απόφραξη"
+msgstr "Αισιόδοξη άρση φραγής"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"

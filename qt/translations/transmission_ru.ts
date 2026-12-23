@@ -160,7 +160,7 @@
     <message>
         <location line="-28"/>
         <source>Optimistic unchoke</source>
-        <translation>Скоро начнётся передача</translation>
+        <translation>Оптимистичная разблокировка</translation>
     </message>
     <message>
         <location line="+4"/>

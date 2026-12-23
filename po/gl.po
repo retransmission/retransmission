@@ -247,7 +247,7 @@ msgstr "Enviaríamos a este par se se nos pide"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "O par permiteo, pero non estamos interesados"
+msgstr "O par permítenos descargar, pero non estamos interesados"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"

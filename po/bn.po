@@ -735,7 +735,7 @@ msgstr "এনক্রিপশন অনুমতি"
 
 #: ../gtk/PrefsDialog.cc:315
 msgid "Prefer encryption"
-msgstr "এনক্রিপশন উপস্থাপিত করা"
+msgstr "এনক্রিপশনকে অগ্রাধিকার দিন"
 
 #: ../gtk/PrefsDialog.cc:316
 msgid "Require encryption"
@@ -1832,7 +1832,7 @@ msgstr "আরও পিয়ার খুঁজতে PE_X ব্যবহার 
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1364 ../gtk/ui/gtk4/PrefsDialog.ui:1002
 msgid "PEX is a tool for exchanging peer lists with the peers you're connected to."
-msgstr "আপনি যে পিয়ারের সাথে সংযুক্ত আছেন সেই পিয়ারের সাথে বিনিময়ের জন্য PEX হল একটি টুল।"
+msgstr "আপনি যে পিয়ারগুলোর সাথে সংযুক্ত আছেন তাদের সাথে পিয়ার তালিকা বিনিময়ের জন্য PEX হল একটি টুল।"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1378 ../gtk/ui/gtk4/PrefsDialog.ui:1015
 msgid "Use _DHT to find more peers"
@@ -1840,7 +1840,7 @@ msgstr "আরও পিয়ার খোঁজার জন্য ব্যব�
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1382 ../gtk/ui/gtk4/PrefsDialog.ui:1017
 msgid "DHT is a tool for finding peers without a tracker."
-msgstr "ট্র্যাকার ব্যতীত একটি টুল অনুসন্ধানের জন্য DHT একটি টুল।"
+msgstr "ট্র্যাকার ছাড়াই পিয়ার খুঁজে বের করার জন্য DHT একটি টুল।"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"

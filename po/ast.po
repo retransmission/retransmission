@@ -232,7 +232,7 @@ msgstr "Descargaríemos dende esti veceru si nos dexare"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
-msgstr "Subiendo al peer"
+msgstr "Xubiendo al par"
 
 #: ../gtk/DetailsDialog.cc:1472
 msgid "We would upload to this peer if they asked"
@@ -244,7 +244,7 @@ msgstr "El par desafogonos, pero nun tamos interesaos"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Desafogaríamos a esti veceru, pero nun ta interesáu"
+msgstr "Desafogamos a esti par, pero nun ta interesáu"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"

@@ -238,11 +238,11 @@ msgstr "Ne do te ngarkojme tek shoku nese na kerkon"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "Një lidhje na kërkon, por ne nuk jemi të interesuar"
+msgstr "Ky shok na ka lejuar të shkarkojmë, por ne nuk jemi të interesuar"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Ne kemi kërkuar lidhjen, por ata nuk janë të interesuar"
+msgstr "Ne i kemi lejuar këtij shoku të shkarkojë, por ai nuk është i interesuar"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"

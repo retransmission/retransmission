@@ -953,18 +953,18 @@ msgstr[3] "מתבצעת הורדת נתוני על מ־{active_count:L} עמית
 #: ../gtk/Torrent.cc:686
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer and webseed"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers and webseeds"
-msgstr[0] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} עמית מחובר וזורע יעודי"
-msgstr[1] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} עמיתים מחוברים וזורעים יעודיים"
-msgstr[2] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} עמיתים מחוברים וזורעים יעודיים"
-msgstr[3] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} עמיתים מחוברים וזורעים יעודיים"
+msgstr[0] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} עמית מחובר וזורע רשת"
+msgstr[1] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} עמיתים מחוברים וזורעי רשת"
+msgstr[2] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} עמיתים מחוברים וזורעי רשת"
+msgstr[3] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} עמיתים מחוברים וזורעי רשת"
 
 #: ../gtk/Torrent.cc:697
 msgid "Downloading from {active_count:L} webseed"
 msgid_plural "Downloading from {active_count:L} webseeds"
-msgstr[0] "מתבצעת הורדה מזורע יעודי"
-msgstr[1] "מתבצעת הורדה מ־{active_count:L} זורעים יעודיים"
-msgstr[2] "מתבצעת הורדה מ־{active_count:L} זורעים יעודיים"
-msgstr[3] "מתבצעת הורדה מ־{active_count:L} זורעים יעודיים"
+msgstr[0] "מתבצעת הורדה מזורע רשת"
+msgstr[1] "מתבצעת הורדה מ־{active_count:L} זורעי רשת"
+msgstr[2] "מתבצעת הורדה מ־{active_count:L} זורעי רשת"
+msgstr[3] "מתבצעת הורדה מ־{active_count:L} זורעי רשת"
 
 #: ../gtk/Torrent.cc:705
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer"

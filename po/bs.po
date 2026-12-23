@@ -250,7 +250,7 @@ msgstr "Slali biste ovom parnjaku ako bi on to zatražio"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "Parnjak nas je ponudio, ali mi nismo zaintresovani"
+msgstr "Parnjak nas je odblokirao, ali mi nismo zainteresovani"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"

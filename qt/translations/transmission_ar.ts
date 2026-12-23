@@ -169,7 +169,7 @@
     <message>
         <location line="-28"/>
         <source>Optimistic unchoke</source>
-        <translation>نحاول تحسين ند بتفاؤل</translation>
+        <translation>فك الخنق التفاؤلي</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -194,12 +194,12 @@
     <message>
         <location line="+4"/>
         <source>Peer has unchoked us, but we&apos;re not interested</source>
-        <translation>الند يحاول التحسين، لكن تم تجاهله</translation>
+        <translation>فك الند الخنق عنا، لكننا غير مهتمين</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>We unchoked this peer, but they&apos;re not interested</source>
-        <translation>نحاول تحسين ند، لكنه تجاهلنا</translation>
+        <translation>فككنا الخنق عن هذا الند، لكنه غير مهتم</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2056,7 +2056,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>DHT is a tool for finding peers without a tracker.</source>
-        <translation>يستخدم PEX للبحث عن انداد بدون مُتتبع.</translation>
+        <translation>يستخدم DHT للبحث عن أنداد بدون مُتتبع.</translation>
     </message>
     <message>
         <location line="+13"/>

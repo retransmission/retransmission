@@ -1985,7 +1985,7 @@ Lägg till en ny primär URL genom att lägga till den efter en tom rad.</transl
     <message>
         <location line="-3"/>
         <source>PEX is a tool for exchanging peer lists with the peers you&apos;re connected to.</source>
-        <translation>PEX är ett verktyg för att byta ut jämlikelistor med jämlikar du är ansluten till.</translation>
+        <translation>PEX är ett verktyg för att utbyta jämlikelistor med jämlikar du är ansluten till.</translation>
     </message>
     <message>
         <location line="+13"/>

@@ -329,7 +329,7 @@ msgstr "El par nos ha desahogado, pero no estamos interesados"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Desahogaríamos a este par, pero él no está interesado"
+msgstr "Hemos desahogado a este par, pero no está interesado"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -1012,9 +1012,9 @@ msgstr[2] "Descargando metadatos desde {active_count:L} de {connected_count:L} p
 #: ../gtk/Torrent.cc:697
 msgid "Downloading from {active_count:L} webseed"
 msgid_plural "Downloading from {active_count:L} webseeds"
-msgstr[0] "Descargando desde {active_count:L} sembrador"
-msgstr[1] "Descargando desde {active_count:L} sembradores"
-msgstr[2] "Descargando desde {active_count:L} sembradores"
+msgstr[0] "Descargando desde {active_count:L} semilla web"
+msgstr[1] "Descargando desde {active_count:L} semillas web"
+msgstr[2] "Descargando desde {active_count:L} semillas web"
 
 #: ../gtk/Torrent.cc:705
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer"

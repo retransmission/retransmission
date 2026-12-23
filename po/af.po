@@ -1847,7 +1847,7 @@ msgstr "Gebruik _DHT om nog eweknieë te vind"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1382 ../gtk/ui/gtk4/PrefsDialog.ui:1017
 msgid "DHT is a tool for finding peers without a tracker."
-msgstr "DHT is ’n nutsmiddel wat spoorderlose eweknieë vind."
+msgstr "DHT is ’n nutsmiddel om eweknieë sonder ’n spoorder te vind."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"

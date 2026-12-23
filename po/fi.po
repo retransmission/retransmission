@@ -935,8 +935,8 @@ msgstr[1] "Ladataan {active_count:L} / {connected_count:L} konetta ja siemenpalv
 #: ../gtk/Torrent.cc:697
 msgid "Downloading from {active_count:L} webseed"
 msgid_plural "Downloading from {active_count:L} webseeds"
-msgstr[0] "Ladataan {active_count:L} siemenpalvelimesta"
-msgstr[1] "Ladataan {active_count:L} siemenpalvelimesta"
+msgstr[0] "Ladataan {active_count:L} verkkolähteestä"
+msgstr[1] "Ladataan {active_count:L} verkkolähteestä"
 
 #: ../gtk/Torrent.cc:705
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer"

@@ -2618,7 +2618,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>Prieš {markup_end} {time_span} baigėsi siuntėjų sąrašo užklausos {markup_begin} laukimo laikas; bus bandoma dar kartą</translation>
+        <translation>Siuntėjų sąrašo užklausos {markup_begin}laukimo laikas baigėsi{markup_end} prieš {time_span}; bus bandoma dar kartą</translation>
     </message>
     <message>
         <location line="+8"/>

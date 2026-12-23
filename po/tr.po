@@ -332,7 +332,7 @@ msgstr[1] "{time_span_ago} {markup_begin}{peer_count:L} eşin{markup_end} listes
 #. {markup_begin} and {markup_end} should surround the time_span
 #: ../gtk/DetailsDialog.cc:1786
 msgid "Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry"
-msgstr "Eş listesi istemi {markup_begin}{time_span_ago} önce zaman aşımına uğradı{markup_end}; yeniden denenecek"
+msgstr "Eş listesi istemi {markup_begin}{time_span_ago} zaman aşımına uğradı{markup_end}; yeniden denenecek"
 
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795

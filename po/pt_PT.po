@@ -318,7 +318,7 @@ msgstr "Cliente"
 
 #: ../gtk/DetailsDialog.cc:1658
 msgid "Flags"
-msgstr "Bandeiras"
+msgstr "Indicadores"
 
 #: ../gtk/DetailsDialog.cc:1706
 msgid "Web Seeds"

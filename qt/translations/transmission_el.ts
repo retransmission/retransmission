@@ -157,7 +157,7 @@
     <message>
         <location line="-28"/>
         <source>Optimistic unchoke</source>
-        <translation>Βελτιωτική απόφραξη</translation>
+        <translation>Αισιόδοξη άρση φραγής</translation>
     </message>
     <message>
         <location line="+4"/>

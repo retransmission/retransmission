@@ -175,7 +175,7 @@
     <message>
         <location line="+4"/>
         <source>Peer has unchoked us, but we&apos;re not interested</source>
-        <translation>피어가 소통하지 않으며, 관심이 없습니다</translation>
+        <translation>피어가 전송을 허용(언초크)했으나 우리는 관심이 없습니다</translation>
     </message>
     <message>
         <location line="+4"/>

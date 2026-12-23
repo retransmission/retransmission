@@ -94,7 +94,7 @@
 "%lu web seeds" = "%lu сайтів роздачі";
 
 /* quicklook web seed header */
-"%lu Web Seeds" = "%lu Висівів";
+"%lu Web Seeds" = "%lu сайтів роздачі";
 
 /* Create torrent -> info */
 "%u pieces, %@ each" = "%1$u частин, %2$@ кожна";
@@ -129,7 +129,7 @@
 "1 transfer" = "1 роздача";
 
 /* quicklook web seed header */
-"1 Web Seed" = "1 Висів";
+"1 Web Seed" = "1 сайт роздачі";
 
 /* Open invalid alert -> title */
 "\"%@\" is not a valid torrent file." = "\"%@\" не є торрент-файлом.";
