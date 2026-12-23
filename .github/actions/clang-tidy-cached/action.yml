@@ -4,8 +4,8 @@ description: >
   caching results with ctcache (matus-chochlik/ctcache) so translation units
   unchanged since a previous run are skipped. Findings fail the step. Unlike a
   diff-based check this analyses whole TUs, catching warnings introduced by
-  removed code. A TU is re-analysed when its preprocessed contents, its
-  clang-tidy configuration or the toolchain change.
+  removed code. A TU is re-analysed when its own bytes, its preprocessed
+  contents, its clang-tidy configuration or the toolchain change.
 inputs:
   regex:
     description: >
@@ -38,7 +38,7 @@ runs:
   steps:
     - name: Get ctcache
       shell: bash
-      run: git clone --depth 1 --branch "${INPUTS_CTCACHE_REF}" https://github.com/matus-chochlik/ctcache '${{ runner.temp }}/ctcache-tool'
+      run: git clone --depth 1 --revision "${INPUTS_CTCACHE_REF}" https://github.com/matus-chochlik/ctcache '${{ runner.temp }}/ctcache-tool'
       env:
         INPUTS_CTCACHE_REF: ${{ inputs.ctcache-ref }}
     - name: Fingerprint the toolchain
@@ -97,6 +97,7 @@ runs:
         INPUTS_EXTRA_ARG: ${{ inputs.extra-arg }}
       run: |
         {
+          echo "CTCACHE_KEEP_COMMENTS=1"
           echo "CTCACHE_LOCAL=1"
           echo "CTCACHE_DIR=${{ runner.temp }}/ctcache-store"
           echo "CTCACHE_STRIP=${{ github.workspace }}"
