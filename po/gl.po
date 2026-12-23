@@ -1958,7 +1958,7 @@ msgstr "_Localización do torrent:"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:111 ../gtk/ui/gtk4/RelocateDialog.ui:55
 msgid "_Move from the current folder"
-msgstr "_Mover cara o cartafol actual"
+msgstr "_Mover desde o cartafol actual"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:128 ../gtk/ui/gtk4/RelocateDialog.ui:68
 msgid "Local data is _already there"

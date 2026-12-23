@@ -623,7 +623,7 @@
     <message>
         <location line="+1"/>
         <source>Uncheck Selected</source>
-        <translation>סימון הפריטים שנבחרו</translation>
+        <translation>ביטול סימון הפריטים שנבחרו</translation>
     </message>
     <message>
         <location line="+1"/>

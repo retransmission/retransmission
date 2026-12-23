@@ -481,7 +481,7 @@ msgstr ""
 
 #: ../gtk/Dialogs.cc:121 ../gtk/ui/gtk3/DetailsDialog.ui:729 ../gtk/ui/gtk3/PrefsDialog.ui:1897 ../gtk/ui/gtk4/DetailsDialog.ui:567 ../gtk/ui/gtk4/PrefsDialog.ui:1411
 msgid "_Remove"
-msgstr "Anulo"
+msgstr "_Hiq"
 
 #: ../gtk/FileList.cc:643 ../gtk/Utils.cc:741
 msgid "High"

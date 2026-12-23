@@ -1492,7 +1492,7 @@ msgstr "اولویت تورنت:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:997 ../gtk/ui/gtk4/DetailsDialog.ui:749
 msgid "Seeding Limits"
-msgstr "کران‌های سرعت"
+msgstr "کران‌های دانه‌دهی"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1013 ../gtk/ui/gtk4/DetailsDialog.ui:761
 msgid "_Ratio:"

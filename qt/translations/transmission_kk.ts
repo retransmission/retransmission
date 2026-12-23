@@ -477,7 +477,7 @@
     <message>
         <location line="+6"/>
         <source>Honor global &amp;limits</source>
-        <translation>Глобалды шектеу&amp;лерді елемеу</translation>
+        <translation>Глобалды шектеу&amp;лерді ескеру</translation>
     </message>
     <message>
         <location line="+27"/>
@@ -986,7 +986,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by Time &amp;Left</source>
-        <translation>Тре&amp;кері бойынша сұрыптау</translation>
+        <translation>&amp;Қалған уақыты бойынша сұрыптау</translation>
     </message>
     <message>
         <location line="+8"/>

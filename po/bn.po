@@ -244,11 +244,11 @@ msgstr "যদি তারা জিজ্ঞাসা করে আমরা �
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "পিয়ার আমাদের রুদ্ধ করেছে, কিন্তু আমরা আগ্রহী ছিলাম না"
+msgstr "পিয়ার আমাদের অবরোধমুক্ত করেছে, কিন্তু আমরা আগ্রহী নই"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "আমরা এই পিয়ারটি রুদ্ধ করেছি, কিন্তু তারা আগ্রহী নয়"
+msgstr "আমরা এই পিয়ারটিকে অবরোধমুক্ত করেছি, কিন্তু তারা আগ্রহী নয়"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -256,11 +256,11 @@ msgstr "এনক্রিপ্টকৃত সংযোগ"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
-msgstr "পিয়ার বিনিময় (PEX) মাধ্যমে পিয়ার পাওয়া যায়নি"
+msgstr "পিয়ার বিনিময়ের (PEX) মাধ্যমে পিয়ার পাওয়া গেছে"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
-msgstr "পিয়ার DHT মাধ্যমে পাওয়া যায়নি"
+msgstr "DHT-এর মাধ্যমে পিয়ার পাওয়া গেছে"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"

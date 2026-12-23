@@ -443,11 +443,11 @@ msgstr[1] ""
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "Hesin torrent hevur fullgjørt niðurtøkuna."
+msgstr "Hesin torrent hevur ikki fullgjørt niðurtøkuna."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
-msgstr "Hesir terrentar hava fullgjørt niðurtøkurnar."
+msgstr "Hesir torrentar hava ikki fullgjørt niðurtøkurnar."
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."

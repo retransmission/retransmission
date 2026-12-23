@@ -1322,7 +1322,7 @@ msgstr "Қал_ып-күйі бойынша сұрыптау"
 
 #: ../gtk/transmission.ui:243 ../gtk/transmission.ui:350
 msgid "Sort by Time _Left"
-msgstr "Тре_кері бойынша сұрыптау"
+msgstr "_Қалған уақыты бойынша сұрыптау"
 
 #: ../gtk/transmission.ui:250 ../gtk/transmission.ui:357
 msgid "Re_verse Sort Order"
@@ -1474,7 +1474,7 @@ msgstr "Жылдамдығы"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:887 ../gtk/ui/gtk4/DetailsDialog.ui:663
 msgid "Honor global _limits"
-msgstr "Глобалды шектеу_лерді елемеу"
+msgstr "Глобалды шектеу_лерді ескеру"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:903 ../gtk/ui/gtk4/DetailsDialog.ui:676
 msgid "Limit _download speed ({speed_units}):"

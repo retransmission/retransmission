@@ -246,7 +246,7 @@ msgstr "wee hubben deze mins unchoked, maar hee is neet geÏntresseerd"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
-msgstr "ontcyferde verbinding"
+msgstr "versleutelde verbinding"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"

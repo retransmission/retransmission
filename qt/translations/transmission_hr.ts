@@ -2324,7 +2324,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+7"/>
         <source>Connect to &amp;Remote Session</source>
-        <translation>Poveži se s &amp;lokalnom sesijom</translation>
+        <translation>Poveži se s uda&amp;ljenom sesijom</translation>
     </message>
     <message>
         <location line="+7"/>

@@ -691,7 +691,7 @@
 "Peers" = "節點";
 
 /* Preferences -> Network -> port status */
-"Port check site is down" = "已關閉連接埠檢查";
+"Port check site is down" = "連接埠檢查網站無法使用";
 
 /* Preferences -> Network -> port status */
 "Port is closed" = "連接埠已關閉";
@@ -716,7 +716,7 @@
 "Private Torrent, non-tracker peer discovery disabled" = "私有 torrent，已停用無追蹤器的節點探索";
 
 /* Message window -> table column */
-"Process" = "進度";
+"Process" = "處理程序";
 
 /* Blocklist -> message */
 "Processing blocklist" = "正在處理黑名單";

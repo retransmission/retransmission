@@ -1275,7 +1275,7 @@
         <location line="-584"/>
         <source>Showing {visible_count:L} of {count:L} torrent(s)</source>
         <translation>
-            <numerusform>正在顯示 {visible_count:L} 中的 {count:L} 個 torrents</numerusform>
+            <numerusform>正在顯示 {count:L} 個 torrents 中的 {visible_count:L} 個</numerusform>
         </translation>
     </message>
     <message numerus="yes">

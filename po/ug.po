@@ -1046,7 +1046,7 @@ msgstr "سەپلىمە ھۆججەتلەرنى ئوقۇيدىغان ئورۇن"
 
 #: ../gtk/main.cc:80
 msgid "Start with all torrents paused"
-msgstr "توختىتىلغان بارلىق توررېنتلارنى باشلاش"
+msgstr "بارلىق توررېنتلارنى ۋاقىتلىق توختىتىلغان ھالەتتە قوزغىتىش"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"

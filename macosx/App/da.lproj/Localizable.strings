@@ -56,7 +56,7 @@
 "%lu IP address rules in list" = "%lu IP-adresseregler i listen";
 
 /* Inspector -> Peers tab -> peers */
-"%lu Known:" = "%lu ukendte:";
+"%lu Known:" = "%lu kendte:";
 
 /* Inspector -> Peers tab -> peers */
 "%lu local discovery" = "%lu lokal opdagelse";

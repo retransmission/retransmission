@@ -496,11 +496,11 @@ msgstr "הטורנטים האלו מחוברים לעמיתים."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "אחד מהטורנטים האלו אינו מחובר לעמיתים."
+msgstr "אחד מהטורנטים האלו מחובר לעמיתים."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
-msgstr "חלק מהטורנטים האלו אינם מחוברים לעמיתים."
+msgstr "חלק מהטורנטים האלו מחוברים לעמיתים."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."

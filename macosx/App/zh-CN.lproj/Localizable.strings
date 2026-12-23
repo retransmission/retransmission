@@ -716,7 +716,7 @@
 "Private Torrent, non-tracker peer discovery disabled" = "私有 Torrent，非 Tracker 的节点不可发现";
 
 /* Message window -> table column */
-"Process" = "进度";
+"Process" = "进程";
 
 /* Blocklist -> message */
 "Processing blocklist" = "处理屏蔽列表中";

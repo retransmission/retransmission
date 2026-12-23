@@ -89,7 +89,7 @@ msgstr "விகிதத்தை பாராது வழங்கு"
 
 #: ../gtk/DetailsDialog.cc:478
 msgid "Stop seeding at ratio:"
-msgstr "விகிதத்தின் படி வழங்கு"
+msgstr "இந்த விகிதத்தில் வழங்குவதை நிறுத்து:"
 
 #: ../gtk/DetailsDialog.cc:495
 msgid "Seed regardless of activity"

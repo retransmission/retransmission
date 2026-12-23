@@ -163,7 +163,7 @@
     <message>
         <location line="-28"/>
         <source>Optimistic unchoke</source>
-        <translation>Optimistično zadrževanje</translation>
+        <translation>Optimistično prenehanje zadrževanja</translation>
     </message>
     <message>
         <location line="+4"/>

@@ -1162,7 +1162,7 @@ msgstr "Onde procurar por arquivos de configuração"
 
 #: ../gtk/main.cc:80
 msgid "Start with all torrents paused"
-msgstr "Iniciar todos os torrents pausados"
+msgstr "Iniciar com todos os torrents pausados"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"

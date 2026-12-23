@@ -193,7 +193,7 @@
 "Announce not scheduled" = "Anúncio não programado";
 
 /* Tracker last announce */
-"Announce timed out" = "Anúncio no prazo";
+"Announce timed out" = "Tempo limite do anúncio esgotado";
 
 /* All toolbar item -> label */
 "Apply All" = "Aplicar Tudo";

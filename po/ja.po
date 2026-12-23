@@ -1026,7 +1026,7 @@ msgstr "設定ファイルを探す場所"
 
 #: ../gtk/main.cc:80
 msgid "Start with all torrents paused"
-msgstr "停止したトレントをすべて再開"
+msgstr "すべてのトレントを停止した状態で起動"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"

@@ -1114,7 +1114,7 @@ msgstr "Porneşte cu toate torentele suspendate"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"
-msgstr "Afișează dialogul cu _opțiuni"
+msgstr "Pornește minimizat în zona de notificare"
 
 #: ../gtk/main.cc:82
 msgid "Show version number and exit"
