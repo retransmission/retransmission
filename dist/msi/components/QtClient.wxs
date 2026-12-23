@@ -37,14 +37,12 @@
         </RegistryKey>
         <RegistryKey Root="HKCR" Key="$(var.TrAppName).TorrentFile.1">
           <RegistryValue Value="Torrent Metadata File" Type="string" />
-          <RegistryValue Name="FriendlyTypeName" Value="@&quot;[#exe.transmission.qt]&quot;,-100" Type="string" />
           <RegistryValue Key="DefaultIcon" Value="&quot;[#exe.transmission.qt]&quot;,0" Type="string" />
           <RegistryValue Key="shell\open\command" Value="&quot;[#exe.transmission.qt]&quot; &quot;%1&quot;" Type="string" />
         </RegistryKey>
 
         <RegistryKey Root="HKCR" Key="$(var.TrAppName).MagnetUri.1">
           <RegistryValue Value="Magnet URI" Type="string" />
-          <RegistryValue Name="FriendlyTypeName" Value="@&quot;[#exe.transmission.qt]&quot;,-101" Type="string" />
           <RegistryValue Name="URL Protocol" Value="" Type="string" />
           <RegistryValue Key="DefaultIcon" Value="&quot;[#exe.transmission.qt]&quot;,0" Type="string" />
           <RegistryValue Key="shell\open\command" Value="&quot;[#exe.transmission.qt]&quot; &quot;%1&quot;" Type="string" />
