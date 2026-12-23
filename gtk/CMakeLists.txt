@@ -225,8 +225,6 @@ endif()
 
 tr_win32_app_info(${TR_PROJ_APPNAME}-gtk
     "GTK+ Client"
-    "${TR_PROJ_APPNAME}-gtk"
-    "${TR_PROJ_APPNAME}-gtk.exe"
     "${TR_NAME}.ico")
 
 tr_install_program(${TR_PROJ_APPNAME}-gtk)

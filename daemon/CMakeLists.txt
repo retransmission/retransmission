@@ -38,9 +38,7 @@ target_link_libraries(${TR_PROJ_APPNAME}-daemon
         $<$<BOOL:${WITH_SYSTEMD}>:${SYSTEMD_LIBRARIES}>)
 
 tr_win32_app_info(${TR_PROJ_APPNAME}-daemon
-    "Daemon"
-    "${TR_PROJ_APPNAME}-daemon"
-    "${TR_PROJ_APPNAME}-daemon.exe")
+    "Daemon")
 
 tr_install_program(${TR_PROJ_APPNAME}-daemon)
 

@@ -235,8 +235,6 @@ endif()
 
 tr_win32_app_info(${TR_PROJ_APPNAME}-qt
     "Qt Client"
-    "${TR_PROJ_APPNAME}-qt"
-    "${TR_PROJ_APPNAME}-qt.exe"
     "${SOURCE_ICONS_DIR}/${TR_NAME}.ico")
 
 tr_install_program(${TR_PROJ_APPNAME}-qt)

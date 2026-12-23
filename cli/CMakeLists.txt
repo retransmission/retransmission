@@ -10,8 +10,6 @@ target_link_libraries(${TR_PROJ_APPNAME}-cli
         transmission::fmt-header-only)
 
 tr_win32_app_info(${TR_PROJ_APPNAME}-cli
-    "Utility ('cli', obsolete)"
-    "${TR_PROJ_APPNAME}-cli"
-    "${TR_PROJ_APPNAME}-cli.exe")
+    "Utility ('cli', obsolete)")
 
 tr_install_program(${TR_PROJ_APPNAME}-cli)

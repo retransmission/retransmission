@@ -12,9 +12,7 @@ foreach(P create edit remote show)
             libevent::core)
 
     tr_win32_app_info(${TR_PROJ_APPNAME}-${P}
-        "Utility ('${P}')"
-        "${TR_PROJ_APPNAME}-${P}"
-        "${TR_PROJ_APPNAME}-${P}.exe")
+        "Utility ('${P}')")
 
     tr_install_program(${TR_PROJ_APPNAME}-${P})
 endforeach()
