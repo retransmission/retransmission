@@ -1095,7 +1095,7 @@ if(MSVC AND ENABLE_DAEMON AND ENABLE_QT AND ENABLE_UTILS AND WITH_CRYPTO STREQUA
 endif()
 
 set(CPACK_SOURCE_GENERATOR TXZ)
-set(CPACK_SOURCE_PACKAGE_FILE_NAME "${TR_NAME}-${TR_SEMVER}")
+set(CPACK_SOURCE_PACKAGE_FILE_NAME "${TR_PROJ_APPNAME}-${TR_SEMVER}")
 if(NOT TR_STABLE_RELEASE AND NOT "${TR_VCS_REVISION}" STREQUAL "")
     # https://semver.org/#spec-item-11
     # Build metadata MAY be denoted by appending a plus sign and a series of dot
