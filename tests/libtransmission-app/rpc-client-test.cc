@@ -514,7 +514,7 @@ TEST_F(AppRpcClientTest, signalsAuthRequiredOn401)
     client.start(server.url());
 
     auto auth_signals = 0;
-    auto const tag = client.auth_required.connect_scoped([&auth_signals]() { ++auth_signals; });
+    auto const tag = client.auth_required.connect_scoped([&auth_signals] { ++auth_signals; });
 
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
     EXPECT_EQ(401, response.http_status);

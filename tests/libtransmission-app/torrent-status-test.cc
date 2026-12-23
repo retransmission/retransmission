@@ -43,6 +43,7 @@ using Tone = RowLook::Tone;
 namespace tr::app
 {
 // so failures print the values instead of their bytes
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(TorrentStatus const& status, std::ostream* const os)
 {
     *os << "{ phrase " << static_cast<int>(status.phrase) << ", active " << status.active_count << ", connected "
@@ -50,11 +51,13 @@ void PrintTo(TorrentStatus const& status, std::ostream* const os)
         << ", message '" << status.message << "' }";
 }
 
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(RowPart const part, std::ostream* const os)
 {
     *os << static_cast<int>(part);
 }
 
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(TorrentProgress const& progress, std::ostream* const os)
 {
     *os << "{ phrase " << static_cast<int>(progress.phrase) << ", have " << progress.have.base_quantity() << ", size "
@@ -63,11 +66,13 @@ void PrintTo(TorrentProgress const& progress, std::ostream* const os)
         << progress.seed_ratio.to_string() << " }";
 }
 
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(RowLook::Tone const tone, std::ostream* const os)
 {
     *os << static_cast<int>(tone);
 }
 
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(RowLook const& look, std::ostream* const os)
 {
     *os << "{ tone " << static_cast<int>(look.tone) << ", bar " << look.bar.to_string() << ", dimmed " << look.dimmed

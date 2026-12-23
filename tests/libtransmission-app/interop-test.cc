@@ -701,6 +701,8 @@ TEST_F(InteropTest, carriesARefusalThroughToTheExitCode)
     EXPECT_EQ(1, coordinator->delegate(Intent::AddTorrents, provider));
 }
 
+namespace
+{
 // Probes the startup lock from outside while the coordinator publishes,
 // so a test can see whether publication happened before the release.
 class GuardProbingTransport final : public interop::Transport
@@ -741,6 +743,7 @@ private:
     bool& guard_was_held_during_publish_;
     bool& destroyed_;
 };
+} // namespace
 
 TEST_F(InteropTest, publishesBeforeReleasingTheStartupLock)
 {

@@ -27,8 +27,8 @@ using tr::app::PeerFlag;
 using tr::app::PeerFlagLetters;
 using tr::app::PeerFlags;
 using tr::app::PeerListItem;
-using Percent = tr::Values::Percent;
-using Speed = tr::Values::Speed;
+using tr::Values::Percent;
+using tr::Values::Speed;
 
 namespace
 {

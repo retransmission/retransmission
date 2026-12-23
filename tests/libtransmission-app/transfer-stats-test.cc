@@ -40,6 +40,7 @@ using Phrase = StatusbarStats::Phrase;
 namespace tr::app
 {
 // so failures print the stats instead of their bytes
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(StatusbarStats const& stats, std::ostream* os)
 {
     *os << "{ phrase " << static_cast<int>(stats.phrase) << ", ratio " << stats.ratio.to_string() << ", downloaded "
@@ -231,7 +232,7 @@ TEST(AppSpeedLabelWidthSamplesTest, noSpeedTextIsWiderThanItsSample)
 
     // every thousandth of a unit around the roundings near 100 and 1,000 of that unit
     for (auto unit = uint64_t{ 1'000U }; unit <= 1'000'000'000'000U; unit *= 1'000U) {
-        for (auto const [first, last] : { std::pair{ 99'900U, 100'100U }, std::pair{ 999'000U, 1'001'000U } }) {
+        for (auto const& [first, last] : { std::pair{ 99'900U, 100'100U }, std::pair{ 999'000U, 1'001'000U } }) {
             for (auto thousandths = uint64_t{ first }; thousandths <= last; ++thousandths) {
                 quantities.push_back(thousandths * (unit / 1'000U));
             }
