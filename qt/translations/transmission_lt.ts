@@ -1140,7 +1140,7 @@
     <message>
         <location line="+11"/>
         <source>Move to &amp;Top</source>
-        <translation>Perkelti &amp;aukštyn</translation>
+        <translation>Perkelti į p&amp;atį viršų</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -1155,7 +1155,7 @@
     <message>
         <location line="+8"/>
         <source>Move to &amp;Bottom</source>
-        <translation>Perkelti &amp;žemyn</translation>
+        <translation>Perkelti &amp;į pačią apačią</translation>
     </message>
     <message>
         <location line="+8"/>

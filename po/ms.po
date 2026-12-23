@@ -1193,7 +1193,7 @@ msgstr "_Minta lebih banyak rakan daripada penjejak"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
-msgstr "Alih ke _Atas"
+msgstr "Alih ke Paling _Atas"
 
 #: ../gtk/transmission.ui:124 ../gtk/transmission.ui:393
 msgid "Move _Up"
@@ -1205,7 +1205,7 @@ msgstr "Turun ke _Bawah"
 
 #: ../gtk/transmission.ui:134 ../gtk/transmission.ui:403
 msgid "Move to _Bottom"
-msgstr "Alih ke Ba_wah"
+msgstr "Alih ke Paling Ba_wah"
 
 #: ../gtk/transmission.ui:141 ../gtk/transmission.ui:410 ../gtk/ui/gtk3/MainWindow.ui:54 ../gtk/ui/gtk4/MainWindow.ui:54
 msgid "_Pause"

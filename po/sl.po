@@ -1261,7 +1261,7 @@ msgstr "Začni vse torrente"
 
 #: ../gtk/transmission.ui:40 ../gtk/transmission.ui:473
 msgid "_Pause All"
-msgstr "Naredi _premor prenosa"
+msgstr "_Premor vseh prenosov"
 
 #: ../gtk/transmission.ui:41 ../gtk/transmission.ui:474
 msgid "Pause all torrents"

@@ -1194,7 +1194,7 @@ msgstr "Joylovchidan _ko‘proq ulashuvchilarni so‘rash"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
-msgstr "_Yuqoriga ko‘chirish"
+msgstr "Eng _yuqoriga ko‘chirish"
 
 #: ../gtk/transmission.ui:124 ../gtk/transmission.ui:393
 msgid "Move _Up"

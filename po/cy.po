@@ -1232,7 +1232,7 @@ msgstr "_Cychwyn Popeth"
 
 #: ../gtk/transmission.ui:35 ../gtk/transmission.ui:480
 msgid "Start all torrents"
-msgstr "Cychwyn torrentiau"
+msgstr "Cychwyn pob torrent"
 
 #: ../gtk/transmission.ui:40 ../gtk/transmission.ui:473
 msgid "_Pause All"

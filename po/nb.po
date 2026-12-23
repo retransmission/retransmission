@@ -1717,7 +1717,7 @@ msgstr "Vis Torrent Innstillinger _vindu"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:441 ../gtk/ui/gtk4/PrefsDialog.ui:300
 msgid "_Start added torrents"
-msgstr "_Start vedlagte torrents"
+msgstr "_Start torrenter som legges til"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:477 ../gtk/ui/gtk4/PrefsDialog.ui:328
 msgid "Save to _Location:"
