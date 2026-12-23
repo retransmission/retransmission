@@ -220,3 +220,4 @@ cmake --build build
 
 ## Notes for packagers ##
 * The systemd service runs as the user `retransmission`, which the package needs to create.
+* `-DINSTALL_TRANSMISSION_SYMLINKS=ON` also installs each program and its man page under Transmission's name for it, e.g. `transmission-daemon`. It's off by default because the symlinks conflict with Transmission's own packages. It isn't available on Windows.
