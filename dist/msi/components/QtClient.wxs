@@ -29,7 +29,8 @@
           <RegistryValue Key="SupportedTypes" Name=".torrent" Value="" Type="string" />
           <RegistryValue Key="shell\open\command" Value="&quot;[#exe.transmission.qt]&quot; &quot;%1&quot;" Type="string" />
         </RegistryKey>
-        <RegistryValue Root="HKLM" Key="SOFTWARE\RegisteredApplications" Name="$(var.TrAppName).$(var.TrVersionMsi)" Value="SOFTWARE\Classes\Applications\retransmission-qt.exe\Capabilities" Type="string" />
+        <!-- This name must match "ApplicationName". -->
+        <RegistryValue Root="HKLM" Key="SOFTWARE\RegisteredApplications" Name="$(var.TrAppName)" Value="SOFTWARE\Classes\Applications\retransmission-qt.exe\Capabilities" Type="string" />
 
         <RegistryKey Root="HKCR" Key=".torrent">
           <RegistryValue Key="OpenWithProgids" Name="$(var.TrAppName).TorrentFile.1" Value="" Type="string" />
