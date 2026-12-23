@@ -4,9 +4,8 @@ description: >
   caching results with ctcache (matus-chochlik/ctcache) so translation units
   unchanged since a previous run are skipped. Findings fail the step. Unlike a
   diff-based check this analyses whole TUs, catching warnings introduced by
-  removed code. A TU is re-analysed when its own bytes, its clang-tidy
-  configuration or the toolchain change; a header-only change does not
-  re-analyse the TUs that include it.
+  removed code. A TU is re-analysed when its preprocessed contents, its
+  clang-tidy configuration or the toolchain change.
 inputs:
   regex:
     description: >
