@@ -507,6 +507,27 @@ TEST_F(RpcTest, tagNoHandlerLegacy)
     EXPECT_EQ(*tag, 12345);
 }
 
+TEST_F(RpcTest, unknownMethodDoesNotInternQuark)
+{
+    static auto constexpr UnknownMethod = "rpc_unknown_method_does_not_intern_quark"sv;
+    ASSERT_FALSE(tr_quark_lookup(UnknownMethod).has_value());
+
+    auto request = tr_variant::Map{ 3U };
+    request.try_emplace(TR_KEY_jsonrpc, JsonRpc::Version);
+    request.try_emplace(TR_KEY_method, UnknownMethod);
+    request.try_emplace(TR_KEY_id, 12345);
+
+    auto response = tr_variant{};
+    tr_rpc_request_exec(session_, std::move(request), [&response](tr_variant&& resp) { response = std::move(resp); });
+
+    auto const* const response_map = response.get_if<tr_variant::Map>();
+    ASSERT_NE(response_map, nullptr);
+    auto const* const error = response_map->find_if<tr_variant::Map>(TR_KEY_error);
+    ASSERT_NE(error, nullptr);
+    EXPECT_EQ(error->value_if<int64_t>(TR_KEY_code), JsonRpc::Error::METHOD_NOT_FOUND);
+    EXPECT_FALSE(tr_quark_lookup(UnknownMethod).has_value());
+}
+
 TEST_F(RpcTest, batch)
 {
     auto request_vec = tr_variant::Vector{};
