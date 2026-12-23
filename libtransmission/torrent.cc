@@ -1625,14 +1625,6 @@ size_t tr_torrentFileCount(tr_torrent const* const tor)
     return tor->file_count();
 }
 
-std::string_view tr_torrentPrimaryMimeType(tr_torrent const* const tor)
-{
-    tr_return_val_if_fail(tr_isTorrent(tor), {});
-
-    auto const lock = tor->unique_lock();
-    return tor->primary_mime_type();
-}
-
 tr_webseed_view tr_torrentWebseed(tr_torrent const* tor, size_t nth)
 {
     tr_return_val_if_fail(tr_isTorrent(tor), {});
