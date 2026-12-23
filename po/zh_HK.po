@@ -238,11 +238,11 @@ msgstr "若對方詢問的話，我們會上傳至該用戶"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "連接點已停止阻擋了，可是我們不感興趣"
+msgstr "用戶已停止阻擋我們，可是我們不感興趣"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "我們停止阻擋此連結點，可是他們不感興趣"
+msgstr "我們停止阻擋此用戶，可是對方不感興趣"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"

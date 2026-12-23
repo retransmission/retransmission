@@ -1228,7 +1228,7 @@ msgstr "ट्रॅकर्सला अधिक पिअर्ससाठ�
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
-msgstr "अग्रक्रम द्या"
+msgstr "सर्वात वर सरकवा"
 
 #: ../gtk/transmission.ui:124 ../gtk/transmission.ui:393
 msgid "Move _Up"

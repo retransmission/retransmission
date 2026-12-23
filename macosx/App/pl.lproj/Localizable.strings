@@ -97,7 +97,7 @@
 "%lu Web Seeds" = "%lu wysyłające(-ych) w sieci";
 
 /* Create torrent -> info */
-"%u pieces, %@ each" = "%1$u fragmenty(-ów), %2$@ każdy";
+"%u pieces, %@ each" = "%1$u części, %2$@ każda";
 
 /* Inspector -> Peers tab -> peers */
 "1 Connected" = "1 połączony";

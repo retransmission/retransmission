@@ -228,7 +228,7 @@ msgstr "Descargando dende esti peer"
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
-msgstr "Descargaríemos dende esti veceru si nos dexare"
+msgstr "Descargaríemos dende esti par si nos dexare"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
@@ -252,11 +252,11 @@ msgstr "Conexón encriptada"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
-msgstr "El veceru atopóse a traviés del intercambéu de veceros (PEX)"
+msgstr "El par atopóse a traviés del intercambéu de pares (PEX)"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
-msgstr "El veceru atopóse a traviés de DHT"
+msgstr "El par atopóse a traviés de DHT"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
@@ -580,7 +580,7 @@ msgstr "Llendar velocidá de xuba"
 
 #: ../gtk/MainWindow.cc:545
 msgid "Stop Seeding at Ratio"
-msgstr "Dexar de semar na rellación"
+msgstr "Dexar de semar na proporción"
 
 #: ../gtk/MainWindow.cc:585
 msgid "Stop at Ratio ({ratio})"
@@ -1229,7 +1229,7 @@ msgstr "Pidir _más pares al rastrexador"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
-msgstr "Mover a _arriba"
+msgstr "Mover _al entamu"
 
 #: ../gtk/transmission.ui:124 ../gtk/transmission.ui:393
 msgid "Move _Up"
@@ -1241,7 +1241,7 @@ msgstr "_Mover p'abaxo"
 
 #: ../gtk/transmission.ui:134 ../gtk/transmission.ui:403
 msgid "Move to _Bottom"
-msgstr "Mover a _abaxo"
+msgstr "Mover _al final"
 
 #: ../gtk/transmission.ui:141 ../gtk/transmission.ui:410 ../gtk/ui/gtk3/MainWindow.ui:54 ../gtk/ui/gtk4/MainWindow.ui:54
 msgid "_Pause"

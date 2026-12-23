@@ -129,7 +129,7 @@
 "1 transfer" = "Transmisio 1";
 
 /* quicklook web seed header */
-"1 Web Seed" = "1 Web hazia";
+"1 Web Seed" = "Web Igorle 1";
 
 /* Open invalid alert -> title */
 "\"%@\" is not a valid torrent file." = "\"%@\" ez da baliozko torrent fitxategia.";

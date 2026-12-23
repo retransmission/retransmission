@@ -1009,7 +1009,7 @@
 "This will clear the global statistics displayed by Transmission. Individual transfer statistics will not be affected." = "Αυτό θα διαγράψει τα καθολικά στατιστικά που εμφανίζονται από το Transmission. Τα μεμονωμένα στατιστικά μεταφοράς δεν θα επηρεαστούν.";
 
 /* Inspector -> tracker table */
-"Tier %ld" = "Κατηγορία %ld";
+"Tier %ld" = "Βαθμίδα %ld";
 
 /* Filter toolbar item -> palette label */
 "Toggle Filter" = "Εναλλαγή Φίλτρου";

@@ -1951,7 +1951,7 @@ msgstr "_Άνοιγμα πελάτη ιστού"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1737 ../gtk/ui/gtk4/PrefsDialog.ui:1277
 msgid "HTTP _port:"
-msgstr "πό_ρτα HTTP:"
+msgstr "Θύ_ρα HTTP:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1749 ../gtk/ui/gtk4/PrefsDialog.ui:1290
 msgid "Use _authentication"

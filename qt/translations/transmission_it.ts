@@ -517,7 +517,7 @@
     <message>
         <location line="+6"/>
         <source>&amp;Ratio:</source>
-        <translation>&amp;Ratio</translation>
+        <translation>&amp;Rapporto:</translation>
     </message>
     <message>
         <location line="+27"/>
@@ -1320,7 +1320,7 @@
     <message>
         <location line="+0"/>
         <source>These torrents are connected to peers.</source>
-        <translation>Questi torrent sono connessi ai nodi.</translation>
+        <translation>Questi torrent sono connessi ai peer.</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -2667,7 +2667,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+56"/>
         <source>Asking for peer counts in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Richiesta del conteggio dei nodi tra {time_span}</translation>
+        <translation>Richiesta del conteggio dei peer tra {time_span}</translation>
     </message>
     <message>
         <location line="+5"/>

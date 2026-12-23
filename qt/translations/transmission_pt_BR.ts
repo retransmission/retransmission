@@ -245,7 +245,7 @@
     <message>
         <location line="+70"/>
         <source>{uploaded_size} (Ratio: {ratio})</source>
-        <translation>{uploaded_size} (Taxa: {ratio})</translation>
+        <translation>{uploaded_size} (Proporção: {ratio})</translation>
     </message>
     <message>
         <location line="+303"/>
@@ -516,7 +516,7 @@
     <message>
         <location line="+16"/>
         <source>Seeding Limits</source>
-        <translation>Limites de Envio</translation>
+        <translation>Limites de Semeadura</translation>
     </message>
     <message>
         <location line="+6"/>

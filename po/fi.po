@@ -260,11 +260,11 @@ msgstr "Tälle vertaiselle lähetettäisiin pyydettäessä"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "Käyttäjä on vapauttanut meidät, mutta emme ole kiinnostuneita"
+msgstr "Vertainen on vapauttanut meidät, mutta emme ole kiinnostuneita"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Vapautimme tämän käyttäjän, mutta he eivät ole kiinnostuneita"
+msgstr "Vapautimme tämän vertaisen, mutta se ei ole kiinnostunut"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -361,7 +361,7 @@ msgstr "Ei ajastettuja päivityksiä"
 
 #: ../gtk/DetailsDialog.cc:1815
 msgid "Asking for more peers {time_span_from_now}"
-msgstr "Pyydetään lisää koneita {time_span_from_now}"
+msgstr "Pyydetään lisää vertaisia {time_span_from_now}"
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
@@ -370,7 +370,7 @@ msgstr "Uusien vertaisten kysyminen jonossa"
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
 msgid "Asked for more peers {markup_begin}{time_span_ago}{markup_end}"
-msgstr "Pyysi lisää koneita {markup_begin}{time_span_ago}{markup_end}"
+msgstr "Pyydettiin lisää vertaisia {markup_begin}{time_span_ago}{markup_end}"
 
 #: ../gtk/DetailsDialog.cc:1856
 msgid "Tracker had {markup_begin}{seeder_count:L} {seeder_or_seeders} and {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
@@ -941,8 +941,8 @@ msgstr[1] "Ladataan {active_count:L} verkkolähteestä"
 #: ../gtk/Torrent.cc:705
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "Ladataan {active_count:L} / {connected_count:L} yhdistetystä koneesta"
-msgstr[1] "Ladataan {active_count:L} / {connected_count:L} yhdistetyltä koneelta"
+msgstr[0] "Ladataan {active_count:L} / {connected_count:L} yhdistetyltä vertaiselta"
+msgstr[1] "Ladataan {active_count:L} / {connected_count:L} yhdistetyltä vertaiselta"
 
 #: ../gtk/Torrent.cc:714
 msgid "Seeding to {active_count:L} of {connected_count:L} connected peer"

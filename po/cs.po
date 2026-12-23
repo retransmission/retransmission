@@ -803,7 +803,7 @@ msgstr ""
 
 #: ../gtk/PrefsDialog.cc:595
 msgid "Getting new blocklist…"
-msgstr "Stahuji nový blokový seznam…"
+msgstr "Stahuji nový seznam blokovaných…"
 
 #: ../gtk/PrefsDialog.cc:954
 msgctxt "Port test status"

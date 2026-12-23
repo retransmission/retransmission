@@ -743,7 +743,7 @@
 "Quick Look" = "Coup d’œil";
 
 /* Confirm Quit panel -> button */
-"Quit" = "Fermer";
+"Quit" = "Quitter";
 
 /* Stats window -> label
    status bar -> status label

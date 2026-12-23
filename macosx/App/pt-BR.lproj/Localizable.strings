@@ -115,7 +115,7 @@
 "1 minute" = "1 minuto";
 
 /* Create torrent -> info */
-"1 piece, %@" = "1 peça, %@";
+"1 piece, %@" = "1 pedaço, %@";
 
 /* stats window -> times opened */
 "1 time" = "1 vez";
@@ -1009,7 +1009,7 @@
 "This will clear the global statistics displayed by Transmission. Individual transfer statistics will not be affected." = "Isso limpará as estatísticas globais exibidas pelo Transmission. As estatísticas de transferências individuais não serão afetadas.";
 
 /* Inspector -> tracker table */
-"Tier %ld" = "Fila %ld";
+"Tier %ld" = "Nível %ld";
 
 /* Filter toolbar item -> palette label */
 "Toggle Filter" = "Alternar Filtro";

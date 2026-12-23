@@ -605,11 +605,11 @@ msgstr ""
 
 #: ../gtk/MainWindow.cc:599
 msgid "Total Ratio"
-msgstr "Totala Rilatumo"
+msgstr "Totala Proporcio"
 
 #: ../gtk/MainWindow.cc:600
 msgid "Session Ratio"
-msgstr "Seanca Rilatumo"
+msgstr "Seanca Proporcio"
 
 #: ../gtk/MainWindow.cc:601
 msgid "Total Transfer"

@@ -10,9 +10,9 @@
 "Keep incomplete files in:" = "Gorde osatu gabeko fitxategiak hemen:";
 "Queues:" = "Ilarak:";
 "active torrents" = "transferentzia aktiboak";
-"Stop seeding at ratio:" = "Gelditu emaritza maila honetan:";
+"Stop seeding at ratio:" = "Gelditu igortzea partekatze-tasa honetan:";
 "Limits:" = "Mugak:";
-"Ratio is amount uploaded to amount downloaded" = "Maila igotako eta deskargatutako bolumenaren arteko erlazioa da";
+"Ratio is amount uploaded to amount downloaded" = "Partekatze-tasa igotako eta deskargatutako bolumenaren arteko erlazioa da";
 "Download with maximum of:" = "Deskargatu hurrengo mugarekin:";
 "Seeding with maximum of:" = "Igortzen hurrengo mugarekin:";
 "minutes" = "minutu";

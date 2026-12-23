@@ -675,7 +675,7 @@
     <message>
         <location line="-1"/>
         <source>Seeding</source>
-        <translation>Pošiljanje</translation>
+        <translation>Sejanje</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -690,7 +690,7 @@
     <message>
         <location line="+1"/>
         <source>Verifying</source>
-        <translation>V potrjevanju</translation>
+        <translation>Preverjanje</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -2033,7 +2033,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>LPD is a tool for finding peers on your local network.</source>
-        <translation>LPD je orodje za iskanje več virov na krajevnem omrežju.</translation>
+        <translation>LPD je orodje za iskanje soležnikov na krajevnem omrežju.</translation>
     </message>
     <message>
         <location line="-239"/>
@@ -2625,7 +2625,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Queued for seeding</source>
-        <translation>V vrsti za pošiljanje</translation>
+        <translation>V vrsti za sejanje</translation>
     </message>
     <message>
         <location line="+15"/>
@@ -2650,10 +2650,10 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
         <translation>
-            <numerusform>Dobil seznam{markup_begin} {peer_count:L} vira pred{markup_end} {time_span}</numerusform>
-            <numerusform>Dobil seznam{markup_begin} {peer_count:L} virov pred{markup_end} {time_span}</numerusform>
-            <numerusform>Dobil seznam{markup_begin} {peer_count:L} virov pred{markup_end} {time_span}</numerusform>
-            <numerusform>Dobil seznam{markup_begin} {peer_count:L} virov pred{markup_end} {time_span}</numerusform>
+            <numerusform>Dobil seznam{markup_begin} {peer_count:L} soležnika{markup_end} pred {time_span}</numerusform>
+            <numerusform>Dobil seznam{markup_begin} {peer_count:L} soležnikov{markup_end} pred {time_span}</numerusform>
+            <numerusform>Dobil seznam{markup_begin} {peer_count:L} soležnikov{markup_end} pred {time_span}</numerusform>
+            <numerusform>Dobil seznam{markup_begin} {peer_count:L} soležnikov{markup_end} pred {time_span}</numerusform>
         </translation>
     </message>
     <message>

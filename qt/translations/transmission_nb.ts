@@ -1311,7 +1311,7 @@
     <message>
         <location line="+4"/>
         <source>This torrent is connected to peers.</source>
-        <translation>Denne torrenten er tilkoblet delere.</translation>
+        <translation>Denne torrenten er tilkoblet likemenn.</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -1321,7 +1321,7 @@
     <message>
         <location line="+6"/>
         <source>One of these torrents is connected to peers.</source>
-        <translation>Én av disse torrentene er tilkoblet delere.</translation>
+        <translation>Én av disse torrentene er tilkoblet likemenn.</translation>
     </message>
     <message>
         <location line="+1"/>

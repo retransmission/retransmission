@@ -530,7 +530,7 @@
     <message>
         <location line="+27"/>
         <source>&amp;Idle:</source>
-        <translation>&amp;Ожидание:</translation>
+        <translation>Пр&amp;остой:</translation>
     </message>
     <message>
         <location line="+36"/>

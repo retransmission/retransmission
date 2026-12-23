@@ -774,7 +774,7 @@
 "Remove Selected" = "Видалити Вибрані";
 
 /* Inspector view -> tracker buttons */
-"Remove selected trackers" = "Видалити вибрані толоки";
+"Remove selected trackers" = "Видалити вибрані трекери";
 
 /* Remove toolbar item -> tooltip */
 "Remove selected transfers" = "Видаліть вибрані роздачі";
@@ -976,7 +976,7 @@
 "There are %lu active transfers." = "%lu активних роздач.";
 
 /* Create torrent -> blank address -> title */
-"There are no tracker addresses." = "Немає адрес толоки.";
+"There are no tracker addresses." = "Немає адрес трекерів.";
 
 /* Transmission already running alert -> message */
 "There is already a copy of %@ running. This copy cannot be opened until that instance is quit." = "Копія %@ вже запущена. Цю копію неможливо відкрити, допоки попередню не буде завершено.";
@@ -1037,7 +1037,7 @@
 "torrent metadata needed" = "потрібні метадані торента";
 
 /* stats total */
-"Total N/A" = "Всього Н/З";
+"Total N/A" = "Всього н/д";
 
 /* Status Bar -> status menu */
 "Total Ratio" = "Загальний Рейтинг";
@@ -1049,20 +1049,20 @@
 "Trace" = "Трасування";
 
 /* Filter Bar -> filter menu */
-"Tracker" = "Толока";
+"Tracker" = "Трекер";
 
 /* Torrent -> status string */
-"Tracker returned error" = "Толока сповістила про помилку";
+"Tracker returned error" = "Трекер сповістив про помилку";
 
 /* Torrent -> status string */
-"Tracker returned warning" = "Толока винесла попередження";
+"Tracker returned warning" = "Трекер повернув попередження";
 
 /* Tracker next announce */
-"Tracker will be used as a backup" = "Резервна толока";
+"Tracker will be used as a backup" = "Резервний трекер";
 
 /* Inspector -> tab
    Inspector view -> title */
-"Trackers" = "Толоки";
+"Trackers" = "Трекери";
 
 /* Inspector -> Peers tab -> peers */
 "Transfer Not Active" = "Роздача неактивна";

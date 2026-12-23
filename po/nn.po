@@ -229,7 +229,7 @@ msgstr "Lastar ned frå dene delaren"
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
-msgstr "Me ville lasta ned frå denne delaren om dei lot oss"
+msgstr "Me ville lasta ned frå denne likemannen om han lét oss"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
@@ -245,7 +245,7 @@ msgstr "Likemannen har slutta å strupe oss, men me er ikkje interesserte"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Me slutta å strupe denne delaren, men dei er ikkje interesserte"
+msgstr "Me slutta å strupe denne likemannen, men han er ikkje interessert"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -1812,7 +1812,7 @@ msgstr "Maksimum delarar _per torrent:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1279 ../gtk/ui/gtk4/PrefsDialog.ui:935
 msgid "Maximum peers _overall:"
-msgstr "Maksimum delarar _totalt:"
+msgstr "Maksimum likemenn _totalt:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1342 ../gtk/ui/gtk4/PrefsDialog.ui:985
 msgid "Enable µ_TP for peer communication"

@@ -1615,7 +1615,7 @@ msgstr "Vlak"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:7 ../gtk/ui/gtk4/OptionsDialog.ui:5
 msgid "Torrent Options"
-msgstr "Torrentvoorkeure"
+msgstr "Torrentopsies"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:65 ../gtk/ui/gtk4/OptionsDialog.ui:19
 msgid "_Torrent file:"

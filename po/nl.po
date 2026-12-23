@@ -212,8 +212,8 @@ msgstr[1] "{total_size} in {file_count:L} bestanden"
 #: ../gtk/DetailsDialog.cc:851 ../gtk/MakeDialog.cc:401
 msgid "({piece_count:L} BitTorrent piece @ {piece_size})"
 msgid_plural "({piece_count:L} BitTorrent pieces @ {piece_size})"
-msgstr[0] "({piece_count:L} BitTorrent stukje @ {piece_size})"
-msgstr[1] "({piece_count:L} BitTorrent fragmenten @ {piece_size})"
+msgstr[0] "({piece_count:L} BitTorrent-fragment @ {piece_size})"
+msgstr[1] "({piece_count:L} BitTorrent-fragmenten @ {piece_size})"
 
 #: ../gtk/DetailsDialog.cc:895
 msgid "{current_size} ({percent_done}%)"
@@ -805,7 +805,7 @@ msgstr "Kon zwarte lijst niet bijwerken"
 
 #: ../gtk/PrefsDialog.cc:595
 msgid "Getting new blocklist…"
-msgstr "Nieuwe blokkadelijst wordt opgehaald…"
+msgstr "Nieuwe zwarte lijst wordt opgehaald…"
 
 #: ../gtk/PrefsDialog.cc:954
 msgctxt "Port test status"
@@ -1809,11 +1809,11 @@ msgstr "V_ersleutelingsmodus:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:950 ../gtk/ui/gtk4/PrefsDialog.ui:687
 msgid "Blocklist"
-msgstr "Blokkadelijst"
+msgstr "Zwarte lijst"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:964 ../gtk/ui/gtk4/PrefsDialog.ui:699
 msgid "Enable _blocklist:"
-msgstr "_Blokkadelijst inschakelen:"
+msgstr "_Zwarte lijst inschakelen:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:979 ../gtk/ui/gtk4/PrefsDialog.ui:712
 msgid "Enable _automatic updates"
@@ -2117,7 +2117,7 @@ msgstr[1] "{file_count:L} bestanden, {total_size}\n"
 #: ../utils/create.cc:247
 msgid "{piece_count:L} piece, {piece_size}\n"
 msgid_plural "{piece_count:L} pieces, {piece_size} each\n"
-msgstr[0] "{piece_count:L} stukje, {piece_size}\n"
+msgstr[0] "{piece_count:L} fragment, {piece_size}\n"
 msgstr[1] "{piece_count:L} fragmenten, {piece_size} elk\n"
 
 #: ../utils/remote.cc:143

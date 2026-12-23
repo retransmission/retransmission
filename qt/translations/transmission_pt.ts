@@ -512,7 +512,7 @@
     <message>
         <location line="+16"/>
         <source>Seeding Limits</source>
-        <translation>Limites de carregamento</translation>
+        <translation>Limites de seed</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -659,7 +659,7 @@
     <message>
         <location line="-1"/>
         <source>Seeding</source>
-        <translation>Carregamentos</translation>
+        <translation>A efetuar seed</translation>
     </message>
     <message>
         <location line="+2"/>

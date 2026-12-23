@@ -115,7 +115,7 @@
 "1 minute" = "1 分钟";
 
 /* Create torrent -> info */
-"1 piece, %@" = "1 个区块，%@";
+"1 piece, %@" = "1 个分片，%@";
 
 /* stats window -> times opened */
 "1 time" = "1 次";

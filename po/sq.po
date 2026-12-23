@@ -87,11 +87,11 @@ msgstr "Përdor parametrat globalë"
 
 #: ../gtk/DetailsDialog.cc:477
 msgid "Seed regardless of ratio"
-msgstr "Dërgo pavarësisht nga shkalla"
+msgstr "Dërgo pavarësisht nga raporti"
 
 #: ../gtk/DetailsDialog.cc:478
 msgid "Stop seeding at ratio:"
-msgstr "Ndalo dërgimin në shkallën:"
+msgstr "Ndalo dërgimin në raportin:"
 
 #: ../gtk/DetailsDialog.cc:495
 msgid "Seed regardless of activity"
@@ -1307,7 +1307,7 @@ msgstr "Rendite sipas _Magazinës"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"
-msgstr "Klasifiko sipas Shkallë_s"
+msgstr "Klasifiko _sipas Raportit"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"
@@ -1740,7 +1740,7 @@ msgstr "Kufizimet"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:776 ../gtk/ui/gtk4/PrefsDialog.ui:557
 msgid "Stop seeding at _ratio:"
-msgstr "Ndalo dërgimin në _shkallën:"
+msgstr "Ndalo dërgimin në _raportin:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:791 ../gtk/ui/gtk4/PrefsDialog.ui:569
 msgid "Stop seeding if idle for _N minutes:"
@@ -1821,19 +1821,19 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1360 ../gtk/ui/gtk4/PrefsDialog.ui:1000
 msgid "Use PE_X to find more peers"
-msgstr "Përdor PE_X për të gjetur më tepër burime"
+msgstr "Përdor PE_X për të gjetur më tepër shokë"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1364 ../gtk/ui/gtk4/PrefsDialog.ui:1002
 msgid "PEX is a tool for exchanging peer lists with the peers you're connected to."
-msgstr "PEX është një mjet për të shkëmbyer listën e burimeve me burimet me të cilat je lidhur."
+msgstr "PEX është një mjet për të shkëmbyer listat e shokëve me shokët me të cilët je lidhur."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1378 ../gtk/ui/gtk4/PrefsDialog.ui:1015
 msgid "Use _DHT to find more peers"
-msgstr "Përdor _DHT për të gjetur më tepër burime"
+msgstr "Përdor _DHT për të gjetur më tepër shokë"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1382 ../gtk/ui/gtk4/PrefsDialog.ui:1017
 msgid "DHT is a tool for finding peers without a tracker."
-msgstr "DHT është një mjet për të gjetur burime pa një gjurmues."
+msgstr "DHT është një mjet për të gjetur shokë pa një gjurmues."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"

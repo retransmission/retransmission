@@ -511,7 +511,7 @@ msgstr "¿Quitar torrent?"
 #: ../gtk/Dialogs.cc:57
 msgid "Remove {count:L} torrent?"
 msgid_plural "Remove {count:L} torrents?"
-msgstr[0] "¿Remover {count:L} torrent?"
+msgstr[0] "¿Quitar {count:L} torrent?"
 msgstr[1] "¿Quitar {count:L} torrents?"
 msgstr[2] "¿Quitar {count:L} torrents?"
 

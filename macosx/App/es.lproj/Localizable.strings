@@ -828,7 +828,7 @@
 
 /* Filter Bar -> filter button
    Torrent -> status string */
-"Seeding" = "Subiendo";
+"Seeding" = "Compartiendo";
 
 /* Torrent -> status string */
 "Seeding complete" = "Compartir finalizado";

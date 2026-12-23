@@ -447,7 +447,7 @@
     <message>
         <location line="+32"/>
         <source>Tracker</source>
-        <translation>აღმნუსხავი</translation>
+        <translation>ტრეკერი</translation>
     </message>
     <message>
         <location line="+56"/>
@@ -659,7 +659,7 @@
     <message>
         <location line="-1"/>
         <source>Seeding</source>
-        <translation>ატვირთვა</translation>
+        <translation>სიდირება</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -875,7 +875,7 @@
     <message>
         <location line="+3"/>
         <source>Ask tracker for more peers</source>
-        <translation>აღმნუსხავისთვის მეტი პირის მოთხოვნა</translation>
+        <translation>ტრეკერისთვის მეტი პირის მოთხოვნა</translation>
     </message>
     <message>
         <location line="+5"/>

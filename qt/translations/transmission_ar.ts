@@ -532,7 +532,7 @@
     <message>
         <location line="+16"/>
         <source>Seeding Limits</source>
-        <translation>حدود الرفع</translation>
+        <translation>حدود التوزيع</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1815,7 +1815,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+74"/>
         <source>Seeding</source>
-        <translation>الرفع</translation>
+        <translation>التوزيع</translation>
     </message>
     <message>
         <location line="+361"/>
@@ -2650,7 +2650,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Seeding</source>
-        <translation>يتم الرفع</translation>
+        <translation>يتم التوزيع</translation>
     </message>
     <message>
         <location line="+0"/>

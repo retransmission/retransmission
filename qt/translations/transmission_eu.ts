@@ -291,12 +291,12 @@
     <message>
         <location line="-3"/>
         <source>Seed regardless of ratio</source>
-        <translation>Igorri maila kontuan izan gabe</translation>
+        <translation>Igorri partekatze-tasa kontuan izan gabe</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Stop seeding at ratio:</source>
-        <translation>Gelditu igortzen maila honetan:</translation>
+        <translation>Gelditu igortzea partekatze-tasa honetan:</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -1198,7 +1198,7 @@
         <location line="+6"/>
         <location line="+799"/>
         <source>Stop at Ratio ({ratio})</source>
-        <translation>Gelditu Maila honetan ({ratio})</translation>
+        <translation>Gelditu partekatze-tasa honetan ({ratio})</translation>
     </message>
     <message>
         <location line="-448"/>
@@ -1985,7 +1985,7 @@ URL nagusi berri bat gehitzeko, gehitu lerro huts baten ondoren.</translation>
     <message>
         <location line="-3"/>
         <source>PEX is a tool for exchanging peer lists with the peers you&apos;re connected to.</source>
-        <translation>PEX konektatuta zauden hartzaileekin kideen zerrendak trukatzeko tresna bat da.</translation>
+        <translation>PEX konektatuta zauden kideekin kide-zerrendak trukatzeko tresna bat da.</translation>
     </message>
     <message>
         <location line="+13"/>
@@ -2000,7 +2000,7 @@ URL nagusi berri bat gehitzeko, gehitu lerro huts baten ondoren.</translation>
     <message>
         <location line="+13"/>
         <source>Use &amp;Local Peer Discovery to find more peers</source>
-        <translation>Erabili Hartzaile Aurkikuntza Lo&amp;kala kide gehiago bilatzeko</translation>
+        <translation>Erabili Kideen Aurkikuntza Lo&amp;kala kide gehiago bilatzeko</translation>
     </message>
     <message>
         <location line="-3"/>
@@ -2117,7 +2117,7 @@ URL nagusi berri bat gehitzeko, gehitu lerro huts baten ondoren.</translation>
     <message>
         <location line="+173"/>
         <source>Stop seeding at &amp;ratio:</source>
-        <translation>&amp;Gelditu igortzen maila honetan:</translation>
+        <translation>&amp;Gelditu igortzea partekatze-tasa honetan:</translation>
     </message>
     <message>
         <location line="+20"/>
@@ -2535,7 +2535,7 @@ URL nagusi berri bat gehitzeko, gehitu lerro huts baten ondoren.</translation>
         <location line="+13"/>
         <source>Seeding to {active_count:L} of {connected_count:L} connected peer(s)</source>
         <translation>
-            <numerusform>{active_count:L} / {connected_count:L} elkarturiko hartzailera emaritzen</numerusform>
+            <numerusform>{active_count:L} / {connected_count:L} konektatutako kidera igortzen</numerusform>
             <numerusform>{active_count:L} / {connected_count:L} konektatutako kidetara igortzen</numerusform>
         </translation>
     </message>

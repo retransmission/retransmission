@@ -701,7 +701,7 @@ msgstr ""
 
 #: ../gtk/OptionsDialog.cc:231
 msgid "Torrent files"
-msgstr "ടൊറന്റ് രചനകള്‍"
+msgstr "ടൊറന്റ് ഫയലുകൾ"
 
 #: ../gtk/OptionsDialog.cc:236
 msgid "All files"
@@ -1271,7 +1271,7 @@ msgstr "ടൊറന്റ് പുറത്താക്കുക"
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
-msgstr "രചനകള്‍ ഇല്ലാതാക്കി പുറത്താക്കുക(_D)"
+msgstr "ഫയലുകൾ ഇല്ലാതാക്കി നീക്കം ചെയ്യുക (_D)"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
@@ -1613,7 +1613,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:80 ../gtk/ui/gtk4/OptionsDialog.ui:32
 msgid "Select Source File"
-msgstr "ഉറവിട രചന തിരഞ്ഞെടുക്കുക"
+msgstr "ഉറവിട ഫയൽ തിരഞ്ഞെടുക്കുക"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:91 ../gtk/ui/gtk4/OptionsDialog.ui:41
 msgid "_Destination folder:"

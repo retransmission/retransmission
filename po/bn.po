@@ -536,7 +536,7 @@ msgstr "সক্রিয়"
 #: ../gtk/FilterBar.cc:481
 msgctxt "Verb"
 msgid "Verifying"
-msgstr "প্রমাণ করা"
+msgstr "যাচাই করা হচ্ছে"
 
 #: ../gtk/FilterBar.cc:482 ../gtk/FreeSpaceLabel.cc:58
 msgid "Error"
@@ -1234,7 +1234,7 @@ msgstr "আরও পিয়ারের জন্য ট্র্যাকার
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
-msgstr "উপরে সরান (_T)"
+msgstr "সবার উপরে সরান (_T)"
 
 #: ../gtk/transmission.ui:124 ../gtk/transmission.ui:393
 msgid "Move _Up"
@@ -1246,7 +1246,7 @@ msgstr "নিচে সরান (_D)"
 
 #: ../gtk/transmission.ui:134 ../gtk/transmission.ui:403
 msgid "Move to _Bottom"
-msgstr "নিচে সরান (_B)"
+msgstr "সবার নিচে সরান (_B)"
 
 #: ../gtk/transmission.ui:141 ../gtk/transmission.ui:410 ../gtk/ui/gtk3/MainWindow.ui:54 ../gtk/ui/gtk4/MainWindow.ui:54
 msgid "_Pause"

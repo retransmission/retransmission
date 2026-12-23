@@ -663,7 +663,7 @@
     <message>
         <location line="-1"/>
         <source>Seeding</source>
-        <translation>Mengirim</translation>
+        <translation>Membenih</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -2089,7 +2089,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+173"/>
         <source>Stop seeding at &amp;ratio:</source>
-        <translation>Berhenti kirim pada &amp;rasio:</translation>
+        <translation>Berhenti membenih pada &amp;rasio:</translation>
     </message>
     <message>
         <location line="+20"/>
@@ -2520,7 +2520,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Seeding</source>
-        <translation>Mengirim</translation>
+        <translation>Membenih</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -2540,7 +2540,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Queued for seeding</source>
-        <translation>Antri untuk mengirim</translation>
+        <translation>Antri untuk membenih</translation>
     </message>
     <message>
         <location line="+15"/>

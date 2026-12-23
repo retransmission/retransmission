@@ -577,7 +577,7 @@ msgstr "Limitar la velocitat de mandadís"
 
 #: ../gtk/MainWindow.cc:545
 msgid "Stop Seeding at Ratio"
-msgstr "Arrestar lo mandadís al racio"
+msgstr "Arrestar lo partiment al racio"
 
 #: ../gtk/MainWindow.cc:585
 msgid "Stop at Ratio ({ratio})"
@@ -762,7 +762,7 @@ msgstr ""
 
 #: ../gtk/PrefsDialog.cc:595
 msgid "Getting new blocklist…"
-msgstr "Obtencion de la lista dels blòts en cors…"
+msgstr "Obtencion de la novèla lista d’exclusion en cors…"
 
 #: ../gtk/PrefsDialog.cc:954
 msgctxt "Port test status"

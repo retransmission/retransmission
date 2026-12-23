@@ -1099,7 +1099,7 @@
     <message>
         <location line="+5"/>
         <source>&amp;Change Session…</source>
-        <translation>הח&amp;לפת הפעלה…</translation>
+        <translation>הח&amp;לפת מופע…</translation>
     </message>
     <message>
         <location line="+8"/>

@@ -765,7 +765,7 @@ msgstr ""
 
 #: ../gtk/PrefsDialog.cc:595
 msgid "Getting new blocklist…"
-msgstr "కొత్త నిషిద్దపట్టిక పొందుతోంది…"
+msgstr "కొత్త బ్లాకుజాబితా పొందుతోంది…"
 
 #: ../gtk/PrefsDialog.cc:954
 msgctxt "Port test status"
@@ -1800,7 +1800,7 @@ msgstr "నా రౌటర్నుంచి UPnP లేదా NAT-PMP పో�
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1213 ../gtk/ui/gtk4/PrefsDialog.ui:891
 msgid "Te_st Port"
-msgstr "మార్గాన్ని పరీక్షించు(_s)"
+msgstr "పోర్టును పరీక్షించు(_s)"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1249 ../gtk/ui/gtk4/PrefsDialog.ui:911
 msgid "Peer Limits"

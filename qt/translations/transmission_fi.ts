@@ -2713,7 +2713,7 @@ Jos haluat lisätä uuden ensisijaisen URL-osoitteen, lisää se tyhjän rivin j
     <message>
         <location line="+14"/>
         <source>Also see Default Public Trackers in Edit &gt; Preferences &gt; Network</source>
-        <translation>Katso myös julkisten jäljittimien oletusarvot Muokkaa &gt; Asetukset &gt; Verkko</translation>
+        <translation>Katso myös &quot;Oletusarvoiset julkiset seurantapalvelimet&quot; kohdassa Muokkaa &gt; Asetukset &gt; Verkko</translation>
     </message>
 </context>
 </TS>

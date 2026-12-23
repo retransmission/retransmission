@@ -272,7 +272,7 @@
 "Client" = "לקוח";
 
 /* View menu -> Quick Look */
-"Close Quick Look" = "סגירת מבט חטוף";
+"Close Quick Look" = "סגירת מבט מהיר";
 
 /* Blocklist -> message */
 "Connecting to site" = "התחברות לאתר";
@@ -459,7 +459,7 @@
 "Hide Filter Bar" = "הסתרת סרגל סינון";
 
 /* View menu -> Inspector */
-"Hide Inspector" = "הסתרת מנתח";
+"Hide Inspector" = "הסתרת המפקח";
 
 /* View menu -> Status Bar */
 "Hide Status Bar" = "הסתרת סרגל מצב";
@@ -484,7 +484,7 @@
 "Info" = "מידע";
 
 /* Inspector toolbar item -> label */
-"Inspector" = "מנתח";
+"Inspector" = "מפקח";
 
 /* URL sheet label */
 "Internet address of torrent file:" = "כתובת מרשתת של קובץ הטורנט:";
@@ -1021,7 +1021,7 @@
 "Toggle the filter bar" = "החלפת מצב סרגל מסנן";
 
 /* Inspector toolbar item -> tooltip */
-"Toggle the torrent inspector" = "החלפת מצב מנתח טורנט";
+"Toggle the torrent inspector" = "החלפת מצב מפקח הטורנט";
 
 /* Download not a torrent -> title
    Torrent download error -> title */

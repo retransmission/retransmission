@@ -156,7 +156,7 @@ msgstr "Usar configurações globais"
 
 #: ../gtk/DetailsDialog.cc:477
 msgid "Seed regardless of ratio"
-msgstr "Semear independente da taxa"
+msgstr "Semear independente da proporção"
 
 #: ../gtk/DetailsDialog.cc:478
 msgid "Stop seeding at ratio:"
@@ -273,7 +273,7 @@ msgstr "{downloaded_size} (+ {discarded_size} descartado após falha de checksum
 
 #: ../gtk/DetailsDialog.cc:977
 msgid "{uploaded_size} (Ratio: {ratio})"
-msgstr "{uploaded_size} (Taxa: {ratio})"
+msgstr "{uploaded_size} (Proporção: {ratio})"
 
 #: ../gtk/DetailsDialog.cc:1018
 msgid "No errors"
@@ -1599,7 +1599,7 @@ msgstr "_Prioridade do torrent:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:997 ../gtk/ui/gtk4/DetailsDialog.ui:749
 msgid "Seeding Limits"
-msgstr "Limites de Envio"
+msgstr "Limites de Semeadura"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1013 ../gtk/ui/gtk4/DetailsDialog.ui:761
 msgid "_Ratio:"

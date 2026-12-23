@@ -148,12 +148,12 @@ msgstr "Se descarcă"
 
 #: ../gtk/DetailsDialog.cc:539 ../gtk/Torrent.cc:437
 msgid "Queued for seeding"
-msgstr "În așteptare pentru încărcare"
+msgstr "În așteptare pentru contribuire"
 
 #: ../gtk/DetailsDialog.cc:542 ../gtk/FilterBar.cc:478
 msgctxt "Verb"
 msgid "Seeding"
-msgstr "Încărcare"
+msgstr "Contribuire"
 
 #: ../gtk/DetailsDialog.cc:545 ../gtk/FilterBar.cc:480 ../gtk/Torrent.cc:428
 msgid "Finished"
@@ -1804,7 +1804,7 @@ msgstr "Oprește trimiterea la _raportul:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:791 ../gtk/ui/gtk4/PrefsDialog.ui:569
 msgid "Stop seeding if idle for _N minutes:"
-msgstr "Oprește trimiterea dacă este inactiv pentru _N minute:"
+msgstr "Oprește contribuirea dacă este inactiv pentru _N minute:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:806 ../gtk/ui/gtk4/PrefsDialog.ui:581
 msgid "Call scrip_t when done seeding:"
@@ -1813,7 +1813,7 @@ msgstr ""
 #: ../gtk/ui/gtk3/PrefsDialog.ui:874 ../gtk/ui/gtk4/PrefsDialog.ui:631
 msgctxt "Gerund"
 msgid "Seeding"
-msgstr "Se trimite"
+msgstr "Contribuire"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:896 ../gtk/ui/gtk3/PrefsDialog.ui:1083 ../gtk/ui/gtk4/PrefsDialog.ui:648 ../gtk/ui/gtk4/PrefsDialog.ui:783
 msgid "Privacy"

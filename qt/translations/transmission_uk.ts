@@ -1223,7 +1223,7 @@
         <location line="+26"/>
         <location line="+19"/>
         <source>Ratio: {ratio}</source>
-        <translation>Рейтинг: {ratio}</translation>
+        <translation>Співвідношення: {ratio}</translation>
     </message>
     <message>
         <location line="-14"/>
@@ -2410,7 +2410,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-103"/>
         <location line="+129"/>
         <source>Ratio:</source>
-        <translation>Рейтинг:</translation>
+        <translation>Співвідношення:</translation>
     </message>
     <message>
         <location line="-103"/>
@@ -2486,7 +2486,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+38"/>
         <source>Ratio: {ratio}</source>
-        <translation>Рейтинг: {ratio}</translation>
+        <translation>Співвідношення: {ratio}</translation>
     </message>
     <message>
         <location line="+18"/>

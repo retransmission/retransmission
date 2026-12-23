@@ -562,7 +562,7 @@
 "Never" = "Aldrig";
 
 /* Inspector -> tracker table */
-"New Tier" = "Ny tier";
+"New Tier" = "Ny nivå";
 
 /* Tracker next announce */
 "Next announce in %@" = "Nästa annonsering om %@";

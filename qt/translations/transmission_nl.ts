@@ -1804,7 +1804,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
     <message>
         <location line="-155"/>
         <source>Blocklist</source>
-        <translation>Blokkadelijst</translation>
+        <translation>Zwarte lijst</translation>
     </message>
     <message>
         <location line="+36"/>
@@ -1855,7 +1855,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
     <message>
         <location line="-86"/>
         <source>Enable &amp;blocklist:</source>
-        <translation>Schakel &amp;blokkadelijst in:</translation>
+        <translation>Schakel &amp;zwarte lijst in:</translation>
     </message>
     <message>
         <location line="+20"/>

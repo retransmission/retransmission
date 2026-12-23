@@ -1394,7 +1394,7 @@ msgstr "اطلب مزيدا من الأنداد من المتتبع"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
-msgstr "انقل إلى الأع_لى"
+msgstr "انق_ل إلى المقدمة"
 
 #: ../gtk/transmission.ui:124 ../gtk/transmission.ui:393
 msgid "Move _Up"
@@ -1406,7 +1406,7 @@ msgstr "انقل لأ_سفل"
 
 #: ../gtk/transmission.ui:134 ../gtk/transmission.ui:403
 msgid "Move to _Bottom"
-msgstr "انقل إلى الأس_فل"
+msgstr "_انقل إلى النهاية"
 
 #: ../gtk/transmission.ui:141 ../gtk/transmission.ui:410 ../gtk/ui/gtk3/MainWindow.ui:54 ../gtk/ui/gtk4/MainWindow.ui:54
 msgid "_Pause"

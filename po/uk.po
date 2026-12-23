@@ -313,7 +313,7 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Завант."
+msgstr "Запити завант."
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
@@ -829,7 +829,7 @@ msgstr "Не вдалося оновити список блокування"
 
 #: ../gtk/PrefsDialog.cc:595
 msgid "Getting new blocklist…"
-msgstr "Отримання нового переліку блоків…"
+msgstr "Отримання нового списку блокування…"
 
 #: ../gtk/PrefsDialog.cc:954
 msgctxt "Port test status"
@@ -1557,7 +1557,7 @@ msgstr "_Докладніше"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:652 ../gtk/ui/gtk4/DetailsDialog.ui:512
 msgid "Peers"
-msgstr "Піри"
+msgstr "Вузли"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:715 ../gtk/ui/gtk4/DetailsDialog.ui:559
 msgid "_Edit"

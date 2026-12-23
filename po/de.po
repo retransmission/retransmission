@@ -1914,7 +1914,7 @@ msgstr "Mit DHT können Gegenstellen ohne Tracker gefunden werden."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"
-msgstr "_Lokale Gegenstellensuche verwenden, um mehr Peers zu finden"
+msgstr "_Lokale Gegenstellensuche verwenden, um mehr Gegenstellen zu finden"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."

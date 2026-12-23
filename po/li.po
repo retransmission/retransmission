@@ -1327,11 +1327,11 @@ msgstr "D_rej de sorteer volgorde um"
 
 #: ../gtk/transmission.ui:259
 msgid "Message _Log"
-msgstr "boadschap biehalder"
+msgstr "Berichtenlog"
 
 #: ../gtk/transmission.ui:263
 msgid "_Statistics"
-msgstr "_wie t dr noe met geit"
+msgstr "S_tatistieke"
 
 #: ../gtk/transmission.ui:269
 msgid "_Donate"

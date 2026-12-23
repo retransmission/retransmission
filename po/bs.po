@@ -135,7 +135,7 @@ msgstr "U redu za sijanje"
 #: ../gtk/DetailsDialog.cc:542 ../gtk/FilterBar.cc:478
 msgctxt "Verb"
 msgid "Seeding"
-msgstr "Sijem"
+msgstr "Sijanje"
 
 #: ../gtk/DetailsDialog.cc:545 ../gtk/FilterBar.cc:480 ../gtk/Torrent.cc:428
 msgid "Finished"
@@ -1795,7 +1795,7 @@ msgstr ""
 #: ../gtk/ui/gtk3/PrefsDialog.ui:874 ../gtk/ui/gtk4/PrefsDialog.ui:631
 msgctxt "Gerund"
 msgid "Seeding"
-msgstr "Sijem"
+msgstr "Sijanje"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:896 ../gtk/ui/gtk3/PrefsDialog.ui:1083 ../gtk/ui/gtk4/PrefsDialog.ui:648 ../gtk/ui/gtk4/PrefsDialog.ui:783
 msgid "Privacy"

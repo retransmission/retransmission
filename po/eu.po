@@ -98,11 +98,11 @@ msgstr "Erabili ezarpen orokorrak"
 
 #: ../gtk/DetailsDialog.cc:477
 msgid "Seed regardless of ratio"
-msgstr "Igorri maila kontuan izan gabe"
+msgstr "Igorri partekatze-tasa kontuan izan gabe"
 
 #: ../gtk/DetailsDialog.cc:478
 msgid "Stop seeding at ratio:"
-msgstr "Gelditu igortzen maila honetan:"
+msgstr "Gelditu igortzea partekatze-tasa honetan:"
 
 #: ../gtk/DetailsDialog.cc:495
 msgid "Seed regardless of activity"
@@ -374,8 +374,8 @@ msgstr[1] "igorleak"
 #: ../gtk/DetailsDialog.cc:1860
 msgid "leecher"
 msgid_plural "leechers"
-msgstr[0] "leecher-a"
-msgstr[1] "izainak"
+msgstr[0] "leecher"
+msgstr[1] "leecher"
 
 #. {markup_begin} and {markup_end} should surround the error text
 #: ../gtk/DetailsDialog.cc:1869
@@ -460,7 +460,7 @@ msgstr "Torrent hauek ez dute oraindik deskarga amaitu."
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "Torrent hau pareekin konektatuta dago."
+msgstr "Torrent hau kideekin konektatuta dago."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
@@ -468,7 +468,7 @@ msgstr "Torrent hauek kideekin konektatuta daude."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "Torrent hauetako bat pareekin konektatuta dago."
+msgstr "Torrent hauetako bat kideekin konektatuta dago."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -603,7 +603,7 @@ msgstr "Gelditu igortzen maila honetan"
 
 #: ../gtk/MainWindow.cc:585
 msgid "Stop at Ratio ({ratio})"
-msgstr "Gelditu Maila honetan ({ratio})"
+msgstr "Gelditu partekatze-tasa honetan ({ratio})"
 
 #: ../gtk/MainWindow.cc:599
 msgid "Total Ratio"
@@ -936,8 +936,8 @@ msgstr[1] "Deskargatzen {active_count:L} / {connected_count:L} konektatutako kid
 #: ../gtk/Torrent.cc:714
 msgid "Seeding to {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Seeding to {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] " {active_count:L} / {connected_count:L} konektatutako hartzailera igortzen"
-msgstr[1] " {active_count:L} / {connected_count:L} konektatutako kidetara igortzen"
+msgstr[0] "{active_count:L} / {connected_count:L} konektatutako kidera igortzen"
+msgstr[1] "{active_count:L} / {connected_count:L} konektatutako kidetara igortzen"
 
 #: ../gtk/Utils.cc:135
 msgid "{days_from_now:L} day from now"
@@ -1244,7 +1244,7 @@ msgstr "Abiarazi torrenta orain"
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "Galdetu Aztarnariari _Pare Gehiagorako"
+msgstr "E_skatu kide gehiago aztarnariari"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"

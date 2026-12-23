@@ -899,7 +899,7 @@
 "Show the data file in Finder" = "Toon gegevensbestand in Finder";
 
 /* View menu -> Toolbar */
-"Show Toolbar" = "Werkbalk weergeven ";
+"Show Toolbar" = "Toon knoppenbalk";
 
 /* Dock item
    Status Bar -> speed tooltip */

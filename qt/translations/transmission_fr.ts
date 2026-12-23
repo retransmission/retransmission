@@ -938,7 +938,7 @@
     <message>
         <location line="+5"/>
         <source>&amp;Quit</source>
-        <translation>&amp;Fermer</translation>
+        <translation>&amp;Quitter</translation>
     </message>
     <message>
         <location line="+11"/>

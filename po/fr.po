@@ -1228,7 +1228,7 @@ msgstr "Suspendre tous les torrents"
 
 #: ../gtk/transmission.ui:49 ../gtk/transmission.ui:493
 msgid "_Quit"
-msgstr "_Fermer"
+msgstr "_Quitter"
 
 #: ../gtk/transmission.ui:59
 msgid "Select _All"

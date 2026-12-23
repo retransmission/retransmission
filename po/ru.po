@@ -215,7 +215,7 @@ msgstr "{downloaded_size} (+{discarded_size} отброшено из-за оши
 
 #: ../gtk/DetailsDialog.cc:977
 msgid "{uploaded_size} (Ratio: {ratio})"
-msgstr "{uploaded_size} (Соотношение: {ratio})"
+msgstr "{uploaded_size} (Рейтинг: {ratio})"
 
 #: ../gtk/DetailsDialog.cc:1018
 msgid "No errors"
@@ -1392,7 +1392,7 @@ msgstr "Упорядочивать по о_черёдности"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"
-msgstr "Упорядочивать по соо_тношению"
+msgstr "Упорядочива_ть по рейтингу"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"
@@ -1580,7 +1580,7 @@ msgstr "_Рейтинг:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1027 ../gtk/ui/gtk4/DetailsDialog.ui:773
 msgid "_Idle:"
-msgstr "_Ожидание:"
+msgstr "Пр_остой:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1125 ../gtk/ui/gtk4/DetailsDialog.ui:831
 msgid "Peer Connections"

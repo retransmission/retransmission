@@ -1276,7 +1276,7 @@
         <location line="-4"/>
         <source>Remove {count:L} torrent(s)?</source>
         <translation>
-            <numerusform>¿Remover {count:L} torrent?</numerusform>
+            <numerusform>¿Borrar {count:L} torrent?</numerusform>
             <numerusform>¿Borrar {count:L} torrents?</numerusform>
         </translation>
     </message>

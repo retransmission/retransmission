@@ -1528,7 +1528,7 @@ msgstr "Xossalari"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:249 ../gtk/ui/gtk4/MakeDialog.ui:159
 msgid "_Trackers:"
-msgstr "_Kuzatuvchilar:"
+msgstr "Tre_kerlar:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:312 ../gtk/ui/gtk4/MakeDialog.ui:206
 msgid "Co_mment:"
@@ -1800,7 +1800,7 @@ msgstr "_DHT’dan ko‘proq manbalarni topish uchun foydalaning"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1382 ../gtk/ui/gtk4/PrefsDialog.ui:1017
 msgid "DHT is a tool for finding peers without a tracker."
-msgstr "DHT - kuzatgichsiz manbalarni topish uchun vosita."
+msgstr "DHT - trekersiz manbalarni topish uchun vosita."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"

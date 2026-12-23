@@ -1759,7 +1759,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location filename="../PrefsDialog.cc" line="+180"/>
         <source>Blocklist contains {count:L} rule(s)</source>
         <translation>
-            <numerusform>A blokkolási lista {count:L} szabályt tartalmaz</numerusform>
+            <numerusform>A tiltólista {count:L} szabályt tartalmaz</numerusform>
         </translation>
     </message>
     <message>
@@ -2608,14 +2608,14 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+73"/>
         <source>Asking for peer counts now… &lt;small&gt;{time_span}&lt;/small&gt;</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Ügyfél számok lekérése… &lt;small&gt;{time_span}&lt;/small&gt;</translation>
+        <translation>Partnerszám lekérése… &lt;small&gt;{time_span}&lt;/small&gt;</translation>
     </message>
     <message numerus="yes">
         <location line="-37"/>
         <source>Tracker had{markup_begin} {seeder_count:L} seeder(s){markup_end}</source>
         <extracomment>First part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup</extracomment>
         <translation>
-            <numerusform>A követőnek{markup_begin} {seeder_count:L} megosztója{markup_end} volt</numerusform>
+            <numerusform>A trackernek{markup_begin} {seeder_count:L} megosztója{markup_end} volt</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2642,7 +2642,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-20"/>
         <source>Asking for more peers now… &lt;small&gt;{time_span}&lt;/small&gt;</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>További ügyfelek lekérése… &lt;small&gt;{time_span}&lt;/small&gt;</translation>
+        <translation>További partnerek kérése… &lt;small&gt;{time_span}&lt;/small&gt;</translation>
     </message>
     <message>
         <location line="+56"/>
