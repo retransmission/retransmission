@@ -4,7 +4,7 @@
 "Management" = "Gestión";
 "Save to location:" = "Ubicación por defecto:";
 "Settings:" = "Ajustes:";
-"Move torrent file to the Trash" = "Eliminar torrents al comenzar la descarga";
+"Move torrent file to the Trash" = "Mover el archivo torrent a la papelera";
 "Automatically add torrent files from:" = "Buscar torrents en:";
 "Auto add:" = "Autoañadir:";
 "Keep incomplete files in:" = "Datos incompletos en:";

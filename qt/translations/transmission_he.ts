@@ -2291,8 +2291,8 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+6"/>
         <source>Duplicate Torrent(s)</source>
         <translation>
-            <numerusform>שכפול טורנט</numerusform>
-            <numerusform>שכפול טורנטים</numerusform>
+            <numerusform>טורנט כפול</numerusform>
+            <numerusform>טורנטים כפולים</numerusform>
         </translation>
     </message>
     <message numerus="yes">

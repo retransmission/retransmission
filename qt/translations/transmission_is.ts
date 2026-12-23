@@ -923,7 +923,7 @@
     <message>
         <location line="+3"/>
         <source>Remove torrent and delete its files</source>
-        <translation>Fjarlægja streymi og skrám hans</translation>
+        <translation>Fjarlægja torrent-streymi og eyða skrám þess</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1292,8 +1292,8 @@
         <location line="+589"/>
         <source>Delete these {count:L} torrent(s)&apos; downloaded files?</source>
         <translation>
-            <numerusform>Viltu eyða {count:L} sóttri skrá úr þessu torrent-streymi?</numerusform>
-            <numerusform>Viltu eyða {count:L} sóttum skrám úr þessu torrent-streymi?</numerusform>
+            <numerusform>Viltu eyða sóttum skrám úr þessu {count:L} torrent-streymi?</numerusform>
+            <numerusform>Viltu eyða sóttum skrám úr þessum {count:L} torrent-streymum?</numerusform>
         </translation>
     </message>
     <message>
@@ -2288,8 +2288,8 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+6"/>
         <source>Duplicate Torrent(s)</source>
         <translation>
-            <numerusform>Tvítaka torrent-streymi</numerusform>
-            <numerusform>Tvítaka torrent-streymin</numerusform>
+            <numerusform>Tvítekið torrent-streymi</numerusform>
+            <numerusform>Tvítekin torrent-streymi</numerusform>
         </translation>
     </message>
     <message numerus="yes">

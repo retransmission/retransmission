@@ -918,7 +918,7 @@
     <message>
         <location line="+11"/>
         <source>&amp;Delete Files and Remove</source>
-        <translation>&amp;Obriši i ukloni datoteke</translation>
+        <translation>&amp;Obriši datoteke i ukloni torrent</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -1294,9 +1294,9 @@
         <location line="+589"/>
         <source>Delete these {count:L} torrent(s)&apos; downloaded files?</source>
         <translation>
-            <numerusform>Želite li obrisati ovu {count:L} preuzetu datoteku torrenta?</numerusform>
-            <numerusform>Želite li obrisati ove {count:L} preuzete datoteke torrenta?</numerusform>
-            <numerusform>Želite li obrisati ovih {count:L} preuzetih datoteka torrenta?</numerusform>
+            <numerusform>Želite li obrisati preuzete datoteke ovog {count:L} torrenta?</numerusform>
+            <numerusform>Želite li obrisati preuzete datoteke ova {count:L} torrenta?</numerusform>
+            <numerusform>Želite li obrisati preuzete datoteke ovih {count:L} torrenta?</numerusform>
         </translation>
     </message>
     <message>

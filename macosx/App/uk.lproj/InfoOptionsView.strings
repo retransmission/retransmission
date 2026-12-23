@@ -18,4 +18,4 @@
 "Stop When Inactive" = "Зупинити коли неактивний";
 "Idle:" = "Неактивність:";
 "minutes" = "хвилин";
-"Remove from the torrent list when seeding completes" = "Видалити з переліку передач коли висів закінчиться";
+"Remove from the torrent list when seeding completes" = "Видалити з переліку передач, коли роздача закінчиться";

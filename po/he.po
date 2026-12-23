@@ -466,9 +466,9 @@ msgstr "למחוק את הקבצים שהורדו במסגרת הטורנט הז
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
 msgid_plural "Delete these {count:L} torrents' downloaded files?"
-msgstr[0] "למחוק את הקבצים שהתקבלו עבור הטורנט הזה?"
-msgstr[1] "למחוק את {count:L} הקבצים שהורדו במסגרת הטורנטים האלה?"
-msgstr[2] "למחוק את {count:L} הקבצים שהורדו במסגרת הטורנטים האלה?"
+msgstr[0] "למחוק את הקבצים שהורדו במסגרת הטורנט הזה?"
+msgstr[1] "למחוק את הקבצים שהורדו במסגרת {count:L} הטורנטים האלה?"
+msgstr[2] "למחוק את הקבצים שהורדו במסגרת {count:L} הטורנטים האלה?"
 
 #: ../gtk/Dialogs.cc:68
 msgid "Once removed, continuing the transfer will require the torrent file or magnet link."

@@ -2288,8 +2288,8 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+6"/>
         <source>Duplicate Torrent(s)</source>
         <translation>
-            <numerusform>Bikoiztu Torrenta</numerusform>
-            <numerusform>Bikoiztu Torrentak</numerusform>
+            <numerusform>Torrent Bikoiztua</numerusform>
+            <numerusform>Torrent Bikoiztuak</numerusform>
         </translation>
     </message>
     <message numerus="yes">

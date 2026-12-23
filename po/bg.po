@@ -1296,7 +1296,7 @@ msgstr "Премахни торента"
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
-msgstr "_Изтрий и премахни файловете"
+msgstr "_Изтрий файловете и премахни торента"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"

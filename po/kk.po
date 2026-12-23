@@ -444,7 +444,7 @@ msgstr[1] "Өшірілсе, торренті қайта жалғастыру ү
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "Бұл торренттердің жүктелуі аяқталмаған."
+msgstr "Бұл торренттің жүктелуі аяқталмаған."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
@@ -452,7 +452,7 @@ msgstr "Бұл торренттердің жүктелуі аяқталмаға�
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "Бұл торренттер тораптарға қосулы тұр."
+msgstr "Бұл торрент тораптарға қосулы тұр."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
@@ -460,7 +460,7 @@ msgstr "Бұл торренттер тораптарға қосулы тұр."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "Бұл торренттердің кейбіреулері тораптарға қосулы тұр."
+msgstr "Бұл торренттердің біреуі тораптарға қосулы тұр."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -468,7 +468,7 @@ msgstr "Бұл торренттердің кейбіреулері торапт�
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "Бұл торренттердің кейбіреулерінің жүктелуі аяқталмаған."
+msgstr "Бұл торренттердің біреуінің жүктелуі аяқталмаған."
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."

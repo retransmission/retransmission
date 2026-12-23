@@ -914,7 +914,7 @@
     <message>
         <location line="+11"/>
         <source>&amp;Delete Files and Remove</source>
-        <translation>फाइलें हटाएँ (&amp;D)</translation>
+        <translation>फाइलें मिटाएँ व टोरेंट हटाएँ (&amp;D)</translation>
     </message>
     <message>
         <location line="+3"/>

@@ -470,7 +470,7 @@ msgstr "這些 torrents 已連線到節點。"
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "這些 torrents 其中有一些已連線到節點。"
+msgstr "這些 torrents 其中有一個已連線到節點。"
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -478,7 +478,7 @@ msgstr "這些 torrents 其中有一些已連線到節點。"
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "這些 torrents 其中有一些尚未完成下載。"
+msgstr "這些 torrents 其中有一個尚未完成下載。"
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."

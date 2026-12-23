@@ -475,7 +475,7 @@ msgstr[3] "Po ich odstránení budú potrebné na pokračovanie prenosov súbory
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "Tieto torrenty sa ešte nestiahli."
+msgstr "Tento torrent sa ešte nestiahol."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
@@ -483,7 +483,7 @@ msgstr "Tieto torrenty sa ešte nestiahli."
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "Tieto torrenty sú pripojené k ďalším partnerom."
+msgstr "Tento torrent je pripojený k ďalším partnerom."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
@@ -491,7 +491,7 @@ msgstr "Tieto torrenty sú pripojené k ďalším partnerom."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "Niektoré z týchto torrentov sú pripojené k ďalším klientom."
+msgstr "Jeden z týchto torrentov je pripojený k ďalším partnerom."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -499,7 +499,7 @@ msgstr "Niektoré z týchto torrentov sú pripojené k ďalším partnerom."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "Niektoré z týchto torrentov sa ešte nestiahli."
+msgstr "Jeden z týchto torrentov sa ešte nestiahol."
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."
@@ -515,7 +515,7 @@ msgstr ""
 
 #: ../gtk/Dialogs.cc:121 ../gtk/ui/gtk3/DetailsDialog.ui:729 ../gtk/ui/gtk3/PrefsDialog.ui:1897 ../gtk/ui/gtk4/DetailsDialog.ui:567 ../gtk/ui/gtk4/PrefsDialog.ui:1411
 msgid "_Remove"
-msgstr "_Zmazať"
+msgstr "Odstr_ániť"
 
 #: ../gtk/FileList.cc:643 ../gtk/Utils.cc:741
 msgid "High"
@@ -1347,7 +1347,7 @@ msgstr "Zmazať torrent"
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
-msgstr "_Zmazať a odstrániť súbory"
+msgstr "_Zmazať súbory a odstrániť"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"

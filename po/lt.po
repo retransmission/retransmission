@@ -494,7 +494,7 @@ msgstr "Šie torentai prisijungę prie siuntėjų."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "Kai kurie šių torentų prisijungę prie siuntėjų."
+msgstr "Vienas šių torentų prisijungęs prie siuntėjų."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -502,7 +502,7 @@ msgstr "Kai kurie šių torentų prisijungę prie siuntėjų."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "Kai kurie šių torentų dar neatsiųsti."
+msgstr "Vienas šių torentų dar neatsiųstas."
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."

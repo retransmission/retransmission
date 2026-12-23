@@ -506,9 +506,9 @@ msgstr "Excluir os arquivos baixados deste torrent?"
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
 msgid_plural "Delete these {count:L} torrents' downloaded files?"
-msgstr[0] "Excluir esse {count:L} arquivo baixado do torrent?"
-msgstr[1] "Excluir esses {count:L} arquivos baixados do torrent?"
-msgstr[2] "Excluir esse(s) {count:L} arquivo(s) baixado(s) do torrent?"
+msgstr[0] "Excluir os arquivos baixados deste {count:L} torrent?"
+msgstr[1] "Excluir os arquivos baixados destes {count:L} torrents?"
+msgstr[2] "Excluir os arquivos baixados destes {count:L} torrents?"
 
 #: ../gtk/Dialogs.cc:68
 msgid "Once removed, continuing the transfer will require the torrent file or magnet link."

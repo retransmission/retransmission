@@ -454,9 +454,9 @@ msgstr "Удалить эти загруженные файлы торрента
 msgid "Delete this {count:L} torrent's downloaded files?"
 msgid_plural "Delete these {count:L} torrents' downloaded files?"
 msgstr[0] "Удалить загруженные файлы этого {count:L} торрента?"
-msgstr[1] "Удалить эти {count:L} загруженных файла торрента?"
-msgstr[2] "Удалить эти {count:L} загруженных файлов торрента?"
-msgstr[3] "Удалить эти {count:L} загруженных файлов торрента?"
+msgstr[1] "Удалить загруженные файлы этих {count:L} торрентов?"
+msgstr[2] "Удалить загруженные файлы этих {count:L} торрентов?"
+msgstr[3] "Удалить загруженные файлы этих {count:L} торрентов?"
 
 #: ../gtk/Dialogs.cc:68
 msgid "Once removed, continuing the transfer will require the torrent file or magnet link."

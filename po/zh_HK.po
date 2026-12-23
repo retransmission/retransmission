@@ -450,7 +450,7 @@ msgstr "這些 torrent 已和用戶連接。"
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "這些 torrent 其中有些已和用戶連接。"
+msgstr "這些 torrent 其中一個已和用戶連接。"
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."

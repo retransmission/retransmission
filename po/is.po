@@ -437,7 +437,7 @@ msgstr "Viltu eyða sóttum skrám úr þessari torrent-skrá?"
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
 msgid_plural "Delete these {count:L} torrents' downloaded files?"
-msgstr[0] "Viltu eyða {count:L} sóttri skrá úr þessu torrent-streymi?"
+msgstr[0] "Viltu eyða sóttum skrám úr þessari {count:L} torrent-skrá?"
 msgstr[1] "Viltu eyða sóttum skrám úr þessum {count:L} torrent-skrám?"
 
 #: ../gtk/Dialogs.cc:68

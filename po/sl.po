@@ -1357,7 +1357,7 @@ msgstr "Odstrani torrent"
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
-msgstr "_Izbriši in odstrani datoteke"
+msgstr "_Izbriši datoteke in odstrani torrent"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"

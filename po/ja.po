@@ -1243,7 +1243,7 @@ msgstr "トレントを削除"
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
-msgstr "ファイルの削除(_D)"
+msgstr "ファイルを削除してトレントも削除(_D)"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"

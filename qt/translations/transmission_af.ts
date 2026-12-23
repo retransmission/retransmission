@@ -1319,7 +1319,7 @@
     <message>
         <location line="+4"/>
         <source>This torrent is connected to peers.</source>
-        <translation>Hierdie torrents is aan eweknieë verbind.</translation>
+        <translation>Hierdie torrent is aan eweknieë verbind.</translation>
     </message>
     <message>
         <location line="+0"/>

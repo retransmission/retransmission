@@ -451,7 +451,7 @@ msgstr "এই টরেন্ট ডাউনলোড শেষ হয়নি�
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
-msgstr "এই টরেন্ট ডাউনলোড শেষ হয়নি।"
+msgstr "এই টরেন্টগুলোর ডাউনলোড শেষ হয়নি।"
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
@@ -459,23 +459,23 @@ msgstr "এই টরেন্ট পীয়ারে সংযুক্ত।"
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
-msgstr "টরেন্ট পীয়ারে সংযুক্ত।"
+msgstr "এই টরেন্টগুলো পিয়ারের সাথে সংযুক্ত।"
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "এই টরেন্টের একটি পিয়ারের সাথে সংযুক্ত রয়েছে।"
+msgstr "এই টরেন্টগুলোর একটি পিয়ারের সাথে সংযুক্ত রয়েছে।"
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
-msgstr "এই টরেন্টের কিছু পিয়ারের সাথে সংযুক্ত রয়েছে।"
+msgstr "এই টরেন্টগুলোর কয়েকটি পিয়ারের সাথে সংযুক্ত রয়েছে।"
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "এই টরেন্টের একটি ডাউনলোড করা শেষ হয়নি।"
+msgstr "এই টরেন্টগুলোর একটির ডাউনলোড শেষ হয়নি।"
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."
-msgstr "এই টরেন্টের কিছু ডাউনলোড করা শেষ হয়নি।"
+msgstr "এই টরেন্টগুলোর কয়েকটির ডাউনলোড শেষ হয়নি।"
 
 #: ../gtk/Dialogs.cc:120 ../gtk/MessageLogWindow.cc:271 ../gtk/OptionsDialog.cc:370 ../gtk/PathButton.cc:155 ../gtk/StatsDialog.cc:112 ../gtk/ui/gtk3/AddTrackerDialog.ui:20 ../gtk/ui/gtk3/EditTrackersDialog.ui:20 ../gtk/ui/gtk3/MakeProgressDialog.ui:21 ../gtk/ui/gtk3/OptionsDialog.ui:20 ../gtk/ui/gtk3/RelocateDialog.ui:20 ../gtk/ui/gtk3/TorrentUrlChooserDialog.ui:20 ../gtk/ui/gtk4/AddTrackerDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:86 ../gtk/ui/gtk4/MakeProgressDialog.ui:36 ../gtk/ui/gtk4/OptionsDialog.ui:176 ../gtk/ui/gtk4/RelocateDialog.ui:93 ../gtk/ui/gtk4/TorrentUrlChooserDialog.ui:67
 msgid "_Cancel"

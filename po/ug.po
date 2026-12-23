@@ -437,7 +437,7 @@ msgstr[0] "چىقىرىۋېتىلسە، يوللاشنى داۋام قىلىش �
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "بۇ توررېنتلارنى چۈشۈرۈش تېخى تاماملانمىدى."
+msgstr "بۇ توررېنتنى چۈشۈرۈش تېخى تاماملانمىدى."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
@@ -445,7 +445,7 @@ msgstr ""
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "بۇ توررېنتلار  لارغا باغلاندى."
+msgstr "بۇ توررېنت peer لارغا باغلاندى."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
@@ -453,7 +453,7 @@ msgstr ""
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "بىر قىسىم توررېنتلار peer لارغا باغلاندى."
+msgstr "بۇ توررېنتلارنىڭ بىرى peer لارغا باغلاندى."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -461,7 +461,7 @@ msgstr ""
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "بۇلارنىڭ بەزىلىرى تېخى تولۇق چۈشۈرۈلمىدى."
+msgstr "بۇ توررېنتلارنىڭ بىرى تېخى تولۇق چۈشۈرۈلمىدى."
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."

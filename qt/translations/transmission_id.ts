@@ -1282,7 +1282,7 @@
         <location line="+589"/>
         <source>Delete these {count:L} torrent(s)&apos; downloaded files?</source>
         <translation>
-            <numerusform>Hapus berkas {count:L} yang diunduh torrent ini?</numerusform>
+            <numerusform>Hapus berkas yang diunduh dari {count:L} torrent ini?</numerusform>
         </translation>
     </message>
     <message>

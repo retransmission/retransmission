@@ -30,6 +30,6 @@
 "Stop seeding if idle for:" = "Припинити висів коли неактивний протягом:";
 "When download completes, run script:" = "Коли завантаження завершені:";
 "Call script:" = "Сценарій виклику:";
-"Remove from the torrent list when seeding completes" = "Видалити з переліку передач коли висів закінчиться";
+"Remove from the torrent list when seeding completes" = "Видалити з переліку передач, коли роздача закінчиться";
 "Applies to newly added torrents" = "Застосовується до нових роздач";
 "Verify data when download completes" = "Verify data when download completes";

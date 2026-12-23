@@ -2291,8 +2291,8 @@ Para adicionar uma nova URL principal, adicione-o após uma linha em branco.</tr
         <location line="+6"/>
         <source>Duplicate Torrent(s)</source>
         <translation>
-            <numerusform>Duplicar Torrent</numerusform>
-            <numerusform>Duplicar Torrents</numerusform>
+            <numerusform>Torrent Duplicado</numerusform>
+            <numerusform>Torrents Duplicados</numerusform>
         </translation>
     </message>
     <message numerus="yes">

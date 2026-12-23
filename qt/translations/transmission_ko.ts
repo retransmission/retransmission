@@ -1254,7 +1254,7 @@
     <message>
         <location line="+4"/>
         <source>Delete this torrent&apos;s downloaded files?</source>
-        <translation>다운받은 Torrent 파일을 삭제하시겠습니까?</translation>
+        <translation>이 Torrent로 다운로드한 파일을 삭제하시겠습니까?</translation>
     </message>
     <message numerus="yes">
         <location line="-4"/>

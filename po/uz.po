@@ -431,7 +431,7 @@ msgstr[1] "Bir marta o‘chirilsa, ko‘chirib o‘tkazishlarni davom ettirish t
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "Ushbu torrentlar yuklab olishni tugatishmagan."
+msgstr "Ushbu torrent yuklab olishni tugatmagan."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
@@ -439,7 +439,7 @@ msgstr "Ushbu torrentlar yuklab olishni tugatishmagan."
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "Ushbu torrentlar manbalarga ulangan."
+msgstr "Ushbu torrent manbalarga ulangan."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
@@ -447,7 +447,7 @@ msgstr "Ushbu torrentlar manbalarga ulangan."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "Ushbu torrentlardan ba’zilari manbalarga ulangan."
+msgstr "Ushbu torrentlardan biri manbalarga ulangan."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -455,7 +455,7 @@ msgstr "Ushbu torrentlardan ba’zilari manbalarga ulangan."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "Ushbu torrentlardan ba’zilari yuklab olishni tugatmagan."
+msgstr "Ushbu torrentlardan biri yuklab olishni tugatmagan."
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."

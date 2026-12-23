@@ -473,15 +473,15 @@ msgstr[3] "Вилучити {count:L} торентів?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this torrent's downloaded files?"
-msgstr "Видалити цей завантажений файл торрента?"
+msgstr "Видалити завантажені файли цього торента?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
 msgid_plural "Delete these {count:L} torrents' downloaded files?"
-msgstr[0] "Вилучити завантажени файлы цього {count:L} торенту?"
-msgstr[1] "Видалити ці {count:L} завантажені файли торрента?"
-msgstr[2] "Видалити ці {count:L} завантажених файлів торрента?"
-msgstr[3] "Видалити ці {count:L} завантажених файлів торрента?"
+msgstr[0] "Видалити завантажені файли {count:L} торента?"
+msgstr[1] "Видалити завантажені файли цих {count:L} торентів?"
+msgstr[2] "Видалити завантажені файли цих {count:L} торентів?"
+msgstr[3] "Видалити завантажені файли цих {count:L} торентів?"
 
 #: ../gtk/Dialogs.cc:68
 msgid "Once removed, continuing the transfer will require the torrent file or magnet link."

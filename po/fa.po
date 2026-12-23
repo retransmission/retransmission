@@ -445,7 +445,7 @@ msgstr[1] "پس از برداشته شدن، ادامهٔ انتقال، نیا�
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "بارگیری این تورنت‌ها پایان نیافته است."
+msgstr "بارگیری این تورنت پایان نیافته است."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
@@ -453,7 +453,7 @@ msgstr "بارگیری این تورنت‌ها پایان نیافته است."
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "این تورنت‌ها به جفت‌ها وصل هستند."
+msgstr "این تورنت به جفت‌ها وصل است."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
@@ -461,7 +461,7 @@ msgstr "این تورنت‌ها به جفت‌ها وصل هستند."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "برخی از این تورنت‌ها به جفت‌ها وصلند."
+msgstr "یکی از این تورنت‌ها به جفت‌ها وصل است."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -469,7 +469,7 @@ msgstr "برخی از این تورنت‌ها به جفت‌ها وصلند."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "بارگیری برخی از این تورنت‌ها به پایان نرسیده."
+msgstr "بارگیری یکی از این تورنت‌ها به پایان نرسیده است."
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."

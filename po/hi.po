@@ -1280,7 +1280,7 @@ msgstr "टोरेंट हटाएँ"
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
-msgstr "फाइलें हटाएँ (_D)"
+msgstr "फाइलें मिटाएँ व टोरेंट हटाएँ (_D)"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"

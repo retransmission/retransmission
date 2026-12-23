@@ -1278,7 +1278,7 @@
     <message>
         <location line="+4"/>
         <source>Delete this torrent&apos;s downloaded files?</source>
-        <translation>Вилучити завантажені файли цих торентів?</translation>
+        <translation>Вилучити завантажені файли цього торенту?</translation>
     </message>
     <message numerus="yes">
         <location line="-4"/>

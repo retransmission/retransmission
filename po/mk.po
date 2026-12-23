@@ -1271,7 +1271,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
-msgstr "_Избриши и отстрани"
+msgstr "_Избриши ги датотеките и отстрани"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"

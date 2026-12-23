@@ -454,7 +454,7 @@ msgstr "Eltávolítja a torrentet?"
 #: ../gtk/Dialogs.cc:57
 msgid "Remove {count:L} torrent?"
 msgid_plural "Remove {count:L} torrents?"
-msgstr[0] "Valóban törölni kívánod mind a {count:L} torrentet?"
+msgstr[0] "Eltávolít {count:L} torrentet?"
 msgstr[1] "Eltávolít {count:L} torrentet?"
 
 #: ../gtk/Dialogs.cc:59
