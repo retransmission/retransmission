@@ -3,11 +3,10 @@
 # Run clang-tidy over every compile_commands.json entry whose path matches
 # TIDY_REGEX, routing each invocation through ctcache
 # (https://github.com/matus-chochlik/ctcache). ctcache short-circuits any
-# translation unit whose own bytes, .clang-tidy config and clang-tidy arguments
-# are unchanged since a previous (cached) run, so a warm cache skips the
-# expensive analysis; headers are not part of that digest, and the toolchain
-# enters through the cache key instead (see action.yml). Exits non-zero if any
-# TU reports findings.
+# translation unit whose own bytes, preprocessed contents, .clang-tidy config
+# and clang-tidy arguments are unchanged since a previous (cached) run, so a
+# warm cache skips the expensive analysis; the toolchain enters through the
+# cache key instead (see action.yml). Exits non-zero if any TU reports findings.
 #
 # All configuration is passed via the environment (not argv) so the caller can
 # invoke this cleanly through a pwsh -> cmd(vcvarsall) -> bash chain on Windows
@@ -59,6 +58,11 @@ mapfile -t files <<< "$files_out"
 echo "clang-tidy (ctcache): ${#files[@]} translation units match /${TIDY_REGEX}/ ; jobs=${jobs}"
 
 # One clang-tidy invocation per file, run in parallel; ctcache serves cached TUs.
+# The filename must follow -p for ctcache to find its compile command and hash
+# preprocessed source; otherwise, included headers are absent from the digest.
+# Pass each TU's raw SHA-256 via -extra-arg (ctcache hashes clang-tidy args)
+# so preprocessor-only edits in the TU still invalidate the cache when the
+# preprocessed output is unchanged.
 # -warnings-as-errors='*' makes a finding non-zero so it (a) fails the job and
 # (b) prevents ctcache from caching a TU that still has findings.
 extra=()
@@ -71,8 +75,12 @@ if [ "${RUNNER_OS:-}" = Windows ]; then
 fi
 
 printf '%s\0' "${files[@]}" \
-  | xargs -0 -P "$jobs" -I{} \
-      "$PY" "$CTCACHE_CLIENT" "$clang_tidy" "{}" -p "$build_path" -quiet -warnings-as-errors='*' "${extra[@]}"
+  | xargs -0 sha256sum -b -z \
+  | while IFS= read -r -d '' line; do
+      printf -- '-extra-arg=-DCTCACHE_SOURCE_SHA256=%s\0%s\0' "${line%% *}" "${line#*' *'}"
+    done \
+  | xargs -0 -r -P "$jobs" -n 2 \
+      "$PY" "$CTCACHE_CLIENT" "$clang_tidy" -p "$build_path" -quiet -warnings-as-errors='*' "${extra[@]}"
 rc=$?
 
 if [ "$rc" -ne 0 ]; then
