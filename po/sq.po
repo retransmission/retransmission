@@ -299,11 +299,11 @@ msgstr "Ata Anulluan"
 
 #: ../gtk/DetailsDialog.cc:1637 ../gtk/DetailsDialog.cc:1715
 msgid "Down"
-msgstr "Poshtë"
+msgstr "Shkarkim"
 
 #: ../gtk/DetailsDialog.cc:1645
 msgid "Up"
-msgstr "Lart"
+msgstr "Ngarkim"
 
 #: ../gtk/DetailsDialog.cc:1652
 msgid "Client"

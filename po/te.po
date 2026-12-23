@@ -301,11 +301,11 @@ msgstr "వారు రద్దుచేశారు"
 
 #: ../gtk/DetailsDialog.cc:1637 ../gtk/DetailsDialog.cc:1715
 msgid "Down"
-msgstr "కిందికి"
+msgstr "దింపుకోలు"
 
 #: ../gtk/DetailsDialog.cc:1645
 msgid "Up"
-msgstr "పైకి"
+msgstr "ఎక్కింపు"
 
 #: ../gtk/DetailsDialog.cc:1652
 msgid "Client"

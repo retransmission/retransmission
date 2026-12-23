@@ -295,7 +295,7 @@ msgstr "Ular bekor qilishdi"
 
 #: ../gtk/DetailsDialog.cc:1637 ../gtk/DetailsDialog.cc:1715
 msgid "Down"
-msgstr "Pastga"
+msgstr "Yuklab olish"
 
 #: ../gtk/DetailsDialog.cc:1645
 msgid "Up"
@@ -1434,7 +1434,7 @@ msgstr "Fayllar"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:873 ../gtk/ui/gtk3/PrefsDialog.ui:374 ../gtk/ui/gtk4/DetailsDialog.ui:651 ../gtk/ui/gtk4/PrefsDialog.ui:245
 msgid "Speed"
-msgstr "Тезлиги"
+msgstr "Tezlik"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:887 ../gtk/ui/gtk4/DetailsDialog.ui:663
 msgid "Honor global _limits"

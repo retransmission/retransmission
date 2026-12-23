@@ -2150,27 +2150,27 @@ Pour ajouter une nouvelle URL primaire, placez-la après une ligne vide.</transl
     <message>
         <location filename="../Application.cc" line="-266"/>
         <source>B/s</source>
-        <translation>b/s</translation>
+        <translation>o/s</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>kB/s</source>
-        <translation>kb/s</translation>
+        <translation>ko/s</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>MB/s</source>
-        <translation>Mb/s</translation>
+        <translation>Mo/s</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>GB/s</source>
-        <translation>Gb/s</translation>
+        <translation>Go/s</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>TB/s</source>
-        <translation>Tb/s</translation>
+        <translation>To/s</translation>
     </message>
     <message>
         <location line="+3"/>

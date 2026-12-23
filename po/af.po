@@ -281,11 +281,11 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Aflaai Vereistes"
+msgstr "Aflaaiversoeke"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
-msgstr "Oplaai Vereistes"
+msgstr "Oplaaiversoeke"
 
 #: ../gtk/DetailsDialog.cc:1608
 msgid "Dn Blocks"

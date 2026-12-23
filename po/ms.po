@@ -271,11 +271,11 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Keperluan Muat Turun"
+msgstr "Permintaan Muat Turun"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
-msgstr "Keperluan Muat Naik"
+msgstr "Permintaan Muat Naik"
 
 #: ../gtk/DetailsDialog.cc:1608
 msgid "Dn Blocks"

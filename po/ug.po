@@ -296,11 +296,11 @@ msgstr "ئەمەلدىن قالدۇردى"
 
 #: ../gtk/DetailsDialog.cc:1637 ../gtk/DetailsDialog.cc:1715
 msgid "Down"
-msgstr "تۆۋەن"
+msgstr "چۈشۈرۈش"
 
 #: ../gtk/DetailsDialog.cc:1645
 msgid "Up"
-msgstr "يۇقىرى"
+msgstr "يۈكلەش"
 
 #: ../gtk/DetailsDialog.cc:1652
 msgid "Client"

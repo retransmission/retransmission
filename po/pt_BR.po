@@ -346,7 +346,7 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Reqs baixados"
+msgstr "Reqs. de download"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"

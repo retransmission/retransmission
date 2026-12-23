@@ -1070,19 +1070,19 @@ msgstr "バイト"
 
 #: ../gtk/main.cc:121
 msgid "GiB"
-msgstr "GB"
+msgstr "GiB"
 
 #: ../gtk/main.cc:121
 msgid "KiB"
-msgstr "KB"
+msgstr "KiB"
 
 #: ../gtk/main.cc:121
 msgid "MiB"
-msgstr "MB"
+msgstr "MiB"
 
 #: ../gtk/main.cc:121
 msgid "TiB"
-msgstr "TB"
+msgstr "TiB"
 
 #: ../gtk/main.cc:122
 msgid "GB"

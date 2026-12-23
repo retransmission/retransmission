@@ -1918,12 +1918,12 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-969"/>
         <source>&amp;Upload:</source>
-        <translation>Poslano:</translation>
+        <translation>Pošiljanje:</translation>
     </message>
     <message>
         <location line="+20"/>
         <source>&amp;Download:</source>
-        <translation>Prejeto;</translation>
+        <translation>Prejemanje:</translation>
     </message>
     <message>
         <location line="+23"/>
@@ -1933,12 +1933,12 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+24"/>
         <source>U&amp;pload:</source>
-        <translation>Poslano:</translation>
+        <translation>Pošiljanje:</translation>
     </message>
     <message>
         <location line="+20"/>
         <source>Do&amp;wnload:</source>
-        <translation>Prejeto:</translation>
+        <translation>Prejemanje:</translation>
     </message>
     <message>
         <location line="+142"/>

@@ -605,7 +605,7 @@
     <message>
         <location line="+3"/>
         <source>Download</source>
-        <translation>Baixando</translation>
+        <translation>Baixar</translation>
     </message>
     <message>
         <location line="+3"/>

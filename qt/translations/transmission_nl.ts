@@ -1221,7 +1221,7 @@
         <location line="-14"/>
         <location line="+7"/>
         <source>Down: {downloaded_size}, Up: {uploaded_size}</source>
-        <translation>Download: {downloaded_size}$s, Upload: {uploaded_size}$s</translation>
+        <translation>Download: {downloaded_size}, Upload: {uploaded_size}</translation>
     </message>
     <message>
         <location line="+480"/>

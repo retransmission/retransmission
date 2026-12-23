@@ -1098,7 +1098,7 @@
 "untitled" = "без назви";
 
 /* Torrent table -> group row -> tooltip */
-"Upload speed" = "Швидкість завантаження";
+"Upload speed" = "Швидкість роздачі";
 
 /* Stats window -> label */
 "Uploaded" = "Роздано";

@@ -307,12 +307,12 @@
     <message>
         <location line="+73"/>
         <source>Up</source>
-        <translation>上</translation>
+        <translation>上傳</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Down</source>
-        <translation>下</translation>
+        <translation>下載</translation>
     </message>
     <message>
         <location line="+0"/>

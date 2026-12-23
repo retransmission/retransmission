@@ -2,8 +2,8 @@
 "Removal of active torrents" = "Usunięcie aktywnych przesyłań";
 "Prompt user for:" = "Pytanie użytkownika o potwierdzenie:";
 "Badge Dock icon with:" = "Plakietka ikony w Docku:";
-"Total download rate" = "Całkowity współczynnik pobierania";
-"Total upload rate" = "Całkowity współczynnik wysyłania";
+"Total download rate" = "Całkowita prędkość pobierania";
+"Total upload rate" = "Całkowita prędkość wysyłania";
 "Only when torrents are downloading" = "Tylko podczas pobierania";
 "Reset" = "Usuń";
 "Reset all alerts:" = "Usunięcie wszystkich alarmów:";

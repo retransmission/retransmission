@@ -303,11 +303,11 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1637 ../gtk/DetailsDialog.cc:1715
 msgid "Down"
-msgstr "Надолу"
+msgstr "Преземање"
 
 #: ../gtk/DetailsDialog.cc:1645
 msgid "Up"
-msgstr "Нагоре"
+msgstr "Качување"
 
 #: ../gtk/DetailsDialog.cc:1652
 msgid "Client"

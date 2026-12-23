@@ -317,7 +317,7 @@ msgstr "Завант."
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
-msgstr "Розд."
+msgstr "Запити вивант."
 
 #: ../gtk/DetailsDialog.cc:1608
 msgid "Dn Blocks"

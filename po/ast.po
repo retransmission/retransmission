@@ -1076,7 +1076,7 @@ msgstr ""
 
 #: ../gtk/main.cc:120
 msgid "GB/s"
-msgstr "XB/s"
+msgstr "GB/s"
 
 #: ../gtk/main.cc:120
 msgid "MB/s"
@@ -1096,23 +1096,23 @@ msgstr ""
 
 #: ../gtk/main.cc:121
 msgid "GiB"
-msgstr "GB"
+msgstr "GiB"
 
 #: ../gtk/main.cc:121
 msgid "KiB"
-msgstr "KB"
+msgstr "KiB"
 
 #: ../gtk/main.cc:121
 msgid "MiB"
-msgstr "MB"
+msgstr "MiB"
 
 #: ../gtk/main.cc:121
 msgid "TiB"
-msgstr "TB"
+msgstr "TiB"
 
 #: ../gtk/main.cc:122
 msgid "GB"
-msgstr "XB"
+msgstr "GB"
 
 #: ../gtk/main.cc:122
 msgid "MB"

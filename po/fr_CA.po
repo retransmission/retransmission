@@ -277,11 +277,11 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Demandes amont"
+msgstr "Demandes aval"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
-msgstr "Demandes aval"
+msgstr "Demandes amont"
 
 #: ../gtk/DetailsDialog.cc:1608
 msgid "Dn Blocks"

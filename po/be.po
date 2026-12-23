@@ -296,11 +296,11 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Уваходныя запыты"
+msgstr "Запыты на спампоўванне"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
-msgstr "Адпраўленыя запыты"
+msgstr "Запыты на раздачу"
 
 #: ../gtk/DetailsDialog.cc:1608
 msgid "Dn Blocks"

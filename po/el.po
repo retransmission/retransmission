@@ -651,7 +651,7 @@ msgstr "Αναλογία: {ratio}"
 #: ../gtk/MainWindow.cc:773
 msgctxt "current session totals"
 msgid "Down: {downloaded_size}, Up: {uploaded_size}"
-msgstr "Κάτω: {downloaded_size}, Πάνω: {uploaded_size}"
+msgstr "Λήψη: {downloaded_size}, Αποστολή: {uploaded_size}"
 
 #: ../gtk/MainWindow.cc:781
 msgctxt "all-time totals"

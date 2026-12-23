@@ -1119,27 +1119,27 @@ msgstr "Exécutez « {program} --help » pour afficher une liste complète d�
 
 #: ../gtk/main.cc:120
 msgid "B/s"
-msgstr "b/s"
+msgstr "o/s"
 
 #: ../gtk/main.cc:120
 msgid "GB/s"
-msgstr "Gb/s"
+msgstr "Go/s"
 
 #: ../gtk/main.cc:120
 msgid "MB/s"
-msgstr "Mb/s"
+msgstr "Mo/s"
 
 #: ../gtk/main.cc:120
 msgid "TB/s"
-msgstr "Tb/s"
+msgstr "To/s"
 
 #: ../gtk/main.cc:120
 msgid "kB/s"
-msgstr "kb/s"
+msgstr "ko/s"
 
 #: ../gtk/main.cc:121 ../gtk/main.cc:122
 msgid "B"
-msgstr "b"
+msgstr "o"
 
 #: ../gtk/main.cc:121
 msgid "GiB"

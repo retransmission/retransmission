@@ -307,12 +307,12 @@
     <message>
         <location line="+73"/>
         <source>Up</source>
-        <translation>Cima</translation>
+        <translation>Envio</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Down</source>
-        <translation>Baixo</translation>
+        <translation>Receção</translation>
     </message>
     <message>
         <location line="+0"/>

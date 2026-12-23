@@ -287,11 +287,11 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Potražnja"
+msgstr "Zahtjevi za preuzimanje"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
-msgstr "Ponuda"
+msgstr "Zahtjevi za slanje"
 
 #: ../gtk/DetailsDialog.cc:1608
 msgid "Dn Blocks"
@@ -311,7 +311,7 @@ msgstr "Oni su otkazali"
 
 #: ../gtk/DetailsDialog.cc:1637 ../gtk/DetailsDialog.cc:1715
 msgid "Down"
-msgstr "Dolje"
+msgstr "Preuzimanje"
 
 #: ../gtk/DetailsDialog.cc:1645
 msgid "Up"
