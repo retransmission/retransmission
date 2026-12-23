@@ -910,7 +910,7 @@
     <message>
         <location line="+11"/>
         <source>&amp;Delete Files and Remove</source>
-        <translation>除去とファイルの削除(&amp;R)</translation>
+        <translation>除去とファイルの削除(&amp;D)</translation>
     </message>
     <message>
         <location line="+3"/>

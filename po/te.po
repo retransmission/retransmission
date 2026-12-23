@@ -1722,7 +1722,7 @@ msgstr "అసంపూర్ణం"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:650 ../gtk/ui/gtk4/PrefsDialog.ui:463
 msgid "Append \"._part\" to incomplete files' names"
-msgstr "అసంపూర్ణ దస్త్రాల పేర్లకు \"._part\" జోడించు(_p)"
+msgstr "అసంపూర్ణ దస్త్రాల పేర్లకు \"._part\" జోడించు"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:667 ../gtk/ui/gtk4/PrefsDialog.ui:477
 msgid "Keep _incomplete torrents in:"

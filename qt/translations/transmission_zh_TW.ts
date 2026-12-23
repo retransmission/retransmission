@@ -1889,7 +1889,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+24"/>
         <source>U&amp;pload:</source>
-        <translation>上傳 (&amp;U)：</translation>
+        <translation>上傳 (&amp;P)：</translation>
     </message>
     <message>
         <location line="+20"/>

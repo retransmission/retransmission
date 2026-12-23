@@ -1901,7 +1901,7 @@ msgstr "HTTP ئېغىزى(_P):"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1749 ../gtk/ui/gtk4/PrefsDialog.ui:1290
 msgid "Use _authentication"
-msgstr "سالاھىيەت دەلىللىسۇن(_U)"
+msgstr "سالاھىيەت دەلىللىسۇن(_A)"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1769 ../gtk/ui/gtk4/PrefsDialog.ui:1304
 msgid "_Username:"

@@ -1313,7 +1313,7 @@ msgstr "பருமன் அல்லது அளவு படி ஒழு�
 
 #: ../gtk/transmission.ui:238 ../gtk/transmission.ui:345
 msgid "Sort by Stat_e"
-msgstr "நிலை படி ஒழுங்குபடுத்து (_N)"
+msgstr "நிலை படி ஒழுங்குபடுத்து (_E)"
 
 #: ../gtk/transmission.ui:243 ../gtk/transmission.ui:350
 msgid "Sort by Time _Left"

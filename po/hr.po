@@ -1222,7 +1222,7 @@ msgstr "_Pauziraj sve"
 
 #: ../gtk/transmission.ui:41 ../gtk/transmission.ui:474
 msgid "Pause all torrents"
-msgstr "_Pauziraj sve torrente"
+msgstr "Pauziraj sve torrente"
 
 #: ../gtk/transmission.ui:49 ../gtk/transmission.ui:493
 msgid "_Quit"

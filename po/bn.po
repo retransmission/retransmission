@@ -1828,7 +1828,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1360 ../gtk/ui/gtk4/PrefsDialog.ui:1000
 msgid "Use PE_X to find more peers"
-msgstr "আরও পিয়ার খুঁজতে PE_X ব্যবহার করুন (_X)"
+msgstr "আরও পিয়ার খুঁজতে PE_X ব্যবহার করুন"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1364 ../gtk/ui/gtk4/PrefsDialog.ui:1002
 msgid "PEX is a tool for exchanging peer lists with the peers you're connected to."
