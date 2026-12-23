@@ -13,7 +13,7 @@
 # is named:
 #
 #   named / default   -- the dir given with -g, then the default dir, which
-#                        TRANSMISSION_HOME points somewhere this test owns.
+#                        RETRANSMISSION_HOME points somewhere this test owns.
 #                        The second is the one nearly every user is in, and
 #                        the only cover for resolving the default dir at all.
 #   foreign           -- a mock holding a bus name, interface and object path
@@ -264,11 +264,12 @@ run_round other-bus --well-known "$workdir/other-bus-config" -g "$workdir/other-
 stale_record_mode=''
 expect_mock_uncalled "$stale_log" "the name in a record from another bus"
 
-# tr::platform::get_default_config_dir() returns TRANSMISSION_HOME verbatim when it is set,
-# so this is the default config dir for every client started below.
-export TRANSMISSION_HOME="$workdir/default-config"
-run_round default --well-known "$TRANSMISSION_HOME"
-unset TRANSMISSION_HOME
+# tr::platform::get_default_config_dir() returns RETRANSMISSION_HOME verbatim when it is set,
+# so this is the default config dir for every client started below. It outranks any
+# TRANSMISSION_HOME in the caller's environment.
+export RETRANSMISSION_HOME="$workdir/default-config"
+run_round default --well-known "$RETRANSMISSION_HOME"
+unset RETRANSMISSION_HOME
 
 [ "$ran_any" -eq 1 ] || exit "$SKIP"
 

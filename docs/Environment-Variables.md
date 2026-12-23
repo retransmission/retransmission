@@ -1,7 +1,7 @@
 Users can set environmental variables to override Retransmission's default behavior and for debugging.
 
 ## Retransmission-Specific Variables
- * If `TRANSMISSION_HOME` is set, Retransmission will look there for its settings instead of in the [default location](Configuration-Files.md#Locations).
+ * If `RETRANSMISSION_HOME` is set, Retransmission will look there for its settings instead of in the [default location](Configuration-Files.md#Locations). If it is _not_ set, `TRANSMISSION_HOME` is used the same way.
  * If `TRANSMISSION_WEB_HOME` is set, Retransmission will look there for the [Web Interface](Web-Interface.md) files, such as the JavaScript, HTML, and graphics files.
  * If `TR_CURL_SSL_NO_VERIFY` is set, Retransmission will not validate SSL certificate for HTTPS connections when talking to trackers. See CURL's documentation ([CURLOPT_SSL_VERIFYHOST](https://curl.se/libcurl/c/CURLOPT_SSL_VERIFYHOST.html) and [CURLOPT_SSL_VERIFYPEER](https://curl.se/libcurl/c/CURLOPT_SSL_VERIFYPEER.html)) for more details.
  * If `TR_CURL_VERBOSE` is set, debugging information for libcurl will be enabled.  More information about libcurl's debugging mode [is available here](https://curl.haxx.se/libcurl/c/curl_easy_setopt.html#CURLOPTVERBOSE).
@@ -10,10 +10,10 @@ Users can set environmental variables to override Retransmission's default behav
 
 ## Standard Variables Used by Retransmission
  * If `TRANSMISSION_WEB_HOME` is _not_ set, non-Mac platforms will look for the [Web Interface](Web-Interface.md) files in `XDG_DATA_HOME` and in `XDG_DATA_DIRS` as described in [the XDG Base Directory Specification](https://standards.freedesktop.org/basedir-spec/basedir-spec-latest.html#variables). `XDG_DATA_HOME` has a default value of `$HOME/.local/share/`.
- * If `TRANSMISSION_HOME` is _not_ set, Unix-based versions of Retransmission will look for their settings in `$XDG_CONFIG_HOME/transmission/`. `XDG_CONFIG_HOME` has a default value of `$HOME/.config/`.
+ * If neither `RETRANSMISSION_HOME` nor `TRANSMISSION_HOME` is set, Unix-based versions of Retransmission will look for their settings in `$XDG_CONFIG_HOME/transmission/`. `XDG_CONFIG_HOME` has a default value of `$HOME/.config/`.
  * If `HOME` is set, it is used in three ways:
    1. By the `XDG` variables, as described above.
-   2. If `TRANSMISSION_HOME` is _not_ set, Mac-based versions of Retransmission will look for their settings in `$HOME/Library/Application Support/Retransmission`.
+   2. If neither `RETRANSMISSION_HOME` nor `TRANSMISSION_HOME` is set, Mac-based versions of Retransmission will look for their settings in `$HOME/Library/Application Support/Retransmission`.
    3. `$HOME/Downloads` is the default download directory.
 
 ## Standard Variables Used by Other Tools

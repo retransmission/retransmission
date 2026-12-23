@@ -125,8 +125,12 @@ In addition to these options, sending
 a SIGHUP signal will contact the tracker for more peers.
 .Sh ENVIRONMENT
 .Bl -tag -width Fl
-.It Ev TRANSMISSION_HOME
+.It Ev RETRANSMISSION_HOME
 Sets the default config-dir.
+.It Ev TRANSMISSION_HOME
+Sets the default config-dir if
+.Ev RETRANSMISSION_HOME
+is not set.
 .It Ev http_proxy
 libcurl uses this environment variable when performing tracker announces.
 .El

@@ -565,7 +565,7 @@ TEST_F(InteropTest, launchConfigDirIsTheNamedDirOrTheDefaultCreated)
 
     auto const home = sandboxDir() + "/home";
     auto const launched = [&] {
-        auto const guard = ScopedEnvVar{ "TRANSMISSION_HOME", home };
+        auto const guard = ScopedEnvVar{ "RETRANSMISSION_HOME", home };
         return interop::launch_config_dir({});
     }();
     EXPECT_TRUE(tr_sys_path_exists(home));
