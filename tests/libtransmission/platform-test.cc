@@ -151,6 +151,7 @@ private:
     {
         unsetenv("CLUTCH_HOME");
         unsetenv("RETRANSMISSION_HOME");
+        unsetenv("RETRANSMISSION_WEB_HOME");
         unsetenv("TRANSMISSION_HOME");
         unsetenv("TRANSMISSION_WEB_HOME");
     }
@@ -250,13 +251,36 @@ TEST_F(PlatformTest, webClientDirEnvClutch)
     EXPECT_EQ(sandboxDir(), tr_getWebClientDir(session_));
 }
 
-TEST_F(PlatformTest, webClientDirEnvTr)
+TEST_F(PlatformTest, webClientDirEnv)
+{
+    setenv("RETRANSMISSION_WEB_HOME", sandboxDir().c_str(), 1);
+
+    EXPECT_EQ(sandboxDir(), tr_getWebClientDir(session_));
+}
+
+TEST_F(PlatformTest, webClientDirEnvFallback)
 {
     setenv("TRANSMISSION_WEB_HOME", sandboxDir().c_str(), 1);
 
     EXPECT_EQ(sandboxDir(), tr_getWebClientDir(session_));
+}
 
-    unsetenv("TRANSMISSION_WEB_HOME");
+TEST_F(PlatformTest, webClientDirEnvPrefersRetransmissionWebHome)
+{
+    setenv("RETRANSMISSION_WEB_HOME", sandboxDir().c_str(), 1);
+    setenv("TRANSMISSION_WEB_HOME", "/fallback", 1);
+
+    EXPECT_EQ(sandboxDir(), tr_getWebClientDir(session_));
+}
+
+// An empty value is a set one, so it hides the fallback.
+TEST_F(PlatformTest, webClientDirEnvEmptyIsTheBuiltInLookup)
+{
+    auto const expected = tr_getWebClientDir(session_);
+    setenv("RETRANSMISSION_WEB_HOME", "", 1);
+    setenv("TRANSMISSION_WEB_HOME", "/fallback", 1);
+
+    EXPECT_EQ(expected, tr_getWebClientDir(session_));
 }
 
 #if !defined(BUILD_MAC_CLIENT) && !defined(_WIN32)

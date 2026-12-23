@@ -868,7 +868,7 @@ void handle_web_client(struct evhttp_request* req, tr_rpc_server const* server)
             "'s web interface files!</p>"
             "<p>Users: to tell " TR_PROJ_APPNAME_TITLECASE
             " where to look, "
-            "set the TRANSMISSION_WEB_HOME environment "
+            "set the RETRANSMISSION_WEB_HOME environment "
             "variable to the folder where the web interface's "
             "index.html is located.</p>"
             "<p>Package Builders: install the files in one of the folders "
