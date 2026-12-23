@@ -1532,7 +1532,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
         <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torrent 文件（*.torrent）；全部文件（*.*）</translation>
+        <translation>Torrent 文件 (*.torrent);;全部文件 (*.*)</translation>
     </message>
     <message>
         <location line="+24"/>

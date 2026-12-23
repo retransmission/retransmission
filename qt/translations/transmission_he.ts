@@ -1226,7 +1226,7 @@
     <message>
         <location line="+480"/>
         <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>קובצי טורנט (‎*.torrent);;כל הקבצים (*.*)</translation>
+        <translation>קובצי טורנט (*.torrent);;כל הקבצים (*.*)</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1545,7 +1545,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
         <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>קובצי טורנט (‎*.torrent);;כל הקבצים (*.*)</translation>
+        <translation>קובצי טורנט (*.torrent);;כל הקבצים (*.*)</translation>
     </message>
     <message>
         <location line="+24"/>
