@@ -879,7 +879,7 @@ jobs:
             -G Ninja \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=pfx \
             -DCMAKE_CXX_FLAGS='--system-header-prefix=fmt/' `# Needed to supress system header warnings in macos-15-intel` \
             -DCMAKE_C_FLAGS='--system-header-prefix=fmt/' `# Needed to supress system header warnings in macos-15-intel` \
@@ -896,7 +896,7 @@ jobs:
             -DRUN_CLANG_TIDY=OFF \
             -DUSE_SYSTEM_DEFAULT=OFF
       - name: Make
-        run: cmake --build obj --config RelWithDebInfo
+        run: cmake --build obj --config Release
       - name: Test
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
         env:
@@ -904,9 +904,9 @@ jobs:
         uses: $/.github/actions/run-tests
         with:
           build-dir: obj
-          build-config: RelWithDebInfo
+          build-config: Release
       - name: Install
-        run: cmake --install obj --config RelWithDebInfo --strip
+        run: cmake --install obj --config Release --strip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
@@ -1077,10 +1077,7 @@ jobs:
             '-G Ninja'
             '-DCMAKE_C_COMPILER_LAUNCHER=ccache'
             '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache'
-            # ccache cannot cache /Zi; store debug info in the objects (/Z7) instead
-            '-DCMAKE_POLICY_DEFAULT_CMP0141=NEW'
-            '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded'
-            '-DCMAKE_BUILD_TYPE=RelWithDebInfo'
+            '-DCMAKE_BUILD_TYPE=Release'
             '-DCMAKE_INSTALL_PREFIX=pfx'
             "-DCMAKE_PREFIX_PATH=`"$Env:DEPS_PREFIX`""
             "-DENABLE_CLI=${{ (needs.what-to-make.outputs.make-cli == 'true') && 'ON' || 'OFF' }}"
@@ -1099,13 +1096,13 @@ jobs:
           cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake $($CmakeArgs -join ' ')"
       - name: Make
         run: |
-          cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake --build obj --config RelWithDebInfo"
+          cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake --build obj --config Release"
       - name: Test
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
         uses: $/.github/actions/run-tests
         with:
           build-dir: obj
-          build-config: RelWithDebInfo
+          build-config: Release
           timeout: 600
       # ctest prints a failing test's output but not its exit status, so a test
       # that dies before it can say anything leaves no trace on the console.
@@ -1121,7 +1118,7 @@ jobs:
             Get-Content $log -ErrorAction SilentlyContinue
           }
       - name: Install
-        run: cmake --install obj --config RelWithDebInfo
+        run: cmake --install obj --config Release
       - name: Get Packaging Tools
         if: ${{ needs.what-to-make.outputs.make-dist == 'true' || (needs.what-to-make.outputs.make-daemon == 'true' && needs.what-to-make.outputs.make-qt == 'true') }}
         run: |
@@ -1130,7 +1127,7 @@ jobs:
       - name: Package
         if: ${{ matrix.publish && (needs.what-to-make.outputs.make-dist == 'true' || (needs.what-to-make.outputs.make-daemon == 'true' && needs.what-to-make.outputs.make-qt == 'true')) }}
         run: |
-          cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake --build obj --config RelWithDebInfo --target pack-msi"
+          cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake --build obj --config Release --target pack-msi"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ matrix.publish }}
         with:
@@ -1538,7 +1535,7 @@ jobs:
             -B obj \
             -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$RUNNER_TEMP/s390x.cmake" \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DENABLE_CLI=OFF \
