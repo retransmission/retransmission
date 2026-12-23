@@ -3,7 +3,13 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm> // std::ranges::find
+#include <bit> // std::bit_ceil, std::has_single_bit
+#include <cstddef> // ptrdiff_t, size_t
+#include <cstdint> // uint64_t
 #include <iterator>
+#include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -17,9 +23,207 @@
 #include "libtransmission/error.h"
 #include "libtransmission/file-utils.h"
 #include "libtransmission/log.h"
+#include "libtransmission/siphash.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/utils.h"
 #include "libtransmission/variant.h"
+
+// Open-addressed side table mapping key hashes to `vec_` positions.
+// Stores only positions, so keys live in one place (`vec_`).
+struct tr_variant::Map::Index {
+    static auto constexpr Empty = std::numeric_limits<size_t>::max();
+    static auto constexpr MinBuckets = size_t{ 256U };
+    static auto constexpr ShrinkThreshold = SmallMapThreshold / 2U;
+    static_assert(MinBuckets >= std::bit_ceil((SmallMapThreshold + 1U) * 2U));
+
+    struct BucketLookup {
+        size_t bucket;
+        bool found;
+    };
+
+    std::vector<size_t> slots;
+    tr::siphash_key seed = tr::process_siphash_key();
+
+    [[nodiscard]] static constexpr size_t buckets_for(size_t const count) noexcept
+    {
+        return count <= MinBuckets / 2U ? MinBuckets : std::bit_ceil(count * 2U);
+    }
+
+    [[nodiscard]] constexpr size_t hash(Key const key) const noexcept
+    {
+        return static_cast<size_t>(tr::siphash24(static_cast<uint64_t>(key), seed));
+    }
+
+    [[nodiscard]] constexpr size_t mask() const noexcept
+    {
+        return std::size(slots) - 1U;
+    }
+
+    [[nodiscard]] constexpr size_t max_load() const noexcept
+    {
+        return std::size(slots) / 2U;
+    }
+
+    [[nodiscard]] size_t find_empty_bucket(size_t const key_hash) const noexcept
+    {
+        auto const m = mask();
+        auto bucket = key_hash & m;
+        while (slots[bucket] != Empty) {
+            bucket = (bucket + 1U) & m;
+        }
+        return bucket;
+    }
+
+    void rehash(EntryVector const& vec, size_t const bucket_count)
+    {
+        TR_ASSERT(std::has_single_bit(bucket_count));
+        TR_ASSERT(std::size(vec) <= bucket_count / 2U);
+
+        slots = std::vector<size_t>(bucket_count, Empty);
+        for (size_t pos = 0U, n = std::size(vec); pos < n; ++pos) {
+            slots[find_empty_bucket(hash(vec[pos].first))] = pos;
+        }
+    }
+
+    [[nodiscard]] BucketLookup find_bucket(EntryVector const& vec, Key const key, size_t const key_hash) const noexcept
+    {
+        auto const m = mask();
+        auto bucket = key_hash & m;
+        for (;;) {
+            auto const pos = slots[bucket];
+            if (pos == Empty) {
+                return { .bucket = bucket, .found = false };
+            }
+            if (vec[pos].first == key) {
+                return { .bucket = bucket, .found = true };
+            }
+            bucket = (bucket + 1U) & m;
+        }
+    }
+
+    [[nodiscard]] BucketLookup find_bucket(EntryVector const& vec, Key const key) const noexcept
+    {
+        return find_bucket(vec, key, hash(key));
+    }
+
+    // Backward-shift deletion: moves displaced slots back into the hole, so lookups need no tombstones.
+    void erase_bucket(EntryVector const& vec, size_t hole) noexcept
+    {
+        auto const m = mask();
+        auto cur = (hole + 1U) & m;
+        while (slots[cur] != Empty) {
+            auto const ideal = hash(vec[slots[cur]].first) & m;
+            if (((hole - ideal) & m) < ((cur - ideal) & m)) {
+                slots[hole] = slots[cur];
+                hole = cur;
+            }
+            cur = (cur + 1U) & m;
+        }
+        slots[hole] = Empty;
+    }
+
+    [[nodiscard]] static IndexPtr build(EntryVector const& vec, size_t const min_entries)
+    {
+        auto index = IndexPtr{ new Index{} };
+        index->rehash(vec, buckets_for(min_entries));
+        return index;
+    }
+
+    [[nodiscard]] IndexPtr clone() const
+    {
+        return IndexPtr{ new Index{ *this } };
+    }
+};
+
+void tr_variant::Map::IndexDeleter::operator()(Index* const index) const noexcept
+{
+    delete index;
+}
+
+void tr_variant::Map::reserve_indexed(size_t const new_cap)
+{
+    if (auto const wanted = Index::buckets_for(new_cap); wanted > std::size(index_->slots)) {
+        index_->rehash(vec_, wanted);
+    }
+}
+
+size_t tr_variant::Map::find_indexed(Key const key) const noexcept
+{
+    auto const [bucket, found] = index_->find_bucket(vec_, key);
+    return found ? index_->slots[bucket] : std::size(vec_);
+}
+
+tr_variant::Map::PreparedInsert tr_variant::Map::prepare_slow_insert(Key const key)
+{
+    static_assert(std::is_nothrow_move_constructible_v<Entry>);
+
+    if (index_) {
+        auto const key_hash = index_->hash(key);
+        auto [bucket, found] = index_->find_bucket(vec_, key, key_hash);
+        if (found) {
+            return { .index = index_->slots[bucket], .found = true };
+        }
+
+        if (std::size(vec_) >= index_->max_load()) {
+            index_->rehash(vec_, std::size(index_->slots) * 2U);
+            bucket = index_->find_empty_bucket(key_hash);
+        }
+
+        return { .index = bucket, .found = false };
+    }
+
+    TR_ASSERT(std::ranges::find(vec_, key, &Entry::first) == std::end(vec_));
+    index_ = Index::build(vec_, std::size(vec_) + 1U);
+    return { .index = index_->find_empty_bucket(index_->hash(key)), .found = false };
+}
+
+void tr_variant::Map::commit_indexed_insert(size_t const bucket) noexcept
+{
+    index_->slots[bucket] = std::size(vec_) - 1U;
+}
+
+size_t tr_variant::Map::erase_indexed(Key const key)
+{
+    auto const [bucket, found] = index_->find_bucket(vec_, key);
+    if (!found) {
+        return 0U;
+    }
+
+    auto const erased_pos = index_->slots[bucket];
+
+    if (std::size(vec_) - 1U <= Index::ShrinkThreshold) {
+        index_.reset();
+    } else {
+        index_->erase_bucket(vec_, bucket);
+        for (auto& slot : index_->slots) {
+            if (slot > erased_pos && slot != Index::Empty) {
+                --slot;
+            }
+        }
+    }
+
+    vec_.erase(std::begin(vec_) + static_cast<ptrdiff_t>(erased_pos));
+    return 1U;
+}
+
+bool tr_variant::Map::replace_key_indexed(Key const old_key, Key const new_key) noexcept
+{
+    auto const new_hash = index_->hash(new_key);
+    if (index_->find_bucket(vec_, new_key, new_hash).found) {
+        return false;
+    }
+
+    auto const [old_bucket, found] = index_->find_bucket(vec_, old_key);
+    if (!found) {
+        return false;
+    }
+
+    auto const pos = index_->slots[old_bucket];
+    index_->erase_bucket(vec_, old_bucket);
+    vec_[pos].first = new_key;
+    index_->slots[index_->find_empty_bucket(new_hash)] = pos;
+    return true;
+}
 
 std::optional<double> tr_variant::parse_double(std::string_view const str) noexcept
 {
@@ -55,15 +259,28 @@ tr_variant::Map tr_variant::Map::clone() const
     for (auto const& [key, child] : vec_) {
         ret.vec_.emplace_back(key, child.clone());
     }
+    if (size() > SmallMapThreshold) {
+        TR_ASSERT(index_ != nullptr);
+        ret.index_ = index_->clone();
+    }
     return ret;
 }
 
 tr_variant::Map& tr_variant::Map::merge(Map const& that)
 {
+    if (this == &that || std::empty(that)) {
+        return *this;
+    }
+
+    if (empty()) {
+        *this = that.clone();
+        return *this;
+    }
+
     reserve(size() + that.size());
     for (auto const& [key, child] : that) {
         if (!contains(key)) {
-            vec_.emplace_back(key, child.clone());
+            try_emplace(key, child.clone());
         }
     }
     return *this;
@@ -71,8 +288,18 @@ tr_variant::Map& tr_variant::Map::merge(Map const& that)
 
 tr_variant::Map& tr_variant::Map::merge(Map&& that)
 {
-    reserve(size() + that.size());
-    for (auto& [key, child] : std::move(that)) {
+    if (this == &that || std::empty(that)) {
+        return *this;
+    }
+
+    auto src = std::move(that);
+    if (empty()) {
+        *this = std::move(src);
+        return *this;
+    }
+
+    reserve(size() + src.size());
+    for (auto& [key, child] : src) {
         try_emplace(key, std::move(child));
     }
     return *this;

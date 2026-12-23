@@ -60,6 +60,7 @@ target_sources(libtransmission-test
         settings-fixtures.h
         settings-test.cc
         shared-string-test.cc
+        siphash-test.cc
         strbuf-test.cc
         string-utils-test.cc
         subprocess-test-script.cmd
