@@ -622,7 +622,7 @@
 "Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Sodra dit verwyder is sal %@ nie meer poog om dit te kontak nie. Dit kan nie ontdaan word nie.";
 
 /* File Outline -> Menu */
-"Only Check Selected" = "Gaan Slegs Gekose Na";
+"Only Check Selected" = "Merk Slegs Gekose";
 
 /* Open toolbar item -> label
    URL sheet button */

@@ -1154,7 +1154,7 @@ msgstr "_Hammasini tanlash"
 
 #: ../gtk/transmission.ui:64
 msgid "Dese_lect All"
-msgstr "Ҳамма белгиланган файлларни бе_кор қилиш"
+msgstr "Barcha tanlovni bekor _qilish"
 
 #: ../gtk/transmission.ui:72
 msgid "_Preferences"

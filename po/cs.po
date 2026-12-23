@@ -1271,7 +1271,7 @@ msgstr "Vybr_at vše"
 
 #: ../gtk/transmission.ui:64
 msgid "Dese_lect All"
-msgstr "Z_rušit vše"
+msgstr "Z_rušit výběr"
 
 #: ../gtk/transmission.ui:72
 msgid "_Preferences"

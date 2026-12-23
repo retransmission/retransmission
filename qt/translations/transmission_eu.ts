@@ -618,17 +618,17 @@
     <message>
         <location filename="../FileTreeView.cc" line="+248"/>
         <source>Check Selected</source>
-        <translation>Aukeratu Hautatua</translation>
+        <translation>Markatu Aukeratutakoak</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Uncheck Selected</source>
-        <translation>Desaukeratu Hautatua</translation>
+        <translation>Desmarkatu Hautatutakoak</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Only Check Selected</source>
-        <translation>Aukeratu Hautatua Bakarrik</translation>
+        <translation>Markatu Hautatutakoak Soilik</translation>
     </message>
     <message>
         <location line="+4"/>

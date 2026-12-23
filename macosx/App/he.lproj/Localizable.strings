@@ -622,7 +622,7 @@
 "Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "לאחר ההסרה, ‏%@ לא ינסה להתחבר אליהם. פעולה זו לא ניתנת להסגה.";
 
 /* File Outline -> Menu */
-"Only Check Selected" = "בדיקת הפריטים שנבחרו בלבד";
+"Only Check Selected" = "סימון הפריטים שנבחרו בלבד";
 
 /* Open toolbar item -> label
    URL sheet button */

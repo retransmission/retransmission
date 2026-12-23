@@ -260,7 +260,7 @@
 "Change transfer settings" = "Átviteli beállítás megváltoztatása";
 
 /* File Outline -> Menu */
-"Check Selected" = "Kiválasztottak ellenőrzése";
+"Check Selected" = "Kiválasztottak bejelölése";
 
 /* Torrent -> status string */
 "Checking existing data" = "Meglévő adatok ellenőrzése";

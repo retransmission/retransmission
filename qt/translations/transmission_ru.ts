@@ -956,7 +956,7 @@
     <message>
         <location line="+8"/>
         <source>&amp;Deselect All</source>
-        <translation>&amp;Отменить все</translation>
+        <translation>Снять выд&amp;еление</translation>
     </message>
     <message>
         <location line="+8"/>

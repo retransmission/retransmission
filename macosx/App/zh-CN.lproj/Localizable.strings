@@ -622,7 +622,7 @@
 "Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "一旦被移除，%@ 将不再尝试联系它们。此操作无法被撤销。";
 
 /* File Outline -> Menu */
-"Only Check Selected" = "仅检查所选项目";
+"Only Check Selected" = "仅勾选所选项目";
 
 /* Open toolbar item -> label
    URL sheet button */

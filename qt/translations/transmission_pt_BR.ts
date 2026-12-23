@@ -618,17 +618,17 @@
     <message>
         <location filename="../FileTreeView.cc" line="+248"/>
         <source>Check Selected</source>
-        <translation>Verificar Selecionado</translation>
+        <translation>Marcar Selecionado</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Uncheck Selected</source>
-        <translation>Desmarque a opção selecionada</translation>
+        <translation>Desmarcar Selecionados</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Only Check Selected</source>
-        <translation>Verificar Apenas o Selecionado</translation>
+        <translation>Marcar Apenas o Selecionado</translation>
     </message>
     <message>
         <location line="+4"/>

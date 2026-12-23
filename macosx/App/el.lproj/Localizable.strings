@@ -260,7 +260,7 @@
 "Change transfer settings" = "Αλλαγή ρυθμίσεων μεταφορών";
 
 /* File Outline -> Menu */
-"Check Selected" = "Έλεγχος Επιλεγμένων";
+"Check Selected" = "Μαρκάρισμα Επιλεγμένων";
 
 /* Torrent -> status string */
 "Checking existing data" = "Γίνετε έλεγχος των υπαρχόντων δεδομένων";
@@ -622,7 +622,7 @@
 "Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Μετά την αφαίρεση, το %@ δεν θα προσπαθήσει πλέον να επικοινωνήσει μαζί τους. Αυτό δεν μπορεί να αναιρεθεί.";
 
 /* File Outline -> Menu */
-"Only Check Selected" = "Μόνο έλεγχος Επιλεγμένων";
+"Only Check Selected" = "Μαρκάρισμα Μόνο των Επιλεγμένων";
 
 /* Open toolbar item -> label
    URL sheet button */

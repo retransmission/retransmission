@@ -620,7 +620,7 @@
     <message>
         <location line="+1"/>
         <source>Only Check Selected</source>
-        <translation>Bare sjekk noen</translation>
+        <translation>Kryss bare av valgte</translation>
     </message>
     <message>
         <location line="+4"/>

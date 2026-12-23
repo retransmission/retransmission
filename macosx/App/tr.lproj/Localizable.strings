@@ -260,7 +260,7 @@
 "Change transfer settings" = "Aktarım ayarlarını değiştir";
 
 /* File Outline -> Menu */
-"Check Selected" = "Seçiliyi Denetle";
+"Check Selected" = "Seçiliyi İşaretle";
 
 /* Torrent -> status string */
 "Checking existing data" = "Var olan veri denetleniyor";
@@ -622,7 +622,7 @@
 "Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Kaldırıldıktan sonra %@ izleyicilere bağlanmayacak. Bu geri alınamaz.";
 
 /* File Outline -> Menu */
-"Only Check Selected" = "Yalnızca Seçiliyi Denetle";
+"Only Check Selected" = "Yalnızca Seçiliyi İşaretle";
 
 /* Open toolbar item -> label
    URL sheet button */

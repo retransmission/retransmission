@@ -260,7 +260,7 @@
 "Change transfer settings" = "Transmisioaren hobespenak aldatu";
 
 /* File Outline -> Menu */
-"Check Selected" = "Aukeratu Hautatua";
+"Check Selected" = "Markatu Aukeratutakoak";
 
 /* Torrent -> status string */
 "Checking existing data" = "Dauden datuak egiaztatzen";
@@ -622,7 +622,7 @@
 "Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Behin kenduta, %@-ek ez ditu berriz kontaktatuko. Ekintza honek ez du atzera bueltarik.";
 
 /* File Outline -> Menu */
-"Only Check Selected" = "Soilik Egiaztatu Aukeratutakoak";
+"Only Check Selected" = "Markatu Aukeratutakoak Soilik";
 
 /* Open toolbar item -> label
    URL sheet button */

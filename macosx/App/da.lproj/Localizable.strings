@@ -260,7 +260,7 @@
 "Change transfer settings" = "Ændre indstillinger for overførsel";
 
 /* File Outline -> Menu */
-"Check Selected" = "Tjek valgte";
+"Check Selected" = "Afkryds valgte";
 
 /* Torrent -> status string */
 "Checking existing data" = "Kontrollerer data";
@@ -622,7 +622,7 @@
 "Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Fjernes disse, vil %@ ikke længere forsøge at kontakte dem. Denne handling kan ikke fortrydes.";
 
 /* File Outline -> Menu */
-"Only Check Selected" = "Tjek kun valgte";
+"Only Check Selected" = "Afkryds kun valgte";
 
 /* Open toolbar item -> label
    URL sheet button */

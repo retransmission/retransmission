@@ -614,7 +614,7 @@
     <message>
         <location filename="../FileTreeView.cc" line="+248"/>
         <source>Check Selected</source>
-        <translation>Provjeri odabrano</translation>
+        <translation>Označi odabrano</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -624,7 +624,7 @@
     <message>
         <location line="+1"/>
         <source>Only Check Selected</source>
-        <translation>Provjeri samo odabrano</translation>
+        <translation>Označi samo odabrano</translation>
     </message>
     <message>
         <location line="+4"/>

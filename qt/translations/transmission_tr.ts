@@ -614,12 +614,12 @@
     <message>
         <location filename="../FileTreeView.cc" line="+248"/>
         <source>Check Selected</source>
-        <translation>Seçileni Denetle</translation>
+        <translation>Seçilenleri İşaretle</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Uncheck Selected</source>
-        <translation>Seçileni Denetleme</translation>
+        <translation>Seçilenlerin İşaretini Kaldır</translation>
     </message>
     <message>
         <location line="+1"/>

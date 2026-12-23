@@ -260,7 +260,7 @@
 "Change transfer settings" = "Cambiar la configuración de la tarea";
 
 /* File Outline -> Menu */
-"Check Selected" = "Comprobar los seleccionados";
+"Check Selected" = "Marcar seleccionados";
 
 /* Torrent -> status string */
 "Checking existing data" = "Comprobando datos existentes";
@@ -622,7 +622,7 @@
 "Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Una vez eliminados, %@ no volverá a intentar contactar con ellos. Esto no se puede deshacer.";
 
 /* File Outline -> Menu */
-"Only Check Selected" = "Comprobar sólo los seleccionados";
+"Only Check Selected" = "Marcar solo los seleccionados";
 
 /* Open toolbar item -> label
    URL sheet button */

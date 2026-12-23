@@ -614,17 +614,17 @@
     <message>
         <location filename="../FileTreeView.cc" line="+248"/>
         <source>Check Selected</source>
-        <translation>Periksa Yang Dipilih</translation>
+        <translation>Centang Yang Dipilih</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Uncheck Selected</source>
-        <translation>Jangan Periksa Yang Dipilih</translation>
+        <translation>Hapus Centang Yang Dipilih</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Only Check Selected</source>
-        <translation>Hanya Periksa Yang Dipilih</translation>
+        <translation>Hanya Centang Yang Dipilih</translation>
     </message>
     <message>
         <location line="+4"/>
