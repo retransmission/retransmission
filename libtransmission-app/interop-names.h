@@ -9,8 +9,8 @@
 
 // A wire contract with Transmission's clients: change a value and they can't find us.
 // This file inventories every shared name. Four more live in `libtransmission/macros.h`, and the
-// config dir lock filename in `libtransmission/config-dir-lock.cc`, because `transmission-cli` and
-// `transmission-daemon` need them and do not link libtransmission-app:
+// config dir lock filename in `libtransmission/config-dir-lock.cc`, because `retransmission-cli` and
+// `retransmission-daemon` need them and do not link libtransmission-app:
 //   TR_PROJ_WEB_SERVER_BASE_PATH          the default RPC and web URL prefix
 //   TR_PROJ_SHARED_CONFIG_DIRNAME         the default config dir the clients share
 //   TR_PROJ_SHARED_RPC_SESSION_ID_HEADER  the CSRF header a third-party RPC client sends

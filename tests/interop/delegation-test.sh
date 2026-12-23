@@ -44,7 +44,7 @@
 #                        launch of a new build must hand off to the old
 #                        client, not open a second window beside it.
 #
-# Usage: delegation-test.sh <transmission-qt|-> <transmission-gtk|-> <mock-instance.py>
+# Usage: delegation-test.sh <retransmission-qt|-> <retransmission-gtk|-> <mock-instance.py>
 # Pass "-" for a client that is not built. Exits 77 (ctest SKIP) when the
 # environment cannot run the test at all.
 

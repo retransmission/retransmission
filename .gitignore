@@ -7,11 +7,11 @@
 Transmission.xcodeproj/*.xcworkspace
 Transmission.xcodeproj/xcuserdata
 /cli/transmissioncli
-/daemon/transmission-daemon
+/daemon/retransmission-daemon
 /daemon/transmission-proxy
 /daemon/transmission-remote
 /gtk/defines.h
-/gtk/transmission-gtk
+/gtk/retransmission-gtk
 /libtransmission/*.a
 /libtransmission/version.h
 node_modules/

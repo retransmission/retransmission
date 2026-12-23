@@ -15,7 +15,7 @@
 
 std::string tr_strv_to_utf8_string(std::string_view sv, bool terminating_nul)
 {
-    // local pool for non-app tools like transmission-daemon, transmission-remote, transmission-create, ...
+    // local pool for non-app tools like retransmission-daemon, retransmission-remote, retransmission-create, ...
     @autoreleasepool {
         // UTF-8 encoding
         NSString* const utf8 = [[NSString alloc] initWithBytes:std::data(sv) length:std::size(sv) encoding:NSUTF8StringEncoding];

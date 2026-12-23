@@ -52,6 +52,8 @@ import statistics
 import subprocess
 import sys
 
+from benchmark import built_program
+
 
 def distribution(values):
     ordered = sorted(values)
@@ -124,7 +126,7 @@ def main():
     settings = vars(args)
     settings = {key: str(value.resolve()) if isinstance(value, Path) else value for key, value in settings.items()}
     settings["cpu_affinity"] = "unpinned"
-    settings["binary_sha256"] = {profiling: hashlib.sha256((build / "daemon/transmission-daemon").read_bytes()).hexdigest()
+    settings["binary_sha256"] = {profiling: hashlib.sha256(built_program(build, "daemon/retransmission-daemon").read_bytes()).hexdigest()
                                  for build, profiling in builds}
     settings_path = args.output / "study-settings.json"
     if settings_path.exists():
@@ -155,8 +157,8 @@ def main():
                                    TR_PROFILE_WRITE_BATCHES="1" if phase == "diagnostic" else "0",
                                    TR_PROFILE_DISK_BASELINE="0")
                         command = [sys.executable, str(Path(__file__).with_name("benchmark.py")),
-                                   "--daemon", str(build.resolve() / "daemon/transmission-daemon"),
-                                   "--create", str(build.resolve() / "utils/transmission-create"),
+                                   "--daemon", str(built_program(build.resolve(), "daemon/retransmission-daemon")),
+                                   "--create", str(built_program(build.resolve(), "utils/retransmission-create")),
                                    "--output", str(dest.resolve()), "--output-exact", "--work-dir", str(args.work_dir.resolve()),
                                    "--size-mib", str(args.size_mib), "--timeout", "600",
                                    "--peer-address", args.peer_address, "--peer-port", "52613", "--rpc-port", "19391",
