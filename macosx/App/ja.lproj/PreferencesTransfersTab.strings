@@ -22,7 +22,7 @@
 "When seeding completes:" = "シード完了時:";
 "Play sound:" = "音の再生:";
 "Start added torrents" = "追加と共に転送開始";
-"Add window:" = "ウィンドウ追加:";
+"Add window:" = "追加ウィンドウ:";
 "Only when there are multiple files" = "複数ファイルがある場合のみ";
 "Only when adding manually" = "手動で追加した場合のみ";
 "Append \".part\" to incomplete files' names" = "未完了ファイルに .part を付与";

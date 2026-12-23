@@ -850,7 +850,7 @@
 "Select" = "Seç";
 
 /* Create torrent -> select file */
-"Select a file or folder for the torrent file." = "Torrent dosyası için bir ad veya konum seç.";
+"Select a file or folder for the torrent file." = "Torrent dosyası için bir dosya veya klasör seç.";
 
 /* Add -> select destination folder */
 "Select the download folder for \"%@\"" = "“%@” için indirme klasörü seç";

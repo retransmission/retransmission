@@ -565,7 +565,7 @@
 "New Tier" = "新層級";
 
 /* Tracker next announce */
-"Next announce in %@" = "下一次宣告於 %@";
+"Next announce in %@" = "下一次宣告於 %@ 後";
 
 /* Group table row */
 "No Group" = "沒有群組";

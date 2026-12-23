@@ -2,12 +2,12 @@
 "Cancel" = "Annuleer";
 "begins with" = "begint met";
 "is" = "is";
-"of the following are true" = "voldoen aan de volgende voorwaarden";
+"of the following are true" = "van de volgende voorwaarden zijn waar";
 "Any" = "Een of meer";
 "All" = "Alle";
 "Name" = "Naam";
 "Comment" = "Opmerking";
-"matches" = "is gelijk aan";
+"matches" = "komt overeen met";
 "contains" = "bevat";
 "ends with" = "eindigt op";
 "Any File" = "Elk bestand";

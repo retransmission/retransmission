@@ -1,7 +1,7 @@
 "Quit with active torrents" = "Avsluta med aktiva överföringar";
 "Removal of active torrents" = "Borttagning av aktiva överföringar";
 "Prompt user for:" = "Fråga användaren om:";
-"Badge Dock icon with:" = "Märk dockaikon med:";
+"Badge Dock icon with:" = "Märk Dock-ikonen med:";
 "Total download rate" = "Total hämtningshastighet";
 "Total upload rate" = "Total sändningshastighet";
 "Only when torrents are downloading" = "Endast när överföringar hämtas";

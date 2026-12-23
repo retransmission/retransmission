@@ -22,7 +22,7 @@
 "When seeding completes:" = "Besleme bittiğinde:";
 "Play sound:" = "Ses çal:";
 "Start added torrents" = "Eklendiği anda aktarımları başlat";
-"Add window:" = "Pencere ekle:";
+"Add window:" = "Ekleme penceresi:";
 "Only when there are multiple files" = "Yalnızca birden çok dosya varsa";
 "Only when adding manually" = "Yalnızca elle eklerken";
 "Append \".part\" to incomplete files' names" = ".part parçacıklarını bitmemiş dosyalara iliştir";

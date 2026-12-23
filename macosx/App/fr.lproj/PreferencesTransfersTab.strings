@@ -25,7 +25,7 @@
 "Add window:" = "Fenêtre d’ajout :";
 "Only when there are multiple files" = "Seulement si il y a plusieurs fichiers";
 "Only when adding manually" = "Seulement lors d’un ajout manuel";
-"Append \".part\" to incomplete files' names" = "Ajouter « ._part » au nom des fichiers incomplets";
+"Append \".part\" to incomplete files' names" = "Ajouter « .part » au nom des fichiers incomplets";
 "Display a window when opening a magnet link" = "Afficher une fenêtre lors de l’ouverture d’un lien magnet";
 "Stop seeding if idle for:" = "Arrêter la propagation si inactif depuis :";
 "When download completes, run script:" = "À la fin d’un téléchargement :";

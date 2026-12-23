@@ -4,7 +4,7 @@
 "Management" = "Διαχείριση";
 "Save to location:" = "Προκαθορισμένη τοποθεσία:";
 "Settings:" = "Ρυθμίσεις:";
-"Move torrent file to the Trash" = "Διαγραφή αυθεντικών αρχείων torrent";
+"Move torrent file to the Trash" = "Μετακίνηση αρχείου torrent στον Κάδο";
 "Automatically add torrent files from:" = "Παρακολούθηση για αρχεία torrent σε:";
 "Auto add:" = "Αυτόματη προσθήκη:";
 "Keep incomplete files in:" = "Διατήρηση μη ολοκληρωμένων αρχείων σε:";
@@ -22,7 +22,7 @@
 "When seeding completes:" = "Όταν ο διαμοιρασμός ολοκληρώνεται:";
 "Play sound:" = "Αναπαραγωγή ήχου:";
 "Start added torrents" = "Εκκίνηση μεταφορών όταν προστεθούν";
-"Add window:" = "Προσθήκη παραθύρου:";
+"Add window:" = "Παράθυρο προσθήκης:";
 "Only when there are multiple files" = "Μόνο όταν υπάρχουν πολλαπλά αρχεία";
 "Only when adding manually" = "Μόνο σε μη αυτόματη προσθήκη";
 "Append \".part\" to incomplete files' names" = "Επικόλληση επιθέματος «.part» σε μη ολοκληρωμένα αρχεία";

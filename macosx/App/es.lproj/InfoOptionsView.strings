@@ -2,7 +2,7 @@
 "Speed" = "Ancho de banda";
 "KB/s" = "KB/s";
 "Ratio:" = "Ratio:";
-"Peer Connections" = "Avanzado";
+"Peer Connections" = "Conexiones de pares";
 "Maximum peers:" = "Conexiones máximas:";
 "Unlimited" = "Ilimitado";
 "Use Global Settings" = "Configuración global";

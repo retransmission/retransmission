@@ -22,7 +22,7 @@
 "When seeding completes:" = "Igortzea osatzen denean:";
 "Play sound:" = "Erreproduzitu soinua:";
 "Start added torrents" = "Abiarazi transferentziak gehitzerakoan";
-"Add window:" = "Gehitu leihoa:";
+"Add window:" = "Gehitzeko leihoa:";
 "Only when there are multiple files" = "Soilik fitxategi anitz daudenean";
 "Only when adding manually" = "Soilik eskuz gehitzerakoan";
 "Append \".part\" to incomplete files' names" = "Gehitu .part osatu gabeko fitxategietan";

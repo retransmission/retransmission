@@ -22,7 +22,7 @@
 "When seeding completes:" = "Після завершення завантаження:";
 "Play sound:" = "Програвати звук:";
 "Start added torrents" = "Розпочати завантаження після додавання";
-"Add window:" = "Додати вікно:";
+"Add window:" = "Вікно додавання:";
 "Only when there are multiple files" = "Тільки за наявності декількох файлів";
 "Only when adding manually" = "Тільки при додаванні вручну";
 "Append \".part\" to incomplete files' names" = "Додавати .part до незавершених файлів";

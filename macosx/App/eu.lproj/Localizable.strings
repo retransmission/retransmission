@@ -716,7 +716,7 @@
 "Private Torrent, non-tracker peer discovery disabled" = "Torrent Pribatua, aztarnariarenak ez diren kideek aurkikuntza desgaituta";
 
 /* Message window -> table column */
-"Process" = "Prozesatu";
+"Process" = "Prozesua";
 
 /* Blocklist -> message */
 "Processing blocklist" = "Blokeo-zerrenda prozesatzen";

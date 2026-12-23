@@ -22,7 +22,7 @@
 "When seeding completes:" = "När distributionen slutförs:";
 "Play sound:" = "Spela ljud:";
 "Start added torrents" = "Starta överföringar när de läggs till";
-"Add window:" = "Lägg till fönster:";
+"Add window:" = "Lägg till-fönster:";
 "Only when there are multiple files" = "Endast när det finns flera filer";
 "Only when adding manually" = "Endast när du lägger till manuellt";
 "Append \".part\" to incomplete files' names" = "Lägg till .part till ofullständiga filer";

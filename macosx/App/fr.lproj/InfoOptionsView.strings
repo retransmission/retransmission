@@ -2,7 +2,7 @@
 "Speed" = "Bande passante en transfert";
 "KB/s" = "kb/s";
 "Ratio:" = "Ratio :";
-"Peer Connections" = "Avancé";
+"Peer Connections" = "Connexions aux pairs";
 "Maximum peers:" = "Maximum de connexions :";
 "Unlimited" = "Illimité";
 "Use Global Settings" = "Paramètre global";

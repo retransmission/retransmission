@@ -847,7 +847,7 @@
    Move torrent -> prompt
    Open torrent -> prompt
    Preferences -> Open panel prompt */
-"Select" = "Markera";
+"Select" = "Välj";
 
 /* Create torrent -> select file */
 "Select a file or folder for the torrent file." = "Välj en fil eller mapp för torrentfilen.";

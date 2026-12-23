@@ -716,7 +716,7 @@
 "Private Torrent, non-tracker peer discovery disabled" = "Torrent privado, pesquisa de peers extra-tracker desactivada";
 
 /* Message window -> table column */
-"Process" = "Processar";
+"Process" = "Processo";
 
 /* Blocklist -> message */
 "Processing blocklist" = "A processar lista de bloqueio";

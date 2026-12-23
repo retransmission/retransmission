@@ -22,7 +22,7 @@
 "When seeding completes:" = "做種完成時：";
 "Play sound:" = "播放音效：";
 "Start added torrents" = "加入時開始傳輸";
-"Add window:" = "新增視窗：";
+"Add window:" = "加入視窗：";
 "Only when there are multiple files" = "僅於存在多個檔案時";
 "Only when adding manually" = "僅於手動加入時";
 "Append \".part\" to incomplete files' names" = "將 .part 附加到尚未完成的檔案";

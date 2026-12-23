@@ -985,7 +985,7 @@
 "There is an active transfer that will be paused on quit. The transfer will automatically resume on the next launch." = "終了時に停止された稼働中の転送があります。この転送は次回の起動時に自動的に再開されます。";
 
 /* Create torrent -> no files -> warning */
-"There must be at least one file in a folder to create a torrent file." = "トレントファイルの作成には 1つ以上のファイル化フォルダが必要です。";
+"There must be at least one file in a folder to create a torrent file." = "トレントファイルを作成するには、フォルダ内に1つ以上のファイルが必要です。";
 
 /* Save log alert panel -> message */
 "There was a problem creating the file \"%@\"." = "ファイル「%@」作成中に問題が発生しました。";

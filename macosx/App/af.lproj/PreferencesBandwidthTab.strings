@@ -5,7 +5,7 @@
 "Alternative speed limits:" = "Snelheidsbeperking:";
 "Override normal speed limits manually or at scheduled times" = "Hierdie limiet ignoreer die globale bandbreedtebeperking";
 "Scheduled times:" = "Skeduleer snelheidsbeperking:";
-"to" = "en";
+"to" = "tot";
 "Every Day" = "Elke dag";
 "Weekdays" = "Weeksdae";
 "Weekends" = "Naweke";
