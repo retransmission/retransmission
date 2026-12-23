@@ -703,7 +703,7 @@
 "Port: %@" = "連接埠：%@";
 
 /* No comment provided by engineer. */
-"PrefWindowSize" = "視窗大小偏好設定";
+"PrefWindowSize" = "640";
 
 /* File Outline -> Menu
    file table -> header tool tip */

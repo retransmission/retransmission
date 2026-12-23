@@ -703,7 +703,7 @@
 /* "Port: %@" = ""; */
 
 /* No comment provided by engineer. */
-"PrefWindowSize" = "HobetsitakoLeihoTamaina";
+"PrefWindowSize" = "640";
 
 /* File Outline -> Menu
    file table -> header tool tip */

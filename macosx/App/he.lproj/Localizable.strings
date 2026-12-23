@@ -703,7 +703,7 @@
 "Port: %@" = "פתחה: %@";
 
 /* No comment provided by engineer. */
-"PrefWindowSize" = "גודל חלון העדפות";
+"PrefWindowSize" = "640";
 
 /* File Outline -> Menu
    file table -> header tool tip */
