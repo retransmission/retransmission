@@ -210,7 +210,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1018
 msgid "No errors"
-msgstr "ไม่พบข้อพิดพลาด"
+msgstr "ไม่พบข้อผิดพลาด"
 
 #: ../gtk/DetailsDialog.cc:1038
 msgid "Never"
@@ -1177,7 +1177,7 @@ msgstr "คุณสมบัติทอร์เรนต์"
 
 #: ../gtk/transmission.ui:89 ../gtk/transmission.ui:300
 msgid "Open Fold_er"
-msgstr "เปิดโพลเ_ดอร์"
+msgstr "เปิดโฟลเ_ดอร์"
 
 #: ../gtk/transmission.ui:97 ../gtk/transmission.ui:366 ../gtk/ui/gtk3/MainWindow.ui:39 ../gtk/ui/gtk4/MainWindow.ui:44
 msgid "_Start"
@@ -1233,7 +1233,7 @@ msgstr "ตรวจสอบข้อมูลในเครื่อง"
 
 #: ../gtk/transmission.ui:159 ../gtk/transmission.ui:428
 msgid "Copy _Magnet Link to Clipboard"
-msgstr "คัดลองลิงก์แม่เ_หล็กไปยังคลิปบอร์ด"
+msgstr "คัดลอกลิงก์แม่เ_หล็กไปยังคลิปบอร์ด"
 
 #: ../gtk/transmission.ui:166 ../gtk/transmission.ui:435 ../gtk/ui/gtk3/MainWindow.ui:67 ../gtk/ui/gtk3/MainWindow.ui:69 ../gtk/ui/gtk4/MainWindow.ui:62 ../gtk/ui/gtk4/MainWindow.ui:64
 msgid "Remove torrent"
@@ -1547,7 +1547,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:366 ../gtk/ui/gtk4/MakeDialog.ui:252
 msgid "_Private torrent"
-msgstr "ทอร์เรนส่วนตัว"
+msgstr "ทอร์เรนต์ส่วนตัว"
 
 #: ../gtk/ui/gtk3/MakeProgressDialog.ui:81 ../gtk/ui/gtk4/MakeProgressDialog.ui:19
 msgid "Creating torrent…"
@@ -1899,7 +1899,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1928 ../gtk/ui/gtk4/PrefsDialog.ui:1433
 msgid "IP addresses may use wildcards, such as 192.168.*.*"
-msgstr "IP addresse อาจจะใช้เครื่องหมายไม่จำเพาะ อย่าเช่น 192.168.*.*"
+msgstr "ที่อยู่ IP อาจจะใช้เครื่องหมายไม่จำเพาะ อย่างเช่น 192.168.*.*"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1959 ../gtk/ui/gtk4/PrefsDialog.ui:1454
 msgid "Remote"

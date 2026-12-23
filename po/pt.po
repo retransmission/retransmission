@@ -230,7 +230,7 @@ msgstr "A descarregar deste par"
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
-msgstr "Descarregaríamos deste pare se ele permitisse"
+msgstr "Descarregaríamos deste par se ele permitisse"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
@@ -242,7 +242,7 @@ msgstr "Enviaríamos para este par se ele pedisse"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "O par destrangulou-nos, mas não estamos interessados"
+msgstr "O par desestrangulou-nos, mas não estamos interessados"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
@@ -1228,7 +1228,7 @@ msgstr "Selecion_ar Tudo"
 
 #: ../gtk/transmission.ui:64
 msgid "Dese_lect All"
-msgstr "Desce_lecionar Tudo"
+msgstr "Desse_lecionar Tudo"
 
 #: ../gtk/transmission.ui:72
 msgid "_Preferences"
@@ -1328,7 +1328,7 @@ msgstr "Barra de E_stado"
 
 #: ../gtk/transmission.ui:203 ../gtk/transmission.ui:310
 msgid "Sort by _Activity"
-msgstr "Ordernar por: _Atividade"
+msgstr "Ordenar por: _Atividade"
 
 #: ../gtk/transmission.ui:208 ../gtk/transmission.ui:315
 msgid "Sort by A_ge"
@@ -1756,7 +1756,7 @@ msgstr "Descarregamentos a partilharem dados nos últimos _X minutos estão ativ
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"
-msgstr "Imcompleto"
+msgstr "Incompleto"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:650 ../gtk/ui/gtk4/PrefsDialog.ui:463
 msgid "Append \"._part\" to incomplete files' names"

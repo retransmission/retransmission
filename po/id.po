@@ -235,7 +235,7 @@ msgstr "Mengunduh dari peer ini"
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
-msgstr "Kita akan mengunduh dari peer ini bila mereka mengijinkan"
+msgstr "Kita akan mengunduh dari peer ini bila mereka mengizinkan"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
@@ -732,7 +732,7 @@ msgstr ""
 
 #: ../gtk/PrefsDialog.cc:314
 msgid "Allow encryption"
-msgstr "Ijinkan enkripsi"
+msgstr "Izinkan enkripsi"
 
 #: ../gtk/PrefsDialog.cc:315
 msgid "Prefer encryption"
@@ -1151,7 +1151,7 @@ msgstr "Mulai _Semua"
 
 #: ../gtk/transmission.ui:35 ../gtk/transmission.ui:480
 msgid "Start all torrents"
-msgstr "Muali Semua Torrents"
+msgstr "Mulai semua torrent"
 
 #: ../gtk/transmission.ui:40 ../gtk/transmission.ui:473
 msgid "_Pause All"
@@ -1259,7 +1259,7 @@ msgstr "Tilikan _Kompak"
 
 #: ../gtk/transmission.ui:189
 msgid "_Toolbar"
-msgstr "Bilat Ala_t"
+msgstr "Bilah Ala_t"
 
 #: ../gtk/transmission.ui:193
 msgid "_Filterbar"
@@ -1479,7 +1479,7 @@ msgstr "_Rasio:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1027 ../gtk/ui/gtk4/DetailsDialog.ui:773
 msgid "_Idle:"
-msgstr "_Mengganggur:"
+msgstr "_Menganggur:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1125 ../gtk/ui/gtk4/DetailsDialog.ui:831
 msgid "Peer Connections"

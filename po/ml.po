@@ -145,7 +145,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:580 ../gtk/FileList.cc:655
 msgid "Mixed"
-msgstr "കൂടിക്കലര്ന്ന"
+msgstr "കൂടിക്കലർന്ന"
 
 #: ../gtk/DetailsDialog.cc:581
 msgid "No Torrents Selected"
@@ -218,7 +218,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
-msgstr "ഇപ്പോള്‍ പ്രവര്ത്തനസജ്ജമാണ്‍"
+msgstr "ഇപ്പോൾ പ്രവർത്തനസജ്ജമാണ്"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
@@ -1275,7 +1275,7 @@ msgstr "രചനകള്‍ ഇല്ലാതാക്കി പുറത്�
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
-msgstr "ഒതുങിയ കാഴ്ച"
+msgstr "ഒതുങ്ങിയ കാഴ്ച"
 
 #: ../gtk/transmission.ui:189
 msgid "_Toolbar"
@@ -1291,7 +1291,7 @@ msgstr "സ്ഥിതിവിവരപ്പട്ട (_S)"
 
 #: ../gtk/transmission.ui:203 ../gtk/transmission.ui:310
 msgid "Sort by _Activity"
-msgstr "ക്രമീകരണം- ജോലിയുടെ അടിസ്താനത്തില്‍"
+msgstr "ക്രമീകരണം - പ്രവർത്തനത്തിന്റെ അടിസ്ഥാനത്തിൽ"
 
 #: ../gtk/transmission.ui:208 ../gtk/transmission.ui:315
 msgid "Sort by A_ge"
@@ -1315,15 +1315,15 @@ msgstr "ക്രമീകരണം ആനുപാതികമയി"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"
-msgstr "ക്രമീകരണം‌‌- വലുപ്പതിന്റെ അടിസ്താനത്തില്‍"
+msgstr "ക്രമീകരണം - വലുപ്പത്തിന്റെ അടിസ്ഥാനത്തിൽ"
 
 #: ../gtk/transmission.ui:238 ../gtk/transmission.ui:345
 msgid "Sort by Stat_e"
-msgstr "ക്രമീകരണം‌‌-സ്തിതിയാല്‍"
+msgstr "ക്രമീകരണം - സ്ഥിതിയാൽ"
 
 #: ../gtk/transmission.ui:243 ../gtk/transmission.ui:350
 msgid "Sort by Time _Left"
-msgstr "ക്രമീകരണം‌‌- ബാക്കിയുള്ള സമയതിന്റെ അടിസ്താനത്തില്‍"
+msgstr "ക്രമീകരണം - ബാക്കിയുള്ള സമയത്തിന്റെ അടിസ്ഥാനത്തിൽ"
 
 #: ../gtk/transmission.ui:250 ../gtk/transmission.ui:357
 msgid "Re_verse Sort Order"
@@ -1617,11 +1617,11 @@ msgstr "ഉറവിട രചന തിരഞ്ഞെടുക്കുക"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:91 ../gtk/ui/gtk4/OptionsDialog.ui:41
 msgid "_Destination folder:"
-msgstr "ലക്ഷ്യ ഫോള്ഡര്‍(_D)"
+msgstr "ലക്ഷ്യ ഫോൾഡർ (_D):"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:107 ../gtk/ui/gtk4/OptionsDialog.ui:55
 msgid "Select Destination Folder"
-msgstr "ലക്ഷ്യ ഫോള്ഡര്‍ തിരഞ്ഞെടുക്കുക"
+msgstr "ലക്ഷ്യ ഫോൾഡർ തിരഞ്ഞെടുക്കുക"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:166 ../gtk/ui/gtk4/OptionsDialog.ui:108
 msgid "_Start when added"
@@ -1641,7 +1641,7 @@ msgstr "സഹായം"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:76 ../gtk/ui/gtk4/PrefsDialog.ui:29
 msgid "Speed Limits"
-msgstr "വേഗ പരിതികള്‍"
+msgstr "വേഗ പരിധികൾ"
 
 #. Checkbox to limit upload speed
 #: ../gtk/ui/gtk3/PrefsDialog.ui:90 ../gtk/ui/gtk4/PrefsDialog.ui:41

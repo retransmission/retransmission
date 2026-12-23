@@ -95,7 +95,7 @@
     <message>
         <location line="+109"/>
         <source>{downloaded_size} (+{discarded_size} discarded after failed checksum)</source>
-        <translation>{downloaded_size} (+ {discarded_size}descartado após falha de checksum)</translation>
+        <translation>{downloaded_size} (+{discarded_size} descartado após falha de checksum)</translation>
     </message>
     <message>
         <location line="+130"/>
@@ -381,7 +381,7 @@
     <message>
         <location line="+32"/>
         <source>Running time:</source>
-        <translation>Executando a:</translation>
+        <translation>Executando há:</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -391,7 +391,7 @@
     <message>
         <location line="+32"/>
         <source>Last activity:</source>
-        <translation>Ultima Atividade:</translation>
+        <translation>Última atividade:</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -1079,7 +1079,7 @@
     <message>
         <location line="+8"/>
         <source>Total Transfer</source>
-        <translation>Transferẽncia Total</translation>
+        <translation>Transferência Total</translation>
     </message>
     <message>
         <location line="+8"/>

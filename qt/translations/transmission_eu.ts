@@ -747,8 +747,8 @@
         <location line="-7"/>
         <source>{seconds:L} second(s)</source>
         <translation>
-            <numerusform>{seconds:L} segundu</numerusform>
-            <numerusform>{seconds:L} segundu</numerusform>
+            <numerusform>{seconds:L} segundo</numerusform>
+            <numerusform>{seconds:L} segundo</numerusform>
         </translation>
     </message>
 </context>
@@ -1960,7 +1960,7 @@ URL nagusi berri bat gehitzeko, gehitu lerro huts baten ondoren.</translation>
     <message>
         <location line="+6"/>
         <source>Show a notification when torrents are a&amp;dded</source>
-        <translation>&amp;Erakutsi jakinarazpen bat torreta gehitzen denean</translation>
+        <translation>&amp;Erakutsi jakinarazpen bat torrentak gehitzen direnean</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2275,7 +2275,7 @@ URL nagusi berri bat gehitzeko, gehitu lerro huts baten ondoren.</translation>
     </message>
     <message>
         <source>Unable to rename &quot;{old_path}&quot; as &quot;{path}&quot;: {error}.</source>
-        <translation>Ezinezkoa berreizendatzea &quot;{old_path}&quot; -&gt; &quot;{path}&quot;: {error}.</translation>
+        <translation>Ezin izan da &quot;{old_path}&quot; &quot;{path}&quot; gisa berrizendatu: {error}.</translation>
     </message>
     <message>
         <location line="+565"/>

@@ -205,7 +205,7 @@ msgstr "{current_size} (%{percent_done} eskuragarri dagoen %{percent_available}(
 
 #: ../gtk/DetailsDialog.cc:913
 msgid "{current_size} ({percent_done}% of {percent_available}% available; {unverified_size} unverified)"
-msgstr "{current_size} (%{percent_done}eskuragarri dagoen %{percent_available}(e)tik; {unverified_size} egiaztatu gabe)"
+msgstr "{current_size} (%{percent_done} eskuragarri dagoen %{percent_available}(e)tik; {unverified_size} egiaztatu gabe)"
 
 #: ../gtk/DetailsDialog.cc:947
 msgid "{downloaded_size} (+{discarded_size} discarded after failed checksum)"
@@ -853,7 +853,7 @@ msgstr[1] " {count:L} aldiz hasi da"
 
 #: ../gtk/StatsDialog.cc:107
 msgid "Reset your statistics?"
-msgstr "Zure estatistiak berrezarri?"
+msgstr "Zure estatistikak berrezarri?"
 
 #: ../gtk/StatsDialog.cc:113 ../gtk/ui/gtk3/StatsDialog.ui:21 ../gtk/ui/gtk4/StatsDialog.ui:276
 msgid "_Reset"
@@ -1864,7 +1864,7 @@ msgstr "Erabili Kideen Aurkikuntza Lokala (LPD) kide gehiago aurkitzeko"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."
-msgstr "LDP zure sare lokalean kideak aurkitzeko tresna bat da."
+msgstr "LPD zure sare lokalean kideak aurkitzeko tresna bat da."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1429 ../gtk/ui/gtk4/PrefsDialog.ui:1051
 msgid "Default Public Trackers"
@@ -1944,7 +1944,7 @@ msgstr "Pa_sahitza:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1795 ../gtk/ui/gtk4/PrefsDialog.ui:1329
 msgid "Only allow these IP a_ddresses:"
-msgstr "Onartue IP he_lbide hau, ez besterik:"
+msgstr "Baimendu IP he_lbide hauek bakarrik:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1817 ../gtk/ui/gtk4/PrefsDialog.ui:1345
 msgid "Addresses:"

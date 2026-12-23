@@ -854,7 +854,7 @@ msgstr[1] ""
 
 #: ../gtk/StatsDialog.cc:107
 msgid "Reset your statistics?"
-msgstr "VIl du nullstille statistikken?"
+msgstr "Vil du nullstille statistikken?"
 
 #: ../gtk/StatsDialog.cc:113 ../gtk/ui/gtk3/StatsDialog.ui:21 ../gtk/ui/gtk4/StatsDialog.ui:276
 msgid "_Reset"
@@ -1673,7 +1673,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:159 ../gtk/ui/gtk4/PrefsDialog.ui:93
 msgid "Alternative Speed Limits"
-msgstr "Alernative fartsgrenser"
+msgstr "Alternative fartsgrenser"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
@@ -1725,7 +1725,7 @@ msgstr "Lagre _i:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:557 ../gtk/ui/gtk4/PrefsDialog.ui:389
 msgid "Download Queue"
-msgstr "Nedlasting Kø"
+msgstr "Nedlastingskø"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:573 ../gtk/ui/gtk4/PrefsDialog.ui:401
 msgid "Ma_ximum active downloads:"
@@ -1939,7 +1939,7 @@ msgstr "Pass_ord:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1795 ../gtk/ui/gtk4/PrefsDialog.ui:1329
 msgid "Only allow these IP a_ddresses:"
-msgstr "Tillat  kun disse IP a_dresser:"
+msgstr "Tillat kun disse IP-a_dressene:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1817 ../gtk/ui/gtk4/PrefsDialog.ui:1345
 msgid "Addresses:"

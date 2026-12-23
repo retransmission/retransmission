@@ -1427,7 +1427,7 @@
     <message>
         <location line="+20"/>
         <source>Piece s&amp;ize:</source>
-        <translation>&amp;fragmenten grootte:</translation>
+        <translation>&amp;Fragmentgrootte:</translation>
     </message>
     <message>
         <location line="+29"/>
@@ -2005,7 +2005,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
     <message>
         <location line="-3"/>
         <source>LPD is a tool for finding peers on your local network.</source>
-        <translation>LPD is een hulpmiddel om peers op je lokale netwerk te vinden/</translation>
+        <translation>LPD is een hulpmiddel om peers op je lokale netwerk te vinden.</translation>
     </message>
     <message>
         <location line="-239"/>
@@ -2339,7 +2339,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
     <message>
         <location line="+20"/>
         <source>&amp;Authentication required</source>
-        <translation>&amp;Authenticatie vereisd</translation>
+        <translation>&amp;Authenticatie vereist</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2638,7 +2638,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
         <location line="+73"/>
         <source>Asking for peer counts now… &lt;small&gt;{time_span}&lt;/small&gt;</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Nu vragen om peer aantallen… &lt;small&gt;{time_span}&lt;/small&gt;</translation>
+        <translation>Nu vragen om peeraantallen… &lt;small&gt;{time_span}&lt;/small&gt;</translation>
     </message>
     <message numerus="yes">
         <location line="-37"/>
@@ -2654,8 +2654,8 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform>en{markup_begin} {leecher_count:L} leecher{markup_end} {time_span} geleden</numerusform>
-            <numerusform>en{markup_begin} {leecher_count:L} leechers{markup_end} {time_span} geleden</numerusform>
+            <numerusform> en{markup_begin} {leecher_count:L} leecher{markup_end} {time_span} geleden</numerusform>
+            <numerusform> en{markup_begin} {leecher_count:L} leechers{markup_end} {time_span} geleden</numerusform>
         </translation>
     </message>
     <message>

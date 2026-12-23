@@ -234,7 +234,7 @@ msgstr "지금 활동 중"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
-msgstr "낙관 적인 제한 해제"
+msgstr "낙관적인 제한 해제"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
@@ -1536,7 +1536,7 @@ msgstr "새로 만들기(_N)"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:85 ../gtk/ui/gtk4/MakeDialog.ui:32
 msgid "Sa_ve to:"
-msgstr "다음에 위치에 저장(_V):"
+msgstr "다음 위치에 저장(_V):"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:110 ../gtk/ui/gtk4/MakeDialog.ui:54
 msgid "Source F_older:"

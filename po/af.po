@@ -1267,7 +1267,7 @@ msgstr "Stel _Ligging…"
 
 #: ../gtk/transmission.ui:153 ../gtk/transmission.ui:422
 msgid "_Verify Local Data"
-msgstr "_Verifiëer Lokale Data"
+msgstr "_Verifieer Lokale Data"
 
 #: ../gtk/transmission.ui:159 ../gtk/transmission.ui:428
 msgid "Copy _Magnet Link to Clipboard"
@@ -1471,7 +1471,7 @@ msgstr "Vertoon _rugsteunspoorders"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:834 ../gtk/ui/gtk4/DetailsDialog.ui:627
 msgid "File listing not available for combined torrent properties"
-msgstr "Lêerlys onbeskikbaar vir saamgesteldetorrenteienskappe"
+msgstr "Lêerlys onbeskikbaar vir saamgestelde torrenteienskappe"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:851 ../gtk/ui/gtk3/MakeDialog.ui:69 ../gtk/ui/gtk4/DetailsDialog.ui:634 ../gtk/ui/gtk4/MakeDialog.ui:20
 msgid "Files"
@@ -1535,7 +1535,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:118 ../gtk/ui/gtk4/EditTrackersDialog.ui:63
 msgid "Also see Default Public Trackers in Edit > Preferences > Network"
-msgstr "Sien oop Verstek openbare spoorders in Wysig > Voorkeure > Netwerk"
+msgstr "Sien ook Verstek openbare spoorders in Wysig > Voorkeure > Netwerk"
 
 #: ../gtk/ui/gtk3/MainWindow.ui:143
 msgid "Torrent"
@@ -1733,7 +1733,7 @@ msgstr "Onafgehandel"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:650 ../gtk/ui/gtk4/PrefsDialog.ui:463
 msgid "Append \"._part\" to incomplete files' names"
-msgstr "Voeg “._part” agteraan involtooide lêers se naam toe"
+msgstr "Voeg “._part” agteraan onvoltooide lêers se naam toe"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:667 ../gtk/ui/gtk4/PrefsDialog.ui:477
 msgid "Keep _incomplete torrents in:"
@@ -1851,7 +1851,7 @@ msgstr "DHT is ’n nutsmiddel om eweknieë sonder ’n spoorder te vind."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"
-msgstr "Gebruik _Lokaleëweknieontdekking om nog eweknieë te vind"
+msgstr "Gebruik _Lokale Eweknie-ontdekking om nog eweknieë te vind"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."

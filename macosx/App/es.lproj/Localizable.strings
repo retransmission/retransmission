@@ -691,7 +691,7 @@
 "Peers" = "Clientes";
 
 /* Preferences -> Network -> port status */
-"Port check site is down" = "Sitio de comprobación de puertos caido";
+"Port check site is down" = "Sitio de comprobación de puertos caído";
 
 /* Preferences -> Network -> port status */
 "Port is closed" = "El puerto está cerrado";
@@ -946,7 +946,7 @@
 "The specified blocklist file did not contain any valid rules." = "El archivo de lista de bloqueo especificado no contenía ninguna regla válida.";
 
 /* Torrent download failed -> message */
-"The torrent could not be downloaded from %@: %@." = "No se ha podido descarga el torrent de %1$@: %2$@.";
+"The torrent could not be downloaded from %@: %@." = "No se ha podido descargar el torrent de %1$@: %2$@.";
 
 /* Torrent file copy alert -> message */
 "The torrent file (%@) cannot be found." = "El torrent  (%@) no ha podido ser encontrado.";

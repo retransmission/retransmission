@@ -183,7 +183,7 @@
     <message>
         <location line="+4"/>
         <source>We unchoked this peer, but they&apos;re not interested</source>
-        <translation>Торапқа беруге рұсқат бар, бірақ ол қызықпаған</translation>
+        <translation>Торапқа беруге рұқсат бар, бірақ ол қызықпаған</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1006,7 +1006,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by Si&amp;ze</source>
-        <translation>Ө&amp;лшемі ойынша сұрыптау</translation>
+        <translation>Ө&amp;лшемі бойынша сұрыптау</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1695,7 +1695,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+44"/>
         <source>Use UPnP or NAT-PMP port &amp;forwarding from my router</source>
-        <translation>UPnP немес NAT-PMP порттарды бағ&amp;дарлауды қолдану</translation>
+        <translation>UPnP немесе NAT-PMP порттарды бағ&amp;дарлауды қолдану</translation>
     </message>
     <message>
         <location line="+65"/>
@@ -1801,7 +1801,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.cc" line="-215"/>
         <source>Allow encryption</source>
-        <translation>Шифрлеуге рұсқат беру</translation>
+        <translation>Шифрлеуге рұқсат беру</translation>
     </message>
     <message>
         <location line="+1"/>

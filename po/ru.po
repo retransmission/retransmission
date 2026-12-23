@@ -601,7 +601,7 @@ msgstr ""
 
 #: ../gtk/MainWindow.cc:438
 msgid "Unlimited"
-msgstr "Неограничено"
+msgstr "Не ограничено"
 
 #: ../gtk/MainWindow.cc:501
 msgid "Seed Forever"
@@ -888,7 +888,7 @@ msgstr "Эти статистические данные исключитель�
 #: ../gtk/Torrent.cc:442
 #, no-c-format
 msgid "Verifying local data ({percent_done}% tested)"
-msgstr "Проверка данных (проверено {percent_done})"
+msgstr "Проверка данных (проверено {percent_done}%)"
 
 #: ../gtk/Torrent.cc:469
 msgid "{current_size} of {complete_size} ({percent_done}%)"

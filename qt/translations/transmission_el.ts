@@ -136,7 +136,7 @@
     <message>
         <location line="+102"/>
         <source>Created by {creator}</source>
-        <translation>Δημιουργήθηκε από τον/την {creator}$</translation>
+        <translation>Δημιουργήθηκε από τον/την {creator}</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -146,7 +146,7 @@
     <message>
         <location line="+5"/>
         <source>Created by {creator} on {date}</source>
-        <translation>Δημιουργήθηκε από τον/την {creator}$ την {date}</translation>
+        <translation>Δημιουργήθηκε από τον/την {creator} την {date}</translation>
     </message>
     <message>
         <location line="+207"/>
@@ -2621,7 +2621,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+12"/>
         <source>No updates scheduled</source>
-        <translation>Δεν έχουν προγραμματιστεί ενημέρωσεις</translation>
+        <translation>Δεν έχουν προγραμματιστεί ενημερώσεις</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -2668,7 +2668,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Παρουσιάστηκε ένα σφάλμα srcape {markup_begin}&quot;{error}&quot;{markup_end} πριν {time_span}</translation>
+        <translation>Παρουσιάστηκε ένα σφάλμα scrape {markup_begin}&quot;{error}&quot;{markup_end} πριν {time_span}</translation>
     </message>
     <message>
         <location line="-20"/>

@@ -347,7 +347,7 @@
     <message>
         <location line="+6"/>
         <source>Activity</source>
-        <translation>აქტოვპბა</translation>
+        <translation>აქტივობა</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -362,7 +362,7 @@
     <message>
         <location line="+32"/>
         <source>Uploaded:</source>
-        <translation>ატივრთული:</translation>
+        <translation>ატვირთული:</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -1387,10 +1387,8 @@
         <location line="+1"/>
         <source>{piece_count:L} Piece(s)</source>
         <translation>
-            <numerusform>{piece_count:L} ნაწილი
-</numerusform>
-            <numerusform>{piece_count:L} ნაწილი
-</numerusform>
+            <numerusform>{piece_count:L} ნაწილი</numerusform>
+            <numerusform>{piece_count:L} ნაწილი</numerusform>
         </translation>
     </message>
     <message>
@@ -1856,7 +1854,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-42"/>
         <source>&amp;Encryption mode:</source>
-        <translation>&amp;დაშიფვირის სახეობა:</translation>
+        <translation>&amp;დაშიფვრის სახეობა:</translation>
     </message>
     <message>
         <location line="+367"/>
@@ -1866,7 +1864,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Allow &amp;remote access</source>
-        <translation>&amp;დისტანციური წვოდმის დაშვება</translation>
+        <translation>&amp;დისტანციური წვდომის დაშვება</translation>
     </message>
     <message>
         <location line="+20"/>
@@ -1986,7 +1984,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>DHT is a tool for finding peers without a tracker.</source>
-        <translation>DHT ტრეკერის გარეშე მყოფი პირების საპოვნელი ყელსაწყოა.</translation>
+        <translation>DHT ტრეკერის გარეშე პირების საპოვნელი ხელსაწყოა.</translation>
     </message>
     <message>
         <location line="+13"/>
@@ -2593,7 +2591,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>პირების სიის მოთხოვნას {markup_begin}ვადა გაუვიდა{markup_end} {time_span} ს წინ; მოხდება ხელახალი ცდა</translation>
+        <translation>პირების სიის მოთხოვნას {markup_begin}ვადა გაუვიდა{markup_end} {time_span}ს წინ; მოხდება ხელახალი ცდა</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2637,15 +2635,15 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform>და{markup_begin} {leecher_count:L} ლიჩერი{markup_end} {time_span}ს წინ</numerusform>
-            <numerusform>და{markup_begin} {leecher_count:L} ლიჩერი{markup_end} {time_span}ს წინ</numerusform>
+            <numerusform> და{markup_begin} {leecher_count:L} ლიჩერი{markup_end} {time_span}ს წინ</numerusform>
+            <numerusform> და{markup_begin} {leecher_count:L} ლიჩერი{markup_end} {time_span}ს წინ</numerusform>
         </translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Tracker had {markup_begin}no information{markup_end} on peer counts {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>ტრაკერს {markup_begin}არ გააჩნდა ინფორმაცია{markup_end} პირების რაოდენობაზე {time_span}ს წინ</translation>
+        <translation>ტრეკერს {markup_begin}არ გააჩნდა ინფორმაცია{markup_end} პირების რაოდენობაზე {time_span}ს წინ</translation>
     </message>
     <message>
         <location line="-24"/>

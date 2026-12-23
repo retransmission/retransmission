@@ -274,7 +274,7 @@ msgstr "Krypteret forbindelse"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
-msgstr "Modpart blev fundet ved modpartsudveklsing (PEX)"
+msgstr "Modpart blev fundet ved modpartsudveksling (PEX)"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
@@ -376,7 +376,7 @@ msgstr "Spurgte om flere modparter {markup_begin}{time_span_ago}{markup_end}"
 
 #: ../gtk/DetailsDialog.cc:1856
 msgid "Tracker had {markup_begin}{seeder_count:L} {seeder_or_seeders} and {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
-msgstr "Tracker havde{markup_begin}{seeder_count:L} {seeder_or_seeders} og {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
+msgstr "Tracker havde {markup_begin}{seeder_count:L} {seeder_or_seeders} og {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1858
 msgid "seeder"
@@ -919,7 +919,7 @@ msgstr "Tracker-fejl: '{error}'"
 
 #: ../gtk/Torrent.cc:651
 msgid "Local error: '{error}'"
-msgstr "Lokal-fejl: '{error}'"
+msgstr "Lokal fejl: '{error}'"
 
 #: ../gtk/Torrent.cc:675
 #, no-c-format

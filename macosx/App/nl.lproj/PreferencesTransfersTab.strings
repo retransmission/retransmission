@@ -1,5 +1,5 @@
 "Other…" = "Ander…";
-"Same as torrent file" = "Hetzelfde als torrent bestand";
+"Same as torrent file" = "Hetzelfde als torrentbestand";
 "Adding" = "Toevoegen";
 "Management" = "Beheer";
 "Save to location:" = "Locatie gedownloade bestanden:";
@@ -12,12 +12,12 @@
 "active torrents" = "actieve transfers";
 "Stop seeding at ratio:" = "Stop seeden bij ratio:";
 "Limits:" = "Limieten:";
-"Ratio is amount uploaded to amount downloaded" = "Ratio is de hoeveelheid geupload over de hoeveelheid gedownload";
+"Ratio is amount uploaded to amount downloaded" = "Ratio is de hoeveelheid geüpload gedeeld door de hoeveelheid gedownload";
 "Download with maximum of:" = "Download met maximum:";
 "Seeding with maximum of:" = "Seeden met maximum:";
 "minutes" = "minuten";
 "Torrent is stalled when inactive for:" = "Transfer is passief bij geen activiteit van:";
-"Display a window when opening a torrent file" = "Toon optiescherm bij toevoegen van torrent bestand";
+"Display a window when opening a torrent file" = "Toon optiescherm bij toevoegen van torrentbestand";
 "When download completes:" = "Na voltooiing download:";
 "When seeding completes:" = "Na voltooiing seeden:";
 "Play sound:" = "Speel geluid:";
@@ -30,6 +30,6 @@
 "Stop seeding if idle for:" = "Stop seeden bij geen activiteit na:";
 "When download completes, run script:" = "Voer script uit na voltooiing download:";
 "Call script:" = "Voer script uit:";
-"Remove from the torrent list when seeding completes" = "Verwijder van transfer lijst als seeden klaar is";
+"Remove from the torrent list when seeding completes" = "Verwijder uit transferlijst als seeden klaar is";
 "Applies to newly added torrents" = "Van toepassing op nieuwe transfers";
 "Verify data when download completes" = "Verifieer gegevens wanneer de download voltooid is";

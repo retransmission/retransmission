@@ -325,7 +325,7 @@ msgstr "Oznake"
 
 #: ../gtk/DetailsDialog.cc:1706
 msgid "Web Seeds"
-msgstr "Web djeljitelji"
+msgstr "Web djelitelji"
 
 #: ../gtk/DetailsDialog.cc:1774
 msgid "Got a list of {markup_begin}{peer_count:L} peer{markup_end} {time_span_ago}"
@@ -478,7 +478,7 @@ msgstr "Jedan od ovih torrenta je povezan s točkama."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
-msgstr "Neki od ovih torrenta su povezni s točkama."
+msgstr "Neki od ovih torrenta su povezani s točkama."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
@@ -1186,7 +1186,7 @@ msgstr "torrenti;preuzimanje;slanje;dijeli;dijeljenje;"
 
 #: ../gtk/transmission-gtk.desktop.in:20
 msgid "Start Retransmission with All Torrents Paused"
-msgstr "Pokreni Retransmission sa svim torentima pauziranim"
+msgstr "Pokreni Retransmission sa svim torrentima pauziranima"
 
 #: ../gtk/transmission-gtk.desktop.in:24
 msgid "Start Retransmission Minimized"
@@ -1793,7 +1793,7 @@ msgstr "Zaustavi dijeljenje pri _omjeru:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:791 ../gtk/ui/gtk4/PrefsDialog.ui:569
 msgid "Stop seeding if idle for _N minutes:"
-msgstr "Zustavi dijeljenje kod _N minuta neaktivnosti:"
+msgstr "Zaustavi dijeljenje _nakon N minuta neaktivnosti:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:806 ../gtk/ui/gtk4/PrefsDialog.ui:581
 msgid "Call scrip_t when done seeding:"
@@ -1842,7 +1842,7 @@ msgstr "Odaberi _naizmjenični ulaz svaki put kad se Transmission pokrene"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1151 ../gtk/ui/gtk4/PrefsDialog.ui:839
 msgid "Use UPnP or NAT-PMP port _forwarding from my router"
-msgstr "Koristi UPnP ili NAT-PMP _proslijeđivanje ulaza od mojeg usmjernika"
+msgstr "Koristi UPnP ili NAT-PMP _prosljeđivanje ulaza od mojeg usmjernika"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1213 ../gtk/ui/gtk4/PrefsDialog.ui:891
 msgid "Te_st Port"

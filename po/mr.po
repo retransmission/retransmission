@@ -526,7 +526,7 @@ msgstr "सर्व"
 
 #: ../gtk/FilterBar.cc:476
 msgid "Active"
-msgstr "सक्रीय"
+msgstr "सक्रिय"
 
 #: ../gtk/FilterBar.cc:481
 msgctxt "Verb"
@@ -1320,7 +1320,7 @@ msgstr "स्थितीनुसार क्रमवारी"
 
 #: ../gtk/transmission.ui:243 ../gtk/transmission.ui:350
 msgid "Sort by Time _Left"
-msgstr "ैशिल्लक वेळेनुसार क्रमवारी"
+msgstr "शिल्लक वेळेनुसार क्रमवारी"
 
 #: ../gtk/transmission.ui:250 ../gtk/transmission.ui:357
 msgid "Re_verse Sort Order"

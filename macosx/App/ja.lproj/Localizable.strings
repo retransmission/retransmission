@@ -786,7 +786,7 @@
 "Rename File" = "ファイル名の変更";
 
 /* rename sheet label */
-"Rename the file \"%@\":" = "ファイル名「%@」の変更;";
+"Rename the file \"%@\":" = "ファイル名「%@」の変更:";
 
 /* Stats reset -> button
    Stats window -> reset button */

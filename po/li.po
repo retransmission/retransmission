@@ -242,7 +242,7 @@ msgstr "mins heet os unchoked maar wee willen dr nichts van weiten"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "wee hubben deze mins unchoked, maar hee is neet geÏntresseerd"
+msgstr "wee hubben deze mins unchoked, maar hee is neet geïntresseerd"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -1163,7 +1163,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:34 ../gtk/transmission.ui:479
 msgid "_Start All"
-msgstr "_Start Allesh"
+msgstr "_Start Alles"
 
 #: ../gtk/transmission.ui:35 ../gtk/transmission.ui:480
 msgid "Start all torrents"
@@ -1299,7 +1299,7 @@ msgstr "sorteer bie naam"
 
 #: ../gtk/transmission.ui:218 ../gtk/transmission.ui:325
 msgid "Sort by _Progress"
-msgstr "sotteer bie veuroetgang"
+msgstr "sorteer bie veuroetgang"
 
 #: ../gtk/transmission.ui:223 ../gtk/transmission.ui:330
 msgid "Sort by _Queue"
@@ -1395,7 +1395,7 @@ msgstr "stoat"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:134 ../gtk/ui/gtk4/DetailsDialog.ui:88
 msgid "Running time:"
-msgstr "Tied al bezug:"
+msgstr "Tied al bezig:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:146 ../gtk/ui/gtk4/DetailsDialog.ui:98
 msgid "Remaining time:"
@@ -1511,7 +1511,7 @@ msgstr "meugelijkheden"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:20
 msgid "Tracker Announce URLs"
-msgstr "Trekker aankondigins URLs"
+msgstr "Tracker-aankondigings-URLs"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:83 ../gtk/ui/gtk3/MakeDialog.ui:294 ../gtk/ui/gtk4/EditTrackersDialog.ui:32 ../gtk/ui/gtk4/MakeDialog.ui:193
 msgid ""

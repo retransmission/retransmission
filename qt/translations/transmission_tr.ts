@@ -2594,7 +2594,7 @@ Yeni bir birincil URL eklemek için, bunu boş bir satırdan sonra ekleyin.</tra
     <message>
         <location line="+12"/>
         <source>No updates scheduled</source>
-        <translation>Planlanlı güncelleme yok</translation>
+        <translation>Planlanmış güncelleme yok</translation>
     </message>
     <message>
         <location line="+6"/>

@@ -1166,7 +1166,7 @@
     <message>
         <location line="+8"/>
         <source>Move &amp;Down</source>
-        <translation>Premakno navzdol</translation>
+        <translation>Premakni navzdol</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1797,7 +1797,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+109"/>
         <source>Remote</source>
-        <translation>Oddaljno</translation>
+        <translation>Oddaljeno</translation>
     </message>
     <message numerus="yes">
         <location filename="../PrefsDialog.cc" line="+180"/>
@@ -2666,7 +2666,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Got an error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Zanana napaka {markup_begin}&quot;{error}&quot;{markup_end} pred {time_span}</translation>
+        <translation>Zaznana napaka {markup_begin}&quot;{error}&quot;{markup_end} pred {time_span}</translation>
     </message>
     <message>
         <location line="+12"/>

@@ -3,7 +3,7 @@
 "Peer communication:" = "Связь:";
 "Prevent computer from sleeping with active torrents" = "Отключить при наличии активных раздач";
 "System sleep:" = "Спящий режим:";
-"Pick a random port at startup" = "Cлучайный порт при запуске";
+"Pick a random port at startup" = "Случайный порт при запуске";
 "Randomize" = "Случайный порт";
 "Enable µTP for peer connections" = "Использовать Micro Transport Protocol (µTP)";
 "Port for incoming connections:" = "Порт прослушивания:";

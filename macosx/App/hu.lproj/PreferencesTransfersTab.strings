@@ -25,7 +25,7 @@
 "Add window:" = "Hozzáadás ablak:";
 "Only when there are multiple files" = "Csak akkor ha több fájl van";
 "Only when adding manually" = "Csak kézi hozzáadáskor";
-"Append \".part\" to incomplete files' names" = ".part hozzáfűzése a befejezetlen fáljokhoz";
+"Append \".part\" to incomplete files' names" = ".part hozzáfűzése a befejezetlen fájlokhoz";
 "Display a window when opening a magnet link" = "Ablak mutatása magnet link megnyitásakor";
 "Stop seeding if idle for:" = "Seedelés befejezése, ha ennyi ideig inaktív:";
 "When download completes, run script:" = "Parancsfájl futtatása a letöltés befejeződésekor:";

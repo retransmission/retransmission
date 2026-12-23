@@ -212,7 +212,7 @@
     <message>
         <location line="+161"/>
         <source>Add tracker announce URLs, one per line:</source>
-        <translation>Añadir URLs de anuncio del tracker, unot por linea:</translation>
+        <translation>Añadir URLs de anuncio del tracker, una por línea:</translation>
     </message>
     <message>
         <location line="+37"/>
@@ -391,7 +391,7 @@
     <message>
         <location line="+32"/>
         <source>Last activity:</source>
-        <translation>Ultima actividad:</translation>
+        <translation>Última actividad:</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -461,7 +461,7 @@
     <message>
         <location line="+7"/>
         <source>Show &amp;backup trackers</source>
-        <translation>Muestrar rastreadores de &amp;respaldo</translation>
+        <translation>Mostrar rastreadores de &amp;respaldo</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1725,7 +1725,7 @@ Para añadir otra URL primaria, añádela después de una línea en blanco.</tra
     <message>
         <location line="+22"/>
         <source>Show the Torrent Options &amp;dialog</source>
-        <translation>Mostrar el &amp;dialogo de opciones del Torrent</translation>
+        <translation>Mostrar el &amp;diálogo de opciones del torrent</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -1897,7 +1897,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+23"/>
         <source>Alternative Speed Limits</source>
-        <translation>Limites de velocidad alternativos</translation>
+        <translation>Límites de velocidad alternativos</translation>
     </message>
     <message>
         <location line="+24"/>
@@ -1972,7 +1972,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-195"/>
         <source>Peer Limits</source>
-        <translation>Limite de pares</translation>
+        <translation>Límite de pares</translation>
     </message>
     <message>
         <location line="+74"/>
@@ -2089,7 +2089,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>La &amp;Descarga esta inactiva si se compartió por ultima vez:</translation>
+        <translation>La &amp;descarga está inactiva si se compartió por última vez:</translation>
     </message>
     <message>
         <location line="-123"/>
@@ -2659,13 +2659,13 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Tracker had {markup_begin}no information{markup_end} on peer counts {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>El rastredor tenía {markup_begin}nada{markup_end} del recuento de pares hace {time_span}</translation>
+        <translation>El rastreador {markup_begin}no tenía información{markup_end} sobre el recuento de pares hace {time_span}</translation>
     </message>
     <message>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Obtuvimos un error de barrido&apos; {markup_begin}&quot;{error}&quot;{markup_end} hace {time_span}</translation>
+        <translation>Obtuvimos un error de barrido {markup_begin}&quot;{error}&quot;{markup_end} hace {time_span}</translation>
     </message>
     <message>
         <location line="-20"/>
@@ -2705,7 +2705,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+7"/>
         <source>To add a new primary URL, add it after a blank line.</source>
-        <translation>Para añadir una nueva URL primaria, añádala después de una linea en blanco</translation>
+        <translation>Para añadir una nueva URL primaria, añádala después de una línea en blanco.</translation>
     </message>
     <message>
         <location line="+14"/>

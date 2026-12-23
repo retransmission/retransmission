@@ -1302,9 +1302,9 @@
         <location line="+589"/>
         <source>Delete these {count:L} torrent(s)&apos; downloaded files?</source>
         <translation>
-            <numerusform>Вилучити завантажени файлы цього {count:L} торенту?</numerusform>
-            <numerusform>Вилучити завантажени файлы цих {count:L} торентів?</numerusform>
-            <numerusform>Вилучити завантажени файлы цих {count:L} торентів?</numerusform>
+            <numerusform>Вилучити завантажені файли цього {count:L} торенту?</numerusform>
+            <numerusform>Вилучити завантажені файли цих {count:L} торентів?</numerusform>
+            <numerusform>Вилучити завантажені файли цих {count:L} торентів?</numerusform>
         </translation>
     </message>
     <message>
@@ -1963,7 +1963,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+61"/>
         <source>Start &amp;minimized in notification area</source>
-        <translation>Запускати зверненим у системний лоток</translation>
+        <translation>Запускати згорнутим у системний лоток</translation>
     </message>
     <message>
         <location line="+10"/>

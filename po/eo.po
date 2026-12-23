@@ -1924,7 +1924,7 @@ msgstr "HTTP _pordo:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1749 ../gtk/ui/gtk4/PrefsDialog.ui:1290
 msgid "Use _authentication"
-msgstr "Uzi _\taŭtentokontrolon"
+msgstr "Uzi aŭtentokontrolon"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1769 ../gtk/ui/gtk4/PrefsDialog.ui:1304
 msgid "_Username:"

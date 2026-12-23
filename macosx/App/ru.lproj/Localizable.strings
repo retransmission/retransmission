@@ -19,7 +19,7 @@
 "%@ verified" = "%@ проверено";
 
 /* Status Bar -> speed tooltip */
-"%ld KB/s" = "%ld КБ/s";
+"%ld KB/s" = "%ld КБ/с";
 
 /* Info options -> global setting */
 "%ld minutes" = "%ld мин";
@@ -432,10 +432,10 @@
 "General Info" = "Информация";
 
 /* Status Bar -> speed tooltip */
-"Global download limit" = "Общее ограничене скорости скачивания";
+"Global download limit" = "Общее ограничение скорости скачивания";
 
 /* Status Bar -> speed tooltip */
-"Global upload limit" = "Общее огранчение скорости раздачи";
+"Global upload limit" = "Общее ограничение скорости раздачи";
 
 /* Tracker last announce */
 "got %lu peers" = "%lu пользов.";
@@ -1062,7 +1062,7 @@
 
 /* Inspector -> tab
    Inspector view -> title */
-"Trackers" = "Трекеры\n";
+"Trackers" = "Трекеры";
 
 /* Inspector -> Peers tab -> peers */
 "Transfer Not Active" = "Раздача неактивна";
@@ -1129,7 +1129,7 @@
 "web seed" = "сайт раздачи";
 
 /* inspector -> web seed table -> header */
-"Web Seeds" = "Cайты раздачи";
+"Web Seeds" = "Сайты раздачи";
 
 /* Groups -> Name */
 "Yellow" = "Желтая";

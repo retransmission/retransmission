@@ -404,7 +404,7 @@ msgstr "{torrent_name} プロパティー"
 #: ../gtk/DetailsDialog.cc:2598
 msgid "Properties - {torrent_count:L} Torrent"
 msgid_plural "Properties - {torrent_count:L} Torrents"
-msgstr[0] "プロパティ― - {torrent_count:L} トレント"
+msgstr[0] "プロパティ - {torrent_count:L} トレント"
 
 #: ../gtk/Dialogs.cc:57
 msgid "Remove torrent?"

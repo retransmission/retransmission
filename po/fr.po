@@ -262,7 +262,7 @@ msgstr "Le pair a été trouvé grâce à l’échange de pairs (PEX)"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
-msgstr "Le pair été trouvé grâce la table de hachage distribuée"
+msgstr "Le pair a été trouvé grâce à la table de hachage distribuée"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
@@ -352,7 +352,7 @@ msgstr "Demande d’autres pairs {time_span_from_now}"
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
-msgstr "En attente de demande d’autres de pairs"
+msgstr "En attente de demande d’autres pairs"
 
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
@@ -1236,7 +1236,7 @@ msgstr "_Tout sélectionner"
 
 #: ../gtk/transmission.ui:64
 msgid "Dese_lect All"
-msgstr "Tout dessé_lectionner"
+msgstr "Tout désé_lectionner"
 
 #: ../gtk/transmission.ui:72
 msgid "_Preferences"
@@ -2081,7 +2081,7 @@ msgstr "Impossible de récupérer la liste de blocage : {error} ({error_code})"
 
 #: ../libtransmission/rpcimpl.cc:1707
 msgid "Couldn't fetch torrent: {error} ({error_code})"
-msgstr "Impossible récupérer le torrent : {error} ({error_code})"
+msgstr "Impossible de récupérer le torrent : {error} ({error_code})"
 
 #: ../libtransmission/session-alt-speeds.cc:65
 msgid "Time to turn off turtle mode"

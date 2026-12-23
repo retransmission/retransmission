@@ -948,7 +948,7 @@
     <message>
         <location line="+8"/>
         <source>&amp;Deselect All</source>
-        <translation>&amp;Tout dessélectionner</translation>
+        <translation>&amp;Tout désélectionner</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2632,7 +2632,7 @@ Pour ajouter une nouvelle URL primaire, placez-la après une ligne vide.</transl
     <message>
         <location line="+5"/>
         <source>Queued to ask for more peers</source>
-        <translation>En attente de demande d’autres de pairs</translation>
+        <translation>En attente de demande d’autres pairs</translation>
     </message>
     <message>
         <location line="+73"/>

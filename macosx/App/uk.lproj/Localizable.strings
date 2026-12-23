@@ -304,7 +304,7 @@
 "Created with %@" = "Створено з %@";
 
 /* Create torrent -> failed -> title */
-"Creation of \"%@\" failed." = "Створення \"%@\" невдалося.";
+"Creation of \"%@\" failed." = "Створення \"%@\" не вдалося.";
 
 /* Inspector -> peer -> status */
 "Currently downloading (interested and not choked)" = "Завантажую (зацікавлений та відкритий)";
@@ -988,7 +988,7 @@
 "There must be at least one file in a folder to create a torrent file." = "Для створення торрент-файлу у теці мусить бути хоча б один файл.";
 
 /* Save log alert panel -> message */
-"There was a problem creating the file \"%@\"." = "Під час створення файлу \"%@\" виникла проблема,";
+"There was a problem creating the file \"%@\"." = "Під час створення файлу \"%@\" виникла проблема.";
 
 /* Move error alert -> title */
 "There was an error moving the data file." = "Під час переміщення даних файла сталася помилка.";
@@ -1034,7 +1034,7 @@
 "Torrent Inspector" = "Інспектор Торрентів";
 
 /* Torrent -> progress string */
-"torrent metadata needed" = "потрібні метаданні торрента";
+"torrent metadata needed" = "потрібні метадані торента";
 
 /* stats total */
 "Total N/A" = "Всього Н/З";

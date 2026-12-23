@@ -1443,7 +1443,7 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>För att lägga till en reserv URL, lägg till den på raden efter den primära URL:en.
+        <translation>För att lägga till en reserv-URL, lägg till den på raden efter den primära URL:en.
 För att lägga till ytterligare en primär URL, lägg till den efter en tom rad.</translation>
     </message>
     <message>
@@ -1510,7 +1510,7 @@ För att lägga till ytterligare en primär URL, lägg till den efter en tom rad
     <message>
         <location line="+22"/>
         <source>&amp;Destination folder:</source>
-        <translation>&amp;Desinationsmapp:</translation>
+        <translation>&amp;Destinationsmapp:</translation>
     </message>
     <message>
         <location filename="../OptionsDialog.cc" line="+49"/>
@@ -2280,7 +2280,7 @@ Lägg till en ny primär URL genom att lägga till den efter en tom rad.</transl
     <message>
         <location line="+565"/>
         <source>Error Adding Torrent</source>
-        <translation>Fel vi tillägg av torrent</translation>
+        <translation>Fel vid tillägg av torrent</translation>
     </message>
     <message>
         <location line="+38"/>

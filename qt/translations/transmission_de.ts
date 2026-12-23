@@ -2002,7 +2002,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>LPD is a tool for finding peers on your local network.</source>
-        <translation>Mit LPD können Peers im lokalen Netwerk gefunden werden.</translation>
+        <translation>Mit LPD können Peers im lokalen Netzwerk gefunden werden.</translation>
     </message>
     <message>
         <location line="-239"/>
@@ -2099,7 +2099,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+158"/>
         <source>Append &quot;.&amp;part&quot; to incomplete files&apos; names</source>
-        <translation>Endung &quot;&amp;part&quot; an unvollständig heruntergeladene Dateien anfügen</translation>
+        <translation>Endung &quot;.&amp;part&quot; an unvollständig heruntergeladene Dateien anfügen</translation>
     </message>
     <message>
         <location line="+7"/>

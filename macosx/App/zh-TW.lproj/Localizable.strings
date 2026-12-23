@@ -985,7 +985,7 @@
 "There is an active transfer that will be paused on quit. The transfer will automatically resume on the next launch." = "結束時已暫停一個活躍中的傳輸。將於下次啟動時自動繼續該傳輸。";
 
 /* Create torrent -> no files -> warning */
-"There must be at least one file in a folder to create a torrent file." = "資料夾中至少必須有一個檔案，才能建立 torrrent 檔案。";
+"There must be at least one file in a folder to create a torrent file." = "資料夾中至少必須有一個檔案，才能建立 torrent 檔案。";
 
 /* Save log alert panel -> message */
 "There was a problem creating the file \"%@\"." = "建立檔案 \"%@\" 時發生問題。";

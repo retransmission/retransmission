@@ -600,7 +600,7 @@ msgid ""
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
 "לחיצה תשבית מגבלות מהירות חלופיות\n"
-"({download_speed}הורדה, {upload_speed} העלאה)"
+"({download_speed} הורדה, {upload_speed} העלאה)"
 
 #: ../gtk/MainWindow.cc:386
 msgid ""
@@ -608,7 +608,7 @@ msgid ""
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
 "לחיצה תפעיל מגבלות מהירות חלופיות\n"
-"({download_speed}הורדה, {upload_speed} העלאה)"
+"({download_speed} הורדה, {upload_speed} העלאה)"
 
 #: ../gtk/MainWindow.cc:438
 msgid "Unlimited"

@@ -89,7 +89,7 @@
     <message>
         <location line="-210"/>
         <source>Finished</source>
-        <translation>إنتهى</translation>
+        <translation>انتهى</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -158,13 +158,13 @@
     <message>
         <location line="+5"/>
         <source>Created by {creator} on {date}</source>
-        <translation>أنشى من طرف {creator} في {date}</translation>
+        <translation>أنشئ من طرف {creator} في {date}</translation>
     </message>
     <message>
         <location line="+207"/>
         <location line="+47"/>
         <source>Encrypted connection</source>
-        <translation>إتصال مشفر</translation>
+        <translation>اتصال مشفر</translation>
     </message>
     <message>
         <location line="-28"/>
@@ -402,7 +402,7 @@
     <message>
         <location line="+32"/>
         <source>Remaining time:</source>
-        <translation>الوقت المتبقى:</translation>
+        <translation>الوقت المتبقي:</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -639,12 +639,12 @@
     <message>
         <location line="+1"/>
         <source>Uncheck Selected</source>
-        <translation>ألغ إختيار العناصر المحددة</translation>
+        <translation>ألغ اختيار العناصر المحددة</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Only Check Selected</source>
-        <translation>إختر العناصر المحددة فقط</translation>
+        <translation>اختر العناصر المحددة فقط</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -654,7 +654,7 @@
     <message>
         <location line="+11"/>
         <source>Open</source>
-        <translation>إفتح</translation>
+        <translation>افتح</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -693,7 +693,7 @@
     <message>
         <location line="+1"/>
         <source>Finished</source>
-        <translation>إنتهى</translation>
+        <translation>انتهى</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -860,7 +860,7 @@
     <message>
         <location line="-161"/>
         <source>Queue</source>
-        <translation>قائمة الإنتظار</translation>
+        <translation>قائمة الانتظار</translation>
     </message>
     <message>
         <location line="-132"/>
@@ -875,17 +875,17 @@
     <message>
         <location line="+171"/>
         <source>&amp;Open…</source>
-        <translation>&amp;إفتح…</translation>
+        <translation>&amp;افتح…</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Open</source>
-        <translation>إفتح</translation>
+        <translation>افتح</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Open a torrent</source>
-        <translation>إفتح تورنت</translation>
+        <translation>افتح تورنت</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -895,7 +895,7 @@
     <message>
         <location line="+22"/>
         <source>Open Fold&amp;er</source>
-        <translation>إفتح مجلد</translation>
+        <translation>افتح المجلد</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -1026,17 +1026,17 @@
     <message>
         <location line="+8"/>
         <source>Sort by Time &amp;Left</source>
-        <translation>قرز حسب الوقت المتبقي</translation>
+        <translation>فرز حسب الوقت المتبقي</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Sort by &amp;Name</source>
-        <translation>فرو حسب الاسم</translation>
+        <translation>فرز حسب الاسم</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Sort by &amp;Progress</source>
-        <translation>قرز حسب التقدم</translation>
+        <translation>فرز حسب التقدم</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1106,7 +1106,7 @@
     <message>
         <location line="+8"/>
         <source>Session Ratio</source>
-        <translation>النسبة في هذه الجلسىة</translation>
+        <translation>النسبة في هذه الجلسة</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1116,7 +1116,7 @@
     <message>
         <location line="+8"/>
         <source>Session Transfer</source>
-        <translation>جحم النقل في هذه جلسة</translation>
+        <translation>حجم النقل في هذه الجلسة</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1177,17 +1177,17 @@
     <message>
         <location line="+5"/>
         <source>Move &amp;Up</source>
-        <translation>أنقل لأعلى</translation>
+        <translation>انقل لأعلى</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Move &amp;Down</source>
-        <translation>أتقل لأسفل</translation>
+        <translation>انقل لأسفل</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Move to &amp;Bottom</source>
-        <translation>أنقل إلى الذيل</translation>
+        <translation>انقل إلى الذيل</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1542,7 +1542,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location filename="../OptionsDialog.cc" line="+53"/>
         <source>Open Torrent</source>
-        <translation>إفتح تورنت</translation>
+        <translation>افتح تورنت</translation>
     </message>
     <message>
         <location line="-10"/>
@@ -1616,12 +1616,12 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+96"/>
         <source>Select Folder</source>
-        <translation>إختر مجلدا</translation>
+        <translation>اختر مجلدا</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Select File</source>
-        <translation>إختر ملفا</translation>
+        <translation>اختر ملفا</translation>
     </message>
 </context>
 <context>
@@ -1834,7 +1834,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location filename="../PrefsDialog.cc" line="+180"/>
         <source>Blocklist contains {count:L} rule(s)</source>
         <translation>
-            <numerusform>قائمة الحظر لاتحتوي على قواعد</numerusform>
+            <numerusform>قائمة الحظر لا تحتوي على قواعد</numerusform>
             <numerusform>قائمة الحظر تحتوي على قاعدة واحدة</numerusform>
             <numerusform>قائمة الحظر تحتوي على قاعدتين اثنتين</numerusform>
             <numerusform>قائمة الحظر تحتوي على {count:L} قواعد</numerusform>
@@ -1875,7 +1875,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.cc" line="-215"/>
         <source>Allow encryption</source>
-        <translation>إسمح بالتشفير</translation>
+        <translation>اسمح بالتشفير</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -2026,7 +2026,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+7"/>
         <source>Show a notification when torrents &amp;finish</source>
-        <translation>عرض تنبيه عند إنتهاء التورنت</translation>
+        <translation>عرض تنبيه عند انتهاء التورنت</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2076,12 +2076,12 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.cc" line="+67"/>
         <source>Select Incomplete Directory</source>
-        <translation>اختر مجلدا للملفات المغير مكتملة</translation>
+        <translation>اختر مجلدا للملفات غير المكتملة</translation>
     </message>
     <message>
         <location line="-2"/>
         <source>Select Watch Directory</source>
-        <translation>اخنر مجلدا للمراقبة</translation>
+        <translation>اختر مجلدا للمراقبة</translation>
     </message>
     <message>
         <location line="-210"/>
@@ -2311,7 +2311,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+7"/>
         <source>Local data is &amp;already there</source>
-        <translation>البيانت موجودة في الموقع الجديد</translation>
+        <translation>البيانات موجودة في الموقع الجديد</translation>
     </message>
 </context>
 <context>
@@ -2332,7 +2332,7 @@ To add a new primary URL, add it after a blank line.</source>
     </message>
     <message>
         <source>Unable to rename &quot;{old_path}&quot; as &quot;{path}&quot;: {error}.</source>
-        <translation>تعذر إعادة تسمية &quot;{old_path}&quot; إلى&quot;{path}&quot;: {error}.</translation>
+        <translation>تعذر إعادة تسمية &quot;{old_path}&quot; إلى &quot;{path}&quot;: {error}.</translation>
     </message>
     <message>
         <location line="+565"/>
@@ -2384,12 +2384,12 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Start &amp;Local Session</source>
-        <translation>إبدأ جلسة محلية</translation>
+        <translation>ابدأ جلسة محلية</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Connect to &amp;Remote Session</source>
-        <translation>إتصل بجلسة تحكم عن بعد</translation>
+        <translation>اتصل بجلسة تحكم عن بعد</translation>
     </message>
     <message>
         <location line="+7"/>

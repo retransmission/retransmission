@@ -327,7 +327,7 @@
     <message>
         <location line="+0"/>
         <source>Address</source>
-        <translation>Addresse</translation>
+        <translation>Adresse</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -337,7 +337,7 @@
     <message>
         <location filename="../DetailsDialog.ui" line="+14"/>
         <source>Torrent Properties</source>
-        <translation>Torrent Egenskaper</translation>
+        <translation>Torrentegenskaper</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -961,7 +961,7 @@
     <message>
         <location line="+11"/>
         <source>&amp;Toolbar</source>
-        <translation>&amp;Verktøyslinje</translation>
+        <translation>&amp;Verktøylinje</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1006,7 +1006,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by Si&amp;ze</source>
-        <translation>Sorter etter stø%rrelse</translation>
+        <translation>Sorter etter størrelse</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1435,8 +1435,8 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>For å legge til en reserve-URL, legg den til på linja etter den primære UR-Len.
-For å legge til en primær URL, legg den til etter en tom linje.</translation>
+        <translation>For å legge til en reserve-URL, legg den til på linja etter den primære URL-en.
+For å legge til en annen primær URL, legg den til etter en tom linje.</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2073,7 +2073,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>Nedlastingen er i&amp;nnaktiv hvis datadeling er stoppet:</translation>
+        <translation>&amp;Nedlastingen er inaktiv hvis datadeling er stoppet:</translation>
     </message>
     <message>
         <location line="-123"/>
@@ -2300,7 +2300,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Start &amp;Local Session</source>
-        <translation>Start %lokal økt</translation>
+        <translation>Start lokal økt</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2462,7 +2462,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+6"/>
         <source>Remaining time unknown</source>
         <extracomment>Second (optional) part of torrent progress string, notice that leading space (before the dash) is included here</extracomment>
-        <translation>Gjenstående til ukjent</translation>
+        <translation>Gjenstående tid ukjent</translation>
     </message>
     <message numerus="yes">
         <location line="+40"/>

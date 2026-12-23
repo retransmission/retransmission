@@ -71,7 +71,7 @@
     <message>
         <location line="+1"/>
         <source>Mixed</source>
-        <translation>Izmješano</translation>
+        <translation>Izmiješano</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -1337,7 +1337,7 @@
     <message>
         <location line="+1"/>
         <source>Some of these torrents are connected to peers.</source>
-        <translation>Neki od ovih torrenta su povezni s točkama.</translation>
+        <translation>Neki od ovih torrenta su povezani s točkama.</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -1712,7 +1712,7 @@ Kako biste dodali novi glavni URL, dodajte ga nakon praznog retka.</translation>
     <message>
         <location line="+44"/>
         <source>Use UPnP or NAT-PMP port &amp;forwarding from my router</source>
-        <translation>Koristi UPnP ili NAT-PMP &amp;proslijeđivanje ulaza od mojeg usmjernika</translation>
+        <translation>Koristi UPnP ili NAT-PMP &amp;prosljeđivanje ulaza od mojeg usmjernika</translation>
     </message>
     <message>
         <location line="+65"/>
@@ -2541,9 +2541,9 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+13"/>
         <source>Seeding to {active_count:L} of {connected_count:L} connected peer(s)</source>
         <translation>
-            <numerusform>Dijeljenje {active_count:L} od {connected_count:L} povezane točake</numerusform>
-            <numerusform>Dijeljenje {active_count:L} od {connected_count:L} povezane točake</numerusform>
-            <numerusform>Dijeljenje {active_count:L} od {connected_count:L} povezanih točki</numerusform>
+            <numerusform>Dijeljenje s {active_count:L} od {connected_count:L} povezane točke</numerusform>
+            <numerusform>Dijeljenje s {active_count:L} od {connected_count:L} povezane točke</numerusform>
+            <numerusform>Dijeljenje s {active_count:L} od {connected_count:L} povezanih točaka</numerusform>
         </translation>
     </message>
     <message>
@@ -2653,9 +2653,9 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Tracker had{markup_begin} {seeder_count:L} seeder(s){markup_end}</source>
         <extracomment>First part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup</extracomment>
         <translation>
-            <numerusform>Pratitelj ima{markup_begin} {seeder_count:L} dijelitelja{markup_end}</numerusform>
-            <numerusform>Pratitelj ima{markup_begin} {seeder_count:L} dijelitelja{markup_end}</numerusform>
-            <numerusform>Pratitelj ima{markup_begin} {seeder_count:L} dijelitelja{markup_end}</numerusform>
+            <numerusform>Pratitelj je imao{markup_begin} {seeder_count:L} djelitelja{markup_end}</numerusform>
+            <numerusform>Pratitelj je imao{markup_begin} {seeder_count:L} djelitelja{markup_end}</numerusform>
+            <numerusform>Pratitelj je imao{markup_begin} {seeder_count:L} djelitelja{markup_end}</numerusform>
         </translation>
     </message>
     <message numerus="yes">

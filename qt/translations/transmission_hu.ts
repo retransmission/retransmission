@@ -40,7 +40,7 @@
     <message>
         <location line="+3"/>
         <source>&amp;License</source>
-        <translation>&amp;Licensz</translation>
+        <translation>&amp;Licenc</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -1517,7 +1517,7 @@ Másik elsődleges webcímet egy üres sor után adhatsz hozzá.</translation>
     <message>
         <location filename="../OptionsDialog.ui" line="+35"/>
         <source>&amp;Priority:</source>
-        <translation>&amp;Priorítás:</translation>
+        <translation>&amp;Prioritás:</translation>
     </message>
     <message>
         <location line="+13"/>
@@ -1986,7 +1986,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>LPD is a tool for finding peers on your local network.</source>
-        <translation>Az LDP segít partnereket találni a helyi hálózaton.</translation>
+        <translation>Az LPD segít partnereket találni a helyi hálózaton.</translation>
     </message>
     <message>
         <location line="-239"/>
@@ -2533,7 +2533,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+0"/>
         <source>Paused</source>
-        <translation>Szünetelteve</translation>
+        <translation>Szüneteltetve</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -2623,7 +2623,7 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform>és{markup_begin} {leecher_count:L} leechere{markup_end} volt, ennyivel ezelőtt: {time_span}</numerusform>
+            <numerusform> és{markup_begin} {leecher_count:L} letöltője{markup_end} volt, ennyivel ezelőtt: {time_span}</numerusform>
         </translation>
     </message>
     <message>

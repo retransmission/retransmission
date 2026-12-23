@@ -240,7 +240,7 @@ msgstr "Xubiríemos a esti veceru si nos lo pidiera"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "El par desafogonos, pero nun tamos interesaos"
+msgstr "El par desafogónos, pero nun tamos interesaos"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
@@ -1955,7 +1955,7 @@ msgstr "_Mover de la carpeta actual"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:128 ../gtk/ui/gtk4/RelocateDialog.ui:68
 msgid "Local data is _already there"
-msgstr "Los d_atos llocales yá tan equí"
+msgstr "Los d_atos llocales yá tán ellí"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:70 ../gtk/ui/gtk4/StatsDialog.ui:20
 msgid "Current Session"

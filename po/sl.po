@@ -888,7 +888,7 @@ msgstr "_Ponastavi"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "Ta statistika je le v vašo vednost. Njena ponastavitev ne vpliva na statistiko, ki jo beležijo sledniki BitTorrent."
+msgstr "Ta statistika je le v vašo vednost. Njena ponastavitev ne vpliva na statistiko, ki jo beležijo sledilniki BitTorrent."
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format

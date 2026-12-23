@@ -250,7 +250,7 @@ msgstr "أبدًا"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
-msgstr "نشّط الآن"
+msgstr "نشط الآن"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
@@ -672,7 +672,7 @@ msgstr "حجم النقل الإجمالي"
 
 #: ../gtk/MainWindow.cc:602
 msgid "Session Transfer"
-msgstr "جحم النقل في هذه جلسة"
+msgstr "حجم النقل في هذه الجلسة"
 
 #: ../gtk/MainWindow.cc:767 ../gtk/MainWindow.cc:788 ../gtk/Torrent.cc:450
 msgid "Ratio: {ratio}"
@@ -706,7 +706,7 @@ msgstr ""
 
 #: ../gtk/MakeDialog.cc:386 ../gtk/MakeDialog.cc:552 ../gtk/ui/gtk3/MakeDialog.ui:172 ../gtk/ui/gtk4/MakeDialog.ui:100
 msgid "No source selected"
-msgstr "لم يتم إختيار المصدر"
+msgstr "لم يتم اختيار المصدر"
 
 #: ../gtk/MessageLogWindow.cc:104
 msgctxt "Logging level"
@@ -1566,7 +1566,7 @@ msgstr "زمن التشغيل:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:146 ../gtk/ui/gtk4/DetailsDialog.ui:98
 msgid "Remaining time:"
-msgstr "الوقت المتبقى:"
+msgstr "الوقت المتبقي:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:158 ../gtk/ui/gtk4/DetailsDialog.ui:108
 msgid "Last activity:"
@@ -2048,7 +2048,7 @@ msgstr "عرض تنبيه عند إ_ضافة تورنتات"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1603 ../gtk/ui/gtk4/PrefsDialog.ui:1184
 msgid "Show a notification when torrents _finish"
-msgstr "عرض تنبيه عند إ_نتهاء التورنتات"
+msgstr "عرض تنبيه عند ا_نتهاء التورنتات"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1620 ../gtk/ui/gtk4/PrefsDialog.ui:1198
 msgid "Play a _sound when torrents finish"

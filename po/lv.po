@@ -1240,7 +1240,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:84 ../gtk/transmission.ui:295 ../gtk/ui/gtk3/MainWindow.ui:92 ../gtk/ui/gtk4/MainWindow.ui:78
 msgid "Torrent properties"
-msgstr "Torena īpašības"
+msgstr "Torenta īpašības"
 
 #: ../gtk/transmission.ui:89 ../gtk/transmission.ui:300
 msgid "Open Fold_er"
@@ -1882,7 +1882,7 @@ msgstr "Izmantot “_lokālo dalībnieku atklāšanu”, lai atrastu vairāk dal
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."
-msgstr "LPD ir rīks, vairāk dalībnieku atrašanai lokālajā tīkla."
+msgstr "LPD ir rīks dalībnieku atrašanai lokālajā tīklā."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1429 ../gtk/ui/gtk4/PrefsDialog.ui:1051
 msgid "Default Public Trackers"
@@ -1926,7 +1926,7 @@ msgstr "Rādīt paziņojumu, kad torenti pa_beidz"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1620 ../gtk/ui/gtk4/PrefsDialog.ui:1198
 msgid "Play a _sound when torrents finish"
-msgstr "Atskaņot _skaņu, kad torenti beidzās"
+msgstr "Atskaņot _skaņu, kad torenti ir pabeigti"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1675 ../gtk/ui/gtk4/PrefsDialog.ui:1235
 msgid "Remote Control"

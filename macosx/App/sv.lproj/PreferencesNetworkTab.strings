@@ -2,7 +2,7 @@
 "NAT traversal uses either NAT-PMP or UPnP" = "NAT-genompassering använder antingen NAT-PMP eller UPnP";
 "Peer communication:" = "Jämlikekommunikation:";
 "Prevent computer from sleeping with active torrents" = "Förhindra att datorn går i viloläge med aktiva överföringar";
-"System sleep:" = "System viloläge:";
+"System sleep:" = "Systemviloläge:";
 "Pick a random port at startup" = "Slumpmässig port vid start";
 "Randomize" = "Slumpa";
 "Enable µTP for peer connections" = "Aktivera mikrotransportprotokoll (µTP)";

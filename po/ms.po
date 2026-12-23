@@ -792,7 +792,7 @@ msgstr ""
 
 #: ../gtk/RelocateDialog.cc:98
 msgid "Couldn't move torrent"
-msgstr "Tidak dapat memgalih torrent"
+msgstr "Tidak dapat mengalih torrent"
 
 #: ../gtk/RelocateDialog.cc:149
 msgid "This may take a moment…"
@@ -1020,7 +1020,7 @@ msgstr "Mulakan dengan semua torrent dijedakan"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"
-msgstr "Mula dengan diminimakan didalam kawasan pemberitahuan"
+msgstr "Mula dengan diminimumkan di dalam kawasan pemberitahuan"
 
 #: ../gtk/main.cc:82
 msgid "Show version number and exit"
@@ -1092,7 +1092,7 @@ msgstr "kB"
 
 #: ../gtk/transmission-gtk.desktop.in:3
 msgid "BitTorrent Client"
-msgstr "Klient BitTorrent"
+msgstr "Klien BitTorrent"
 
 #: ../gtk/transmission-gtk.desktop.in:4
 msgid "Download and share files over BitTorrent"
@@ -1265,7 +1265,7 @@ msgstr "Susun mengikut _Nama"
 
 #: ../gtk/transmission.ui:218 ../gtk/transmission.ui:325
 msgid "Sort by _Progress"
-msgstr "Susun mengikut_kemajuan"
+msgstr "Susun mengikut _kemajuan"
 
 #: ../gtk/transmission.ui:223 ../gtk/transmission.ui:330
 msgid "Sort by _Queue"
@@ -1425,7 +1425,7 @@ msgstr "Papar penjejak san_dar"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:834 ../gtk/ui/gtk4/DetailsDialog.ui:627
 msgid "File listing not available for combined torrent properties"
-msgstr "Penyenaraian fail tiada untuk ciri-ciri torent tergabung"
+msgstr "Penyenaraian fail tiada untuk ciri-ciri torrent tergabung"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:851 ../gtk/ui/gtk3/MakeDialog.ui:69 ../gtk/ui/gtk4/DetailsDialog.ui:634 ../gtk/ui/gtk4/MakeDialog.ui:20
 msgid "Files"
@@ -1499,7 +1499,7 @@ msgstr "Statistik"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:7 ../gtk/ui/gtk3/MakeProgressDialog.ui:7 ../gtk/ui/gtk4/MakeDialog.ui:5 ../gtk/ui/gtk4/MakeProgressDialog.ui:5
 msgid "New Torrent"
-msgstr "Turrent Baru"
+msgstr "Torrent Baru"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:35 ../gtk/ui/gtk4/MakeDialog.ui:285
 msgid "_New"
@@ -1795,7 +1795,7 @@ msgstr "PEX adalah alat untuk menukar senarai rakan dengan rakan yang anda sedan
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1378 ../gtk/ui/gtk4/PrefsDialog.ui:1015
 msgid "Use _DHT to find more peers"
-msgstr "Gunna _DHT untuk mencari lagi rakan"
+msgstr "Guna _DHT untuk mencari lagi rakan"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1382 ../gtk/ui/gtk4/PrefsDialog.ui:1017
 msgid "DHT is a tool for finding peers without a tracker."
@@ -1807,7 +1807,7 @@ msgstr "Guna Penemuan _Rakan Setempat untuk mencari lagi rakan"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."
-msgstr "LDP adalah alat untuk mencari rakan didalam rangkaian setempat anda."
+msgstr "LPD adalah alat untuk mencari rakan di dalam rangkaian setempat anda."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1429 ../gtk/ui/gtk4/PrefsDialog.ui:1051
 msgid "Default Public Trackers"
@@ -1891,7 +1891,7 @@ msgstr "Alamat:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1928 ../gtk/ui/gtk4/PrefsDialog.ui:1433
 msgid "IP addresses may use wildcards, such as 192.168.*.*"
-msgstr "Alamat IP boleh menggunakan kad liar. seperti 192.168.*.*"
+msgstr "Alamat IP boleh menggunakan kad bebas, seperti 192.168.*.*"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1959 ../gtk/ui/gtk4/PrefsDialog.ui:1454
 msgid "Remote"

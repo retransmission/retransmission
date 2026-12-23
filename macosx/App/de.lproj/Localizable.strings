@@ -135,7 +135,7 @@
 "\"%@\" is not a valid torrent file." = "„%@“ ist keine wohlgeformte Torrent-Datei.";
 
 /* Prefs -> blocklist -> message */
-"A blocklist must first be downloaded" = "Es muß zunächst eine Blockliste geladen werden.";
+"A blocklist must first be downloaded" = "Es muss zunächst eine Blockliste geladen werden.";
 
 /* Create torrent -> file already exists warning -> warning */
 "A file with the name \"%@\" already exists in the directory \"%@\". Choose a new name or directory to create the torrent file." = "Eine Datei mit dem Namen „%1$@“ existiert bereits im Ordner „%2$@“. Bitte wählen Sie einen anderen Namen oder Ordner, um die Torrent-Datei zu erstellen.";
@@ -474,7 +474,7 @@
 "High Priority" = "Hohe Priorität";
 
 /* Add torrent -> same name -> message */
-"If you are attempting to use already existing data, the root data directory should be inside the destination directory." = "Wenn Sie bereits existierende Daten nutzen möchten, muss sich der Wurzelorder innerhalb des Zielordners befinden.";
+"If you are attempting to use already existing data, the root data directory should be inside the destination directory." = "Wenn Sie bereits existierende Daten nutzen möchten, muss sich der Wurzelordner innerhalb des Zielordners befinden.";
 
 /* Torrent -> eta string */
 "inactive" = "nicht aktiv";
@@ -619,7 +619,7 @@
 "Once removed, %@ will no longer attempt to contact it. This cannot be undone." = "Nach dem Entfernen wird %@ nicht mehr versuchen diesen Tracker zu erreichen. Dieser Schritt kann nicht widerrufen werden.";
 
 /* Remove trackers alert -> message */
-"Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Nach dem Entfernen wird %@ nicht mehr versuchen, diese Tracker zu erreichen. Dieser Schritt kann nicht wiederrufen werden.";
+"Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Nach dem Entfernen wird %@ nicht mehr versuchen, diese Tracker zu erreichen. Dieser Schritt kann nicht widerrufen werden.";
 
 /* File Outline -> Menu */
 "Only Check Selected" = "Nur ausgewählte Dateien empfangen";
@@ -985,7 +985,7 @@
 "There is an active transfer that will be paused on quit. The transfer will automatically resume on the next launch." = "Es gibt eine aktive Übertragung, die beim Beenden angehalten wird. Sie wird beim nächsten Start von Retransmission automatisch fortgesetzt.";
 
 /* Create torrent -> no files -> warning */
-"There must be at least one file in a folder to create a torrent file." = "Die Auswahl muß mindestens eine Datei enthalten, um eine Torrent-Datei erstellen zu können.";
+"There must be at least one file in a folder to create a torrent file." = "Die Auswahl muss mindestens eine Datei enthalten, um eine Torrent-Datei erstellen zu können.";
 
 /* Save log alert panel -> message */
 "There was a problem creating the file \"%@\"." = "Beim Erstellen der Datei „%@“ trat ein Problem auf.";

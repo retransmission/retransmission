@@ -264,7 +264,7 @@ msgstr "Le pair est une connexion entrante"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"
-msgstr "Le pair connecté par µTP"
+msgstr "Le pair est connecté par µTP"
 
 #: ../gtk/DetailsDialog.cc:1570
 msgid "Address"
@@ -773,7 +773,7 @@ msgstr ""
 
 #: ../gtk/PrefsDialog.cc:595
 msgid "Getting new blocklist…"
-msgstr "Obtention de la nouvelle de blocage…"
+msgstr "Obtention de la nouvelle liste de blocage…"
 
 #: ../gtk/PrefsDialog.cc:954
 msgctxt "Port test status"
@@ -843,7 +843,7 @@ msgstr[2] ""
 
 #: ../gtk/StatsDialog.cc:107
 msgid "Reset your statistics?"
-msgstr "Réinitaliser vos statistiques à zéro?"
+msgstr "Réinitialiser vos statistiques?"
 
 #: ../gtk/StatsDialog.cc:113 ../gtk/ui/gtk3/StatsDialog.ui:21 ../gtk/ui/gtk4/StatsDialog.ui:276
 msgid "_Reset"

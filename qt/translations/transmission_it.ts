@@ -122,7 +122,7 @@
     <message>
         <location line="+28"/>
         <source>Private to this tracker -- DHT and PEX disabled</source>
-        <translation>Privato per questo server traccua -- DHT e PEX disabilitati</translation>
+        <translation>Privato per questo tracker -- DHT e PEX disabilitati</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -178,7 +178,7 @@
     <message>
         <location line="+4"/>
         <source>Peer has unchoked us, but we&apos;re not interested</source>
-        <translation>Il peer ci ha sbloccati, ma non siamo interessati interessati</translation>
+        <translation>Il peer ci ha sbloccati, ma non siamo interessati</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -1723,7 +1723,7 @@ una riga vuota.</translation>
     <message>
         <location line="+22"/>
         <source>Show the Torrent Options &amp;dialog</source>
-        <translation>Mostra la &amp;maschera delle ozioni torrent</translation>
+        <translation>Mostra la &amp;maschera delle opzioni torrent</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -1955,7 +1955,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Show a notification when torrents are a&amp;dded</source>
-        <translation>Mostra una notifica quanto un torrent viene a&amp;ggiunto</translation>
+        <translation>Mostra una notifica quando un torrent viene a&amp;ggiunto</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2241,7 +2241,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+7"/>
         <source>Local data is &amp;already there</source>
-        <translation>I dati locali sono &amp;già li</translation>
+        <translation>I dati locali sono &amp;già lì</translation>
     </message>
 </context>
 <context>
@@ -2249,7 +2249,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../Session.cc" line="+515"/>
         <source>Error Renaming Path</source>
-        <translation>Errore durante la rinomina del precorso</translation>
+        <translation>Errore durante la rinomina del percorso</translation>
     </message>
     <message>
         <location line="+1"/>

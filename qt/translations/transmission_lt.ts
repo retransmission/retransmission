@@ -1712,7 +1712,7 @@ Papildomą pirminį URL adresą galite įvesti, palikę prieš jį tuščią eil
     <message>
         <location line="+44"/>
         <source>Use UPnP or NAT-PMP port &amp;forwarding from my router</source>
-        <translation>Naudototi &amp;UPnP arba NAT-PMP prievadų persiuntimą maršrutizatoriuje</translation>
+        <translation>Naudoti &amp;UPnP arba NAT-PMP prievadų persiuntimą maršrutizatoriuje</translation>
     </message>
     <message>
         <location line="+65"/>

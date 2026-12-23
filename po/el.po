@@ -280,7 +280,7 @@ msgstr "Επιτρέπουμε την ανταλλαγή δεδομένων στ
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
-msgstr "Κρυπρογραφημένη σύνδεση"
+msgstr "Κρυπτογραφημένη σύνδεση"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
@@ -1090,7 +1090,7 @@ msgstr "Retransmission"
 #. parse the command line
 #: ../gtk/main.cc:79
 msgid "Where to look for configuration files"
-msgstr "Που υπάρχουν τα αρχεία ρυθμίσεων"
+msgstr "Πού βρίσκονται τα αρχεία ρυθμίσεων"
 
 #: ../gtk/main.cc:80
 msgid "Start with all torrents paused"
@@ -1599,7 +1599,7 @@ msgstr "Α_ρχείο προέλευσης:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:187 ../gtk/ui/gtk4/MakeDialog.ui:113
 msgid "Piece size:"
-msgstr "Μέγεθους κομματιού:"
+msgstr "Μέγεθος κομματιού:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:231 ../gtk/ui/gtk4/MakeDialog.ui:146
 msgid "Properties"
@@ -1863,7 +1863,7 @@ msgstr "Ενεργοποίηση µ_TP για επικοινωνία διαμο�
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1346 ../gtk/ui/gtk4/PrefsDialog.ui:987
 msgid "µTP is a tool for reducing network congestion."
-msgstr "To µTP είναι ένα εργαλείο μείωσης της συμφόρησης του δικτύου."
+msgstr "Το µTP είναι ένα εργαλείο μείωσης της συμφόρησης του δικτύου."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1360 ../gtk/ui/gtk4/PrefsDialog.ui:1000
 msgid "Use PE_X to find more peers"

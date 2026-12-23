@@ -1,6 +1,6 @@
 "Color" = "Farve";
 "Name" = "Navn";
-"Group Name:" = "Gruppe navn:";
+"Group Name:" = "Gruppenavn:";
 "Other…" = "Andet …";
 "Custom location:" = "Brugerdefineret placering:";
 "The location will only be set when adding the torrent" = "Placering tildeles kun når overførslen er tilføjet";

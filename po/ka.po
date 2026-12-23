@@ -748,7 +748,7 @@ msgstr "ყოველდღე"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "სამუსაო დღეებში"
+msgstr "სამუშაო დღეებში"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"
@@ -1218,7 +1218,7 @@ msgstr "_დაწყება"
 
 #: ../gtk/transmission.ui:99 ../gtk/transmission.ui:368 ../gtk/ui/gtk3/MainWindow.ui:37 ../gtk/ui/gtk4/MainWindow.ui:42
 msgid "Start torrent"
-msgstr "ტორენტის გააშვება"
+msgstr "ტორენტის გაშვება"
 
 #: ../gtk/transmission.ui:104 ../gtk/transmission.ui:373
 msgid "Start _Now"
@@ -1506,7 +1506,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1125 ../gtk/ui/gtk4/DetailsDialog.ui:831
 msgid "Peer Connections"
-msgstr "პარტნორთან მიერთებები"
+msgstr "პარტნიორებთან მიერთებები"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1141 ../gtk/ui/gtk4/DetailsDialog.ui:843
 msgid "_Maximum peers:"

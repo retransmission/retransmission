@@ -82,7 +82,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:476 ../gtk/DetailsDialog.cc:494
 msgid "Use global settings"
-msgstr "Qlobal seçənəklərdən itifadə et"
+msgstr "Qlobal seçənəklərdən istifadə et"
 
 #: ../gtk/DetailsDialog.cc:477
 msgid "Seed regardless of ratio"
@@ -1290,7 +1290,7 @@ msgstr "_Aktivliyə görə çeşidlə"
 
 #: ../gtk/transmission.ui:208 ../gtk/transmission.ui:315
 msgid "Sort by A_ge"
-msgstr "Yaşa_görə çeşidlə"
+msgstr "Yaşa _görə çeşidlə"
 
 #: ../gtk/transmission.ui:213 ../gtk/transmission.ui:320
 msgid "Sort by _Name"
@@ -1371,7 +1371,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:58 ../gtk/ui/gtk4/DetailsDialog.ui:26
 msgid "Activity"
-msgstr "Aktvlik"
+msgstr "Aktivlik"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:74 ../gtk/ui/gtk4/DetailsDialog.ui:38
 msgid "Torrent size:"
@@ -1427,7 +1427,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:404 ../gtk/ui/gtk4/DetailsDialog.ui:316
 msgid "Origin:"
-msgstr "Mənşəy:"
+msgstr "Mənşə:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:416 ../gtk/ui/gtk4/DetailsDialog.ui:326
 msgid "Added:"

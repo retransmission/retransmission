@@ -173,7 +173,7 @@ msgstr "Mixte"
 
 #: ../gtk/DetailsDialog.cc:581
 msgid "No Torrents Selected"
-msgstr "Nici un torent selectat"
+msgstr "Niciun torent selectat"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
@@ -284,7 +284,7 @@ msgstr "Parteneri găsiți în timpul schimbului (PEX)"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
-msgstr "Parteneri gasiți în cadrul DHT"
+msgstr "Partener găsit prin DHT"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
@@ -842,7 +842,7 @@ msgstr ""
 
 #: ../gtk/RelocateDialog.cc:98
 msgid "Couldn't move torrent"
-msgstr "Nu se poate muta torrentul"
+msgstr "Nu se poate muta torentul"
 
 #: ../gtk/RelocateDialog.cc:149
 msgid "This may take a moment…"

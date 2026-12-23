@@ -109,7 +109,7 @@ msgstr "N মিনিটের নিষ্ক্রিয়তার জন্�
 
 #: ../gtk/DetailsDialog.cc:527 ../gtk/Torrent.cc:431
 msgid "Queued for verification"
-msgstr "যাচাই এর জন্য সরিবদ্ধ করা হয়েছে"
+msgstr "যাচাইয়ের জন্য সারিবদ্ধ করা হয়েছে"
 
 #: ../gtk/DetailsDialog.cc:530
 msgid "Verifying local data"
@@ -228,7 +228,7 @@ msgstr "আশাবাদী unchoke"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
-msgstr "এই পিয়ার থেকে ডাউনলোড করা হচছে"
+msgstr "এই পিয়ার থেকে ডাউনলোড করা হচ্ছে"
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
@@ -1065,7 +1065,7 @@ msgstr "বিজ্ঞপ্তি এলাকায় মিনিমাইজ 
 
 #: ../gtk/main.cc:82
 msgid "Show version number and exit"
-msgstr "সংস্করণ সংখ্যা প্রদর্শন করুন এবং প্রস্হান করুন"
+msgstr "সংস্করণ সংখ্যা প্রদর্শন করুন এবং প্রস্থান করুন"
 
 #: ../gtk/main.cc:90
 msgid "[torrent files or urls]"
@@ -1154,7 +1154,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:14 ../gtk/transmission.ui:459 ../gtk/ui/gtk3/MainWindow.ui:21 ../gtk/ui/gtk4/MainWindow.ui:16
 msgid "Open a torrent"
-msgstr "টরেনট খুলুন"
+msgstr "টরেন্ট খুলুন"
 
 #: ../gtk/transmission.ui:19 ../gtk/transmission.ui:464
 msgid "Open _URL…"
@@ -1206,7 +1206,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:84 ../gtk/transmission.ui:295 ../gtk/ui/gtk3/MainWindow.ui:92 ../gtk/ui/gtk4/MainWindow.ui:78
 msgid "Torrent properties"
-msgstr "টরেনট বৈশিষ্ট্যাবলী"
+msgstr "টরেন্ট বৈশিষ্ট্যাবলী"
 
 #: ../gtk/transmission.ui:89 ../gtk/transmission.ui:300
 msgid "Open Fold_er"
@@ -1258,7 +1258,7 @@ msgstr "টরেন্ট বিরতি"
 
 #: ../gtk/transmission.ui:149 ../gtk/transmission.ui:418
 msgid "Set _Location…"
-msgstr "অবস্হান নির্ধারণ করুন (_L)"
+msgstr "অবস্থান নির্ধারণ করুন (_L)…"
 
 #: ../gtk/transmission.ui:153 ../gtk/transmission.ui:422
 msgid "_Verify Local Data"
@@ -1466,7 +1466,7 @@ msgstr "ব্যাকআপ ট্র্যাকার প্রদর্শ�
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:834 ../gtk/ui/gtk4/DetailsDialog.ui:627
 msgid "File listing not available for combined torrent properties"
-msgstr "যৌথ টরেন্ট বৈশিেষ্ট্যর জন্য ফাইল তালিকাকরন সহজলভ্য নয়"
+msgstr "যৌথ টরেন্ট বৈশিষ্ট্যের জন্য ফাইল তালিকা সহজলভ্য নয়"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:851 ../gtk/ui/gtk3/MakeDialog.ui:69 ../gtk/ui/gtk4/DetailsDialog.ui:634 ../gtk/ui/gtk4/MakeDialog.ui:20
 msgid "Files"
@@ -1548,7 +1548,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:85 ../gtk/ui/gtk4/MakeDialog.ui:32
 msgid "Sa_ve to:"
-msgstr "যেখানে সংরক্ষন করা হবে:"
+msgstr "যেখানে সংরক্ষণ করা হবে:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:110 ../gtk/ui/gtk4/MakeDialog.ui:54
 msgid "Source F_older:"
@@ -1751,7 +1751,7 @@ msgstr "অনুপাতে সীডিং বন্ধ করুন (_r):"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:791 ../gtk/ui/gtk4/PrefsDialog.ui:569
 msgid "Stop seeding if idle for _N minutes:"
-msgstr "এন মিনিটের জন্য নিস্ক্রিয় থাকলে সীড করা বন্ধ করুন (_N):"
+msgstr "এন মিনিটের জন্য নিষ্ক্রিয় থাকলে সীড করা বন্ধ করুন (_N):"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:806 ../gtk/ui/gtk4/PrefsDialog.ui:581
 msgid "Call scrip_t when done seeding:"
@@ -1876,7 +1876,7 @@ msgstr "সুপ্তকরণ সংযত করুন যখন টরে�
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1540 ../gtk/ui/gtk4/PrefsDialog.ui:1138
 msgid "Show {appname} icon in the _notification area"
-msgstr "ঘোষণা ক্ষেত্রে {appname} অইকন প্রদর্শন করুন (_n)"
+msgstr "বিজ্ঞপ্তি এলাকায় {appname} আইকন প্রদর্শন করুন (_n)"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1572 ../gtk/ui/gtk4/PrefsDialog.ui:1158
 msgid "Notification"
@@ -1960,7 +1960,7 @@ msgstr "বর্তমান ফোল্ডার থেকে স্থান
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:128 ../gtk/ui/gtk4/RelocateDialog.ui:68
 msgid "Local data is _already there"
-msgstr "স্হানীয় উপাত্ত ইতিমধ্যে সেখানে আছে (_a)"
+msgstr "স্থানীয় উপাত্ত ইতিমধ্যে সেখানে আছে (_a)"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:70 ../gtk/ui/gtk4/StatsDialog.ui:20
 msgid "Current Session"

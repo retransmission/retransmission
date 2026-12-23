@@ -1184,7 +1184,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:59
 msgid "Select _All"
-msgstr "Piliin_Lahat"
+msgstr "Piliin _Lahat"
 
 #: ../gtk/transmission.ui:64
 msgid "Dese_lect All"

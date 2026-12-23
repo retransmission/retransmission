@@ -205,7 +205,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1018
 msgid "No errors"
-msgstr "දෝශ නොමැත"
+msgstr "දෝෂ නොමැත"
 
 #: ../gtk/DetailsDialog.cc:1038
 msgid "Never"
@@ -585,7 +585,7 @@ msgstr ""
 
 #: ../gtk/MainWindow.cc:599
 msgid "Total Ratio"
-msgstr "මුලු අනුපාතය"
+msgstr "මුළු අනුපාතය"
 
 #: ../gtk/MainWindow.cc:600
 msgid "Session Ratio"
@@ -1062,7 +1062,7 @@ msgstr ""
 
 #: ../gtk/main.cc:90
 msgid "[torrent files or urls]"
-msgstr "[ටොතන්ට් ගොනු හෝ urls]"
+msgstr "[ටොරන්ට් ගොනු හෝ urls]"
 
 #: ../gtk/main.cc:106
 msgid "Run '{program} --help' to see a full list of available command line options.\n"
@@ -1147,7 +1147,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:14 ../gtk/transmission.ui:459 ../gtk/ui/gtk3/MainWindow.ui:21 ../gtk/ui/gtk4/MainWindow.ui:16
 msgid "Open a torrent"
-msgstr "ටොරන්ට් විවෘත තරන්න"
+msgstr "ටොරන්ට් විවෘත කරන්න"
 
 #: ../gtk/transmission.ui:19 ../gtk/transmission.ui:464
 msgid "Open _URL…"

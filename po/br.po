@@ -1376,7 +1376,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:189
 msgid "_Toolbar"
-msgstr "Barrenn_Ostilhoù"
+msgstr "Barrenn _ostilhoù"
 
 #: ../gtk/transmission.ui:193
 msgid "_Filterbar"

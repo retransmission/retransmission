@@ -635,7 +635,7 @@ msgstr ""
 
 #: ../gtk/MakeDialog.cc:386 ../gtk/MakeDialog.cc:552 ../gtk/ui/gtk3/MakeDialog.ui:172 ../gtk/ui/gtk4/MakeDialog.ui:100
 msgid "No source selected"
-msgstr "Inga kjelde veld"
+msgstr "Inga kjelde vald"
 
 #: ../gtk/MessageLogWindow.cc:104
 msgctxt "Logging level"
@@ -1061,7 +1061,7 @@ msgstr "Start minimert i varslingsområdet"
 
 #: ../gtk/main.cc:82
 msgid "Show version number and exit"
-msgstr "Syn versjonnummer og avslutt"
+msgstr "Vis versjonsnummer og avslutt"
 
 #: ../gtk/main.cc:90
 msgid "[torrent files or urls]"
@@ -1960,7 +1960,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:70 ../gtk/ui/gtk4/StatsDialog.ui:20
 msgid "Current Session"
-msgstr "Gjeldane økt"
+msgstr "Gjeldande økt"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:144 ../gtk/ui/gtk3/StatsDialog.ui:304 ../gtk/ui/gtk4/StatsDialog.ui:82 ../gtk/ui/gtk4/StatsDialog.ui:214
 msgid "Ratio:"

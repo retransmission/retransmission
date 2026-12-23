@@ -731,7 +731,7 @@ msgstr "ఎన్క్రిప్షను అనుమతించు"
 
 #: ../gtk/PrefsDialog.cc:315
 msgid "Prefer encryption"
-msgstr "ఎన్క్రిప్షనుకి ప్రాధాణ్యతయివ్వు"
+msgstr "ఎన్క్రిప్షనుకి ప్రాధాన్యత ఇవ్వు"
 
 #: ../gtk/PrefsDialog.cc:316
 msgid "Require encryption"
@@ -1658,7 +1658,7 @@ msgstr "ప్రత్యామ్నాయ వేగ పరిమితుల�
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
-msgstr "సాదారణ వేగ పరిమితులని స్వయంగానో, కాలపట్టికతోనో తోసిపుచ్చండి"
+msgstr "సాధారణ వేగ పరిమితులని స్వయంగానో, కాలపట్టికతోనో తోసిపుచ్చండి"
 
 #. Labels a spinbutton for alternate upload speed limits
 #: ../gtk/ui/gtk3/PrefsDialog.ui:216 ../gtk/ui/gtk4/PrefsDialog.ui:130
@@ -1952,7 +1952,7 @@ msgstr "టోరెంట్ ప్రదేశం(_L):"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:111 ../gtk/ui/gtk4/RelocateDialog.ui:55
 msgid "_Move from the current folder"
-msgstr "ప్రస్థుత సంచయం నుండి తరలించు(_M)"
+msgstr "ప్రస్తుత సంచయం నుండి తరలించు(_M)"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:128 ../gtk/ui/gtk4/RelocateDialog.ui:68
 msgid "Local data is _already there"

@@ -16,7 +16,7 @@
 "%@ total" = "%@ סך הכול";
 
 /* Inspector -> Activity tab -> have */
-"%@ verified" = "%@אומת";
+"%@ verified" = "%@ אומתו";
 
 /* Status Bar -> speed tooltip */
 "%ld KB/s" = "%ld ק״ב/שנ׳";
@@ -477,7 +477,7 @@
 "If you are attempting to use already existing data, the root data directory should be inside the destination directory." = "אם אתם מנסים להשתמש בנתונים שכבר קיימים, מחיצת נתוני השורש צריכה להיות בתוך מחיצת היעד.";
 
 /* Torrent -> eta string */
-"inactive" = "לא פיעל";
+"inactive" = "לא פעיל";
 
 /* Message window -> level
    Message window -> level string */
@@ -493,7 +493,7 @@
 "IP Address" = "כתובת IP";
 
 /* Download not a torrent -> message */
-"It appears that the file \"%@\" from %@ is not a torrent file." = "נראה שקובץ \"%1$@\" מ %2$@אינו קובץ טורנט.";
+"It appears that the file \"%@\" from %@ is not a torrent file." = "נראה שהקובץ \"%1$@\" מ־%2$@ אינו קובץ טורנט.";
 
 /* Transfer speed (kilobytes per second) */
 "KB/s" = "ק״ב/שנייה";
@@ -585,7 +585,7 @@
 "Normal Priority" = "עדיפות רגילה";
 
 /* Torrent disk space alert -> title */
-"Not enough remaining disk space to download \"%@\" completely." = "לא נותר מספיק מקום בקונן להורדת \"%@\" במלאו.";
+"Not enough remaining disk space to download \"%@\" completely." = "לא נותר מספיק מקום בכונן להורדת \"%@\" במלואו.";
 
 /* About window -> license close button
    Blocklist -> button
@@ -654,10 +654,10 @@
 "Partial Seed" = "זריעה חלקית";
 
 /* All toolbar item -> palette label */
-"Pause / Resume All" = "השהית / המשך הכל";
+"Pause / Resume All" = "השהיית / המשך הכול";
 
 /* Selected toolbar item -> palette label */
-"Pause / Resume Selected" = "השהית / המשך פריטים שנבחרו";
+"Pause / Resume Selected" = "השהיית / המשך פריטים שנבחרו";
 
 /* All toolbar item -> label
    Dock item */
@@ -691,7 +691,7 @@
 "Peers" = "עמיתים";
 
 /* Preferences -> Network -> port status */
-"Port check site is down" = "אתר בדיקות פיתחה אינו זמין";
+"Port check site is down" = "אתר בדיקת הפתחה אינו זמין";
 
 /* Preferences -> Network -> port status */
 "Port is closed" = "הפתחה סגורה";
@@ -946,7 +946,7 @@
 "The specified blocklist file did not contain any valid rules." = "רשימת חסימה שצויינה לא כללה כללים תקינים.";
 
 /* Torrent download failed -> message */
-"The torrent could not be downloaded from %@: %@." = "לא ניתן להורחד את הטורנט מ %1$@: %2$@";
+"The torrent could not be downloaded from %@: %@." = "לא ניתן להוריד את הטורנט מ־%1$@: %2$@";
 
 /* Torrent file copy alert -> message */
 "The torrent file (%@) cannot be found." = "קובץ טורנט (%@) לא נמצא.";
@@ -985,7 +985,7 @@
 "There is an active transfer that will be paused on quit. The transfer will automatically resume on the next launch." = "קיימת העברה פעילה שתושהה ביציאה. ההעברה תתחדש אוטומטית באתחול הבאה.";
 
 /* Create torrent -> no files -> warning */
-"There must be at least one file in a folder to create a torrent file." = "צריך להיות לפחות קובץ אחד בתיקייה על מנת לייצור קובץ טורנט.";
+"There must be at least one file in a folder to create a torrent file." = "צריך להיות לפחות קובץ אחד בתיקייה על מנת ליצור קובץ טורנט.";
 
 /* Save log alert panel -> message */
 "There was a problem creating the file \"%@\"." = "בעיה בעת יצירת הקובץ \"%@\".";

@@ -1127,7 +1127,7 @@
     <message>
         <location line="+3"/>
         <source>Bypass the queue and start now</source>
-        <translation>Ultrapassar a fila e íniciar agora</translation>
+        <translation>Ultrapassar a fila e iniciar agora</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -1697,7 +1697,7 @@ Para adicionar outra hiperligação primária, adicione-a após a linha em branc
     <message>
         <location line="+44"/>
         <source>Use UPnP or NAT-PMP port &amp;forwarding from my router</source>
-        <translation>Usar &amp;encaminhamento de portas UPnP ou NAT-PMP apartir do router</translation>
+        <translation>Usar &amp;encaminhamento de portas UPnP ou NAT-PMP a partir do router</translation>
     </message>
     <message>
         <location line="+65"/>
@@ -1939,7 +1939,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+61"/>
         <source>Start &amp;minimized in notification area</source>
-        <translation>Íniciar &amp;minimizado na área de notificações</translation>
+        <translation>Iniciar &amp;minimizado na área de notificações</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -2300,7 +2300,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Start &amp;Local Session</source>
-        <translation>Íniciar Sessão &amp;Local</translation>
+        <translation>Iniciar Sessão &amp;Local</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2392,8 +2392,8 @@ To add a new primary URL, add it after a blank line.</source>
         <location filename="../StatsDialog.cc" line="+63"/>
         <source>Started {count:L} time(s)</source>
         <translation>
-            <numerusform>Íniciado {count:L} vez</numerusform>
-            <numerusform>Íniciado {count:L} vezes</numerusform>
+            <numerusform>Iniciado {count:L} vez</numerusform>
+            <numerusform>Iniciado {count:L} vezes</numerusform>
         </translation>
     </message>
 </context>
@@ -2635,8 +2635,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform>e{markup_begin} {leecher_count:L} leecher{markup_end} {time_span} atrás</numerusform>
-            <numerusform>e{markup_begin} {leecher_count:L} leechers{markup_end} {time_span} atrás</numerusform>
+            <numerusform> e{markup_begin} {leecher_count:L} leecher{markup_end} há {time_span}</numerusform>
+            <numerusform> e{markup_begin} {leecher_count:L} leechers{markup_end} há {time_span}</numerusform>
         </translation>
     </message>
     <message>

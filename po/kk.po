@@ -245,7 +245,7 @@ msgstr "Торап мәліметтерді бере алады, бірақ бі
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Торапқа беруге рұсқат бар, бірақ ол қызықпаған"
+msgstr "Торапқа беруге рұқсат бар, бірақ ол қызықпаған"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -728,7 +728,7 @@ msgstr ""
 
 #: ../gtk/PrefsDialog.cc:314
 msgid "Allow encryption"
-msgstr "Шифрлеуге рұсқат беру"
+msgstr "Шифрлеуге рұқсат беру"
 
 #: ../gtk/PrefsDialog.cc:315
 msgid "Prefer encryption"
@@ -1170,7 +1170,7 @@ msgstr "_Барлығын жіберу"
 
 #: ../gtk/transmission.ui:35 ../gtk/transmission.ui:480
 msgid "Start all torrents"
-msgstr "Барлық торрентерді жіберу"
+msgstr "Барлық торренттерді жіберу"
 
 #: ../gtk/transmission.ui:40 ../gtk/transmission.ui:473
 msgid "_Pause All"
@@ -1230,7 +1230,7 @@ msgstr "Тре_керден тағы тораптарды сұрау"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
-msgstr "Үстін_не апару"
+msgstr "Үсті_не апару"
 
 #: ../gtk/transmission.ui:124 ../gtk/transmission.ui:393
 msgid "Move _Up"
@@ -1314,7 +1314,7 @@ msgstr "Ре_йтингі бойынша сұрыптау"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"
-msgstr "Ө_лшемі ойынша сұрыптау"
+msgstr "Ө_лшемі бойынша сұрыптау"
 
 #: ../gtk/transmission.ui:238 ../gtk/transmission.ui:345
 msgid "Sort by Stat_e"
@@ -1796,7 +1796,7 @@ msgstr "Әр р_ет Transmission қосылғанда, кездейсоқ по�
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1151 ../gtk/ui/gtk4/PrefsDialog.ui:839
 msgid "Use UPnP or NAT-PMP port _forwarding from my router"
-msgstr "UPnP немес NAT-PMP порттарды бағ_дарлауды қолдану"
+msgstr "UPnP немесе NAT-PMP порттарды бағ_дарлауды қолдану"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1213 ../gtk/ui/gtk4/PrefsDialog.ui:891
 msgid "Te_st Port"

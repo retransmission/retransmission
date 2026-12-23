@@ -634,7 +634,7 @@ msgstr "下載：{downloaded_size}，上傳：{uploaded_size}"
 #: ../gtk/MainWindow.cc:781
 msgctxt "all-time totals"
 msgid "Down: {downloaded_size}, Up: {uploaded_size}"
-msgstr "下載：{downloaded_size}上傳：{uploaded_size}"
+msgstr "下載：{downloaded_size}，上傳：{uploaded_size}"
 
 #: ../gtk/MakeDialog.cc:194
 msgid "Creating '{path}'"

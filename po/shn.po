@@ -21,7 +21,7 @@ msgstr ""
 
 #: ../cli/cli.cc:94 ../gtk/Utils.cc:114 ../gtk/Utils.cc:119
 msgid "None"
-msgstr "ဢမ်လိူၵ်ႈသင်"
+msgstr "ဢမ်ႇလိူၵ်ႈသင်"
 
 #: ../cli/cli.cc:99
 msgid "Inf"

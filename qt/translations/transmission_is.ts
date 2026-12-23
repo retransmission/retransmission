@@ -20,7 +20,7 @@
     <message>
         <location line="-10"/>
         <source>A fast and easy BitTorrent client</source>
-        <translation>Hraðvikt BitTorrent-forrit sem er auðvelt í notkun</translation>
+        <translation>Hraðvirkt BitTorrent-forrit sem er auðvelt í notkun</translation>
     </message>
     <message>
         <location filename="../AboutDialog.cc" line="+37"/>
@@ -207,7 +207,7 @@
     <message>
         <location line="+4"/>
         <source>Peer is connected over µTP</source>
-        <translation>Jafningi ertengdur um µTP</translation>
+        <translation>Jafningi er tengdur um µTP</translation>
     </message>
     <message>
         <location line="+161"/>
@@ -259,7 +259,7 @@
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
             <numerusform>{minutes:L} mínúta</numerusform>
-            <numerusform>{minutes:L} mínutur</numerusform>
+            <numerusform>{minutes:L} mínútur</numerusform>
         </translation>
     </message>
     <message>
@@ -739,8 +739,8 @@
         <location line="-7"/>
         <source>{minutes:L} minute(s)</source>
         <translation>
-            <numerusform>{minutes:L} mínuta</numerusform>
-            <numerusform>{minutes:L} mínutur</numerusform>
+            <numerusform>{minutes:L} mínúta</numerusform>
+            <numerusform>{minutes:L} mínútur</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -1204,7 +1204,7 @@
         <location line="-448"/>
         <source> - {host}:{port}</source>
         <extracomment>Second (optional) part of main window title &quot;Transmission - host:port&quot; (added when connected to remote session) notice that leading space (before the dash) is included here</extracomment>
-        <translation>- {host}:{port}</translation>
+        <translation> - {host}:{port}</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -1354,7 +1354,7 @@
     <message>
         <location line="+8"/>
         <source>{host} is responding</source>
-        <translation>{host}s er að svara</translation>
+        <translation>{host} er að svara</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -1364,7 +1364,7 @@
     <message>
         <location line="+4"/>
         <source>{host} is not responding</source>
-        <translation>{host}s svarar ekki</translation>
+        <translation>{host} svarar ekki</translation>
     </message>
     <message>
         <source>Show options dialog</source>
@@ -1675,7 +1675,7 @@ Til að bæta við annarri aðalslóð, bættu henni við á eftir auðri línu.
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
             <numerusform>{minutes:L} mínúta</numerusform>
-            <numerusform>{minutes:L} mínutur</numerusform>
+            <numerusform>{minutes:L} mínútur</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -1683,8 +1683,8 @@ Til að bæta við annarri aðalslóð, bættu henni við á eftir auðri línu.
         <source>{minutes_ago:L} minute(s) ago</source>
         <extracomment>Spin box format, &quot;Download is inactive if data sharing stopped: [ 5 minutes ago ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes_ago:L} mínuta síðan</numerusform>
-            <numerusform>{minutes_ago:L} mínutur síðan</numerusform>
+            <numerusform>fyrir {minutes_ago:L} mínútu síðan</numerusform>
+            <numerusform>fyrir {minutes_ago:L} mínútum síðan</numerusform>
         </translation>
     </message>
     <message>
@@ -2099,7 +2099,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+158"/>
         <source>Append &quot;.&amp;part&quot; to incomplete files&apos; names</source>
-        <translation>Bæta „..&amp;part“ við ókláruð skráaheiti</translation>
+        <translation>Bæta „.&amp;part“ við ókláruð skráaheiti</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2500,7 +2500,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+18"/>
         <source> - </source>
-        <translation>- </translation>
+        <translation> - </translation>
     </message>
     <message numerus="yes">
         <location line="-50"/>

@@ -1888,7 +1888,7 @@ msgstr "Pasirinkti _atsitiktinį prievadą kaskart paleidus „Transmission“"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1151 ../gtk/ui/gtk4/PrefsDialog.ui:839
 msgid "Use UPnP or NAT-PMP port _forwarding from my router"
-msgstr "Naudototi _UPnP arba NAT-PMP prievadų persiuntimą maršrutizatoriuje"
+msgstr "Naudoti _UPnP arba NAT-PMP prievadų persiuntimą maršrutizatoriuje"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1213 ../gtk/ui/gtk4/PrefsDialog.ui:891
 msgid "Te_st Port"

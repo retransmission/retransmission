@@ -31,5 +31,5 @@
 "When download completes, run script:" = "Όταν το κατέβασμα ολοκληρωθεί:";
 "Call script:" = "Κλήση script:";
 "Remove from the torrent list when seeding completes" = "Αφαίρεση από τη λίστα μεταφοράς όταν ο διαμοιρασμός ολοκληρωθεί";
-"Applies to newly added torrents" = "Εφαρμόζεται σε νεοπροστηθείσες μεταφορές";
+"Applies to newly added torrents" = "Εφαρμόζεται σε νεοπροστεθείσες μεταφορές";
 "Verify data when download completes" = "Επαλήθευση δεδομένων όταν ολοκληρώνεται η λήψη";

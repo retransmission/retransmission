@@ -387,7 +387,7 @@
     <message>
         <location line="+32"/>
         <source>Last activity:</source>
-        <translation>最終稼働時間;</translation>
+        <translation>最終稼働時間:</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -688,7 +688,7 @@
     <message>
         <location line="+142"/>
         <source>Show:</source>
-        <translation>表示;</translation>
+        <translation>表示:</translation>
     </message>
     <message>
         <location line="+13"/>
@@ -1424,7 +1424,7 @@
     <message>
         <location line="+6"/>
         <source>&amp;Trackers:</source>
-        <translation>トラッカー(&amp;T);</translation>
+        <translation>トラッカー(&amp;T):</translation>
     </message>
     <message>
         <location line="+23"/>

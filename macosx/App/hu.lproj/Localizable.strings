@@ -435,7 +435,7 @@
 "Global download limit" = "Globális letöltési korlát";
 
 /* Status Bar -> speed tooltip */
-"Global upload limit" = "Globális fetöltési korlát";
+"Global upload limit" = "Globális feltöltési korlát";
 
 /* Tracker last announce */
 "got %lu peers" = "%lu partner elérhető";
@@ -508,7 +508,7 @@
 "Last Scrape" = "Utolsó scrape";
 
 /* Prefs -> blocklist -> message */
-"Last updated" = "Utóljára frissítve";
+"Last updated" = "Utoljára frissítve";
 
 /* tracker peer stat */
 "Leechers" = "Letöltők";
@@ -946,7 +946,7 @@
 "The specified blocklist file did not contain any valid rules." = "A megadott tiltólista fájl nem tartalmaz érvényes szabályokat.";
 
 /* Torrent download failed -> message */
-"The torrent could not be downloaded from %@: %@." = "A torrent nem tölthető le innen :%1$@: %2$@.";
+"The torrent could not be downloaded from %@: %@." = "A torrent nem tölthető le innen: %1$@: %2$@.";
 
 /* Torrent file copy alert -> message */
 "The torrent file (%@) cannot be found." = "A torrent fájl (%@) nem található.";

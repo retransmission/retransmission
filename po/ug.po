@@ -340,7 +340,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
-msgstr "تېخىمۇ كوپ Peer ئىلتىماس قىلىش ئۈچۈن قاتارغا تىزىلدى"
+msgstr "تېخىمۇ كۆپ Peer ئىلتىماس قىلىش ئۈچۈن قاتارغا تىزىلدى"
 
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
@@ -1219,7 +1219,7 @@ msgstr "توررېنتنى ھازىرلا باشلايدۇ"
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "ئىزچىدىن تېخىمۇ كوپ Peer سورا(_M)"
+msgstr "ئىزلىغۇچتىن تېخىمۇ كۆپ Peer سورا(_M)"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
@@ -1439,7 +1439,7 @@ msgstr "ئۇچۇر"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:629 ../gtk/ui/gtk3/DetailsDialog.ui:757 ../gtk/ui/gtk4/DetailsDialog.ui:502 ../gtk/ui/gtk4/DetailsDialog.ui:579
 msgid "Show _more details"
-msgstr "تېخىمۇ كوپ تەپسىلاتلار(_M)"
+msgstr "تېخىمۇ كۆپ تەپسىلاتلار(_M)"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:652 ../gtk/ui/gtk4/DetailsDialog.ui:512
 msgid "Peers"
@@ -1817,7 +1817,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1360 ../gtk/ui/gtk4/PrefsDialog.ui:1000
 msgid "Use PE_X to find more peers"
-msgstr "تېخىمۇ كوپ peer تېپىش ئۈچۈن PEX ئىشلەتسۇن(_X)"
+msgstr "تېخىمۇ كۆپ peer تېپىش ئۈچۈن PEX ئىشلەتسۇن(_X)"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1364 ../gtk/ui/gtk4/PrefsDialog.ui:1002
 msgid "PEX is a tool for exchanging peer lists with the peers you're connected to."
@@ -1825,7 +1825,7 @@ msgstr "PEX بولسا سىز باغلانغان peer بىلەن peer تىزىم
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1378 ../gtk/ui/gtk4/PrefsDialog.ui:1015
 msgid "Use _DHT to find more peers"
-msgstr "تېخىمۇ كوپ peer تېپىش ئۈچۈن DHT ئىشلەتسۇن(_D)"
+msgstr "تېخىمۇ كۆپ peer تېپىش ئۈچۈن DHT ئىشلەتسۇن(_D)"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1382 ../gtk/ui/gtk4/PrefsDialog.ui:1017
 msgid "DHT is a tool for finding peers without a tracker."

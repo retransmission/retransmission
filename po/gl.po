@@ -116,7 +116,7 @@ msgstr "Na cola para verificar"
 
 #: ../gtk/DetailsDialog.cc:530
 msgid "Verifying local data"
-msgstr "Verificandor datos locais"
+msgstr "Verificando datos locais"
 
 #: ../gtk/DetailsDialog.cc:533 ../gtk/Torrent.cc:434
 msgid "Queued for download"
@@ -462,7 +462,7 @@ msgstr "Este torrent está conectado aos seus pares."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
-msgstr "Estes torrents estan conectados aos seus pares."
+msgstr "Estes torrents están conectados aos seus pares."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
@@ -1753,7 +1753,7 @@ msgstr "Deter a acción de compartir ao acadar a _taxa:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:791 ../gtk/ui/gtk4/PrefsDialog.ui:569
 msgid "Stop seeding if idle for _N minutes:"
-msgstr "Deter a acción de compartir se esta inactivo durante _N minutos:"
+msgstr "Deter a acción de compartir se está inactivo durante _N minutos:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:806 ../gtk/ui/gtk4/PrefsDialog.ui:581
 msgid "Call scrip_t when done seeding:"
@@ -1934,7 +1934,7 @@ msgstr "Enderezos:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1928 ../gtk/ui/gtk4/PrefsDialog.ui:1433
 msgid "IP addresses may use wildcards, such as 192.168.*.*"
-msgstr "Nos enderezos IP poden empregarse comodins como 192.168.*.*"
+msgstr "Nos enderezos IP poden empregarse comodíns como 192.168.*.*"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1959 ../gtk/ui/gtk4/PrefsDialog.ui:1454
 msgid "Remote"

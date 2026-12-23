@@ -224,7 +224,7 @@ msgstr "இந்த சகாவிடம் இருந்து பதிவ
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
-msgstr "இவர்கள் அனுமதிப்பார்களாயின் இந்த சகாவிடமிருந்து நங்கள் பதிவிறக்குவோம்"
+msgstr "இவர்கள் அனுமதிப்பார்களாயின் இந்த சகாவிடமிருந்து நாங்கள் பதிவிறக்குவோம்"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
@@ -333,7 +333,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1808
 msgid "No updates scheduled"
-msgstr "இற்றப்படுத்தல்கள் ஒன்றும் திட்டமிடப்படவில்லை"
+msgstr "இற்றைப்படுத்தல்கள் ஒன்றும் திட்டமிடப்படவில்லை"
 
 #: ../gtk/DetailsDialog.cc:1815
 msgid "Asking for more peers {time_span_from_now}"
@@ -1185,7 +1185,7 @@ msgstr "அனைத்தையும் தெரிவு செய் (_A)"
 
 #: ../gtk/transmission.ui:64
 msgid "Dese_lect All"
-msgstr "அணைத்து தெரிவுகளையும் இல்லாது செய் (_L)"
+msgstr "அனைத்து தெரிவுகளையும் இல்லாது செய் (_L)"
 
 #: ../gtk/transmission.ui:72
 msgid "_Preferences"
@@ -1297,7 +1297,7 @@ msgstr "பெயர் படி நிரல்படுத்து (_N)"
 
 #: ../gtk/transmission.ui:218 ../gtk/transmission.ui:325
 msgid "Sort by _Progress"
-msgstr "முனேற்றம் படி ஒழுங்குபடுத்து (_P)"
+msgstr "முன்னேற்றம் படி ஒழுங்குபடுத்து (_P)"
 
 #: ../gtk/transmission.ui:223 ../gtk/transmission.ui:330
 msgid "Sort by _Queue"
@@ -1369,7 +1369,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:58 ../gtk/ui/gtk4/DetailsDialog.ui:26
 msgid "Activity"
-msgstr "செயற்ப்பாடு"
+msgstr "செயற்பாடு"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:74 ../gtk/ui/gtk4/DetailsDialog.ui:38
 msgid "Torrent size:"
@@ -1501,7 +1501,7 @@ msgstr "சகாக்களின் இணைப்பு"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1141 ../gtk/ui/gtk4/DetailsDialog.ui:843
 msgid "_Maximum peers:"
-msgstr "அதிகபட்ச்ச சகாக்கள்(_M):"
+msgstr "அதிகபட்ச சகாக்கள்(_M):"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1180 ../gtk/ui/gtk3/MainWindow.ui:169 ../gtk/ui/gtk3/PrefsDialog.ui:1328 ../gtk/ui/gtk4/DetailsDialog.ui:871 ../gtk/ui/gtk4/MainWindow.ui:136 ../gtk/ui/gtk4/PrefsDialog.ui:973
 msgid "Options"

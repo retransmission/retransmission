@@ -493,7 +493,7 @@
 "IP Address" = "Adresse IP";
 
 /* Download not a torrent -> message */
-"It appears that the file \"%@\" from %@ is not a torrent file." = "Il semble que le ficher « %1$@ » de %2$@ n’est pas un fichier torrent.";
+"It appears that the file \"%@\" from %@ is not a torrent file." = "Il semble que le fichier « %1$@ » de %2$@ n’est pas un fichier torrent.";
 
 /* Transfer speed (kilobytes per second) */
 "KB/s" = "ko/s";
@@ -850,13 +850,13 @@
 "Select" = "Sélectionner";
 
 /* Create torrent -> select file */
-"Select a file or folder for the torrent file." = "Sélectionner un ficher ou dossier pour le fichier torrent.";
+"Select a file or folder for the torrent file." = "Sélectionner un fichier ou un dossier pour le fichier torrent.";
 
 /* Add -> select destination folder */
 "Select the download folder for \"%@\"" = "Sélectionner le dossier de téléchargement pour « %@ »";
 
 /* Create torrent -> location sheet -> message */
-"Select the name and location for the torrent file." = "Sélectionner le nom et l’emplacement pour le ficher torrent.";
+"Select the name and location for the torrent file." = "Sélectionner le nom et l’emplacement pour le fichier torrent.";
 
 /* Move torrent -> select destination folder */
 "Select the new folder for %lu data files." = "Sélectionner le nouveau dossier pour %lu fichiers de données.";
@@ -949,7 +949,7 @@
 "The torrent could not be downloaded from %@: %@." = "Le torrent n’a pu être téléchargé de %1$@ : %2$@.";
 
 /* Torrent file copy alert -> message */
-"The torrent file (%@) cannot be found." = "Le ficher torrent (%@) n’a pu être trouvé.";
+"The torrent file (%@) cannot be found." = "Le fichier torrent (%@) n’a pu être trouvé.";
 
 /* Open invalid alert -> message */
 "The torrent file cannot be opened because it contains invalid data." = "Le fichier torrent ne peut être ouvert, car il comprend des données invalides.";

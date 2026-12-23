@@ -4,10 +4,10 @@
 "Management" = "Håndtering";
 "Save to location:" = "Standardplacering:";
 "Settings:" = "Indstillinger:";
-"Move torrent file to the Trash" = "Flyt torrent filen til papirkurven";
+"Move torrent file to the Trash" = "Flyt torrent-filen til papirkurven";
 "Automatically add torrent files from:" = "Hold øje med torrent-filer i:";
 "Auto add:" = "Auto tilføj:";
-"Keep incomplete files in:" = "Opbevar ufulstændige filer i:";
+"Keep incomplete files in:" = "Opbevar ufuldstændige filer i:";
 "Queues:" = "Sæt i kø:";
 "active torrents" = "aktive overførsler";
 "Stop seeding at ratio:" = "Stop med at seede ved forhold:";

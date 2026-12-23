@@ -65,7 +65,7 @@ msgstr[1] "Gat ekki bætt við torrent-skrám sem voru þegar til staðar"
 
 #: ../gtk/Application.cc:1396
 msgid "A fast and easy BitTorrent client"
-msgstr "Hraðvikt torrent-forrit sem er auðvelt í notkun"
+msgstr "Hraðvirkt BitTorrent-forrit sem er auðvelt í notkun"
 
 #: ../gtk/Application.cc:1397
 msgid "Copyright © The {appname} Project"
@@ -269,7 +269,7 @@ msgstr "Jafningi er innkomandi tenging"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"
-msgstr "Jafningi ertengdur um µTP"
+msgstr "Jafningi er tengdur um µTP"
 
 #: ../gtk/DetailsDialog.cc:1570
 msgid "Address"
@@ -1071,7 +1071,7 @@ msgstr "Byrja með allar torrent-skrár í bið"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"
-msgstr "Byrja lágmarkkað í tilkynningarsvæðinu"
+msgstr "Byrja lágmarkað í tilkynningasvæðinu"
 
 #: ../gtk/main.cc:82
 msgid "Show version number and exit"

@@ -881,7 +881,7 @@
 "Shortcuts for changing global settings." = "Ezarpen orokorrak aldatzeko lasterbideak.";
 
 /* notification button */
-"Show" = "Erakutzi";
+"Show" = "Erakutsi";
 
 /* View menu -> Filter Bar */
 "Show Filter Bar" = "Erakutsi Iragazki-barra";
@@ -946,7 +946,7 @@
 "The specified blocklist file did not contain any valid rules." = "Zehaztutako blokeo-zerrenda fitxategiak ez dauka baliozko araurik.";
 
 /* Torrent download failed -> message */
-"The torrent could not be downloaded from %@: %@." = "Torrent-a ezin da %1$@(e)tik deskagatu: %2$@.";
+"The torrent could not be downloaded from %@: %@." = "Torrent-a ezin da %1$@(e)tik deskargatu: %2$@.";
 
 /* Torrent file copy alert -> message */
 "The torrent file (%@) cannot be found." = "Ezin izan da (%@) torrent fitxategia aurkitu.";

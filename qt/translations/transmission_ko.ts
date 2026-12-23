@@ -139,7 +139,7 @@
     <message>
         <location line="+5"/>
         <source>Created by {creator} on {date}</source>
-        <translation>{date}에 {creator}이 만듬</translation>
+        <translation>{date}에 {creator}이(가) 만듦</translation>
     </message>
     <message>
         <location line="+207"/>
@@ -1422,8 +1422,8 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>백업 URL을 추가하실려면 주 URL 아래에다가 추가하십시오.
-다른 주 URL을 추가하실려면 빈 라인 아래에 추가하십시오.</translation>
+        <translation>백업 URL을 추가하시려면 주 URL 다음 줄에 추가하십시오.
+다른 주 URL을 추가하시려면 빈 줄 다음에 추가하십시오.</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1581,7 +1581,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="-985"/>
         <source>Speed Limits</source>
-        <translation>속도 제한속도 제한</translation>
+        <translation>속도 제한</translation>
     </message>
     <message>
         <location line="+64"/>
@@ -1682,7 +1682,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+44"/>
         <source>Use UPnP or NAT-PMP port &amp;forwarding from my router</source>
-        <translation>공유기의 UPnP나 NAP-PMP 포트 포워딩을 사용해보세요</translation>
+        <translation>공유기의 UPnP 또는 NAT-PMP 포트 포워딩 사용 (&amp;F)</translation>
     </message>
     <message>
         <location line="+65"/>
@@ -1978,7 +1978,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>LPD is a tool for finding peers on your local network.</source>
-        <translation>LPD는 로컬 네크워크 상에 있는 피어를 발견하는 도구입니다.</translation>
+        <translation>LPD는 로컬 네트워크 상에 있는 피어를 발견하는 도구입니다.</translation>
     </message>
     <message>
         <location line="-239"/>

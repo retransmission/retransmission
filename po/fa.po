@@ -87,7 +87,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:476 ../gtk/DetailsDialog.cc:494
 msgid "Use global settings"
-msgstr "استفاده از تنظمیات عمومی"
+msgstr "استفاده از تنظیمات عمومی"
 
 #: ../gtk/DetailsDialog.cc:477
 msgid "Seed regardless of ratio"
@@ -254,7 +254,7 @@ msgstr "اتّصال رمزگذاری شده"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
-msgstr "از طریف تبادل جفت پیدا شد"
+msgstr "جفت از طریق تبادل جفت (PEX) پیدا شد"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
@@ -1372,7 +1372,7 @@ msgstr "نشانی اینترنتی اعلام شده:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:20 ../gtk/ui/gtk3/MakeDialog.ui:20 ../gtk/ui/gtk3/MakeProgressDialog.ui:36 ../gtk/ui/gtk3/PrefsDialog.ui:37 ../gtk/ui/gtk3/StatsDialog.ui:36 ../gtk/ui/gtk4/DetailsDialog.ui:886 ../gtk/ui/gtk4/MakeDialog.ui:277 ../gtk/ui/gtk4/MakeProgressDialog.ui:44 ../gtk/ui/gtk4/PrefsDialog.ui:1484 ../gtk/ui/gtk4/StatsDialog.ui:284
 msgid "_Close"
-msgstr "_ببستن"
+msgstr "_بستن"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:58 ../gtk/ui/gtk4/DetailsDialog.ui:26
 msgid "Activity"
@@ -1842,11 +1842,11 @@ msgstr "‫DHT ابزاری برای یافتن جفت‌ها، بدون یک ر
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"
-msgstr "استفاده از _LDP برای یافتن جفت‌های بیش‌تر"
+msgstr "استفاده از کشف محلّی جفت (_LPD) برای یافتن جفت‌های بیش‌تر"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."
-msgstr "‫LDP ابزاری برای یافتن جفت‌ها روی شبکهٔ محلّی است."
+msgstr "‫LPD ابزاری برای یافتن جفت‌ها روی شبکهٔ محلّی است."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1429 ../gtk/ui/gtk4/PrefsDialog.ui:1051
 msgid "Default Public Trackers"
@@ -1958,7 +1958,7 @@ msgstr "جابه‌جایی از شاخهٔ جاری"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:128 ../gtk/ui/gtk4/RelocateDialog.ui:68
 msgid "Local data is _already there"
-msgstr "داده‌ّای محلّی هم‌اکنون آن‌جا هستند"
+msgstr "داده‌های محلّی هم‌اکنون آن‌جا هستند"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:70 ../gtk/ui/gtk4/StatsDialog.ui:20
 msgid "Current Session"

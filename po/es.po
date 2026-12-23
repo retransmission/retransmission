@@ -707,7 +707,7 @@ msgstr "Transferencia de la sesión"
 
 #: ../gtk/MainWindow.cc:767 ../gtk/MainWindow.cc:788 ../gtk/Torrent.cc:450
 msgid "Ratio: {ratio}"
-msgstr "Proporcion: {ratio}"
+msgstr "Proporción: {ratio}"
 
 #: ../gtk/MainWindow.cc:773
 msgctxt "current session totals"
@@ -861,11 +861,11 @@ msgstr[2] "La lista de bloqueos tiene {count:L} apuntes"
 
 #: ../gtk/PrefsDialog.cc:583
 msgid "Blocklist updated!"
-msgstr "Lista de bloqueos actualizada!"
+msgstr "¡Lista de bloqueos actualizada!"
 
 #: ../gtk/PrefsDialog.cc:583
 msgid "Couldn't update blocklist"
-msgstr "No se pudo actualizar la lista de blqueos"
+msgstr "No se pudo actualizar la lista de bloqueos"
 
 #: ../gtk/PrefsDialog.cc:595
 msgid "Getting new blocklist…"
@@ -960,7 +960,7 @@ msgstr "{current_size} de {complete_size} ({percent_done}%)"
 
 #: ../gtk/Torrent.cc:480
 msgid "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})"
-msgstr "{current_size} de {complete_size} ({percent_complete}%), subido {uploaded_size} (Proporcion: {ratio}, Objetivo: {seed_ratio})"
+msgstr "{current_size} de {complete_size} ({percent_complete}%), subido {uploaded_size} (Proporción: {ratio}, Objetivo: {seed_ratio})"
 
 #: ../gtk/Torrent.cc:493
 msgid "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio})"
@@ -1094,7 +1094,7 @@ msgstr[2] "hace {seconds_ago:L} segundos"
 msgid "{days:L} day"
 msgid_plural "{days:L} days"
 msgstr[0] "{days:L} día"
-msgstr[1] "{days:L} dias"
+msgstr[1] "{days:L} días"
 msgstr[2] "{days:L} días"
 
 #: ../gtk/Utils.cc:209
@@ -2180,7 +2180,7 @@ msgstr "¡No se han encontrado datos! Asegúrese de que sus unidades están cone
 
 #: ../libtransmission/torrent.cc:1560
 msgid "Paused torrent as no data was found! Ensure your drives are connected or use \"Set Location\", then use \"Verify Local Data\" again. To re-download, start the torrent."
-msgstr "¡Torrent pausado debido a que no se han encotrado datos! Asegurése de que sus unidades están conectadas o use «Cambiar ubicación», luego use «Verificar datos»  de nuevo. Para volver a descargar, inicie el torrent."
+msgstr "¡Torrent pausado debido a que no se han encontrado datos! Asegúrese de que sus unidades están conectadas o use «Cambiar ubicación», luego use «Verificar datos locales» de nuevo. Para volver a descargar, inicie el torrent."
 
 #: ../libtransmission/variant-json.cc:257
 msgid "Couldn't parse JSON at position {position} '{text}': {error} ({error_code})"

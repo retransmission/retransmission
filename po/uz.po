@@ -85,7 +85,7 @@ msgstr "Global sozlamalardan foydalanish"
 
 #: ../gtk/DetailsDialog.cc:477
 msgid "Seed regardless of ratio"
-msgstr "Nisbatdan qat’iy nazar tarqatish"
+msgstr "Nisbatdan qat’i nazar tarqatish"
 
 #: ../gtk/DetailsDialog.cc:478
 msgid "Stop seeding at ratio:"
@@ -254,7 +254,7 @@ msgstr "Manba DHT orqali topildi"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
-msgstr "Manba - kituvchi ulanish"
+msgstr "Manba - kiruvchi ulanish"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"
@@ -1097,7 +1097,7 @@ msgstr "BitTorrent mijozi"
 
 #: ../gtk/transmission-gtk.desktop.in:4
 msgid "Download and share files over BitTorrent"
-msgstr "BitTorrent orqail fayllarni yuklab olish va bo‘lishish"
+msgstr "BitTorrent orqali fayllarni yuklab olish va bo‘lishish"
 
 #. Translators: Search terms to find this application. Do NOT translate or localize the semicolons! The list MUST also end with a semicolon!
 #: ../gtk/transmission-gtk.desktop.in:6
@@ -1804,7 +1804,7 @@ msgstr "DHT - kuzatgichsiz manbalarni topish uchun vosita."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"
-msgstr "_Mahalliy manbani kashf qilishdan ko‘proq manblarni topishda foydalaning"
+msgstr "_Mahalliy manbani kashf qilishdan ko‘proq manbalarni topishda foydalaning"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."

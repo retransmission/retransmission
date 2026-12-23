@@ -42,12 +42,12 @@
 "Minimize" = "Minimer";
 "Bring All to Front" = "Anbring alle forrest";
 "Zoom" = "Zoom";
-"Next Inspector Tab" = "Næste Inspector fane";
-"Previous Inspector Tab" = "Forrige Inspector fane";
+"Next Inspector Tab" = "Næste inspektørfane";
+"Previous Inspector Tab" = "Forrige inspektørfane";
 "Delete" = "Slet";
 "Message Log" = "Log";
-"Next Filter Button" = "Næste filter knap";
-"Previous Filter Button" = "Forrige filter knap";
+"Next Filter Button" = "Næste filterknap";
+"Previous Filter Button" = "Forrige filterknap";
 "Start All Queued Now" = "Genoptag alle ventende";
 "Open URL…" = "Åbn torrent-adresse …";
 "Ask Tracker for More Peers" = "Spørg tracker om flere modparter";

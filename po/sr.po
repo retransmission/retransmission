@@ -250,11 +250,11 @@ msgstr "Слали бисмо овом парњаку ако би он то за
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "Парњак нас је понудио, али ми нисмо заинтресовани"
+msgstr "Парњак нам је дозволио преузимање, али ми нисмо заинтересовани"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Понудили смо овог парњака, али он није заинтресован"
+msgstr "Дозволили смо преузимање овом парњаку, али он није заинтересован"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -1276,11 +1276,11 @@ msgstr "Премести на _врх"
 
 #: ../gtk/transmission.ui:124 ../gtk/transmission.ui:393
 msgid "Move _Up"
-msgstr "Премести на го_ре"
+msgstr "П_ремести нагоре"
 
 #: ../gtk/transmission.ui:129 ../gtk/transmission.ui:398
 msgid "Move _Down"
-msgstr "Премести на до_ле"
+msgstr "Премести надо_ле"
 
 #: ../gtk/transmission.ui:134 ../gtk/transmission.ui:403
 msgid "Move to _Bottom"
@@ -1696,7 +1696,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:159 ../gtk/ui/gtk4/PrefsDialog.ui:93
 msgid "Alternative Speed Limits"
-msgstr "Заменско ограничењe брзине"
+msgstr "Заменско ограничење брзине"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"

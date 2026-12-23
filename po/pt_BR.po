@@ -47,7 +47,7 @@ msgstr "Não foi possível adicionar o arquivo de torrent '{path}'"
 
 #: ../daemon/daemon.cc:899 ../gtk/MessageLogWindow.cc:244 ../libtransmission/blocklist.cc:75 ../libtransmission/blocklist.cc:485 ../libtransmission/inout.cc:154 ../libtransmission/rpcimpl.cc:1612 ../libtransmission/torrent.cc:1011 ../libtransmission/torrent.cc:2013 ../libtransmission/variant.cc:589
 msgid "Couldn't save '{path}': {error} ({error_code})"
-msgstr "Não foi possível salvar '{path}';{error}({error_code})"
+msgstr "Não foi possível salvar '{path}': {error} ({error_code})"
 
 #: ../gtk/Application.cc:992
 msgid "Closing Connections…"
@@ -243,7 +243,7 @@ msgstr "Desconhecido"
 #: ../gtk/DetailsDialog.cc:836 ../gtk/MakeDialog.cc:393
 msgid "{total_size} in {file_count:L} file"
 msgid_plural "{total_size} in {file_count:L} files"
-msgstr[0] "{total_size} em {file_count:L}arquivo "
+msgstr[0] "{total_size} em {file_count:L} arquivo"
 msgstr[1] "{total_size} em {file_count:L} arquivos"
 msgstr[2] "{total_size} em {file_count:L} arquivos"
 
@@ -261,11 +261,11 @@ msgstr "{current_size} ({percent_done}%)"
 #: ../gtk/DetailsDialog.cc:903
 #, no-c-format
 msgid "{current_size} ({percent_done}% of {percent_available}% available)"
-msgstr "{current_size}({percent_done}% de {percent_available}% disponível)"
+msgstr "{current_size} ({percent_done}% de {percent_available}% disponível)"
 
 #: ../gtk/DetailsDialog.cc:913
 msgid "{current_size} ({percent_done}% of {percent_available}% available; {unverified_size} unverified)"
-msgstr "{current_size}({percent_done}% de {percent_available}% disponível; {unverified_size}não verificado)"
+msgstr "{current_size} ({percent_done}% de {percent_available}% disponível; {unverified_size} não verificado)"
 
 #: ../gtk/DetailsDialog.cc:947
 msgid "{downloaded_size} (+{discarded_size} discarded after failed checksum)"
@@ -403,7 +403,7 @@ msgstr "Requisição da lista de pares {markup_begin}expirou {time_span_ago}{mar
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795
 msgid "Got an error '{markup_begin}{error}{markup_end}' {time_span_ago}"
-msgstr "Obtido um erro '{markup_begin}{error}{markup_end}'{time_span_ago}"
+msgstr "Obtido um erro '{markup_begin}{error}{markup_end}' {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1808
 msgid "No updates scheduled"
@@ -424,7 +424,7 @@ msgstr "Solicitado mais peers {markup_begin}{time_span_ago}{markup_end}"
 
 #: ../gtk/DetailsDialog.cc:1856
 msgid "Tracker had {markup_begin}{seeder_count:L} {seeder_or_seeders} and {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
-msgstr "Tracker teve {markup_begin}{seeder_count:L}{seeder_or_seeders} e {leecher_count:L}{leecher_or_leechers}{markup_end}{time_span_ago}"
+msgstr "Tracker teve {markup_begin}{seeder_count:L} {seeder_or_seeders} e {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1858
 msgid "seeder"
@@ -484,9 +484,9 @@ msgstr " Propriedades de {torrent_name}"
 #: ../gtk/DetailsDialog.cc:2598
 msgid "Properties - {torrent_count:L} Torrent"
 msgid_plural "Properties - {torrent_count:L} Torrents"
-msgstr[0] "Propriedades - {torrent_count:L}Torrent"
-msgstr[1] "Propriedades - {torrent_count:L}Torrents"
-msgstr[2] "Propriedades - {torrent_count:L}Torrents"
+msgstr[0] "Propriedades - {torrent_count:L} Torrent"
+msgstr[1] "Propriedades - {torrent_count:L} Torrents"
+msgstr[2] "Propriedades - {torrent_count:L} Torrents"
 
 #: ../gtk/Dialogs.cc:57
 msgid "Remove torrent?"
@@ -624,7 +624,7 @@ msgstr "_Mostrar {count:L}de:"
 
 #: ../gtk/FreeSpaceLabel.cc:57
 msgid "{disk_space} free"
-msgstr "{disk_space}livre"
+msgstr "{disk_space} livre"
 
 #: ../gtk/MainWindow.cc:377
 msgid "Showing {visible_count:L} of {count:L} torrent"
@@ -638,8 +638,8 @@ msgid ""
 "Click to disable Alternative Speed Limits\n"
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
-"Clique para desabilitar Limites Alternativos de Velocidade \n"
-"({download_speed}down, {upload_speed}up)"
+"Clique para desabilitar Limites Alternativos de Velocidade\n"
+"({download_speed} de download, {upload_speed} de upload)"
 
 #: ../gtk/MainWindow.cc:386
 msgid ""
@@ -717,7 +717,7 @@ msgstr "Não foi possível criar '{path}': {error} ({error_code})"
 
 #: ../gtk/MakeDialog.cc:231
 msgid "Scanned {file_size}"
-msgstr "{file_size}Escaneado"
+msgstr "{file_size} escaneado"
 
 #: ../gtk/MakeDialog.cc:386 ../gtk/MakeDialog.cc:552 ../gtk/ui/gtk3/MakeDialog.ui:172 ../gtk/ui/gtk4/MakeDialog.ui:100
 msgid "No source selected"
@@ -839,9 +839,9 @@ msgstr "Finais de semana"
 #: ../gtk/PrefsDialog.cc:567
 msgid "Blocklist has {count:L} entry"
 msgid_plural "Blocklist has {count:L} entries"
-msgstr[0] "A Lista de Bloqueios possui {count:L}entrada"
-msgstr[1] "A Lista de Bloqueio possui {count:L}entradas"
-msgstr[2] "A Lista de Bloqueio possui {count:L}entradas"
+msgstr[0] "A Lista de Bloqueio possui {count:L} entrada"
+msgstr[1] "A Lista de Bloqueio possui {count:L} entradas"
+msgstr[2] "A Lista de Bloqueio possui {count:L} entradas"
 
 #: ../gtk/PrefsDialog.cc:583
 msgid "Blocklist updated!"
@@ -917,9 +917,9 @@ msgstr "Permitir hibernação do computador"
 #: ../gtk/StatsDialog.cc:73
 msgid "Started {count:L} time"
 msgid_plural "Started {count:L} times"
-msgstr[0] "Iniciado {count:L}vez"
-msgstr[1] "Iniciado {count:L}vezes"
-msgstr[2] "Iniciado {count:L}vezes"
+msgstr[0] "Iniciado {count:L} vez"
+msgstr[1] "Iniciado {count:L} vezes"
+msgstr[2] "Iniciado {count:L} vezes"
 
 #: ../gtk/StatsDialog.cc:107
 msgid "Reset your statistics?"
@@ -940,7 +940,7 @@ msgstr "Verificando dados locais ({percent_done}% testados)"
 
 #: ../gtk/Torrent.cc:469
 msgid "{current_size} of {complete_size} ({percent_done}%)"
-msgstr "{current_size}de {complete_size} ({percent_done}%)"
+msgstr "{current_size} de {complete_size} ({percent_done}%)"
 
 #: ../gtk/Torrent.cc:480
 msgid "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})"
@@ -1247,7 +1247,7 @@ msgstr "Baixar e compartilhar arquivos pelo BitTorrent"
 #. Translators: Search terms to find this application. Do NOT translate or localize the semicolons! The list MUST also end with a semicolon!
 #: ../gtk/transmission-gtk.desktop.in:6
 msgid "torrents;downloading;uploading;share;sharing;"
-msgstr "torrents;baixando;enviando,compartilhar;compartilhando;"
+msgstr "torrents;baixando;enviando;compartilhar;compartilhando;"
 
 #: ../gtk/transmission-gtk.desktop.in:20
 msgid "Start Retransmission with All Torrents Paused"
@@ -2132,7 +2132,7 @@ msgstr ""
 
 #: ../libtransmission/inout.cc:118
 msgid "Couldn't get '{path}': {error} ({error_code})"
-msgstr "Não foi possível recuperar '{path}': {error}({error_code})"
+msgstr "Não foi possível recuperar '{path}': {error} ({error_code})"
 
 #: ../libtransmission/rpcimpl.cc:1496
 msgid "Couldn't test port: {error} ({error_code})"

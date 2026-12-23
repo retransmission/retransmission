@@ -354,7 +354,7 @@
 "Download Some" = "Hent nogle";
 
 /* Torrent table -> group row -> tooltip */
-"Download speed" = "Download hastighed";
+"Download speed" = "Downloadhastighed";
 
 /* Stats window -> label
    tracker peer stat */
@@ -432,10 +432,10 @@
 "General Info" = "Generelt";
 
 /* Status Bar -> speed tooltip */
-"Global download limit" = "Generel download begrænsning";
+"Global download limit" = "Generel downloadbegrænsning";
 
 /* Status Bar -> speed tooltip */
-"Global upload limit" = "Generel upload begrænsning";
+"Global upload limit" = "Generel uploadbegrænsning";
 
 /* Tracker last announce */
 "got %lu peers" = "fik %lu modparter";
@@ -517,7 +517,7 @@
 "License" = "Licens";
 
 /* Save log alert panel -> title */
-"Log Could Not Be Saved" = "Log filen kunne ikke gemmes";
+"Log Could Not Be Saved" = "Logfilen kunne ikke gemmes";
 
 /* File Outline -> Priority Menu */
 "Low" = "Lav";
@@ -930,7 +930,7 @@
 "The chosen torrent file location does not exist." = "Den valgte placering til torrent-fil eksisterer ikke.";
 
 /* Add torrent -> same name -> title */
-"The destination directory and root data directory have the same name." = "Placering og rod data mappen har samme navn.";
+"The destination directory and root data directory have the same name." = "Destinationsmappen og roddatamappen har samme navn.";
 
 /* Create torrent -> directory doesn't exist warning -> warning */
 "The directory \"%@\" does not currently exist. Create this directory or choose a different one to create the torrent file." = "Mappen \"%@\" eksisterer ikke. Opret mappen eller vælg en anden for at oprette torrent-filen.";
@@ -955,7 +955,7 @@
 "The torrent file cannot be opened because it contains invalid data." = "Torrent-filen kan ikke åbnes fordi den indeholder ugyldige data.";
 
 /* Create torrent -> zero size -> title */
-"The total file size is zero bytes." = "Samlet fil størrelse er nul bytes.";
+"The total file size is zero bytes." = "Den samlede filstørrelse er nul bytes.";
 
 /* Open duplicate alert -> message */
 "The transfer cannot be added because it is a duplicate of an already existing transfer." = "Overførslen kan ikke tilføjes fordi det er en dublet af en eksisterende overførsel.";
@@ -976,7 +976,7 @@
 "There are %lu active transfers." = "Der er %lu aktive overførsler.";
 
 /* Create torrent -> blank address -> title */
-"There are no tracker addresses." = "Der er ingen tracker adresser.";
+"There are no tracker addresses." = "Der er ingen tracker-adresser.";
 
 /* Transmission already running alert -> message */
 "There is already a copy of %@ running. This copy cannot be opened until that instance is quit." = "%@ kører allerede. En kopi kan ikke startes før den nuværende afsluttes.";
@@ -1098,7 +1098,7 @@
 "untitled" = "unavngivet";
 
 /* Torrent table -> group row -> tooltip */
-"Upload speed" = "Upload hastighed";
+"Upload speed" = "Uploadhastighed";
 
 /* Stats window -> label */
 "Uploaded" = "Overført";

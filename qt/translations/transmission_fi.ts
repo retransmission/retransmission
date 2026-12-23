@@ -54,7 +54,7 @@
         <location filename="../Application.cc" line="+313"/>
         <source>Torrent(s) Completed</source>
         <translation>
-            <numerusform>Torrenti valmistui</numerusform>
+            <numerusform>Torrent valmistui</numerusform>
             <numerusform>Torrentit valmistuivat</numerusform>
         </translation>
     </message>
@@ -989,7 +989,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by A&amp;ge</source>
-        <translation>Järjestä i%än mukaan</translation>
+        <translation>Järjestä i&amp;än mukaan</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1155,7 +1155,7 @@
     <message>
         <location line="+8"/>
         <source>Move to &amp;Bottom</source>
-        <translation>Siirrä %alimmaiseksi</translation>
+        <translation>S&amp;iirrä alimmaiseksi</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1204,7 +1204,7 @@
         <location line="-448"/>
         <source> - {host}:{port}</source>
         <extracomment>Second (optional) part of main window title &quot;Transmission - host:port&quot; (added when connected to remote session) notice that leading space (before the dash) is included here</extracomment>
-        <translation>- {host}:{port}</translation>
+        <translation> - {host}:{port}</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -1324,7 +1324,7 @@
     <message>
         <location line="+0"/>
         <source>These torrents are connected to peers.</source>
-        <translation>Nämä torrentit ovat yhdistetyttyinä vertaisiin.</translation>
+        <translation>Nämä torrentit ovat yhdistettyinä vertaisiin.</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -2542,7 +2542,7 @@ Jos haluat lisätä uuden ensisijaisen URL-osoitteen, lisää se tyhjän rivin j
     <message>
         <location line="-95"/>
         <source>Verifying local data ({percent_done}% tested)</source>
-        <translation>Vahvistetaan paikallista daataa ({percent_done}% testattu)</translation>
+        <translation>Vahvistetaan paikallista dataa ({percent_done} % testattu)</translation>
     </message>
     <message>
         <location filename="../Torrent.cc" line="+307"/>

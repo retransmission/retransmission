@@ -569,11 +569,11 @@ msgstr "Comparteix per sempre"
 
 #: ../gtk/MainWindow.cc:540
 msgid "Limit Download Speed"
-msgstr "Limit de la velocitat de baixada"
+msgstr "Límit de la velocitat de baixada"
 
 #: ../gtk/MainWindow.cc:541
 msgid "Limit Upload Speed"
-msgstr "Limit de la velocitat de pujada"
+msgstr "Límit de la velocitat de pujada"
 
 #: ../gtk/MainWindow.cc:545
 msgid "Stop Seeding at Ratio"

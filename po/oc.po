@@ -611,7 +611,7 @@ msgstr "Recepcion : {downloaded_size}, Mandadís : {uploaded_size}"
 #: ../gtk/MainWindow.cc:781
 msgctxt "all-time totals"
 msgid "Down: {downloaded_size}, Up: {uploaded_size}"
-msgstr "Recepcion ; {downloaded_size}, Mandadís : {uploaded_size}"
+msgstr "Recepcion : {downloaded_size}, Mandadís : {uploaded_size}"
 
 #: ../gtk/MakeDialog.cc:194
 msgid "Creating '{path}'"
@@ -1916,7 +1916,7 @@ msgstr "_Senhal :"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1795 ../gtk/ui/gtk4/PrefsDialog.ui:1329
 msgid "Only allow these IP a_ddresses:"
-msgstr "Autorizar son las adreças IP seguentas :"
+msgstr "Autorizar sonque las adreças IP seguentas :"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1817 ../gtk/ui/gtk4/PrefsDialog.ui:1345
 msgid "Addresses:"

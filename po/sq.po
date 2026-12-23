@@ -83,7 +83,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:476 ../gtk/DetailsDialog.cc:494
 msgid "Use global settings"
-msgstr "Përdor parametart globalë"
+msgstr "Përdor parametrat globalë"
 
 #: ../gtk/DetailsDialog.cc:477
 msgid "Seed regardless of ratio"
@@ -226,7 +226,7 @@ msgstr "Duke shkarkuar nga ky shok"
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
-msgstr "Ne duam te shkarkojme nga ky shoku nese ai na ler"
+msgstr "Do të shkarkonim nga ky shok nëse ai do të na lejonte"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
@@ -804,7 +804,7 @@ msgstr ""
 
 #: ../gtk/RelocateDialog.cc:98
 msgid "Couldn't move torrent"
-msgstr "Nuk muda ta lëviz torrentin"
+msgstr "Nuk munda ta lëviz torrentin"
 
 #: ../gtk/RelocateDialog.cc:149
 msgid "This may take a moment…"
@@ -832,7 +832,7 @@ msgstr[1] ""
 
 #: ../gtk/StatsDialog.cc:107
 msgid "Reset your statistics?"
-msgstr "Ti fshij statistikat e tua?"
+msgstr "T'i fshij statistikat e tua?"
 
 #: ../gtk/StatsDialog.cc:113 ../gtk/ui/gtk3/StatsDialog.ui:21 ../gtk/ui/gtk4/StatsDialog.ui:276
 msgid "_Reset"
@@ -840,7 +840,7 @@ msgstr "_Fshiji"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "Këtko statistika janë vetëm për informimin tuaj. Fshirja e tyre nuk ndikon në statistikat e ngarkuara nga gjurmuesit tuaj të BitTorrent."
+msgstr "Këto statistika janë vetëm për informimin tuaj. Fshirja e tyre nuk ndikon në statistikat e regjistruara nga gjurmuesit tuaj të BitTorrent."
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format
@@ -1223,7 +1223,7 @@ msgstr "Nise torrentin tani"
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "Kerkoj Gjurmuesit per _me shume shoke"
+msgstr "Kërkoji gjurmuesit _më shumë shokë"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
@@ -1447,7 +1447,7 @@ msgstr "Shfaq _më tepër detaje"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:652 ../gtk/ui/gtk4/DetailsDialog.ui:512
 msgid "Peers"
-msgstr "Shoket"
+msgstr "Shokët"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:715 ../gtk/ui/gtk4/DetailsDialog.ui:559
 msgid "_Edit"
@@ -1499,7 +1499,7 @@ msgstr "_Duke pritur:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1125 ../gtk/ui/gtk4/DetailsDialog.ui:831
 msgid "Peer Connections"
-msgstr "Lidhjet e shokeve"
+msgstr "Lidhjet e shokëve"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1141 ../gtk/ui/gtk4/DetailsDialog.ui:843
 msgid "_Maximum peers:"
@@ -1885,7 +1885,7 @@ msgstr "Shfaq një njoftim kur torrentët _përfundojnë"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1620 ../gtk/ui/gtk4/PrefsDialog.ui:1198
 msgid "Play a _sound when torrents finish"
-msgstr "Luaj një -zë kur torrentët përfundojnë"
+msgstr "L_uaj një tingull kur torrentët përfundojnë"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1675 ../gtk/ui/gtk4/PrefsDialog.ui:1235
 msgid "Remote Control"

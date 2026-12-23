@@ -271,7 +271,7 @@
     <message>
         <location line="+1"/>
         <source>Normal</source>
-        <translation>समान्य</translation>
+        <translation>सामान्य</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -834,7 +834,7 @@
     <message>
         <location line="+83"/>
         <source>Statistics</source>
-        <translation>आँकड़ें</translation>
+        <translation>आँकड़े</translation>
     </message>
     <message>
         <location line="+171"/>
@@ -1030,7 +1030,7 @@
     <message>
         <location line="+8"/>
         <source>&amp;Statistics</source>
-        <translation>आँकड़ें (&amp;S)</translation>
+        <translation>आँकड़े (&amp;S)</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -1516,7 +1516,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+1"/>
         <source>Normal</source>
-        <translation>समान्य</translation>
+        <translation>सामान्य</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -1628,7 +1628,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+1"/>
         <source>Weekends</source>
-        <translation>सप्ताहंत</translation>
+        <translation>सप्ताहांत</translation>
     </message>
     <message>
         <location line="-235"/>
@@ -1938,7 +1938,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+40"/>
         <source>Default Public Trackers</source>
-        <translation>डिफ़ॉल्ट सार्वजानिक ट्रैकर</translation>
+        <translation>डिफ़ॉल्ट सार्वजनिक ट्रैकर</translation>
     </message>
     <message>
         <location line="+61"/>
@@ -2356,7 +2356,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../StatsDialog.ui" line="+14"/>
         <source>Statistics</source>
-        <translation>आँकड़ें</translation>
+        <translation>आँकड़े</translation>
     </message>
     <message>
         <location line="+9"/>
@@ -2639,8 +2639,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform>व{markup_begin} {leecher_count:L} लीचर{markup_end} {time_span} पूर्व</numerusform>
-            <numerusform>व{markup_begin} {leecher_count:L} लीचर{markup_end} {time_span} पूर्व</numerusform>
+            <numerusform> व{markup_begin} {leecher_count:L} लीचर{markup_end} {time_span} पूर्व</numerusform>
+            <numerusform> व{markup_begin} {leecher_count:L} लीचर{markup_end} {time_span} पूर्व</numerusform>
         </translation>
     </message>
     <message>
@@ -2698,7 +2698,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+14"/>
         <source>Also see Default Public Trackers in Edit &gt; Preferences &gt; Network</source>
-        <translation>संपादन &gt; सेटिंग्स &gt; नेटवर्क में डिफ़ॉल्ट सार्वजानिक ट्रैकर देखें</translation>
+        <translation>संपादन &gt; सेटिंग्स &gt; नेटवर्क में डिफ़ॉल्ट सार्वजनिक ट्रैकर देखें</translation>
     </message>
 </context>
 </TS>

@@ -62,8 +62,8 @@ msgstr[1] "Не могат да се добавят повредени торе�
 #: ../gtk/Application.cc:1071
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
-msgstr[0] "Не може да со добави дублиран торент"
-msgstr[1] "Не могат да се добавят повторни торенти"
+msgstr[0] "Не може да се добави дублиран торент"
+msgstr[1] "Не могат да се добавят дублирани торенти"
 
 #: ../gtk/Application.cc:1396
 msgid "A fast and easy BitTorrent client"
@@ -190,7 +190,7 @@ msgstr "Създадено от {creator}"
 
 #: ../gtk/DetailsDialog.cc:684
 msgid "Created on {date}"
-msgstr "Съдадено на {date}"
+msgstr "Създадено на {date}"
 
 #: ../gtk/DetailsDialog.cc:798
 msgid "Unknown"
@@ -227,7 +227,7 @@ msgstr "{downloaded_size} (+{discarded_size} отказано след неус�
 
 #: ../gtk/DetailsDialog.cc:977
 msgid "{uploaded_size} (Ratio: {ratio})"
-msgstr "{uploaded_size} (Коефицент: {ratio})"
+msgstr "{uploaded_size} (Коефициент: {ratio})"
 
 #: ../gtk/DetailsDialog.cc:1018
 msgid "No errors"
@@ -377,7 +377,7 @@ msgstr "Поискани са още участници {markup_begin}{time_span
 
 #: ../gtk/DetailsDialog.cc:1856
 msgid "Tracker had {markup_begin}{seeder_count:L} {seeder_or_seeders} and {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
-msgstr "тракера имаше {markup_begin}{seeder_count:L}{seeder_or_seeders} и {leecher_count:L}{leecher_or_leechers}{markup_end} преди {time_span_ago}"
+msgstr "Тракерът имаше {markup_begin}{seeder_count:L} {seeder_or_seeders} и {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1858
 msgid "seeder"
@@ -418,7 +418,7 @@ msgstr "Списъкът съдържа неправилни уеб адреси
 
 #: ../gtk/DetailsDialog.cc:2225 ../gtk/FileList.cc:867
 msgid "Please correct the errors and try again."
-msgstr "Моля, поправете грешките е опитайте отново."
+msgstr "Моля, поправете грешките и опитайте отново."
 
 #: ../gtk/DetailsDialog.cc:2307
 msgid "{torrent_name} - Add Tracker"
@@ -611,7 +611,7 @@ msgstr "Спри разпространяването при коефициен�
 
 #: ../gtk/MainWindow.cc:585
 msgid "Stop at Ratio ({ratio})"
-msgstr "Спри при коефицент ({ratio})"
+msgstr "Спри при коефициент ({ratio})"
 
 #: ../gtk/MainWindow.cc:599
 msgid "Total Ratio"
@@ -631,7 +631,7 @@ msgstr "Трансфер в сесията"
 
 #: ../gtk/MainWindow.cc:767 ../gtk/MainWindow.cc:788 ../gtk/Torrent.cc:450
 msgid "Ratio: {ratio}"
-msgstr "Коефицент: {ratio}"
+msgstr "Коефициент: {ratio}"
 
 #: ../gtk/MainWindow.cc:773
 msgctxt "current session totals"
@@ -882,19 +882,19 @@ msgstr "{current_size} от {complete_size} ({percent_done}%)"
 
 #: ../gtk/Torrent.cc:480
 msgid "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})"
-msgstr "{current_size} от {complete_size} ({percent_complete}%), качени {uploaded_size} (Коефицент: {ratio}, Цел: {seed_ratio})"
+msgstr "{current_size} от {complete_size} ({percent_complete}%), качени {uploaded_size} (Коефициент: {ratio}, Цел: {seed_ratio})"
 
 #: ../gtk/Torrent.cc:493
 msgid "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio})"
-msgstr "{current_size} от {complete_size} ({percent_complete}%), качени {uploaded_size} (Коефицент: {ratio})"
+msgstr "{current_size} от {complete_size} ({percent_complete}%), качени {uploaded_size} (Коефициент: {ratio})"
 
 #: ../gtk/Torrent.cc:503
 msgid "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})"
-msgstr "{complete_size}, качени {uploaded_size} (Коефицент: {ratio}, Цел: {seed_ratio})"
+msgstr "{complete_size}, качени {uploaded_size} (Коефициент: {ratio}, Цел: {seed_ratio})"
 
 #: ../gtk/Torrent.cc:512
 msgid "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio})"
-msgstr "{complete_size}, качени {uploaded_size} (Коефицент: {ratio})"
+msgstr "{complete_size}, качени {uploaded_size} (Коефициент: {ratio})"
 
 #: ../gtk/Torrent.cc:525
 msgid "Remaining time unknown"
@@ -914,7 +914,7 @@ msgstr "Грешка на тракера:{error}"
 
 #: ../gtk/Torrent.cc:651
 msgid "Local error: '{error}'"
-msgstr "Локална грешка:{error}"
+msgstr "Локална грешка: {error}"
 
 #: ../gtk/Torrent.cc:675
 #, no-c-format
@@ -1256,7 +1256,7 @@ msgstr "Питай тракера за _повече участници"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
-msgstr "Премести най- о_тгоре"
+msgstr "Премести най-о_тгоре"
 
 #: ../gtk/transmission.ui:124 ../gtk/transmission.ui:393
 msgid "Move _Up"
@@ -1268,7 +1268,7 @@ msgstr "Премести на_долу"
 
 #: ../gtk/transmission.ui:134 ../gtk/transmission.ui:403
 msgid "Move to _Bottom"
-msgstr "Премести най- о_тдолу"
+msgstr "Премести най-о_тдолу"
 
 #: ../gtk/transmission.ui:141 ../gtk/transmission.ui:410 ../gtk/ui/gtk3/MainWindow.ui:54 ../gtk/ui/gtk4/MainWindow.ui:54
 msgid "_Pause"
@@ -1680,7 +1680,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:159 ../gtk/ui/gtk4/PrefsDialog.ui:93
 msgid "Alternative Speed Limits"
-msgstr "Aлтернативни ограничения на скоростта"
+msgstr "Алтернативни ограничения на скоростта"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
@@ -1914,7 +1914,7 @@ msgstr "Покажи известие, когато торентите _завъ
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1620 ../gtk/ui/gtk4/PrefsDialog.ui:1198
 msgid "Play a _sound when torrents finish"
-msgstr "Възпройзвеждай  зву_ково уведомяване, когато торентите завършат свалянето"
+msgstr "Възпроизвеждай зву_ково уведомяване, когато торентите завършат свалянето"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1675 ../gtk/ui/gtk4/PrefsDialog.ui:1235
 msgid "Remote Control"

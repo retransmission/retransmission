@@ -623,7 +623,7 @@
     <message>
         <location line="+1"/>
         <source>Uncheck Selected</source>
-        <translation>Onmerk Gekose</translation>
+        <translation>Ontmerk Gekose</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -898,7 +898,7 @@
     <message>
         <location line="+11"/>
         <source>&amp;Verify Local Data</source>
-        <translation>&amp;Verifiëer Lokale Data</translation>
+        <translation>&amp;Verifieer Lokale Data</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -1997,7 +1997,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+13"/>
         <source>Use &amp;Local Peer Discovery to find more peers</source>
-        <translation>Gebruik &amp;Lokaleëweknieontdekking om nog eweknieë te vind</translation>
+        <translation>Gebruik &amp;Lokale Eweknie-ontdekking om nog eweknieë te vind</translation>
     </message>
     <message>
         <location line="-3"/>
@@ -2089,7 +2089,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>Aflaai is o&amp;anktief indien datadeling gestop is:</translation>
+        <translation>&amp;Aflaai is onaktief indien datadeling gestop is:</translation>
     </message>
     <message>
         <location line="-123"/>
@@ -2099,7 +2099,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+158"/>
         <source>Append &quot;.&amp;part&quot; to incomplete files&apos; names</source>
-        <translation>Voeg “.&amp;part” agteraan involtooide lêers se naam toe</translation>
+        <translation>Voeg “.&amp;part” agteraan onvoltooide lêers se naam toe</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2710,7 +2710,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+14"/>
         <source>Also see Default Public Trackers in Edit &gt; Preferences &gt; Network</source>
-        <translation>Sien oop Verstek openbare spoorders in Wysig &gt; Voorkeure &gt; Netwerk</translation>
+        <translation>Sien ook Verstek openbare spoorders in Wysig &gt; Voorkeure &gt; Netwerk</translation>
     </message>
 </context>
 </TS>

@@ -1308,12 +1308,12 @@
     <message>
         <location line="+4"/>
         <source>This torrent is connected to peers.</source>
-        <translation>Torrent ini tersambung dengan rekan - rekan.</translation>
+        <translation>Torrent ini tersambung dengan rekan-rekan.</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>These torrents are connected to peers.</source>
-        <translation>Torrent ini tersambung dengan rekan - rekan.</translation>
+        <translation>Torrent ini tersambung dengan rekan-rekan.</translation>
     </message>
     <message>
         <location line="+6"/>
