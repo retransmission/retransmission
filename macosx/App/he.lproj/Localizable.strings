@@ -80,7 +80,7 @@
 "%lu Torrents Selected" = "%lu טורנטים נבחרו";
 
 /* Inspector -> Peers tab -> peers */
-"%lu tracker" = "עוקב אחד";
+"%lu tracker" = "%lu מהעוקב";
 
 /* quicklook tracker header */
 "%lu Trackers" = "%lu עוקבים";

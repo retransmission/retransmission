@@ -1437,7 +1437,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:451
 msgid "_Show {appname}"
-msgstr "_Pokaži program"
+msgstr "_Pokaži {appname}"
 
 #: ../gtk/transmission.ui:486
 msgid "Enable Alternative Speed _Limits"
@@ -1719,7 +1719,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:7 ../gtk/ui/gtk4/PrefsDialog.ui:5
 msgid "{appname} Preferences"
-msgstr "Nastavitve"
+msgstr "Nastavitve programa {appname}"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:22 ../gtk/ui/gtk4/PrefsDialog.ui:1471
 msgid "_Help"
@@ -1959,7 +1959,7 @@ msgstr "_Prepreči prehod v mirovanje, ko so torrenti še dejavni"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1540 ../gtk/ui/gtk4/PrefsDialog.ui:1138
 msgid "Show {appname} icon in the _notification area"
-msgstr "Pokaži ikono programa v _obvestilni vrstici."
+msgstr "Pokaži ikono programa {appname} v _obvestilni vrstici"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1572 ../gtk/ui/gtk4/PrefsDialog.ui:1158
 msgid "Notification"

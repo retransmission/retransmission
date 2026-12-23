@@ -724,7 +724,7 @@
         <source>{days:L} day(s)</source>
         <translation>
             <numerusform>יום</numerusform>
-            <numerusform>יומיים</numerusform>
+            <numerusform>{days:L} ימים</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -732,7 +732,7 @@
         <source>{hours:L} hour(s)</source>
         <translation>
             <numerusform>שעה</numerusform>
-            <numerusform>שעתיים</numerusform>
+            <numerusform>{hours:L} שעות</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2412,7 +2412,7 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Started {count:L} time(s)</source>
         <translation>
             <numerusform>התחיל פעם אחת</numerusform>
-            <numerusform>התחיל פעמיים</numerusform>
+            <numerusform>התחיל {count:L} פעמים</numerusform>
         </translation>
     </message>
 </context>
@@ -2610,7 +2610,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>זמן ההמתנה לרשימת העמיתים %פג{markup_end} לפני {time_span}, יתבצע ניסיון חוזר</translation>
+        <translation>זמן ההמתנה לרשימת העמיתים {markup_begin}פג{markup_end} לפני {time_span}, יתבצע ניסיון חוזר</translation>
     </message>
     <message>
         <location line="+8"/>

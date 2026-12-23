@@ -1282,7 +1282,7 @@
         <location line="+589"/>
         <source>Delete these {count:L} torrent(s)&apos; downloaded files?</source>
         <translation>
-            <numerusform>刪除這些 torrents 已下載的檔案？</numerusform>
+            <numerusform>刪除這 {count:L} 個 torrents 已下載的檔案？</numerusform>
         </translation>
     </message>
     <message>

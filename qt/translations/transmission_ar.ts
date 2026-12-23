@@ -2479,9 +2479,9 @@ To add a new primary URL, add it after a blank line.</source>
             <numerusform>لم يبدأ سابقا</numerusform>
             <numerusform>بدأ مرة واحدة</numerusform>
             <numerusform>بدأ مرتين</numerusform>
-            <numerusform>بدأ %1 مرات</numerusform>
-            <numerusform>بدأ %1 مرة</numerusform>
-            <numerusform>بدأ %1 مرة</numerusform>
+            <numerusform>بدأ {count:L} مرات</numerusform>
+            <numerusform>بدأ {count:L} مرة</numerusform>
+            <numerusform>بدأ {count:L} مرة</numerusform>
         </translation>
     </message>
 </context>

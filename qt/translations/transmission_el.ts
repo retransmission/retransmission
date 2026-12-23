@@ -1293,7 +1293,7 @@
         <source>Delete these {count:L} torrent(s)&apos; downloaded files?</source>
         <translation>
             <numerusform>Να διαγραφούν τα ληφθέντα αρχεία αυτού του torrent;</numerusform>
-            <numerusform>Να διαγραφούν τα ληφθέντα αρχεία αυτών των torrent;</numerusform>
+            <numerusform>Να διαγραφούν τα ληφθέντα αρχεία αυτών των {count:L} torrent;</numerusform>
         </translation>
     </message>
     <message>

@@ -1940,7 +1940,7 @@ msgstr "Ini_bire l'ibernazione quando i torrent sono attivi"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1540 ../gtk/ui/gtk4/PrefsDialog.ui:1138
 msgid "Show {appname} icon in the _notification area"
-msgstr "Mostrare l'icona nell'area di _notifica"
+msgstr "Mostrare l'icona di {appname} nell'area di _notifica"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1572 ../gtk/ui/gtk4/PrefsDialog.ui:1158
 msgid "Notification"

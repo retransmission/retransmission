@@ -6,7 +6,7 @@
     <message>
         <location filename="../AboutDialog.ui" line="+14"/>
         <source>About {appname}</source>
-        <translation>O&#xa0;programie</translation>
+        <translation>O&#xa0;programie {appname}</translation>
     </message>
     <message>
         <location line="+39"/>
@@ -1861,7 +1861,7 @@ Nowy podstawowy adres URL należy dodać po pustym wierszu.</translation>
     <message>
         <location line="+6"/>
         <source>Show {appname} icon in the &amp;notification area</source>
-        <translation>Ikona programu w&#xa0;obszarze p&amp;owiadamiania</translation>
+        <translation>Ikona programu {appname} w&#xa0;obszarze p&amp;owiadamiania</translation>
     </message>
     <message>
         <location line="-192"/>
@@ -2144,7 +2144,7 @@ Nowy podstawowy adres URL należy dodać po pustym wierszu.</translation>
     <message>
         <location line="-467"/>
         <source>{appname} Preferences</source>
-        <translation>Preferencje</translation>
+        <translation>Preferencje programu {appname}</translation>
     </message>
     <message>
         <location line="+16"/>

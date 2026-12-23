@@ -616,10 +616,10 @@
 "Once removed, continuing the transfers will require the torrent files or magnet links." = "Når de er blevet fjernet kræver det torrent-filerne eller magnetlinkene for at fortsætte overførslerne.";
 
 /* Remove trackers alert -> message */
-"Once removed, %@ will no longer attempt to contact it. This cannot be undone." = "Fjernes denne, vil programmet ikke længere forsøge at kontakte den. Denne handling kan ikke fortrydes.";
+"Once removed, %@ will no longer attempt to contact it. This cannot be undone." = "Fjernes denne, vil %@ ikke længere forsøge at kontakte den. Denne handling kan ikke fortrydes.";
 
 /* Remove trackers alert -> message */
-"Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Fjernes disse, vil programmet ikke længere forsøge at kontakte dem. Denne handling kan ikke fortrydes.";
+"Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Fjernes disse, vil %@ ikke længere forsøge at kontakte dem. Denne handling kan ikke fortrydes.";
 
 /* File Outline -> Menu */
 "Only Check Selected" = "Tjek kun valgte";

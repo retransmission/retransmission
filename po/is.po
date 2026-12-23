@@ -1364,7 +1364,7 @@ msgstr "Um _hugbúnaðinn"
 
 #: ../gtk/transmission.ui:451
 msgid "_Show {appname}"
-msgstr "_Birta forritið"
+msgstr "_Birta {appname}"
 
 #: ../gtk/transmission.ui:486
 msgid "Enable Alternative Speed _Limits"

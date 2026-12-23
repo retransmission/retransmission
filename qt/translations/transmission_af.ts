@@ -2642,8 +2642,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Tracker had{markup_begin} {seeder_count:L} seeder(s){markup_end}</source>
         <extracomment>First part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup</extracomment>
         <translation>
-            <numerusform>Spoorder het %3 gelede{markup_begin} {seeder_count:L} suier{markup_end}</numerusform>
-            <numerusform>Spoorder het %3 gelede{markup_begin} {seeder_count:L} suiers{markup_end}</numerusform>
+            <numerusform>Spoorder het{markup_begin} {seeder_count:L} saaier{markup_end}</numerusform>
+            <numerusform>Spoorder het{markup_begin} {seeder_count:L} saaiers{markup_end}</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2651,8 +2651,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform>en{markup_begin} {leecher_count:L} suier{markup_end} gehad</numerusform>
-            <numerusform>en{markup_begin} {leecher_count:L} suiers{markup_end} gehad</numerusform>
+            <numerusform> en{markup_begin} {leecher_count:L} suier{markup_end} {time_span} gelede gehad</numerusform>
+            <numerusform> en{markup_begin} {leecher_count:L} suiers{markup_end} {time_span} gelede gehad</numerusform>
         </translation>
     </message>
     <message>

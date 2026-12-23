@@ -1898,7 +1898,7 @@ msgstr "_Спри перехода към спящ режим при актив�
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1540 ../gtk/ui/gtk4/PrefsDialog.ui:1138
 msgid "Show {appname} icon in the _notification area"
-msgstr "Покажи иконка в _областта за известия"
+msgstr "Покажи иконката на {appname} в _областта за известия"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1572 ../gtk/ui/gtk4/PrefsDialog.ui:1158
 msgid "Notification"

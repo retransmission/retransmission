@@ -6,7 +6,7 @@
     <message>
         <location filename="../AboutDialog.ui" line="+14"/>
         <source>About {appname}</source>
-        <translation>O programu</translation>
+        <translation>O programu {appname}</translation>
     </message>
     <message>
         <location line="+39"/>
@@ -2089,9 +2089,9 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+96"/>
         <source>&lt;b&gt;Update succeeded!&lt;/b&gt;&lt;p&gt;Blocklist now has {count:L} rule(s).&lt;/p&gt;</source>
         <translation>
-            <numerusform>&lt;b&gt;Posodobitev uspešna!&lt;/b&gt;&lt;p&gt;Seznam blokad ima sedaj eno pravilo. &lt;/p&gt;</numerusform>
-            <numerusform>&lt;b&gt;Posodobitev uspešna!&lt;/b&gt;&lt;p&gt;Seznam blokad ima sedaj {count:L} pravili. &lt;/p&gt;</numerusform>
-            <numerusform>&lt;b&gt;Posodobitev uspešna!&lt;/b&gt;&lt;p&gt;Seznam blokad ima sedaj {count:L} pravil.&lt;/p&gt;</numerusform>
+            <numerusform>&lt;b&gt;Posodobitev uspešna!&lt;/b&gt;&lt;p&gt;Seznam blokad ima sedaj {count:L} pravilo.&lt;/p&gt;</numerusform>
+            <numerusform>&lt;b&gt;Posodobitev uspešna!&lt;/b&gt;&lt;p&gt;Seznam blokad ima sedaj {count:L} pravili.&lt;/p&gt;</numerusform>
+            <numerusform>&lt;b&gt;Posodobitev uspešna!&lt;/b&gt;&lt;p&gt;Seznam blokad ima sedaj {count:L} pravila.&lt;/p&gt;</numerusform>
             <numerusform>&lt;b&gt;Posodobitev uspešna!&lt;/b&gt;&lt;p&gt;Seznam blokad ima sedaj {count:L} pravil.&lt;/p&gt;</numerusform>
         </translation>
     </message>
@@ -2331,7 +2331,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+2"/>
         <source>Unable to add {count:L} duplicate torrent(s)</source>
         <translation>
-            <numerusform>Ni mogoče dodati podvojenega torrenta</numerusform>
+            <numerusform>Ni mogoče dodati {count:L} podvojenega torrenta</numerusform>
             <numerusform>Ni mogoče dodati {count:L} podvojenih torrentov</numerusform>
             <numerusform>Ni mogoče dodati {count:L} podvojenih torrentov</numerusform>
             <numerusform>Ni mogoče dodati {count:L} podvojenih torrentov</numerusform>
@@ -2660,7 +2660,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>Zahtevek za seznam soležnikov {markup_begin}se je iztekel pred2 {time_span}; bom kasneje poskusil znova</translation>
+        <translation>Zahtevek za seznam soležnikov {markup_begin}se je iztekel{markup_end} pred {time_span}; bom kasneje poskusil znova</translation>
     </message>
     <message>
         <location line="+8"/>

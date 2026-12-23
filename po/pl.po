@@ -1468,7 +1468,7 @@ msgstr "_O programie"
 
 #: ../gtk/transmission.ui:451
 msgid "_Show {appname}"
-msgstr "O_kno programu"
+msgstr "Po_każ {appname}"
 
 #: ../gtk/transmission.ui:486
 msgid "Enable Alternative Speed _Limits"
@@ -1752,7 +1752,7 @@ msgstr "_Przeniesienie pliku torrent do kosza"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:7 ../gtk/ui/gtk4/PrefsDialog.ui:5
 msgid "{appname} Preferences"
-msgstr "Preferencje"
+msgstr "Preferencje programu {appname}"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:22 ../gtk/ui/gtk4/PrefsDialog.ui:1471
 msgid "_Help"
@@ -1996,7 +1996,7 @@ msgstr "Wstrzymywanie _hibernacji w czasie aktywności torrentów"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1540 ../gtk/ui/gtk4/PrefsDialog.ui:1138
 msgid "Show {appname} icon in the _notification area"
-msgstr "Ikona programu w obszarze p_owiadamiania"
+msgstr "Ikona programu {appname} w obszarze p_owiadamiania"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1572 ../gtk/ui/gtk4/PrefsDialog.ui:1158
 msgid "Notification"

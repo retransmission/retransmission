@@ -1211,7 +1211,7 @@
         <location line="+26"/>
         <location line="+19"/>
         <source>Ratio: {ratio}</source>
-        <translation>अनुपात : %s</translation>
+        <translation>अनुपात : {ratio}</translation>
     </message>
     <message>
         <location line="-14"/>
@@ -1272,8 +1272,8 @@
         <location line="-4"/>
         <source>Remove {count:L} torrent(s)?</source>
         <translation>
-            <numerusform>%d टोरेंट हटाएँ?</numerusform>
-            <numerusform>%d टोरेंट हटाएँ?</numerusform>
+            <numerusform>{count:L} टोरेंट हटाएँ?</numerusform>
+            <numerusform>{count:L} टोरेंट हटाएँ?</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2454,7 +2454,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+38"/>
         <source>Ratio: {ratio}</source>
-        <translation>अनुपात : %s</translation>
+        <translation>अनुपात : {ratio}</translation>
     </message>
     <message>
         <location line="+18"/>

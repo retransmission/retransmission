@@ -2124,7 +2124,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-467"/>
         <source>{appname} Preferences</source>
-        <translation>Preferencias del programa</translation>
+        <translation>Preferencias de {appname}</translation>
     </message>
     <message>
         <location line="+16"/>

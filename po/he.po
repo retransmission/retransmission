@@ -969,7 +969,7 @@ msgstr[3] "מתבצעת הורדה מ־{active_count:L} זורעים יעודי�
 #: ../gtk/Torrent.cc:705
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "מתבצעת הורדה מהעמית המחובר"
+msgstr[0] "מתבצעת הורדה מ־{active_count:L} מתוך עמית מחובר אחד"
 msgstr[1] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} העמיתים המחוברים"
 msgstr[2] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} העמיתים המחוברים"
 msgstr[3] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} העמיתים המחוברים"

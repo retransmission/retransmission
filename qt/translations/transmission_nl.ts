@@ -1277,7 +1277,7 @@
         <source>Remove {count:L} torrent(s)?</source>
         <translation>
             <numerusform>{count:L} torrent verwijderen?</numerusform>
-            <numerusform>&amp;Ln torrents verwijderen?</numerusform>
+            <numerusform>{count:L} torrents verwijderen?</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -1387,7 +1387,7 @@
         <location line="+5"/>
         <source>{file_count:L} File(s)</source>
         <translation>
-            <numerusform>&amp;Ln bestand</numerusform>
+            <numerusform>{file_count:L} bestand</numerusform>
             <numerusform>{file_count:L} bestanden</numerusform>
         </translation>
     </message>
@@ -1395,7 +1395,7 @@
         <location line="+1"/>
         <source>{piece_count:L} Piece(s)</source>
         <translation>
-            <numerusform>&amp;Ln stuk</numerusform>
+            <numerusform>{piece_count:L} fragment</numerusform>
             <numerusform>{piece_count:L} fragmenten</numerusform>
         </translation>
     </message>

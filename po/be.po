@@ -449,7 +449,7 @@ msgstr "Выдаліць торэнт?"
 #: ../gtk/Dialogs.cc:57
 msgid "Remove {count:L} torrent?"
 msgid_plural "Remove {count:L} torrents?"
-msgstr[0] "Выдаліць торэнт?"
+msgstr[0] "Выдаліць {count:L} торэнт?"
 msgstr[1] "Выдаліць {count:L} торэнты?"
 msgstr[2] "Выдаліць {count:L} торэнтаў?"
 msgstr[3] "Выдаліць {count:L} торэнтаў?"

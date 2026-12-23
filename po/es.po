@@ -1194,9 +1194,7 @@ msgstr "[archivos torrent o url]"
 
 #: ../gtk/main.cc:106
 msgid "Run '{program} --help' to see a full list of available command line options.\n"
-msgstr ""
-"%s\n"
-"Ejecute «{program} --help» para ver una lista completa de las opciones de línea de órdenes disponibles.\n"
+msgstr "Ejecute «{program} --help» para ver una lista completa de las opciones de línea de órdenes disponibles.\n"
 
 #: ../gtk/main.cc:120
 msgid "B/s"
