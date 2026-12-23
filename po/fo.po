@@ -101,7 +101,7 @@ msgstr "Sáa uttan mun til virksemi"
 
 #: ../gtk/DetailsDialog.cc:496
 msgid "Stop seeding if idle for N minutes:"
-msgstr "Steðga sáðing um tøkur í Ó minuttir:"
+msgstr "Steðga sáðing um óvirkin í N minuttir:"
 
 #: ../gtk/DetailsDialog.cc:527 ../gtk/Torrent.cc:431
 msgid "Queued for verification"
@@ -1473,7 +1473,7 @@ msgstr "Ferð"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:887 ../gtk/ui/gtk4/DetailsDialog.ui:663
 msgid "Honor global _limits"
-msgstr "Heiðra heiltøk _avmarkingar"
+msgstr "Virð heiltøkar _avmarkingar"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:903 ../gtk/ui/gtk4/DetailsDialog.ui:676
 msgid "Limit _download speed ({speed_units}):"
@@ -1497,7 +1497,7 @@ msgstr "_Lutfall:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1027 ../gtk/ui/gtk4/DetailsDialog.ui:773
 msgid "_Idle:"
-msgstr "_Tøkur"
+msgstr "Óv_irkin:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1125 ../gtk/ui/gtk4/DetailsDialog.ui:831
 msgid "Peer Connections"

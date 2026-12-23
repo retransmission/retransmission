@@ -99,7 +99,7 @@ msgstr "Dërgo pavarësisht nga veprimtaria"
 
 #: ../gtk/DetailsDialog.cc:496
 msgid "Stop seeding if idle for N minutes:"
-msgstr "Ndalo dërgimin nëse je në pritje për N minuta:"
+msgstr "Ndalo dërgimin nëse torrenti është pa aktivitet për N minuta:"
 
 #: ../gtk/DetailsDialog.cc:527 ../gtk/Torrent.cc:431
 msgid "Queued for verification"
@@ -1744,7 +1744,7 @@ msgstr "Ndalo dërgimin në _shkallën:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:791 ../gtk/ui/gtk4/PrefsDialog.ui:569
 msgid "Stop seeding if idle for _N minutes:"
-msgstr "Ndalo dërgimin nëse je në pritje për _N minuta:"
+msgstr "_Ndalo dërgimin nëse torrenti është pa aktivitet për N minuta:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:806 ../gtk/ui/gtk4/PrefsDialog.ui:581
 msgid "Call scrip_t when done seeding:"

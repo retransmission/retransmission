@@ -306,7 +306,7 @@
     <message>
         <location line="+1"/>
         <source>Stop seeding if idle for:</source>
-        <translation>Stop med at seede efter:</translation>
+        <translation>Stop med at seede efter inaktivitet i:</translation>
     </message>
     <message>
         <location line="+73"/>
@@ -2122,7 +2122,7 @@ For at tilføje en ny primær-URL, skal du tilføje den efter en tom linje.</tra
     <message>
         <location line="+20"/>
         <source>Stop seedi&amp;ng if idle for:</source>
-        <translation>Stop med at &amp;seede efter:</translation>
+        <translation>Stop med at &amp;seede efter inaktivitet i:</translation>
     </message>
     <message>
         <location line="-467"/>

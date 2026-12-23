@@ -1689,7 +1689,7 @@ msgstr "最大稼働ダウンロード数:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "最終稼働からN分間の共有データをダウンロード(_N)"
+msgstr "直近 N 分間にデータを共有したダウンロードを稼働中とみなす(_N):"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"

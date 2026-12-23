@@ -1712,7 +1712,7 @@ msgstr "最大活躍下載數 (_X)："
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "過去 N 分鐘內的下載資料分享為啟用 (_N)："
+msgstr "過去 N 分鐘內有資料傳輸的下載視為活躍 (_N)："
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"

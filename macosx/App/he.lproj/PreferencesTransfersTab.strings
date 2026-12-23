@@ -13,8 +13,8 @@
 "Stop seeding at ratio:" = "הפסקת הזריעה ביחס:";
 "Limits:" = "מגבלות:";
 "Ratio is amount uploaded to amount downloaded" = "יחס הוא הכמות שהועלתה ביחס לכמות שהורדה";
-"Download with maximum of:" = "הורדה עם מהירות מרבית של:";
-"Seeding with maximum of:" = "זריעה במהירות מרבית של:";
+"Download with maximum of:" = "הורדה של עד:";
+"Seeding with maximum of:" = "זריעה של עד:";
 "minutes" = "דקות";
 "Torrent is stalled when inactive for:" = "ההעברה תעוכב אם אינה פעילה למשך:";
 "Display a window when opening a torrent file" = "להציג חלון בעת פתיחת קובץ טורנט";

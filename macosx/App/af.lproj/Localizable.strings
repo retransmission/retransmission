@@ -915,7 +915,7 @@
 "Speed Limit overrides the total bandwidth limits with its own limits." = "Spoedlimiet wys die totale bandwydte, binne sy eie perke, van die hand.";
 
 /* Torrent -> status string */
-"Stalled" = "Gestaak";
+"Stalled" = "Stilstaande";
 
 /* Stats window -> title */
 "Statistics" = "Statistieke";

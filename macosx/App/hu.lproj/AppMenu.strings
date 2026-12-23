@@ -58,7 +58,7 @@
 "State" = "Állapot";
 "Ascending" = "Növekvő";
 "Date Added" = "Hozzáadva";
-"Queue Order" = "Sor rendezése";
+"Queue Order" = "Várakozási sorrend";
 "Name" = "Név";
 "Create Torrent File…" = "Torrent fájl létrehozása...";
 "Tracker" = "Tracker";

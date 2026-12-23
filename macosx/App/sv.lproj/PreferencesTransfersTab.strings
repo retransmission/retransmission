@@ -16,7 +16,7 @@
 "Download with maximum of:" = "Hämta med maximalt:";
 "Seeding with maximum of:" = "Distribuera med maximalt:";
 "minutes" = "minuter";
-"Torrent is stalled when inactive for:" = "Överföringen stoppas när den är inaktiv i:";
+"Torrent is stalled when inactive for:" = "Överföringen anses avstannad när den varit inaktiv i:";
 "Display a window when opening a torrent file" = "Visa ett fönster när du öppnar en torrentfil";
 "When download completes:" = "När hämtningen är slutförd:";
 "When seeding completes:" = "När distributionen slutförs:";

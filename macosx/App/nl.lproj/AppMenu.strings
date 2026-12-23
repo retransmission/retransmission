@@ -58,7 +58,7 @@
 "State" = "Status";
 "Ascending" = "Oplopend";
 "Date Added" = "Datum van toevoeging";
-"Queue Order" = "Rij volgorde";
+"Queue Order" = "Wachtrijvolgorde";
 "Name" = "Naam";
 "Create Torrent File…" = "Maak torrent bestand...";
 "Tracker" = "Tracker";

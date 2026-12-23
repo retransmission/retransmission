@@ -16,7 +16,7 @@
 "Download with maximum of:" = "Κατέβασμα με μέγιστο από:";
 "Seeding with maximum of:" = "Διαμοιρασμός με μέγιστο από:";
 "minutes" = "λεπτά";
-"Torrent is stalled when inactive for:" = "Η μεταφορά παύει όταν είναι αδρανής για:";
+"Torrent is stalled when inactive for:" = "Η μεταφορά θεωρείται στάσιμη όταν είναι αδρανής για:";
 "Display a window when opening a torrent file" = "Εμφάνιση παραθύρου κατά το άνοιγμα ενός αρχείου torrent";
 "When download completes:" = "Όταν το κατέβασμα ολοκληρωθεί:";
 "When seeding completes:" = "Όταν ο διαμοιρασμός ολοκληρώνεται:";

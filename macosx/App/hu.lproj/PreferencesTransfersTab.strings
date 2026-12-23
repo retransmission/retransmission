@@ -8,7 +8,7 @@
 "Automatically add torrent files from:" = "Torrent fájlok figyelése itt:";
 "Auto add:" = "Auto hozzáadás:";
 "Keep incomplete files in:" = "Befejezetlen fájlok tárolása itt:";
-"Queues:" = "Sorrendek:";
+"Queues:" = "Várakozási sorok:";
 "active torrents" = "aktív átvitelek";
 "Stop seeding at ratio:" = "Megosztás eddig az arányig:";
 "Limits:" = "Korlátok:";

@@ -1,7 +1,7 @@
 "Update" = "Actualizar";
 "Blocklist:" = "Lista de bloqueo:";
 "Enable blocklist" = "Impedir conectarse a clientes de la lista de bloqueo";
-"High connection limits might significantly impact system performance" = "Un límite de conexiones alto puede ralentizar algunos routers";
+"High connection limits might significantly impact system performance" = "Un límite de conexiones alto puede afectar significativamente al rendimiento del sistema";
 "Use PEX to find more peers for public torrents" = "Activar intercambio de clientes (PEX) para torrents públicos";
 "Maximum peers for new torrents:" = "Conexiones máximas para nuevas tareas:";
 "Maximum peers overall:" = "Conexiones globales máximas:";

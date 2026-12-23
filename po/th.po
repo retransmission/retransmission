@@ -105,7 +105,7 @@ msgstr "seed โดยไม่คำนึงถึงกิจกรรม"
 
 #: ../gtk/DetailsDialog.cc:496
 msgid "Stop seeding if idle for N minutes:"
-msgstr "หยุดการ seed ถ้าว่างกิจกรรมเป็นเวลา"
+msgstr "หยุดการ seed ถ้าไม่มีกิจกรรมเป็นเวลา N นาที:"
 
 #: ../gtk/DetailsDialog.cc:527 ../gtk/Torrent.cc:431
 msgid "Queued for verification"
@@ -1445,7 +1445,7 @@ msgstr "อัตราเร็ว"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:887 ../gtk/ui/gtk4/DetailsDialog.ui:663
 msgid "Honor global _limits"
-msgstr "ขอบข่ายสากลที่มีชื่อเสียง"
+msgstr "ทำตามขีดจำกัดหลัก"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:903 ../gtk/ui/gtk4/DetailsDialog.ui:676
 msgid "Limit _download speed ({speed_units}):"

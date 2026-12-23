@@ -894,7 +894,7 @@ msgstr "Није познато колико времена преостаје"
 
 #: ../gtk/Torrent.cc:634
 msgid "Stalled"
-msgstr "Заустављено"
+msgstr "У застоју"
 
 #: ../gtk/Torrent.cc:645
 msgid "Tracker warning: '{warning}'"

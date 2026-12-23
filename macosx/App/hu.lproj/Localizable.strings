@@ -921,7 +921,7 @@
 "Statistics" = "Statisztika";
 
 /* Torrent cell -> button info */
-"Stop waiting to start" = "Várakozás elkezdésének leállítása";
+"Stop waiting to start" = "Indításra való várakozás leállítása";
 
 /* Transfer speed (terabytes per second) */
 "TB/s" = "TB/s";

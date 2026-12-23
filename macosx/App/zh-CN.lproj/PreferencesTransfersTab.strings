@@ -13,8 +13,8 @@
 "Stop seeding at ratio:" = "达到以下分享率停止做种：";
 "Limits:" = "限制：";
 "Ratio is amount uploaded to amount downloaded" = "分享率是上传量与下载量的比值";
-"Download with maximum of:" = "下载最大速度限制为：";
-"Seeding with maximum of:" = "做种最大速度限制为：";
+"Download with maximum of:" = "最多同时下载：";
+"Seeding with maximum of:" = "最多同时做种：";
 "minutes" = "分钟";
 "Torrent is stalled when inactive for:" = "传输在闲置时间达到以下时间时停滞：";
 "Display a window when opening a torrent file" = "打开 Torrent 文件时显示窗口";

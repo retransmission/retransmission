@@ -1209,7 +1209,7 @@
     <message>
         <location line="+16"/>
         <source>Idle</source>
-        <translation>Sin cambio</translation>
+        <translation>Inactivo</translation>
     </message>
     <message>
         <location line="+26"/>

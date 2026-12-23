@@ -16,7 +16,7 @@
 "Download with maximum of:" = "En fazla aktif indirme:";
 "Seeding with maximum of:" = "En fazla aktif besleme:";
 "minutes" = "dk.";
-"Torrent is stalled when inactive for:" = "Şu kadar boşta kalırsa aktarımı beklet:";
+"Torrent is stalled when inactive for:" = "Şu kadar boşta kalan aktarım takılmış sayılsın:";
 "Display a window when opening a torrent file" = "Bir torrent dosyası açarken pencere görüntüle";
 "When download completes:" = "İndirme bittiğinde:";
 "When seeding completes:" = "Besleme bittiğinde:";

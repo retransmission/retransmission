@@ -302,7 +302,7 @@
     <message>
         <location line="+1"/>
         <source>Stop seeding if idle for:</source>
-        <translation>Eğer şu kadar boşlanırsa gönderimi durdur:</translation>
+        <translation>Şu kadar süre boşta kalırsa göndermeyi durdur:</translation>
     </message>
     <message>
         <location line="+73"/>
@@ -512,7 +512,7 @@
     <message>
         <location line="+16"/>
         <source>Seeding Limits</source>
-        <translation>Yükleme Sınırları</translation>
+        <translation>Gönderme Sınırları</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -2075,7 +2075,7 @@ Yeni bir birincil URL eklemek için, bunu boş bir satırdan sonra ekleyin.</tra
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>Veri paylaşımı durduğunda indirme işlemini durdur:</translation>
+        <translation>&amp;Veri paylaşımı durduysa indirme etkin değil:</translation>
     </message>
     <message>
         <location line="-123"/>

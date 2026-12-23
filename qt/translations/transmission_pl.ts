@@ -2109,7 +2109,7 @@ Nowy podstawowy adres URL należy dodać po pustym wierszu.</translation>
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>Pobieranie jest &amp;nieaktywne, jeśli zatrzymano wysyłanie danych:</translation>
+        <translation>Pobieranie jest &amp;nieaktywne, jeśli zatrzymano przesyłanie danych:</translation>
     </message>
     <message>
         <location line="-123"/>

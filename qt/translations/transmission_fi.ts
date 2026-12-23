@@ -291,7 +291,7 @@
     <message>
         <location line="-3"/>
         <source>Seed regardless of ratio</source>
-        <translation>Kylvä suhdeluvusta huolimatta</translation>
+        <translation>Jaa suhdeluvusta huolimatta</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -301,7 +301,7 @@
     <message>
         <location line="+3"/>
         <source>Seed regardless of activity</source>
-        <translation>Kylvä aktiivisuudesta huolimatta</translation>
+        <translation>Jaa aktiivisuudesta huolimatta</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -516,7 +516,7 @@
     <message>
         <location line="+16"/>
         <source>Seeding Limits</source>
-        <translation>Rajoitukset kylvämiselle</translation>
+        <translation>Jakamisrajoitukset</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -828,7 +828,7 @@
     <message>
         <location line="-161"/>
         <source>Queue</source>
-        <translation>Jonota</translation>
+        <translation>Jono</translation>
     </message>
     <message>
         <location line="-132"/>
@@ -1192,7 +1192,7 @@
     <message>
         <location line="-40"/>
         <source>Seed Forever</source>
-        <translation>Kylvä ikuisesti</translation>
+        <translation>Jaa ikuisesti</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -2092,7 +2092,7 @@ Jos haluat lisätä uuden ensisijaisen URL-osoitteen, lisää se tyhjän rivin j
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>Lataus pysähtyy, jos tietoje&amp;n jakaminen lopetettiin:</translation>
+        <translation>Lataus on passiivi&amp;nen, jos tiedonsiirto lakkasi:</translation>
     </message>
     <message>
         <location line="-123"/>
@@ -2122,7 +2122,7 @@ Jos haluat lisätä uuden ensisijaisen URL-osoitteen, lisää se tyhjän rivin j
     <message>
         <location line="+20"/>
         <source>Stop seedi&amp;ng if idle for:</source>
-        <translation>Pysäytä &amp;jakaminen jos jouten N minuuttia:</translation>
+        <translation>Pysäytä &amp;jakaminen, jos jouten:</translation>
     </message>
     <message>
         <location line="-467"/>

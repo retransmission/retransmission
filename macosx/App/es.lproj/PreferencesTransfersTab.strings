@@ -11,7 +11,7 @@
 "Queues:" = "Colas:";
 "active torrents" = "tareas activas";
 "Stop seeding at ratio:" = "Dejar de subir con ratio:";
-"Limits:" = "Automatizar:";
+"Limits:" = "Límites:";
 "Ratio is amount uploaded to amount downloaded" = "Ratio es igual a cantidad subida / cantidad descargada";
 "Download with maximum of:" = "Descargar con máximo de:";
 "Seeding with maximum of:" = "Subir con máximo de:";

@@ -1800,7 +1800,7 @@ msgstr "Limite"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:776 ../gtk/ui/gtk4/PrefsDialog.ui:557
 msgid "Stop seeding at _ratio:"
-msgstr "Oprește trimiterea la _rația:"
+msgstr "Oprește trimiterea la _raportul:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:791 ../gtk/ui/gtk4/PrefsDialog.ui:569
 msgid "Stop seeding if idle for _N minutes:"

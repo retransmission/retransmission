@@ -1201,7 +1201,7 @@
     <message>
         <location line="+16"/>
         <source>Idle</source>
-        <translation>Tomgang</translation>
+        <translation>Inaktiv</translation>
     </message>
     <message>
         <location line="+26"/>
@@ -1788,7 +1788,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+23"/>
         <source>Maximum peers &amp;overall:</source>
-        <translation>Maksimalt antall likemenn &amp;i sin helhet:</translation>
+        <translation>Maks&amp;imalt antall likemenn totalt:</translation>
     </message>
     <message>
         <location line="-155"/>

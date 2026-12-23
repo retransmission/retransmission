@@ -599,7 +599,7 @@ msgstr "Hætta að deila þegar deilihlutfallið nær"
 
 #: ../gtk/MainWindow.cc:585
 msgid "Stop at Ratio ({ratio})"
-msgstr "Hætta við hlutfallið ({ratio})"
+msgstr "Stöðva við hlutfall ({ratio})"
 
 #: ../gtk/MainWindow.cc:599
 msgid "Total Ratio"

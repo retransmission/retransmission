@@ -1706,7 +1706,7 @@ msgstr "최대 활성화된 다운로드들 (_x) :"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "마지막 N분 동안 데이터를 공유하는 다운로드가 활성화됩니다(_N):"
+msgstr "최근 N분 동안 데이터를 공유한 다운로드를 활성 상태로 간주(_N):"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"

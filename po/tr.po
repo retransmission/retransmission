@@ -889,7 +889,7 @@ msgstr "Kalan süre bilinmiyor"
 
 #: ../gtk/Torrent.cc:634
 msgid "Stalled"
-msgstr "Kesinti"
+msgstr "Takıldı"
 
 #: ../gtk/Torrent.cc:645
 msgid "Tracker warning: '{warning}'"
@@ -1729,7 +1729,7 @@ msgstr "En _çok etkin indirme:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "Paylaşılan son veriler _şu dakika içinde etkinse indir:"
+msgstr "Son N dakika içinde veri payla_şan indirmeler etkindir:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"

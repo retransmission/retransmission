@@ -1734,7 +1734,7 @@ msgstr "Deskarga aktiboen Mu_ga :"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "Datuak partekatzen egindako deskargak azken _N minutuetan aktibo segitzen dute:"
+msgstr "Azken _N minutuetan datuak partekatu dituzten deskargak aktibotzat hartzen dira:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"

@@ -1717,7 +1717,7 @@ msgstr "Bewaar na _Ligging:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:557 ../gtk/ui/gtk4/PrefsDialog.ui:389
 msgid "Download Queue"
-msgstr "Laai Wagry Af"
+msgstr "Aflaaiwagry"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:573 ../gtk/ui/gtk4/PrefsDialog.ui:401
 msgid "Ma_ximum active downloads:"

@@ -1740,7 +1740,7 @@ Voeg nog ’n primêre URL na ’n skoon lyn toe.</translation>
     <message>
         <location line="+39"/>
         <source>Download Queue</source>
-        <translation>Laai Wagry Af</translation>
+        <translation>Aflaaiwagry</translation>
     </message>
     <message>
         <location line="+6"/>

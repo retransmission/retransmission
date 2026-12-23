@@ -1216,7 +1216,7 @@ msgstr "टोरंट सुरु करा"
 
 #: ../gtk/transmission.ui:104 ../gtk/transmission.ui:373
 msgid "Start _Now"
-msgstr "सुरु करा"
+msgstr "आता सुरू करा (_N)"
 
 #: ../gtk/transmission.ui:106 ../gtk/transmission.ui:375
 msgid "Start torrent now"

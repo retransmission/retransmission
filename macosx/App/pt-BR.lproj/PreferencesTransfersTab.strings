@@ -16,7 +16,7 @@
 "Download with maximum of:" = "Baixar com máximo de:";
 "Seeding with maximum of:" = "Semear com máximo de:";
 "minutes" = "minutos";
-"Torrent is stalled when inactive for:" = "A transferência é interrompida quando inativa por:";
+"Torrent is stalled when inactive for:" = "A transferência é considerada parada quando inativa por:";
 "Display a window when opening a torrent file" = "Exibir uma janela ao abrir um arquivo torrent";
 "When download completes:" = "Quando o download for concluído:";
 "When seeding completes:" = "Quando a semeadura for concluída:";

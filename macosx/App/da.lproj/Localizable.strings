@@ -921,7 +921,7 @@
 "Statistics" = "Statistikker";
 
 /* Torrent cell -> button info */
-"Stop waiting to start" = "Stop ventende for at starte";
+"Stop waiting to start" = "Stop med at vente på start";
 
 /* Transfer speed (terabytes per second) */
 "TB/s" = "TB/s";

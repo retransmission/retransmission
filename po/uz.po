@@ -556,7 +556,7 @@ msgstr "Cheksiz"
 
 #: ../gtk/MainWindow.cc:501
 msgid "Seed Forever"
-msgstr "Doimiy urug‘"
+msgstr "Doimiy tarqatish"
 
 #: ../gtk/MainWindow.cc:540
 msgid "Limit Download Speed"
@@ -568,7 +568,7 @@ msgstr "Yuklash tezligi cheklovi"
 
 #: ../gtk/MainWindow.cc:545
 msgid "Stop Seeding at Ratio"
-msgstr "Nisbatdagi urug‘lashni to‘xtatish"
+msgstr "Belgilangan nisbatda tarqatishni to‘xtatish"
 
 #: ../gtk/MainWindow.cc:585
 msgid "Stop at Ratio ({ratio})"
@@ -1270,7 +1270,7 @@ msgstr "_Jarayon bo‘yicha taxlash"
 
 #: ../gtk/transmission.ui:223 ../gtk/transmission.ui:330
 msgid "Sort by _Queue"
-msgstr "_So‘rov bo‘yicha taxlash"
+msgstr "Navbat bo‘yicha taxla_sh"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"
@@ -1438,7 +1438,7 @@ msgstr "Tezlik"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:887 ../gtk/ui/gtk4/DetailsDialog.ui:663
 msgid "Honor global _limits"
-msgstr "_Global cheklovlarni hurmat qiling"
+msgstr "_Global cheklovlarga rioya qilish"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:903 ../gtk/ui/gtk4/DetailsDialog.ui:676
 msgid "Limit _download speed ({speed_units}):"

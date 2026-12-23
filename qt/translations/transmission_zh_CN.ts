@@ -2075,7 +2075,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>停止下载，如果上次数据共享在(&amp;N):</translation>
+        <translation>视下载为非活动，若数据共享停止于(&amp;N)：</translation>
     </message>
     <message>
         <location line="-123"/>

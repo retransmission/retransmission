@@ -911,7 +911,7 @@ msgstr "Zostávajúci čas je neznámy"
 
 #: ../gtk/Torrent.cc:634
 msgid "Stalled"
-msgstr "Preťažený"
+msgstr "Uviaznutý"
 
 #: ../gtk/Torrent.cc:645
 msgid "Tracker warning: '{warning}'"

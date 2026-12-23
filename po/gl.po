@@ -112,7 +112,7 @@ msgstr "Deter a acción de compartir se está inactivo durante N minutos:"
 
 #: ../gtk/DetailsDialog.cc:527 ../gtk/Torrent.cc:431
 msgid "Queued for verification"
-msgstr "Listando para verificación"
+msgstr "Na cola para verificar"
 
 #: ../gtk/DetailsDialog.cc:530
 msgid "Verifying local data"

@@ -5,6 +5,6 @@
 "Limit download speed:" = "ダウンロード制限:";
 "minutes" = "分";
 "Status of selected files" = "選択したファイルの状態";
-"Stop seeding at ratio:" = "このアップロード率でシード停止:";
+"Stop seeding at ratio:" = "この共有比でシード停止:";
 "Stop seeding if idle for:" = "未稼働状態ならシード停止:";
 "Remaining time" = "残り時間";

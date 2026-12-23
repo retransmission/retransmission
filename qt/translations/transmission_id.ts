@@ -512,7 +512,7 @@
     <message>
         <location line="+16"/>
         <source>Seeding Limits</source>
-        <translation>Batas Kirim</translation>
+        <translation>Batas Pembenihan</translation>
     </message>
     <message>
         <location line="+6"/>

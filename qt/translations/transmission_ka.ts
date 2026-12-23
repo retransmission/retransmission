@@ -477,7 +477,7 @@
     <message>
         <location line="+6"/>
         <source>Honor global &amp;limits</source>
-        <translation>გლობალური &amp;შეზღუდვების პატივისცემა</translation>
+        <translation>გლობალური &amp;შეზღუდვების დაცვა</translation>
     </message>
     <message>
         <location line="+27"/>

@@ -1799,7 +1799,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
     <message>
         <location line="+23"/>
         <source>Maximum peers &amp;overall:</source>
-        <translation>Maximum aantal peers in het algemeen:</translation>
+        <translation>Maximum aantal peers in totaal:</translation>
     </message>
     <message>
         <location line="-155"/>
@@ -2092,7 +2092,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>Download is i&amp;nactief als gegevensdeling zou stoppen:</translation>
+        <translation>Download is i&amp;nactief als gegevensdeling is gestopt:</translation>
     </message>
     <message>
         <location line="-123"/>

@@ -1160,7 +1160,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by &amp;Queue</source>
-        <translation>Ταξινόμηση κατά &amp;Σειρά</translation>
+        <translation>Ταξινόμη&amp;ση κατά Ουρά</translation>
     </message>
     <message>
         <location filename="../MainWindow.cc" line="+385"/>

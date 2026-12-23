@@ -1347,7 +1347,7 @@ msgstr "Ταξινόμηση κατά _Πρόοδο"
 
 #: ../gtk/transmission.ui:223 ../gtk/transmission.ui:330
 msgid "Sort by _Queue"
-msgstr "Ταξινόμηση κατά _σειρά"
+msgstr "Ταξινόμη_ση κατά ουρά"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"

@@ -518,7 +518,7 @@
     <message>
         <location line="+27"/>
         <source>&amp;Idle:</source>
-        <translation>비활성 (&amp;l)</translation>
+        <translation>비활성 (&amp;I):</translation>
     </message>
     <message>
         <location line="+36"/>

@@ -1740,7 +1740,7 @@ Adicione outra URL primária depois de uma linha em branco.</translation>
     <message>
         <location line="+39"/>
         <source>Download Queue</source>
-        <translation>Download inserido na fila</translation>
+        <translation>Fila de Downloads</translation>
     </message>
     <message>
         <location line="+6"/>

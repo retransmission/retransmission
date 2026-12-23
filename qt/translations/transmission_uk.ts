@@ -2106,7 +2106,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>Завантаження неможливо, якщо обмін даними зупинено:</translation>
+        <translation>Завантаження неактивне, якщо обмін даними зупинено:</translation>
     </message>
     <message>
         <location line="-123"/>

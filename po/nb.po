@@ -1831,7 +1831,7 @@ msgstr "Maksimalt antall _tilkoblede nedlastere per torrent:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1279 ../gtk/ui/gtk4/PrefsDialog.ui:935
 msgid "Maximum peers _overall:"
-msgstr "_Maksimalt antall nedlastere totalt:"
+msgstr "_Maksimalt antall likemenn totalt:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1342 ../gtk/ui/gtk4/PrefsDialog.ui:985
 msgid "Enable µ_TP for peer communication"

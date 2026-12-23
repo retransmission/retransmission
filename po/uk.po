@@ -1913,7 +1913,7 @@ msgstr "Перевірити порт"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1249 ../gtk/ui/gtk4/PrefsDialog.ui:911
 msgid "Peer Limits"
-msgstr "Обмеження поширення"
+msgstr "Обмеження вузлів"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1265 ../gtk/ui/gtk4/PrefsDialog.ui:923
 msgid "Maximum peers per _torrent:"
