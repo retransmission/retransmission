@@ -1236,7 +1236,7 @@
     <message>
         <location line="-8"/>
         <source>Open Torrent</source>
-        <translation>Open torrent</translation>
+        <translation>Otvori torrent</translation>
     </message>
     <message>
         <location line="-1066"/>
@@ -1495,7 +1495,7 @@ Kako bi dodali novi glavni URL, dodajte ga nakon praznog retka.</translation>
     <message>
         <location filename="../OptionsDialog.cc" line="+53"/>
         <source>Open Torrent</source>
-        <translation>Open torrent</translation>
+        <translation>Otvori torrent</translation>
     </message>
     <message>
         <location line="-10"/>

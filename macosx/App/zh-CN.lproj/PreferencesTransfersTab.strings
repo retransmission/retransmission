@@ -32,4 +32,4 @@
 "Call script:" = "调用脚本：";
 "Remove from the torrent list when seeding completes" = "做种完成时从传输列表中移除";
 "Applies to newly added torrents" = "适用于新添加的传输";
-"Verify data when download completes" = "Verify data when download completes";
+"Verify data when download completes" = "下载完成时校验数据";

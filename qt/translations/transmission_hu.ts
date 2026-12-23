@@ -860,7 +860,7 @@
     <message>
         <location line="+11"/>
         <source>&amp;Start</source>
-        <translation>&amp;Start</translation>
+        <translation>Indítá&amp;s</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -1389,7 +1389,7 @@
     <message>
         <location line="+1"/>
         <source>{total_size} in {files}; {pieces} @ {piece_size}</source>
-        <translation>{total_size} in {files}; {pieces} @ {piece_size}</translation>
+        <translation>{total_size}, {files}; {pieces} @ {piece_size}</translation>
     </message>
     <message>
         <location filename="../MakeDialog.ui" line="+6"/>

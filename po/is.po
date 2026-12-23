@@ -333,7 +333,7 @@ msgstr[1] "Fékk lista yfir {markup_begin}{peer_count:L} jafningja{markup_end} {
 #. {markup_begin} and {markup_end} should surround the time_span
 #: ../gtk/DetailsDialog.cc:1786
 msgid "Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry"
-msgstr "Beiðni um lista yfir jafningja {markup_begin}timed out {time_span_ago}{markup_end}; mun reyna aftur"
+msgstr "Beiðni um lista yfir jafningja {markup_begin}rann út á tíma {time_span_ago}{markup_end}; mun reyna aftur"
 
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795
@@ -914,8 +914,8 @@ msgstr[1] "Sæki lýsigögn frá {active_count:L} tengdum jafningjum, ({percent_
 #: ../gtk/Torrent.cc:686
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer and webseed"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers and webseeds"
-msgstr[0] "Sæki frá {active_count:L} of {connected_count:L} tengdum jafningja og vefdeilingu"
-msgstr[1] "Sæki frá {active_count:L} of {connected_count:L} tengdum jafningjum og vefdeilingum"
+msgstr[0] "Sæki frá {active_count:L} af {connected_count:L} tengdum jafningja og vefdeilingu"
+msgstr[1] "Sæki frá {active_count:L} af {connected_count:L} tengdum jafningjum og vefdeilingum"
 
 #: ../gtk/Torrent.cc:697
 msgid "Downloading from {active_count:L} webseed"
@@ -926,8 +926,8 @@ msgstr[1] "Sæki frá {active_count:L} vefdeilingum"
 #: ../gtk/Torrent.cc:705
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "Sæki frá {active_count:L} of {connected_count:L} tengdum jafningja"
-msgstr[1] "Sæki frá {active_count:L} of {connected_count:L} tengdum jafningjum"
+msgstr[0] "Sæki frá {active_count:L} af {connected_count:L} tengdum jafningja"
+msgstr[1] "Sæki frá {active_count:L} af {connected_count:L} tengdum jafningjum"
 
 #: ../gtk/Torrent.cc:714
 msgid "Seeding to {active_count:L} of {connected_count:L} connected peer"
@@ -2093,7 +2093,7 @@ msgstr[1] "{file_count:L} skrár, {total_size}\n"
 msgid "{piece_count:L} piece, {piece_size}\n"
 msgid_plural "{piece_count:L} pieces, {piece_size} each\n"
 msgstr[0] "{piece_count:L} bútur, {piece_size}\n"
-msgstr[1] "{piece_count:L} bútar, {piece_size} each\n"
+msgstr[1] "{piece_count:L} bútar, {piece_size} hver\n"
 
 #: ../utils/remote.cc:143
 msgid "hour"

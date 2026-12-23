@@ -1705,7 +1705,7 @@ För att lägga till ytterligare en primär URL, lägg till den efter en tom rad
     <message>
         <location line="+44"/>
         <source>Use UPnP or NAT-PMP port &amp;forwarding from my router</source>
-        <translation>Använd UPnP eller NAT-PMP port &amp;forwarding från min router</translation>
+        <translation>Använd portvidarebe&amp;fordran via UPnP eller NAT-PMP från min router</translation>
     </message>
     <message>
         <location line="+65"/>

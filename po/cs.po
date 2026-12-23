@@ -119,7 +119,7 @@ msgstr "Sdílení bez ohledu na aktivitu"
 
 #: ../gtk/DetailsDialog.cc:496
 msgid "Stop seeding if idle for N minutes:"
-msgstr "Zastavit sdílení, pokud je nečinný po dobu:"
+msgstr "Zastavit sdílení, pokud je nečinný N minut:"
 
 #: ../gtk/DetailsDialog.cc:527 ../gtk/Torrent.cc:431
 msgid "Queued for verification"
@@ -1828,7 +1828,7 @@ msgstr "Zastavit sdílení při _poměru:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:791 ../gtk/ui/gtk4/PrefsDialog.ui:569
 msgid "Stop seeding if idle for _N minutes:"
-msgstr "Zastavit sdílení, pokud je nečinný _po dobu:"
+msgstr "Zastavit sdílení, _pokud je nečinný N minut:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:806 ../gtk/ui/gtk4/PrefsDialog.ui:581
 msgid "Call scrip_t when done seeding:"

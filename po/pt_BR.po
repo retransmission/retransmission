@@ -696,12 +696,12 @@ msgstr "Proporção: {ratio}"
 #: ../gtk/MainWindow.cc:773
 msgctxt "current session totals"
 msgid "Down: {downloaded_size}, Up: {uploaded_size}"
-msgstr "Down: {downloaded_size}, Up: {uploaded_size}"
+msgstr "Baixado: {downloaded_size}, Enviado: {uploaded_size}"
 
 #: ../gtk/MainWindow.cc:781
 msgctxt "all-time totals"
 msgid "Down: {downloaded_size}, Up: {uploaded_size}"
-msgstr "Down: {downloaded_size}, Up: {uploaded_size}"
+msgstr "Baixado: {downloaded_size}, Enviado: {uploaded_size}"
 
 #: ../gtk/MakeDialog.cc:194
 msgid "Creating '{path}'"
@@ -944,19 +944,19 @@ msgstr "{current_size}de {complete_size} ({percent_done}%)"
 
 #: ../gtk/Torrent.cc:480
 msgid "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})"
-msgstr "{current_size} de {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Proporção: {ratio}, Meta: {seed_ratio})"
+msgstr "{current_size} de {complete_size} ({percent_complete}%), enviado {uploaded_size} (Proporção: {ratio}, Meta: {seed_ratio})"
 
 #: ../gtk/Torrent.cc:493
 msgid "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio})"
-msgstr "{current_size} de {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Proporção: {ratio})"
+msgstr "{current_size} de {complete_size} ({percent_complete}%), enviado {uploaded_size} (Proporção: {ratio})"
 
 #: ../gtk/Torrent.cc:503
 msgid "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})"
-msgstr "{complete_size}, uploaded {uploaded_size} (Proporção: {ratio}, Meta: {seed_ratio})"
+msgstr "{complete_size}, enviado {uploaded_size} (Proporção: {ratio}, Meta: {seed_ratio})"
 
 #: ../gtk/Torrent.cc:512
 msgid "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio})"
-msgstr "{complete_size}, uploaded {uploaded_size} (Proporção: {ratio})"
+msgstr "{complete_size}, enviado {uploaded_size} (Proporção: {ratio})"
 
 #: ../gtk/Torrent.cc:525
 msgid "Remaining time unknown"

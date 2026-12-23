@@ -32,4 +32,4 @@
 "Call script:" = "Сценарій виклику:";
 "Remove from the torrent list when seeding completes" = "Видалити з переліку передач, коли роздача закінчиться";
 "Applies to newly added torrents" = "Застосовується до нових роздач";
-"Verify data when download completes" = "Verify data when download completes";
+"Verify data when download completes" = "Перевіряти дані після завершення завантаження";

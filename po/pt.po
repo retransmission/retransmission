@@ -1352,7 +1352,7 @@ msgstr "Ordenar por: Percent_agem"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"
-msgstr "Ordenar por: Si:ze"
+msgstr "Ordenar por: Tamanho"
 
 #: ../gtk/transmission.ui:238 ../gtk/transmission.ui:345
 msgid "Sort by Stat_e"
@@ -1360,7 +1360,7 @@ msgstr "Ordenar por: _Estado"
 
 #: ../gtk/transmission.ui:243 ../gtk/transmission.ui:350
 msgid "Sort by Time _Left"
-msgstr "Ordenar por: Time_Left"
+msgstr "Ordenar por: _Tempo restante"
 
 #: ../gtk/transmission.ui:250 ../gtk/transmission.ui:357
 msgid "Re_verse Sort Order"

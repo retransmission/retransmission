@@ -91,7 +91,7 @@
 "%lu transfers" = "%lu tareas";
 
 /* Torrent -> status string */
-"%lu web seeds" = "%lu web seeds";
+"%lu web seeds" = "%lu semillas web";
 
 /* quicklook web seed header */
 "%lu Web Seeds" = "%lu Semillas Web";

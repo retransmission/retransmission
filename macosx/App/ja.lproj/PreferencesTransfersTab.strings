@@ -32,4 +32,4 @@
 "Call script:" = "スクリプトを呼び出す:";
 "Remove from the torrent list when seeding completes" = "シード完了時に転送一覧から除去";
 "Applies to newly added torrents" = "新たに追加された転送項目にも適用";
-"Verify data when download completes" = "Verify data when download completes";
+"Verify data when download completes" = "ダウンロード完了時にデータを検証";

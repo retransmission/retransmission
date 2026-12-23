@@ -2421,7 +2421,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+16"/>
         <source>{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio})</source>
         <extracomment>First part of torrent progress string, {current_size} is how much we&apos;ve got, {complete_size} is the torrent&apos;s total size, {percent_complete} is a percentage of the two, {uploaded_size} is how much we&apos;ve uploaded, {ratio} is our upload-to-download ratio</extracomment>
-        <translation>{current_size} of {complete_size} ({percent_complete}%), pujat {uploaded_size} (relació: {ratio})</translation>
+        <translation>{current_size} de {complete_size} ({percent_complete}%), pujat {uploaded_size} (relació: {ratio})</translation>
     </message>
     <message>
         <location line="+17"/>

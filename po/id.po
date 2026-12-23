@@ -1139,7 +1139,7 @@ msgstr "Buka _URL…"
 
 #: ../gtk/transmission.ui:21 ../gtk/transmission.ui:466
 msgid "Open URL…"
-msgstr "Open URL…"
+msgstr "Buka URL…"
 
 #: ../gtk/transmission.ui:27
 msgid "_New…"

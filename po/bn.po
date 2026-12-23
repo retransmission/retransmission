@@ -281,7 +281,7 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Dn Reqs"
+msgstr "ডাউনলোড অনুরোধ"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
@@ -1069,7 +1069,7 @@ msgstr "সংস্করণ সংখ্যা প্রদর্শন কর
 
 #: ../gtk/main.cc:90
 msgid "[torrent files or urls]"
-msgstr "[torrent files or urls]"
+msgstr "[টরেন্ট ফাইল বা URL]"
 
 #: ../gtk/main.cc:106
 msgid "Run '{program} --help' to see a full list of available command line options.\n"

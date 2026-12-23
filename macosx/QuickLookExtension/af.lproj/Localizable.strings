@@ -1,23 +1,23 @@
 /* quicklook file header */
-"%lu Files" = "%lu Files";
+"%lu Files" = "%lu lêers";
 
 /* quicklook file count */
-"%lu files" = "%lu files";
+"%lu files" = "%lu lêers";
 
 /* quicklook tracker header */
-"%lu Trackers" = "%lu Trackers";
+"%lu Trackers" = "%lu spoorders";
 
 /* quicklook web seed header */
-"%lu Web Seeds" = "%lu Web Seeds";
+"%lu Web Seeds" = "%lu websade";
 
 /* quicklook tracker header */
-"1 Tracker" = "1 Tracker";
+"1 Tracker" = "1 spoorder";
 
 /* quicklook web seed header */
 "1 Web Seed" = "1 Web Seed";
 
 /* quicklook creation info */
-"Created on %@" = "Created on %@";
+"Created on %@" = "Geskep op %@";
 
 /* quicklook creation info */
 "Created on %@ with %@" = "Created on %1$@ with %2$@";

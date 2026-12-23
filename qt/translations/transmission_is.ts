@@ -1690,7 +1690,7 @@ Til að bæta við annarri aðalslóð, bættu henni við á nýrri auðri línu
     <message>
         <location line="+16"/>
         <source>Select &quot;Torrent Done Downloading&quot; Script</source>
-        <translation>Veldu &quot;Torrent Done Downloading&quot; skriftuna</translation>
+        <translation>Veldu skriftu sem keyrir þegar niðurhali er lokið</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.ui" line="+447"/>
@@ -1715,7 +1715,7 @@ Til að bæta við annarri aðalslóð, bættu henni við á nýrri auðri línu
     <message>
         <location filename="../PrefsDialog.cc" line="-35"/>
         <source>Select &quot;Torrent Done Seeding&quot; Script</source>
-        <translation>Veldu &quot;Torrent Done Seeding&quot; skriftuna</translation>
+        <translation>Veldu skriftu sem keyrir þegar deilingu er lokið</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.ui" line="-520"/>

@@ -200,7 +200,7 @@ msgstr "{current_size} ({percent_done}% van {percent_available}% beskikbaar)"
 
 #: ../gtk/DetailsDialog.cc:913
 msgid "{current_size} ({percent_done}% of {percent_available}% available; {unverified_size} unverified)"
-msgstr "{current_size} ({percent_done}% of {percent_available}% beskikbaar; {unverified_size} onbevestig)"
+msgstr "{current_size} ({percent_done}% van {percent_available}% beskikbaar; {unverified_size} onbevestig)"
 
 #: ../gtk/DetailsDialog.cc:947
 msgid "{downloaded_size} (+{discarded_size} discarded after failed checksum)"

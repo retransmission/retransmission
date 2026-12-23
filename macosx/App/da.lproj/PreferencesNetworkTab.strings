@@ -6,4 +6,4 @@
 "Pick a random port at startup" = "Vælg tilfældig port ved start";
 "Randomize" = "Vælg tilfældig";
 "Enable µTP for peer connections" = "Aktiver Micro Transport Protocol (µTP)";
-"Port for incoming connections:" = "Peer listening port:";
+"Port for incoming connections:" = "Port til indgående forbindelser:";

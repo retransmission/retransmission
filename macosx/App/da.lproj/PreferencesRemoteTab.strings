@@ -1,7 +1,7 @@
-"HTTP port:" = "Listening port:";
+"HTTP port:" = "HTTP-port:";
 "Allow remote access" = "Aktiver fjernkontrol";
 "Use authentication" = "Kræv godkendelse";
-"Address" = "IP Address";
+"Address" = "Adresse";
 "IP addresses may use wildcards, such as 192.168.*.*" = "IP-adresser kan indeholde * wildcard";
 "Password:" = "Adgangskode:";
 "Username:" = "Brugernavn:";

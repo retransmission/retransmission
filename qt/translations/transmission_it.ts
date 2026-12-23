@@ -442,7 +442,7 @@
     <message>
         <location line="+27"/>
         <source>Peers</source>
-        <translation>Peers</translation>
+        <translation>Peer</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -452,17 +452,17 @@
     <message>
         <location line="+56"/>
         <source>Show &amp;more details</source>
-        <translation>Mostra &amp;more dettagli</translation>
+        <translation>&amp;Mostra maggiori dettagli</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Show &amp;backup trackers</source>
-        <translation>Mostra &amp;backup trackers</translation>
+        <translation>Mostra i tracker di &amp;backup</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Files</source>
-        <translation>Files</translation>
+        <translation>File</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -477,7 +477,7 @@
     <message>
         <location line="+6"/>
         <source>Honor global &amp;limits</source>
-        <translation>Onora &amp;limits globali</translation>
+        <translation>Rispetta i &amp;limiti globali</translation>
     </message>
     <message>
         <location line="+27"/>
@@ -507,7 +507,7 @@
     <message>
         <location line="+126"/>
         <source>Torrent &amp;priority:</source>
-        <translation>&amp;priority torrent:</translation>
+        <translation>&amp;Priorità del torrent:</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -522,7 +522,7 @@
     <message>
         <location line="+27"/>
         <source>&amp;Idle:</source>
-        <translation>&amp;Idle</translation>
+        <translation>&amp;Inattività:</translation>
     </message>
     <message>
         <location line="+36"/>
@@ -532,7 +532,7 @@
     <message>
         <location line="+6"/>
         <source>&amp;Maximum peers:</source>
-        <translation>Peer &amp;Maximum:</translation>
+        <translation>Numero &amp;massimo di peer:</translation>
     </message>
     <message>
         <source>{torrent_name} - Edit Trackers</source>
@@ -784,17 +784,17 @@
     <message>
         <location line="+30"/>
         <source>&amp;Edit</source>
-        <translation>&amp;Edit</translation>
+        <translation>&amp;Modifica</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>&amp;Help</source>
-        <translation>&amp;Help</translation>
+        <translation>&amp;Aiuto</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>&amp;View</source>
-        <translation>&amp;View</translation>
+        <translation>&amp;Visualizza</translation>
     </message>
     <message>
         <location line="+22"/>
@@ -809,7 +809,7 @@
     <message>
         <location line="+8"/>
         <source>&amp;Properties</source>
-        <translation>&amp;Properties</translation>
+        <translation>&amp;Proprietà</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -859,12 +859,12 @@
     <message>
         <location line="+22"/>
         <source>Open Fold&amp;er</source>
-        <translation>Apri Fold&amp;er</translation>
+        <translation>Apri cart&amp;ella</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>&amp;Start</source>
-        <translation>&amp;Start</translation>
+        <translation>&amp;Avvia</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -874,7 +874,7 @@
     <message>
         <location line="+11"/>
         <source>Ask Tracker for &amp;More Peers</source>
-        <translation>Chiedi &amp;More peers al tracker</translation>
+        <translation>C&amp;hiedi altri peer al tracker</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -884,7 +884,7 @@
     <message>
         <location line="+5"/>
         <source>&amp;Pause</source>
-        <translation>&amp;Pause</translation>
+        <translation>&amp;Pausa</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -894,7 +894,7 @@
     <message>
         <location line="+11"/>
         <source>&amp;Verify Local Data</source>
-        <translation>&amp;Verify dati locali</translation>
+        <translation>&amp;Verifica dati locali</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -904,7 +904,7 @@
     <message>
         <location line="+8"/>
         <source>&amp;Remove</source>
-        <translation>&amp;Remove</translation>
+        <translation>&amp;Rimuovi</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -929,32 +929,32 @@
     <message>
         <location line="+5"/>
         <source>&amp;Pause All</source>
-        <translation>&amp;Pause tutti</translation>
+        <translation>Metti in &amp;pausa tutti</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>&amp;Quit</source>
-        <translation>&amp;Quit</translation>
+        <translation>&amp;Esci</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>&amp;Select All</source>
-        <translation>&amp;Select tutti</translation>
+        <translation>&amp;Seleziona tutti</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>&amp;Deselect All</source>
-        <translation>&amp;Deselect tutti</translation>
+        <translation>&amp;Deseleziona tutti</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>&amp;Preferences</source>
-        <translation>&amp;Preferences</translation>
+        <translation>&amp;Preferenze</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>&amp;Compact View</source>
-        <translation>Vista &amp;Compact</translation>
+        <translation>Vista &amp;compatta</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -965,57 +965,57 @@
     <message>
         <location line="+11"/>
         <source>&amp;Toolbar</source>
-        <translation>&amp;Toolbar</translation>
+        <translation>Barra degli s&amp;trumenti</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>&amp;Filterbar</source>
-        <translation>&amp;Filterbar</translation>
+        <translation>Barra dei &amp;filtri</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>&amp;Statusbar</source>
-        <translation>&amp;Statusbar</translation>
+        <translation>Barra di &amp;stato</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Sort by &amp;Activity</source>
-        <translation>Ordina per &amp;Activity</translation>
+        <translation>Ordina per &amp;attività</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Sort by A&amp;ge</source>
-        <translation>Ordina per A&amp;ge</translation>
+        <translation>O&amp;rdina per età</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Sort by Time &amp;Left</source>
-        <translation>Ordina per tempo &amp;Left</translation>
+        <translation>Ordina per &amp;tempo rimanente</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Sort by &amp;Name</source>
-        <translation>Ordina per &amp;Name</translation>
+        <translation>Ordina per &amp;nome</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Sort by &amp;Progress</source>
-        <translation>Ordina per &amp;Progress</translation>
+        <translation>Ordina &amp;per avanzamento</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Sort by Rati&amp;o</source>
-        <translation>Ordina per Rati&amp;o</translation>
+        <translation>&amp;Ordina per rapporto</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Sort by Si&amp;ze</source>
-        <translation>Ordina per Si&amp;ze</translation>
+        <translation>Ordina per &amp;dimensione</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Sort by Stat&amp;e</source>
-        <translation>Ordina per Stat&amp;e</translation>
+        <translation>Ordina p&amp;er stato</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1030,32 +1030,32 @@
     <message>
         <location line="+8"/>
         <source>&amp;Statistics</source>
-        <translation>&amp;Statistics</translation>
+        <translation>&amp;Statistiche</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>&amp;Contents</source>
-        <translation>&amp;Contents</translation>
+        <translation>So&amp;mmario</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>&amp;About</source>
-        <translation>&amp;About</translation>
+        <translation>Inform&amp;azioni</translation>
     </message>
     <message>
         <location line="+11"/>
         <source>Re&amp;verse Sort Order</source>
-        <translation>Re&amp;verse ordinamento</translation>
+        <translation>In&amp;verti ordinamento</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>&amp;Name</source>
-        <translation>&amp;Name</translation>
+        <translation>&amp;Nome</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>&amp;Files</source>
-        <translation>&amp;Files</translation>
+        <translation>&amp;File</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1116,12 +1116,12 @@
     <message>
         <location line="+10"/>
         <source>&amp;Copy Magnet Link to Clipboard</source>
-        <translation>&amp;Copy Link Magnet negli appunti</translation>
+        <translation>&amp;Copia link magnet negli appunti</translation>
     </message>
     <message>
         <location line="+13"/>
         <source>&amp;Donate</source>
-        <translation>&amp;Donate</translation>
+        <translation>Fai una &amp;donazione</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -1136,17 +1136,17 @@
     <message>
         <location line="+11"/>
         <source>Move to &amp;Top</source>
-        <translation>Sposta &amp;Top</translation>
+        <translation>Spos&amp;ta in cima</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Move &amp;Up</source>
-        <translation>Sposta &amp;Up</translation>
+        <translation>Sposta s&amp;u</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Move &amp;Down</source>
-        <translation>Sposta Down</translation>
+        <translation>Sposta giù</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1156,7 +1156,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by &amp;Queue</source>
-        <translation>Ordina per &amp;Queue</translation>
+        <translation>Ordina per &amp;coda</translation>
     </message>
     <message>
         <location filename="../MainWindow.cc" line="+385"/>
@@ -1403,7 +1403,7 @@
     <message>
         <location filename="../MakeDialog.ui" line="+6"/>
         <source>Files</source>
-        <translation type="unfinished">Files</translation>
+        <translation type="unfinished">File</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1433,7 +1433,7 @@
     <message>
         <location line="+6"/>
         <source>&amp;Trackers:</source>
-        <translation>&amp;Trackers:</translation>
+        <translation>&amp;Tracker:</translation>
     </message>
     <message>
         <location line="+23"/>

@@ -891,7 +891,7 @@ msgstr "Lokale gegevens verifiëren ({percent_done}% getest)"
 
 #: ../gtk/Torrent.cc:469
 msgid "{current_size} of {complete_size} ({percent_done}%)"
-msgstr "{current_size} of {complete_size} ({percent_done}%)"
+msgstr "{current_size} van {complete_size} ({percent_done}%)"
 
 #: ../gtk/Torrent.cc:480
 msgid "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})"

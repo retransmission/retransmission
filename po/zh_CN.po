@@ -462,7 +462,7 @@ msgstr "移除 Torrent？"
 #: ../gtk/Dialogs.cc:57
 msgid "Remove {count:L} torrent?"
 msgid_plural "Remove {count:L} torrents?"
-msgstr[0] "移除 {count:L} 个 Torrents？"
+msgstr[0] "移除 {count:L} 个种子？"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this torrent's downloaded files?"
@@ -903,7 +903,7 @@ msgstr "{current_size} / {complete_size} ({percent_complete}%)，已上传 {uplo
 
 #: ../gtk/Torrent.cc:493
 msgid "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio})"
-msgstr "{current_size} of {complete_size} ({percent_complete}%)，已上传 {uploaded_size}（分享率：{ratio}）"
+msgstr "{current_size} / {complete_size} ({percent_complete}%)，已上传 {uploaded_size}（分享率：{ratio}）"
 
 #: ../gtk/Torrent.cc:503
 msgid "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})"

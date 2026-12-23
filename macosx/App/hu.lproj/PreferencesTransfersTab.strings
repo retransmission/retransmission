@@ -32,4 +32,4 @@
 "Call script:" = "Script futtatása:";
 "Remove from the torrent list when seeding completes" = "Távolítsa el az átviteli listából ha a seedelés befejeződött";
 "Applies to newly added torrents" = "Újonnan hozzáadott átvitelekre vonatkozik";
-"Verify data when download completes" = "Verify data when download completes";
+"Verify data when download completes" = "Adatok ellenőrzése a letöltés befejeződésekor";

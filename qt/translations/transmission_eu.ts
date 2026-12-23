@@ -2047,12 +2047,12 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+13"/>
         <source>Status: &lt;b&gt;{status}&lt;/b&gt;</source>
-        <translation>Status: &lt;b&gt;{status}&lt;/b&gt;</translation>
+        <translation>Egoera: &lt;b&gt;{status}&lt;/b&gt;</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Status: &lt;b&gt;{status_ipv4}&lt;/b&gt; (IPv4), &lt;b&gt;{status_ipv6}&lt;/b&gt; (IPv6)</source>
-        <translation>Status: &lt;b&gt;{status_ipv4}&lt;/b&gt; (IPv4), &lt;b&gt;{status_ipv6}&lt;/b&gt; (IPv6)</translation>
+        <translation>Egoera: &lt;b&gt;{status_ipv4}&lt;/b&gt; (IPv4), &lt;b&gt;{status_ipv6}&lt;/b&gt; (IPv6)</translation>
     </message>
     <message numerus="yes">
         <location line="+96"/>

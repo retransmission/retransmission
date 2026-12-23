@@ -230,7 +230,7 @@
         <location line="+8"/>
         <source>{current_size} of {complete_size} ({percent_done}%)</source>
         <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded and verified data, {complete_size} is overall size of torrent data, {percent_done} is percentage ({current_size}/{complete_size}*100)</extracomment>
-        <translation>{current_size} of {complete_size} ({percent_done}%)</translation>
+        <translation>{current_size} av {complete_size} ({percent_done}%)</translation>
     </message>
     <message>
         <location line="+9"/>

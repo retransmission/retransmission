@@ -2535,8 +2535,8 @@ seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jä
         <location line="+13"/>
         <source>Seeding to {active_count:L} of {connected_count:L} connected peer(s)</source>
         <translation>
-            <numerusform>Lähteet {active_count:L} / {connected_count:L} yhdistetyt vertaiskoneet</numerusform>
-            <numerusform>Seeding to {active_count:L} of {connected_count:L} connected peers</numerusform>
+            <numerusform>Jaetaan {active_count:L} / {connected_count:L} yhdistetylle vertaiselle</numerusform>
+            <numerusform>Jaetaan {active_count:L} / {connected_count:L} yhdistetylle vertaiselle</numerusform>
         </translation>
     </message>
     <message>

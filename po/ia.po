@@ -1301,7 +1301,7 @@ msgstr "Arrangiar per _Progresso"
 
 #: ../gtk/transmission.ui:223 ../gtk/transmission.ui:330
 msgid "Sort by _Queue"
-msgstr "Arrangiar per cauda (_Queue)"
+msgstr "Arrangiar per _cauda"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"

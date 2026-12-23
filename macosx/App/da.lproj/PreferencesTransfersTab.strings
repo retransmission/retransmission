@@ -32,4 +32,4 @@
 "Call script:" = "Kør script:";
 "Remove from the torrent list when seeding completes" = "Fjern fra listen når deling fuldendes";
 "Applies to newly added torrents" = "Gælder nylige tilføjede overførsler";
-"Verify data when download completes" = "Verify data when download completes";
+"Verify data when download completes" = "Verificer data, når en overførsel er hentet";

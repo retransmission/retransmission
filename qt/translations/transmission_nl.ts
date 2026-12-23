@@ -1690,7 +1690,7 @@ Om een andere hoofd-URL toe te voegen, plaats deze na een lege regel</translatio
     <message>
         <location line="+16"/>
         <source>Select &quot;Torrent Done Downloading&quot; Script</source>
-        <translation>Selecteer &quot;Torrent Done Downloading&quot; Script</translation>
+        <translation>Selecteer script voor &quot;Torrent klaar met downloaden&quot;</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.ui" line="+447"/>
@@ -1715,7 +1715,7 @@ Om een andere hoofd-URL toe te voegen, plaats deze na een lege regel</translatio
     <message>
         <location filename="../PrefsDialog.cc" line="-35"/>
         <source>Select &quot;Torrent Done Seeding&quot; Script</source>
-        <translation>Selecteer &quot;Torrent Done Seeding&quot; Script</translation>
+        <translation>Selecteer script voor &quot;Torrent klaar met seeden&quot;</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.ui" line="-520"/>

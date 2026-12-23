@@ -1860,7 +1860,7 @@ msgstr "Припинити поширення, якщо не буде актив
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:806 ../gtk/ui/gtk4/PrefsDialog.ui:581
 msgid "Call scrip_t when done seeding:"
-msgstr "Викликати scrip_t після завершення поширення:"
+msgstr "Викликати _сценарій після завершення поширення:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:874 ../gtk/ui/gtk4/PrefsDialog.ui:631
 msgctxt "Gerund"
