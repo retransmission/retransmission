@@ -7,12 +7,9 @@
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t, uint64_t
 #include <string_view>
-#include <thread>
-#include <vector>
 
 #include <gtest/gtest.h>
 
-#include <libtransmission/crypto-utils.h>
 #include <libtransmission/siphash.h>
 
 #include "test-fixtures.h"
@@ -53,53 +50,10 @@ TEST_F(SipHashTest, referenceVectors)
     }
 }
 
-TEST_F(SipHashTest, wordOverloadMatchesLittleEndianBytes)
-{
-    auto const key = tr::make_siphash_key();
-
-    static auto constexpr EdgeWords = std::array<uint64_t, 6>{
-        0ULL, 1ULL, 0x0706050403020100ULL, 0x8000000000000000ULL, 0x55555555aaaaaaaaULL, 0xffffffffffffffffULL,
-    };
-
-    auto const check_word = [&](uint64_t const word) {
-        auto bytes = std::array<char, sizeof(word)>{};
-        for (size_t i = 0U; i < sizeof(word); ++i) {
-            bytes[i] = static_cast<char>(static_cast<uint8_t>(word >> (i * 8U)));
-        }
-        EXPECT_EQ(tr::siphash24(std::string_view{ std::data(bytes), std::size(bytes) }, key), tr::siphash24(word, key));
-    };
-
-    for (auto const word : EdgeWords) {
-        check_word(word);
-    }
-
-    for (size_t i = 0U; i < 256U; ++i) {
-        check_word(tr_rand_obj<uint64_t>());
-    }
-}
-
-TEST_F(SipHashTest, keyGeneratorsProduceConsistentProcessKeyAndDistinctFreshKeys)
+TEST_F(SipHashTest, freshKeysAreDistinct)
 {
     auto const k1 = tr::make_siphash_key();
     auto const k2 = tr::make_siphash_key();
     EXPECT_FALSE(k1.k0 == 0ULL && k1.k1 == 0ULL);
     EXPECT_FALSE(k1.k0 == k2.k0 && k1.k1 == k2.k1);
-
-    static auto constexpr ThreadCount = size_t{ 8U };
-    auto observed = std::array<tr::siphash_key, ThreadCount>{};
-    auto threads = std::vector<std::thread>{};
-    threads.reserve(ThreadCount);
-    for (size_t i = 0U; i < ThreadCount; ++i) {
-        threads.emplace_back([&observed, i] { observed[i] = tr::process_siphash_key(); });
-    }
-    for (auto& t : threads) {
-        t.join();
-    }
-
-    auto const expected = tr::process_siphash_key();
-    EXPECT_FALSE(expected.k0 == 0ULL && expected.k1 == 0ULL);
-    for (auto const& seen : observed) {
-        EXPECT_EQ(expected.k0, seen.k0);
-        EXPECT_EQ(expected.k1, seen.k1);
-    }
 }

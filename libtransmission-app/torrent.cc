@@ -18,6 +18,7 @@
 #include "libtransmission/quark.h"
 #include "libtransmission/serializer.h"
 #include "libtransmission/shared-string.h"
+#include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
 #include "libtransmission/values.h"
 #include "libtransmission/variant.h"
@@ -39,7 +40,9 @@ TorrentFieldSet Torrent::update(tr_variant::Map const& row)
     auto changed = TorrentFieldSet{};
 
     for (auto const& [key, value] : row) {
-        set_field(key, value, changed);
+        if (auto const quark = tr_quark_lookup(key.sv())) {
+            set_field(*quark, value, changed);
+        }
     }
 
     finish_update(changed);
@@ -96,10 +99,7 @@ void Torrent::set_field(tr_quark const key, tr_variant const& value, TorrentFiel
         return std::array{ &set_entry<I>... };
     }(std::make_index_sequence<std::size(Bits)>{});
 
-    // keys interned at runtime, e.g. from a newer session, have no entry
-    if (key >= std::size(EntryOfKey)) {
-        return;
-    }
+    TR_ASSERT(key < std::size(EntryOfKey));
 
     if (auto const entry = EntryOfKey[key]; entry != NoEntry && Setters[entry](*this, value)) {
         changed.set(Bits[entry]);

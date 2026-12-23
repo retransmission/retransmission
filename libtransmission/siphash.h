@@ -114,21 +114,8 @@ struct siphash_state {
     return state.finish(tail);
 }
 
-// SipHash-2-4 over a single 64-bit word (equivalent to hashing its 8 little-endian bytes).
-[[nodiscard]] constexpr uint64_t siphash24(uint64_t const word, siphash_key const key) noexcept
-{
-    auto constexpr Tail = uint64_t{ sizeof(word) } << 56U;
-
-    auto state = detail::siphash_state{ key };
-    state.compress(word);
-    return state.finish(Tail);
-}
-
 // Generates a fresh random 128-bit SipHash key, falling back to ASLR + clock entropy if std::random_device fails.
 [[nodiscard]] siphash_key make_siphash_key() noexcept;
-
-// Returns a lazily initialized per-process random SipHash key.
-[[nodiscard]] siphash_key process_siphash_key() noexcept;
 
 // Vectors from `vectors.h` in the SipHash reference implementation, https://github.com/veorq/SipHash
 static_assert(
@@ -138,9 +125,6 @@ static_assert(
     siphash24(
         std::string_view{ "\x00\x01\x02\x03\x04\x05\x06\x07", 8U },
         siphash_key{ .k0 = 0x0706050403020100ULL, .k1 = 0x0f0e0d0c0b0a0908ULL }) == 0x93f5f5799a932462ULL);
-static_assert(
-    siphash24(uint64_t{ 0x0706050403020100ULL }, siphash_key{ .k0 = 0x0706050403020100ULL, .k1 = 0x0f0e0d0c0b0a0908ULL }) ==
-    0x93f5f5799a932462ULL);
 static_assert(
     siphash24(
         std::string_view{ "\x00\x01\x02\x03\x04\x05\x06\x07\x08\x09\x0a\x0b\x0c\x0d\x0e", 15U },

@@ -42,6 +42,7 @@
 #include <libtransmission/local-data.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
+#include <libtransmission/shared-string.h>
 #include <libtransmission/torrent-builder.h>
 #include <libtransmission/torrent.h>
 #include <libtransmission/tr-strbuf.h>
@@ -112,6 +113,14 @@ inline bool waitFor(
 
         event_base_loop(evb, EVLOOP_ONCE | EVLOOP_NONBLOCK);
     }
+}
+
+// Warms the permanent static quark table before reading pool_size()
+// so lazy quark initialization does not skew pool-drain assertions.
+[[nodiscard]] inline size_t sharedStringPoolBaseline()
+{
+    (void)tr_quark_get_shared_string(TR_KEY_id);
+    return tr::shared_string::pool_size();
 }
 
 // Fails a preallocation the way a full disk (`disk_full`) or a

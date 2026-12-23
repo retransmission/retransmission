@@ -1604,15 +1604,20 @@ void Session::import_session_settings(tr_variant::Map const& settings)
     auto const* const embedded = embedded_session_;
 
     for (auto const& [key, value] : settings) {
+        auto const quark = tr_quark_lookup(key.sv());
+        if (!quark) {
+            continue;
+        }
+
         // read from the session below: tr_sessionGetSettings() carries the configured port,
         // and `session_get` the advertised one, which port forwarding can remap
-        if (key == TR_KEY_peer_port && embedded != nullptr) {
+        if (*quark == TR_KEY_peer_port && embedded != nullptr) {
             continue;
         }
 
         // a reply from before our own set carries the value that set replaced
-        if (prefs_is_core(key) && pending_session_sets(key) == 0U) {
-            prefs_.set(key, value);
+        if (prefs_is_core(*quark) && pending_session_sets(*quark) == 0U) {
+            prefs_.set(*quark, value);
         }
     }
 

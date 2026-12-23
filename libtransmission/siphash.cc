@@ -31,10 +31,4 @@ siphash_key make_siphash_key() noexcept
     }
 }
 
-siphash_key process_siphash_key() noexcept
-{
-    static auto const key = make_siphash_key();
-    return key;
-}
-
 } // namespace tr

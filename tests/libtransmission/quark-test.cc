@@ -8,6 +8,7 @@
 #include <string_view>
 
 #include <libtransmission/quark.h>
+#include <libtransmission/shared-string.h>
 
 #include "test-fixtures.h"
 
@@ -24,17 +25,28 @@ TEST_F(QuarkTest, allPredefinedKeysCanBeLookedUp)
     }
 }
 
-TEST_F(QuarkTest, newQuarkByStringView)
+TEST_F(QuarkTest, predefinedKeysSharePooledStrings)
 {
-    auto constexpr UniqueString = std::string_view{ "this string is not a predefined quark" };
-    auto const q = tr_quark_new(UniqueString);
-    EXPECT_EQ(UniqueString, tr_quark_get_string_view(q));
+    EXPECT_TRUE(tr_quark_get_shared_string(TR_KEY_NONE).empty());
+    EXPECT_EQ(""sv, tr_quark_get_shared_string(TR_KEY_NONE).sv());
+
+    for (size_t i = 0; i < TR_N_KEYS; ++i) {
+        auto const sv = tr_quark_get_string_view(i);
+        auto const& cached = tr_quark_get_shared_string(i);
+        EXPECT_EQ(&cached, &tr_quark_get_shared_string(i));
+        EXPECT_EQ(sv, cached.sv());
+
+        auto const fresh = tr::shared_string{ sv };
+        EXPECT_EQ(cached, fresh);
+        if (i != TR_KEY_NONE) {
+            EXPECT_FALSE(cached.empty());
+            EXPECT_EQ(std::data(cached.sv()), std::data(fresh.sv()));
+        }
+    }
 }
 
-TEST_F(QuarkTest, newQuarkWithEmbeddedNul)
+TEST_F(QuarkTest, unknownStringsAreNotFound)
 {
-    static auto constexpr UniqueString = "this string has an embedded\0NUL"sv;
-    auto const q = tr_quark_new(UniqueString);
-    EXPECT_EQ(UniqueString, tr_quark_get_string_view(q));
-    EXPECT_EQ(q, tr_quark_new(UniqueString));
+    EXPECT_FALSE(tr_quark_lookup("this string is not a predefined quark"sv).has_value());
+    EXPECT_FALSE(tr_quark_lookup("announce\0extra"sv).has_value());
 }

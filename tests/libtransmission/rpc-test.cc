@@ -530,7 +530,7 @@ TEST_F(RpcTest, batch)
     request_vec.emplace_back(std::move(request));
 
     request = tr_variant::Map{ 1U };
-    request.try_emplace(tr_quark_new("foo"sv), "boo"sv);
+    request.try_emplace("foo"sv, "boo"sv);
     request_vec.emplace_back(std::move(request));
 
     request_vec.emplace_back(1);
@@ -751,7 +751,11 @@ TEST_F(RpcTest, sessionGet)
     // what we got
     std::set<tr_quark> actual_keys;
     for (auto const& key : std::views::keys(*args_map)) {
-        actual_keys.insert(key);
+        auto const quark = tr_quark_lookup(key.sv());
+        EXPECT_TRUE(quark.has_value()) << key.sv();
+        if (quark) {
+            actual_keys.insert(*quark);
+        }
     }
 
     auto missing_keys = std::vector<tr_quark>{};

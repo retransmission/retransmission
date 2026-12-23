@@ -19,7 +19,6 @@
 #define LIBTRANSMISSION_VARIANT_MODULE
 
 #include "libtransmission/benc.h"
-#include "libtransmission/quark.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/utils.h"
 #include "libtransmission/variant-common.h"
@@ -138,7 +137,7 @@ struct VariantBuilder : public tr::benc::Handler {
 
     bool Key(std::string_view const sv, Context const& /*context*/) final
     {
-        key_ = tr_quark_new(sv);
+        key_ = sv;
         return true;
     }
 
@@ -205,7 +204,7 @@ private:
                 return nullptr;
             }
 
-            return &(*map)[*key];
+            return &(*map)[tr::variant::detail::make_key(*key)];
         }
 
         // `parent` is the still-empty top
@@ -215,7 +214,7 @@ private:
     static auto constexpr TypicalMaxDepth = 16U;
 
     bool const inplace_;
-    std::optional<tr_quark> key_;
+    std::optional<std::string_view> key_;
 
     // The open containers, innermost last, atop the top-level variant.
     small::vector<tr_variant*, TypicalMaxDepth> stack_;

@@ -13,7 +13,7 @@
 #include <mutex>
 #include <new> // std::bad_alloc, placement new, ::operator new()
 #include <string_view>
-#include <utility> // std::exchange(), std::swap()
+#include <utility> // std::exchange()
 #include <vector>
 
 #include "libtransmission/shared-string.h"
@@ -145,13 +145,16 @@ struct alignas(128) pool_shard {
     }
 };
 
+// An empty string has no node to cache a hash on.
+auto constexpr EmptyHash = uint64_t{ 0U };
+
 /**
  * The strings shared by every tr::shared_string in the process.
  *
  * The pool's own reference to a string is weak: the string is destroyed
  * and its entry unlinked once the last shared_string naming it is gone.
- * That is the difference from a tr_quark, which lives as long as the
- * process does.
+ * tr_quark_get_shared_string() keeps the predefined quarks' strings pooled
+ * for the life of the process.
  *
  * Copying and destroying a shared_string is lock-free; interning a
  * string, and dropping the last reference to one, lock that key's shard.
@@ -294,20 +297,6 @@ shared_string::shared_string(shared_string const& that) noexcept
     add_ref(node_);
 }
 
-shared_string::shared_string(shared_string&& that) noexcept
-    : node_{ std::exchange(that.node_, nullptr) }
-{
-}
-
-// `that` holds the new node before the old one is released, so assigning
-// a view of this string's own text stays valid throughout, and
-// self-assignment needs no special case.
-shared_string& shared_string::operator=(shared_string that) noexcept
-{
-    std::swap(node_, that.node_);
-    return *this;
-}
-
 shared_string::~shared_string()
 {
     remove_ref(node_);
@@ -339,16 +328,6 @@ char const* shared_string::c_str() const noexcept
     return node_ != nullptr ? node_->c_str() : "";
 }
 
-bool shared_string::empty() const noexcept
-{
-    return node_ == nullptr;
-}
-
-bool shared_string::operator==(shared_string const& that) const noexcept
-{
-    return node_ == that.node_;
-}
-
 std::strong_ordering shared_string::operator<=>(shared_string const& that) const noexcept
 {
     return sv() <=> that.sv();
@@ -357,6 +336,16 @@ std::strong_ordering shared_string::operator<=>(shared_string const& that) const
 bool shared_string::operator==(std::string_view const that) const noexcept
 {
     return sv() == that;
+}
+
+uint64_t shared_string::pool_hash() const noexcept
+{
+    return node_ != nullptr ? node_->hash : EmptyHash;
+}
+
+uint64_t shared_string::pool_hash(std::string_view const sv) noexcept
+{
+    return std::empty(sv) ? EmptyHash : string_pool::instance().hash(sv);
 }
 
 size_t shared_string::pool_size()
