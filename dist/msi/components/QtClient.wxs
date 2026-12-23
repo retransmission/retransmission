@@ -14,8 +14,10 @@
           <Shortcut Id="exe.transmission.qt.desktop" Directory="DesktopFolder" Name="$(var.TrAppName) Qt Client" WorkingDirectory="INSTALLDIR" Icon="Tr.ico" Advertise="yes" />
         </File>
 
-        <RegistryKey Root="HKLM" Key="SOFTWARE">
-          <RegistryKey Key="$(var.TrAppName)\Capabilities">
+        <!-- "Capabilities" is under HKCR because 32-bit and 64-bit apps share this key. In SOFTWARE\Retransmission,
+             64-bit Windows wouldn't see what the x86 MSI writes. -->
+        <RegistryKey Root="HKCR" Key="Applications\retransmission-qt.exe">
+          <RegistryKey Key="Capabilities">
             <RegistryValue Name="ApplicationDescription" Value="A fast and easy BitTorrent client." Type="string" />
             <RegistryValue Name="ApplicationIcon" Value="&quot;[#exe.transmission.qt]&quot;,0" Type="string" />
             <RegistryValue Name="ApplicationName" Value="$(var.TrAppName)" Type="string" />
@@ -24,13 +26,10 @@
             <RegistryValue Key="MIMEAssociations" Name="application/x-bittorrent" Value="$(var.TrAppName).TorrentFile.1" Type="string" />
             <RegistryValue Key="URLAssociations" Name="magnet" Value="$(var.TrAppName).MagnetUri.1" Type="string" />
           </RegistryKey>
-          <RegistryValue Key="RegisteredApplications" Name="$(var.TrAppName).$(var.TrVersionMsi)" Value="SOFTWARE\$(var.TrAppName)\Capabilities" Type="string" />
-        </RegistryKey>
-
-        <RegistryKey Root="HKCR" Key="Applications\retransmission-qt.exe">
           <RegistryValue Key="SupportedTypes" Name=".torrent" Value="" Type="string" />
           <RegistryValue Key="shell\open\command" Value="&quot;[#exe.transmission.qt]&quot; &quot;%1&quot;" Type="string" />
         </RegistryKey>
+        <RegistryValue Root="HKLM" Key="SOFTWARE\RegisteredApplications" Name="$(var.TrAppName).$(var.TrVersionMsi)" Value="SOFTWARE\Classes\Applications\retransmission-qt.exe\Capabilities" Type="string" />
 
         <RegistryKey Root="HKCR" Key=".torrent">
           <RegistryValue Key="OpenWithProgids" Name="$(var.TrAppName).TorrentFile.1" Value="" Type="string" />
