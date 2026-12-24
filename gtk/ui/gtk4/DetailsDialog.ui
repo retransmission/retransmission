@@ -506,6 +506,13 @@
                         <property name="use-underline">1</property>
                       </object>
                     </child>
+                    <child>
+                      <object class="GtkCheckButton" id="not_connected_peers_check">
+                        <property name="label" translatable="yes">Show peers that are _not connected</property>
+                        <property name="valign">center</property>
+                        <property name="use-underline">1</property>
+                      </object>
+                    </child>
                   </object>
                 </property>
                 <property name="tab">
