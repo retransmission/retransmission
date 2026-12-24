@@ -139,22 +139,18 @@ protected:
         ASSERT_NE(nullptr, accepted_);
     }
 
-    // Writes twice the receive window, so the window fills with data still queued behind it.
-    // Writing more risks filling libutp's outgoing packet buffer with unsent packets, which
-    // blocks the socket for good.
-    void writeTwiceTheWindow()
+    // Writes until the receive window has no room for another packet and data waits behind it.
+    void fillTheWindow()
     {
-        for (auto total = size_t{}; total < size_t{ 2U } * ReceiveWindow;) {
-            // Packets aren't all a chunk long while libutp searches the path MTU. Fill a window
-            // with room for less than a chunk exactly: libutp sends into a closed window, but
-            // a write that doesn't fit an open one blocks until the window grows.
-            auto size = std::size(chunk_);
-            if (receiver_.window != 0U) {
-                size = std::min(size, size_t{ receiver_.window });
-            }
+        for (;;) {
+            // libutp holds a write that fits a window smaller than a packet, but refuses one that
+            // doesn't, so write no more than the window.
+            auto const size = std::min(std::size(chunk_), size_t{ receiver_.window });
             auto const n = utp_write(sock_, std::data(chunk_), size);
-            ASSERT_GT(n, 0);
-            total += static_cast<size_t>(n);
+            ASSERT_GE(n, 0);
+            if (n == 0) {
+                break;
+            }
             deliverAll();
         }
     }
@@ -267,10 +263,11 @@ TEST_F(PeerSocketUtpTest, readingReopensFullReceiveWindow)
     ASSERT_NO_FATAL_FAILURE(connect());
     ASSERT_FALSE(accepted_->is_read_enabled());
 
-    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
+    ASSERT_NO_FATAL_FAILURE(fillTheWindow());
     auto const n_buffered = readAll();
     EXPECT_GT(n_buffered, size_t{ ReceiveWindow } / 2U);
     EXPECT_LE(n_buffered, size_t{ ReceiveWindow });
+    EXPECT_FALSE(std::empty(sender_.inbox)); // the window update goes out at once
 
     deliverAll();
     now_msec_ += 500U;
@@ -286,11 +283,7 @@ TEST_F(PeerSocketUtpTest, receiveWindowCapLeavesBufferedDataOut)
     static auto constexpr Cap = ReceiveWindow / 4;
     receive_window_cap_ = Cap;
     ASSERT_NO_FATAL_FAILURE(connect());
-    // libutp answers the SYN before the socket exists, with all of UTP_RCVBUF. The sender's
-    // congestion window then holds one packet, and the ACK of that packet brings the cap.
-    receiver_.max_window = 0;
-
-    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
+    ASSERT_NO_FATAL_FAILURE(fillTheWindow());
     EXPECT_EQ(uint32_t{ Cap }, receiver_.max_window);
     auto const n_buffered = readAll();
     EXPECT_GT(n_buffered, size_t{ ReceiveWindow } / 2U);
@@ -315,7 +308,7 @@ TEST_F(PeerSocketUtpTest, readingWithRoomLeftSendsNoExtraAck)
 TEST_F(PeerSocketUtpTest, fullBufferWaitsForReadsEnabled)
 {
     ASSERT_NO_FATAL_FAILURE(connect());
-    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
+    ASSERT_NO_FATAL_FAILURE(fillTheWindow());
     utp_setsockopt(accepted_sock_, UTP_RCVBUF, ReceiveWindow / 2);
 
     auto n_reads = 0;
@@ -336,7 +329,7 @@ TEST_F(PeerSocketUtpTest, fullBufferWaitsForReadsEnabled)
 TEST_F(PeerSocketUtpTest, overrunWindowClosesConnection)
 {
     ASSERT_NO_FATAL_FAILURE(connect());
-    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
+    ASSERT_NO_FATAL_FAILURE(fillTheWindow());
     utp_setsockopt(accepted_sock_, UTP_RCVBUF, ReceiveWindow / 4);
 
     auto n_reads = 0;
@@ -354,7 +347,7 @@ TEST_F(PeerSocketUtpTest, overrunWindowClosesConnection)
 TEST_F(PeerSocketUtpTest, overrunIsReportedOnce)
 {
     ASSERT_NO_FATAL_FAILURE(connect());
-    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
+    ASSERT_NO_FATAL_FAILURE(fillTheWindow());
     utp_setsockopt(accepted_sock_, UTP_RCVBUF, ReceiveWindow / 4);
 
     auto n_reads = 0;
@@ -376,7 +369,7 @@ TEST_F(PeerSocketUtpTest, overrunIsReportedOnce)
 TEST_F(PeerSocketUtpTest, overrunIsNotReportedAgainByLaterBatches)
 {
     ASSERT_NO_FATAL_FAILURE(connect());
-    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
+    ASSERT_NO_FATAL_FAILURE(fillTheWindow());
     utp_setsockopt(accepted_sock_, UTP_RCVBUF, ReceiveWindow / 4);
 
     auto n_errors = 0;
@@ -402,7 +395,7 @@ TEST_F(PeerSocketUtpTest, overrunIsNotReportedAgainByLaterBatches)
 TEST_F(PeerSocketUtpTest, overrunIsReportedAfterReadsStop)
 {
     ASSERT_NO_FATAL_FAILURE(connect());
-    ASSERT_NO_FATAL_FAILURE(writeTwiceTheWindow());
+    ASSERT_NO_FATAL_FAILURE(fillTheWindow());
     utp_setsockopt(accepted_sock_, UTP_RCVBUF, ReceiveWindow / 4);
 
     auto error_code = 0;
@@ -449,7 +442,9 @@ TEST_F(PeerSocketUtpTest, receivedDataIsReadBeforeAcking)
     });
     accepted_->set_read_enabled(true);
 
-    auto const n_written = utp_write(sock_, std::data(chunk_), std::size(chunk_));
+    // one packet, even at libutp's smallest packet size: the rest of a longer write waits for an ACK
+    static auto constexpr OnePacket = size_t{ 512U };
+    auto const n_written = utp_write(sock_, std::data(chunk_), OnePacket);
     ASSERT_GT(n_written, 0);
     ASSERT_FALSE(std::empty(receiver_.inbox));
     deliverBatch(receiver_);
@@ -491,9 +486,7 @@ TEST_F(PeerSocketUtpTest, batchReadLeavesOtherSocketsAcksToThePass)
     }
 
     // one batch: the first socket's data, read first, then the second's
-    for (auto i = 0; i < 4; ++i) {
-        ASSERT_GT(utp_write(first_sock, std::data(chunk_), std::size(chunk_)), 0);
-    }
+    ASSERT_GT(utp_write(first_sock, std::data(chunk_), std::size(chunk_)), 0);
     ASSERT_GT(utp_write(sock_, std::data(chunk_), std::size(chunk_)), 0);
     deliverBatch(receiver_);
 
