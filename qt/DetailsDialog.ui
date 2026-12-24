@@ -416,6 +416,13 @@
          </property>
         </widget>
        </item>
+       <item>
+        <widget class="QCheckBox" name="showNotConnectedPeersCheck">
+         <property name="text">
+          <string>Show peers that are &amp;not connected</string>
+         </property>
+        </widget>
+       </item>
       </layout>
      </widget>
      <widget class="QWidget" name="trackersTab">

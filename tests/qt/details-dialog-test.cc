@@ -19,6 +19,7 @@
 #include <QDialog>
 #include <QDialogButtonBox>
 #include <QEvent>
+#include <QHeaderView>
 #include <QItemSelectionModel>
 #include <QLineEdit>
 #include <QMessageBox>
@@ -76,6 +77,7 @@ private slots:
     void passingThroughARoundedSpinSendsNothing();
     void aStopDropsTheTextTypedIntoTheLabelsField();
     void aPeersClientAndEncryptionFollowTheSession();
+    void notConnectedPeersShowOnlyWhileTheirCheckIsOn();
 
 private:
     // a session that is never started, whose list holds torrent 1
@@ -189,6 +191,54 @@ void DetailsDialogTest::aPeersClientAndEncryptionFollowTheSession()
     update_peer("Example 1.2"sv, true);
     QTRY_COMPARE(row->text(ClientColumn), QStringLiteral("Example 1.2"));
     QVERIFY(!row->toolTip(EncryptedColumn).isEmpty());
+}
+
+void DetailsDialogTest::notConnectedPeersShowOnlyWhileTheirCheckIsOn()
+{
+    using namespace std::literals;
+
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+
+    auto connected = tr_variant::Map{ 1U };
+    connected.try_emplace(TR_KEY_address, "10.0.0.1"sv);
+    auto known = tr_variant::Map{ 5U };
+    known.try_emplace(TR_KEY_address, "10.0.0.2"sv);
+    known.try_emplace(TR_KEY_is_connected, false);
+    known.try_emplace(TR_KEY_is_connectable, false);
+    known.try_emplace(TR_KEY_next_attempt_time, static_cast<int64_t>(std::time(nullptr)) + 3600);
+    known.try_emplace(TR_KEY_from_first, "dht"sv);
+    client->session.torrents().update(
+        make_args(make_list(make_row(
+            1,
+            kv(TR_KEY_peers, make_list(std::move(connected))),
+            kv(TR_KEY_known_peers, make_list(std::move(known)))))),
+        tr::app::TorrentList::Coverage::Partial,
+        std::time(nullptr));
+
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1 });
+    auto& view = child<QTreeWidget>(dialog, QStringLiteral("peersView"));
+    auto& check = child<QAbstractButton>(dialog, QStringLiteral("showNotConnectedPeersCheck"));
+    auto constexpr StateColumn = static_cast<int>(tr::app::PeerColumn::State);
+    QCOMPARE(view.topLevelItemCount(), 1);
+    QVERIFY(view.isColumnHidden(StateColumn));
+
+    check.click();
+    QTRY_COMPARE(view.topLevelItemCount(), 2);
+    QVERIFY(!view.isColumnHidden(StateColumn));
+    auto const* const row = view.topLevelItem(1); // sorted by address
+    QCOMPARE(row->text(StateColumn), QStringLiteral("Backoff"));
+    auto const tooltip = row->toolTip(StateColumn);
+    QVERIFY(tooltip.contains(QStringLiteral("could not be reached")));
+    QVERIFY(tooltip.contains(QStringLiteral("DHT")));
+
+    view.sortByColumn(StateColumn, Qt::DescendingOrder);
+    check.click();
+    QTRY_COMPARE(view.topLevelItemCount(), 1);
+    QVERIFY(view.isColumnHidden(StateColumn));
+    QCOMPARE(view.sortColumn(), static_cast<int>(tr::app::DefaultPeerSortColumn));
+    QCOMPARE(view.header()->sortIndicatorOrder(), Qt::AscendingOrder);
 }
 
 // The dialog's widgets go after its TorrentDetails, so the file tree must not use the
