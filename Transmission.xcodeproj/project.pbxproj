@@ -139,6 +139,12 @@
 		A2CB38AF0E1E6896002B514C /* COPYING in Resources */ = {isa = PBXBuildFile; fileRef = A2CB38AE0E1E6896002B514C /* COPYING */; };
 		A2D22A130D65EEE700007D5F /* verify.cc in Sources */ = {isa = PBXBuildFile; fileRef = A2D22A100D65EED100007D5F /* verify.cc */; };
 		A2E384DD130DFB3A001F501B /* utp_utils.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A2E384D5130DFB3A001F501B /* utp_utils.cpp */; };
+		84856F2E7C7AD6113BB24C59 /* utp_clock.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 998CB5A45F76F6634049324E /* utp_clock.cpp */; };
+		1D41A4856732ABEB21DA32B0 /* utp_clock.h in Headers */ = {isa = PBXBuildFile; fileRef = 283D9F4B3A2813E7DD30C1D7 /* utp_clock.h */; };
+		14D276CFA5343B1A8494A25E /* utp_icmp.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 38A68945A1DEBCE80E4BF0B0 /* utp_icmp.cpp */; };
+		35AE4D3220513A0FC19DB6FD /* utp_mtu.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4339A475DFA14B3AA9B76F9F /* utp_mtu.cpp */; };
+		94E77495F4FAC2BFB66E621C /* utp_packet.h in Headers */ = {isa = PBXBuildFile; fileRef = 738A49DBD5D65AC8033451E2 /* utp_packet.h */; };
+		3453A9F7216092DD97461B70 /* utp_socket.h in Headers */ = {isa = PBXBuildFile; fileRef = 4CDE8B5E2260D16B681DB4EE /* utp_socket.h */; };
 		A2E384DE130DFB3A001F501B /* utp_utils.h in Headers */ = {isa = PBXBuildFile; fileRef = A2E384D6130DFB3A001F501B /* utp_utils.h */; };
 		A2E384E0130DFB3A001F501B /* include/libutp/utp.h in Headers */ = {isa = PBXBuildFile; fileRef = A2E384D8130DFB3A001F501B /* include/libutp/utp.h */; };
 		A2EA52311686AC0D00180493 /* quark.cc in Sources */ = {isa = PBXBuildFile; fileRef = A2EA522F1686AC0D00180493 /* quark.cc */; };
@@ -676,8 +682,14 @@
 		A2D22A110D65EED100007D5F /* verify.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = verify.h; sourceTree = "<group>"; };
 		A2D3078E0D9EC45F0051FD27 /* blocklist.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = blocklist.cc; sourceTree = "<group>"; };
 		A2D307930D9EC4860051FD27 /* blocklist.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; path = blocklist.h; sourceTree = "<group>"; };
-		A2E384D5130DFB3A001F501B /* utp_utils.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = utp_utils.cpp; sourceTree = "<group>"; };
-		A2E384D6130DFB3A001F501B /* utp_utils.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = utp_utils.h; sourceTree = "<group>"; };
+		A2E384D5130DFB3A001F501B /* utp_utils.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = src/utp_utils.cpp; sourceTree = "<group>"; };
+		998CB5A45F76F6634049324E /* utp_clock.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = src/utp_clock.cpp; sourceTree = "<group>"; };
+		283D9F4B3A2813E7DD30C1D7 /* utp_clock.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = src/utp_clock.h; sourceTree = "<group>"; };
+		38A68945A1DEBCE80E4BF0B0 /* utp_icmp.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = src/utp_icmp.cpp; sourceTree = "<group>"; };
+		4339A475DFA14B3AA9B76F9F /* utp_mtu.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = src/utp_mtu.cpp; sourceTree = "<group>"; };
+		738A49DBD5D65AC8033451E2 /* utp_packet.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = src/utp_packet.h; sourceTree = "<group>"; };
+		4CDE8B5E2260D16B681DB4EE /* utp_socket.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = src/utp_socket.h; sourceTree = "<group>"; };
+		A2E384D6130DFB3A001F501B /* utp_utils.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = src/utp_utils.h; sourceTree = "<group>"; };
 		A2E384D8130DFB3A001F501B /* include/libutp/utp.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = include/libutp/utp.h; sourceTree = "<group>"; };
 		A2E38544130DFEE3001F501B /* libutp.a */ = {isa = PBXFileReference; explicitFileType = archive.ar; includeInIndex = 0; path = libutp.a; sourceTree = BUILT_PRODUCTS_DIR; };
 		A2EA522F1686AC0D00180493 /* quark.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = quark.cc; sourceTree = "<group>"; };
@@ -885,16 +897,16 @@
 		C1425B341EE9C5EA001DB85F /* macros.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; fileEncoding = 4; path = macros.h; sourceTree = "<group>"; };
 		C1425B381EE9C805001DB851 /* peer-socket.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; fileEncoding = 4; path = "peer-socket.h"; sourceTree = "<group>"; };
 		C1425B381EE9C805001DB853 /* peer-socket.cc */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = "peer-socket.cc"; sourceTree = "<group>"; };
-		C16089E41F092A1E00CEFC36 /* utp_api.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = utp_api.cpp; sourceTree = "<group>"; };
-		C16089E51F092A1E00CEFC36 /* utp_callbacks.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = utp_callbacks.cpp; sourceTree = "<group>"; };
-		C16089E61F092A1E00CEFC36 /* utp_callbacks.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = utp_callbacks.h; sourceTree = "<group>"; };
-		C16089E71F092A1E00CEFC36 /* utp_hash.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = utp_hash.cpp; sourceTree = "<group>"; };
-		C16089E81F092A1E00CEFC36 /* utp_hash.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = utp_hash.h; sourceTree = "<group>"; };
-		C16089E91F092A1E00CEFC36 /* utp_internal.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = utp_internal.cpp; sourceTree = "<group>"; };
-		C16089EA1F092A1E00CEFC36 /* utp_internal.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = utp_internal.h; sourceTree = "<group>"; };
-		C16089EB1F092A1E00CEFC36 /* utp_packedsockaddr.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = utp_packedsockaddr.cpp; sourceTree = "<group>"; };
-		C16089EC1F092A1E00CEFC36 /* utp_packedsockaddr.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = utp_packedsockaddr.h; sourceTree = "<group>"; };
-		C16089ED1F092A1E00CEFC36 /* utp_templates.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = utp_templates.h; sourceTree = "<group>"; };
+		C16089E41F092A1E00CEFC36 /* utp_api.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = src/utp_api.cpp; sourceTree = "<group>"; };
+		C16089E51F092A1E00CEFC36 /* utp_callbacks.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = src/utp_callbacks.cpp; sourceTree = "<group>"; };
+		C16089E61F092A1E00CEFC36 /* utp_callbacks.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = src/utp_callbacks.h; sourceTree = "<group>"; };
+		C16089E71F092A1E00CEFC36 /* utp_hash.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = src/utp_hash.cpp; sourceTree = "<group>"; };
+		C16089E81F092A1E00CEFC36 /* utp_hash.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = src/utp_hash.h; sourceTree = "<group>"; };
+		C16089E91F092A1E00CEFC36 /* utp_internal.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = src/utp_internal.cpp; sourceTree = "<group>"; };
+		C16089EA1F092A1E00CEFC36 /* utp_internal.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = src/utp_internal.h; sourceTree = "<group>"; };
+		C16089EB1F092A1E00CEFC36 /* utp_packedsockaddr.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = src/utp_packedsockaddr.cpp; sourceTree = "<group>"; };
+		C16089EC1F092A1E00CEFC36 /* utp_packedsockaddr.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = src/utp_packedsockaddr.h; sourceTree = "<group>"; };
+		C16089ED1F092A1E00CEFC36 /* utp_templates.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; path = src/utp_templates.h; sourceTree = "<group>"; };
 		C16089EE1F092A1E00CEFC36 /* utp_types.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = utp_types.h; path = include/libutp/utp_types.h; sourceTree = "<group>"; };
 		C17740D3273A002C00E455D2 /* web-utils.cc */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; path = "web-utils.cc"; sourceTree = "<group>"; };
 		C17740D4273A002C00E455D2 /* web-utils.h */ = {isa = PBXFileReference; explicitFileType = sourcecode.cpp.h; fileEncoding = 4; path = "web-utils.h"; sourceTree = "<group>"; };
@@ -1437,6 +1449,12 @@
 				C16089EA1F092A1E00CEFC36 /* utp_internal.h */,
 				C16089EB1F092A1E00CEFC36 /* utp_packedsockaddr.cpp */,
 				C16089EC1F092A1E00CEFC36 /* utp_packedsockaddr.h */,
+				998CB5A45F76F6634049324E /* utp_clock.cpp */,
+				283D9F4B3A2813E7DD30C1D7 /* utp_clock.h */,
+				38A68945A1DEBCE80E4BF0B0 /* utp_icmp.cpp */,
+				4339A475DFA14B3AA9B76F9F /* utp_mtu.cpp */,
+				738A49DBD5D65AC8033451E2 /* utp_packet.h */,
+				4CDE8B5E2260D16B681DB4EE /* utp_socket.h */,
 				C16089ED1F092A1E00CEFC36 /* utp_templates.h */,
 				C16089EE1F092A1E00CEFC36 /* utp_types.h */,
 				A2E384D5130DFB3A001F501B /* utp_utils.cpp */,
@@ -1857,6 +1875,9 @@
 				C16089F31F092A1E00CEFC36 /* utp_hash.h in Headers */,
 				C16089F51F092A1E00CEFC36 /* utp_internal.h in Headers */,
 				C16089F81F092A1E00CEFC36 /* utp_templates.h in Headers */,
+				1D41A4856732ABEB21DA32B0 /* utp_clock.h in Headers */,
+				94E77495F4FAC2BFB66E621C /* utp_packet.h in Headers */,
+				3453A9F7216092DD97461B70 /* utp_socket.h in Headers */,
 				A2E384DE130DFB3A001F501B /* utp_utils.h in Headers */,
 				C16089F71F092A1E00CEFC36 /* utp_packedsockaddr.h in Headers */,
 				A2E384E0130DFB3A001F501B /* include/libutp/utp.h in Headers */,
@@ -2527,6 +2548,9 @@
 				C16089F21F092A1E00CEFC36 /* utp_hash.cpp in Sources */,
 				C16089F01F092A1E00CEFC36 /* utp_callbacks.cpp in Sources */,
 				C16089F41F092A1E00CEFC36 /* utp_internal.cpp in Sources */,
+				84856F2E7C7AD6113BB24C59 /* utp_clock.cpp in Sources */,
+				14D276CFA5343B1A8494A25E /* utp_icmp.cpp in Sources */,
+				35AE4D3220513A0FC19DB6FD /* utp_mtu.cpp in Sources */,
 				A2E384DD130DFB3A001F501B /* utp_utils.cpp in Sources */,
 			);
 			runOnlyForDeploymentPostprocessing = 0;
