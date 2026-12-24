@@ -258,3 +258,78 @@ TEST_F(PeerInfoTest, peerThatNeverAnswersKeepsTheLongestWait)
         EXPECT_TRUE(info.reconnect_interval_has_passed(DialedAt + TwoHours, torrent_is_downloading));
     }
 }
+
+TEST_F(PeerInfoTest, peerThatWantedNothingIsTurnedAwayLongerEachTime)
+{
+    static auto constexpr ClosedAt = time_t{ 1000000 };
+    static auto constexpr TwoMinutes = time_t{ 120 };
+    static auto constexpr FifteenMinutes = time_t{ 900 };
+    static auto constexpr TwoHours = time_t{ 7200 };
+
+    auto info = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_PEX, {} };
+    EXPECT_FALSE(info.wanted_nothing_recently(ClosedAt));
+
+    info.on_wanted_nothing(ClosedAt);
+    EXPECT_TRUE(info.wanted_nothing_recently(ClosedAt));
+    EXPECT_TRUE(info.wanted_nothing_recently(ClosedAt + TwoMinutes - 1));
+    EXPECT_FALSE(info.wanted_nothing_recently(ClosedAt + TwoMinutes));
+
+    // Only a downloading torrent would dial it sooner.
+    EXPECT_EQ(ClosedAt + TwoMinutes, info.next_connection_attempt_time(ClosedAt, false));
+    EXPECT_TRUE(info.reconnect_interval_has_passed(ClosedAt, true));
+
+    // It came back and wanted nothing again.
+    static auto constexpr ReclosedAt = ClosedAt + TwoMinutes + 60;
+    info.on_wanted_nothing(ReclosedAt);
+    EXPECT_TRUE(info.wanted_nothing_recently(ReclosedAt + FifteenMinutes - 1));
+    EXPECT_FALSE(info.wanted_nothing_recently(ReclosedAt + FifteenMinutes));
+
+    // The wait stops growing at two hours.
+    for (auto i = 0; i < 300; ++i) {
+        info.on_wanted_nothing(ReclosedAt);
+    }
+    EXPECT_TRUE(info.wanted_nothing_recently(ReclosedAt + TwoHours - 1));
+    EXPECT_FALSE(info.wanted_nothing_recently(ReclosedAt + TwoHours));
+}
+
+TEST_F(PeerInfoTest, pieceDataForgivesPeerThatWantedNothing)
+{
+    static auto constexpr ClosedAt = time_t{ 1000000 };
+    static auto constexpr TwoMinutes = time_t{ 120 };
+
+    auto info = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_PEX, {} };
+    info.on_wanted_nothing(ClosedAt);
+    info.on_wanted_nothing(ClosedAt);
+    info.set_latest_piece_data_time(ClosedAt + 1);
+    EXPECT_FALSE(info.wanted_nothing_recently(ClosedAt + 1));
+
+    // The next time is a first time again.
+    static auto constexpr ReclosedAt = ClosedAt + 100;
+    info.on_wanted_nothing(ReclosedAt);
+    EXPECT_TRUE(info.wanted_nothing_recently(ReclosedAt + TwoMinutes - 1));
+    EXPECT_FALSE(info.wanted_nothing_recently(ReclosedAt + TwoMinutes));
+}
+
+TEST_F(PeerInfoTest, mergeKeepsThatPeerWantedNothing)
+{
+    static auto constexpr ClosedAt = time_t{ 1000000 };
+    static auto constexpr ReconnectedAt = ClosedAt + 30;
+
+    // what we knew of the peer before it connected again
+    auto known = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_PEX, {} };
+    known.on_wanted_nothing(ClosedAt);
+
+    auto incoming = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_INCOMING, {} };
+    incoming.set_connected(ReconnectedAt);
+    incoming.merge(known);
+    EXPECT_TRUE(incoming.wanted_nothing_recently(ReconnectedAt));
+
+    // Piece data since then says that it wants something now.
+    auto busy = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_INCOMING, {} };
+    busy.set_connected(ReconnectedAt);
+    busy.set_latest_piece_data_time(ReconnectedAt + 1);
+    busy.merge(known);
+    EXPECT_FALSE(busy.wanted_nothing_recently(ReconnectedAt + 1));
+    known.merge(busy);
+    EXPECT_FALSE(known.wanted_nothing_recently(ReconnectedAt + 1));
+}

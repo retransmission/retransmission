@@ -363,6 +363,7 @@ public:
     constexpr void set_latest_piece_data_time(time_t value) noexcept
     {
         piece_data_at_ = value;
+        num_consecutive_wanted_nothing_ = {};
     }
 
     // the earliest time we would try to connect again, or 0 while in use
@@ -372,7 +373,11 @@ public:
             return {};
         }
 
-        return std::max(connection_attempted_at_, connection_changed_at_) + get_reconnect_interval_secs(now, downloading);
+        auto const next = std::max(connection_attempted_at_, connection_changed_at_) +
+            get_reconnect_interval_secs(now, downloading);
+
+        // only a downloading torrent has a use for a peer that wants nothing
+        return downloading ? next : std::max(next, wanted_nothing_until());
     }
 
     [[nodiscard]] constexpr bool has_transferred_piece_data() const noexcept
@@ -412,6 +417,28 @@ public:
     [[nodiscard]] constexpr auto fruitless_connection_count() const noexcept
     {
         return num_consecutive_fruitless_;
+    }
+
+    // --- a peer that a seed closed for holding an unchoke without requesting anything
+
+    constexpr void on_wanted_nothing(time_t const now) noexcept
+    {
+        wanted_nothing_at_ = now;
+
+        if (num_consecutive_wanted_nothing_ != std::numeric_limits<decltype(num_consecutive_wanted_nothing_)>::max()) {
+            ++num_consecutive_wanted_nothing_;
+        }
+    }
+
+    constexpr void on_wanted_something() noexcept
+    {
+        num_consecutive_wanted_nothing_ = {};
+    }
+
+    // whether a seed should still turn the peer away, dialed or incoming
+    [[nodiscard]] constexpr bool wanted_nothing_recently(time_t const now) const noexcept
+    {
+        return now < wanted_nothing_until();
     }
 
     // ---
@@ -541,6 +568,16 @@ public:
     void merge(tr_peer_info& that) noexcept;
 
 private:
+    [[nodiscard]] constexpr time_t wanted_nothing_until() const noexcept
+    {
+        if (num_consecutive_wanted_nothing_ == 0U) {
+            return {};
+        }
+
+        // one step up the ladder, since a first wait of 10 seconds would refuse nothing
+        return wanted_nothing_at_ + backoff_secs(size_t{ num_consecutive_wanted_nothing_ } + 1U);
+    }
+
     [[nodiscard]] constexpr time_t get_reconnect_interval_secs(time_t const now, bool const downloading) const noexcept
     {
         // BEP 55: fast-retry in holepunch mode.
@@ -566,6 +603,12 @@ private:
             step += downloading ? 1 : 2;
         }
 
+        return backoff_secs(step);
+    }
+
+    // how long to leave a peer alone; callers climb a step each time it lets us down
+    [[nodiscard]] static constexpr time_t backoff_secs(size_t const step) noexcept
+    {
         switch (step) {
         case 0:
             return 0U;
@@ -604,6 +647,7 @@ private:
     time_t connection_attempted_at_ = {};
     time_t connection_changed_at_ = {};
     time_t piece_data_at_ = {};
+    time_t wanted_nothing_at_ = {};
 
     mutable std::optional<bool> blocklisted_;
     std::optional<bool> is_connectable_;
@@ -617,6 +661,7 @@ private:
     tr_peer_from from_best_; // the "best" place where this peer was found
 
     uint8_t num_consecutive_fruitless_ = {};
+    uint8_t num_consecutive_wanted_nothing_ = {};
     uint8_t holepunch_attempts_ = {};
     uint8_t pex_flags_ = {};
 

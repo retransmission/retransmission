@@ -142,6 +142,13 @@ void tr_peer_info::merge(tr_peer_info& that) noexcept
 
     connection_attempted_at_ = std::max(connection_attempted_at_, that.connection_attempted_at_);
     connection_changed_at_ = std::max(connection_changed_at_, that.connection_changed_at_);
+
+    // whichever saw the peer last knows whether it still wants nothing
+    if (std::max(that.wanted_nothing_at_, that.piece_data_at_) > std::max(wanted_nothing_at_, piece_data_at_)) {
+        wanted_nothing_at_ = that.wanted_nothing_at_;
+        num_consecutive_wanted_nothing_ = that.num_consecutive_wanted_nothing_;
+    }
+
     piece_data_at_ = std::max(piece_data_at_, that.piece_data_at_);
 
     /* no need to merge blocklist since it gets updated elsewhere */
@@ -2561,6 +2568,20 @@ auto constexpr MinUploadIdleSecs = time_t{ 60 };
 // when few peers are available, keep idle ones this long
 auto constexpr MaxUploadIdleSecs = time_t{ 60 * 5 };
 
+// whether a seed should wait to see if the peer makes use of its unchoke
+[[nodiscard]] bool has_time_to_request(tr_torrent const& tor, tr_peerMsgs const& peer, time_t const now) noexcept
+{
+    // a new seed's last piece is new to its peers
+    auto const is_new_seed = now - tor.date_done() <= tr_peerMsgs::WantsNothingSecs;
+    return peer.is_active(tr_direction::ClientToPeer) && (is_new_seed || peer.wanted_data_recently(now));
+}
+
+// a seed has no use for a peer that says it is interested and then takes nothing
+[[nodiscard]] bool wants_nothing_from_seed(tr_torrent const& tor, tr_peerMsgs const& peer, time_t const now) noexcept
+{
+    return tor.is_done() && !has_time_to_request(tor, peer, now) && peer.wants_nothing(now);
+}
+
 [[nodiscard]] bool shouldPeerBeClosed(tr_swarm const* s, tr_peerMsgs const* peer, size_t peer_count, time_t const now)
 {
     /* if it's marked for purging, close it */
@@ -2577,6 +2598,19 @@ auto constexpr MaxUploadIdleSecs = time_t{ 60 * 5 };
         return !tor->allows_pex() || info->idle_secs(now).value_or(0U) >= 30U;
     }
 
+    if (wants_nothing_from_seed(*tor, *peer, now)) {
+        tr_logAddTraceSwarm(
+            s,
+            fmt::format("purging peer {} because it is unchoked and requests nothing", peer->display_name()));
+        return true;
+    }
+
+    // the same peer, back before its wait is over
+    if (tor->is_done() && info->wanted_nothing_recently(now)) {
+        tr_logAddTraceSwarm(s, fmt::format("purging peer {} because it wanted nothing a while ago", peer->display_name()));
+        return true;
+    }
+
     /* disconnect if it's been too long since piece data has been transferred.
      * this is on a sliding scale based on number of available peers... */
     {
@@ -2588,7 +2622,10 @@ auto constexpr MaxUploadIdleSecs = time_t{ 60 * 5 };
             static_cast<double>(peer_count) / static_cast<double>(relax_strictness_if_fewer_than_n);
         static constexpr auto Lo = MinUploadIdleSecs;
         static constexpr auto Hi = MaxUploadIdleSecs;
-        auto const limit = Hi - static_cast<time_t>(static_cast<double>(Hi - Lo) * strictness);
+        // A seed gives an unchoked peer time to request,
+        // so that one that doesn't is closed above and remembered.
+        auto const grace = tor->is_done() && has_time_to_request(*tor, *peer, now) ? tr_peerMsgs::WantsNothingSecs : time_t{};
+        auto const limit = Hi - static_cast<time_t>(static_cast<double>(Hi - Lo) * strictness) + grace;
 
         if (auto const idle_secs = info->idle_secs(now); idle_secs && *idle_secs > limit) {
             tr_logAddTraceSwarm(
@@ -2661,6 +2698,12 @@ void close_bad_peers(tr_swarm* const s, time_t const now_sec, bad_peers_t& bad_p
 {
     for (auto const& peer : get_peers_to_close(s, now_sec, bad_peers_buf)) {
         tr_logAddTraceSwarm(peer->swarm, fmt::format("removing bad peer {}", peer->display_name()));
+
+        // remembered, so that the torrent turns the peer away for a while
+        if (wants_nothing_from_seed(*s->tor, *peer, now_sec)) {
+            peer->peer_info->on_wanted_nothing(now_sec);
+        }
+
         close_peer(peer);
     }
     bad_peers_buf.clear();
@@ -3336,9 +3379,9 @@ void tr_peerMgr::make_new_peer_connections()
                 // dials µTP first, while a normal connect follows the session's transport
                 // preference and skips µTP for a peer marked as not supporting it.
                 // A flagged peer has no reconnect delay, so it is a candidate whenever its torrent is
-                // listed. A punch that connect_holepunch() refuses leaves the mode, or it would be
-                // retried on every list. One skipped above keeps it: its torrent isn't listed while it
-                // may not dial.
+                // listed, unless a seed is turning it away. A punch that connect_holepunch() refuses
+                // leaves the mode, or it would be retried on every list. One skipped above keeps it:
+                // its torrent isn't listed while it may not dial.
                 if (!peer_info->is_holepunch_attempt()) {
                     initiate_connection(this, tor->swarm, *peer_info);
                 } else if (!connect_holepunch(tor, sock_addr)) {

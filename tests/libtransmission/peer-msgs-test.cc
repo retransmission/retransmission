@@ -783,6 +783,101 @@ TEST_F(PeerMsgsTest, peerUnchokedBeforeItIsInterestedGetsTimeToRequest)
     });
 }
 
+TEST_F(PeerMsgsTest, seedClosesUnchokedPeerThatRequestsNothing)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    connectPeer(tor, false);
+    ASSERT_FALSE(HasFatalFailure());
+    ASSERT_TRUE(waitForInSessionThread([tor] { return unchokedCount(tor) == 1; }, 2000));
+
+    pulseAfter(30s);
+    EXPECT_EQ(1U, std::size(tr_peerMgrPeerStats(tor)));
+
+    pulseAfter(90s);
+    EXPECT_TRUE(std::empty(tr_peerMgrPeerStats(tor)));
+}
+
+TEST_F(PeerMsgsTest, downloaderKeepsUnchokedPeerThatRequestsNothing)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    ASSERT_NE(nullptr, tor);
+    connectPeer(tor, false);
+    ASSERT_FALSE(HasFatalFailure());
+    ASSERT_TRUE(waitForInSessionThread([tor] { return unchokedCount(tor) == 1; }, 2000));
+
+    // The peer may yet have pieces for us, and takes no upload slot.
+    pulseAfter(90s);
+    EXPECT_EQ(1, unchokedCount(tor));
+}
+
+TEST_F(PeerMsgsTest, newSeedGivesPeersTimeToRequestItsLastPiece)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    ASSERT_NE(nullptr, tor);
+    connectPeer(tor, false);
+    ASSERT_FALSE(HasFatalFailure());
+    ASSERT_TRUE(waitForInSessionThread([tor] { return unchokedCount(tor) == 1; }, 2000));
+
+    // Only the first file lacks a piece, so the torrent is done without it.
+    runAt(90s, [this, tor] {
+        static auto constexpr Files = std::array{ tr_file_index_t{ 0U } };
+        tor->set_files_wanted(Files, false);
+        EXPECT_TRUE(tor->is_done());
+        tr::detail::tr_peerMgrPulse(peerManager());
+    });
+    EXPECT_EQ(1U, std::size(tr_peerMgrPeerStats(tor)));
+
+    pulseAfter(180s);
+    EXPECT_TRUE(std::empty(tr_peerMgrPeerStats(tor)));
+}
+
+TEST_F(PeerMsgsTest, seedTurnsAwayReturningPeerThatWantedNothing)
+{
+    static auto constexpr ListenPort = uint16_t{ 6881U };
+    auto const listen_address = tr_socket_address{ *tr_address::from_string("127.0.0.1"), tr_port::from_host(ListenPort) };
+    auto const ltep_handshake = makeLtepMessage(0U, fmt::format("d1:pi{}ee", ListenPort));
+
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+
+    // Whether the peer that listens at `listen_address` is connected.
+    auto const is_connected = [tor, &listen_address] {
+        auto const info = tr::detail::tr_peerMgrKnownPeer(tor, listen_address);
+        return info && info->is_connected();
+    };
+
+    connectPeer(tor, false, 48000U);
+    ASSERT_FALSE(HasFatalFailure());
+    sendAll(peer_sockets_.back(), ltep_handshake);
+    ASSERT_TRUE(waitForInSessionThread([&] { return is_connected() && unchokedCount(tor) == 1; }, 2000));
+    pulseAfter(90s);
+    ASSERT_TRUE(std::empty(tr_peerMgrPeerStats(tor)));
+
+    // It dials us again, so from another port. The next periodic pulse closes it.
+    connectPeer(tor, false, 48001U);
+    ASSERT_FALSE(HasFatalFailure());
+    sendAll(peer_sockets_.back(), ltep_handshake);
+    EXPECT_TRUE(waitForInSessionThread([tor] { return std::empty(tr_peerMgrPeerStats(tor)); }, 5000));
+}
+
+TEST_F(PeerMsgsTest, requestForgivesPeerThatWantedNothing)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    auto [msgs, sock] = makePeer(*tor);
+    blockingRunInSessionThread([&msgs] {
+        msgs->peer_info->on_wanted_nothing(tr_time());
+        EXPECT_TRUE(msgs->peer_info->wanted_nothing_recently(tr_time()));
+    });
+
+    // The peer is choked, so no piece data answers this.
+    sendAll(sock, makeRequest(0U, 0U, 16384U));
+    EXPECT_TRUE(waitForInSessionThread([&msgs] { return !msgs->peer_info->wanted_nothing_recently(tr_time()); }, 5000));
+
+    blockingRunInSessionThread([&msgs] { msgs.reset(); });
+}
+
 TEST_F(PeerMsgsTest, handshakeAddressKeysNeedPeerExchange)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
@@ -864,6 +959,29 @@ TEST_F(PeerMsgsOneSlotTest, SlotHolderThatRequestsNothingGivesUpTheSlot)
     // The last peer takes the slot that its holder made no use of.
     pulseAfter(90s);
     EXPECT_EQ(3, unchokedCount(tor));
+}
+
+TEST_F(PeerMsgsOneSlotTest, fullSeedGivesLateUnchokedPeerTimeToRequest)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    connectSlotHolderAndWaitingPeer(tor);
+    ASSERT_FALSE(HasFatalFailure());
+    blockingRunInSessionThread([tor] { tr_torrentSetPeerLimit(tor, 2U); });
+
+    // The waiting peer gets the optimistic unchoke.
+    pulseAfter(30s);
+    ASSERT_EQ(2, unchokedCount(tor));
+
+    // The slot holder has wanted nothing for over a minute. The other peer has been
+    // connected as long, but unchoked for half of it.
+    pulseAfter(65s);
+    auto const peers = tr_peerMgrPeerStats(tor);
+    ASSERT_EQ(1U, std::size(peers));
+    EXPECT_EQ(WaitingPeerPort, peers.front().port);
+
+    pulseAfter(95s);
+    EXPECT_TRUE(std::empty(tr_peerMgrPeerStats(tor)));
 }
 
 TEST_F(PeerMsgsOneSlotTest, WaitingDownloaderIsUnchokedWhenSlotHolderLosesInterest)

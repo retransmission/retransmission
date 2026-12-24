@@ -676,6 +676,7 @@ private:
     {
         auto const now = tr_time();
         peer_wanted_data_at_ = now;
+        peer_info->on_wanted_something();
 
         if (can_add_request_from_peer(req)) {
             peer_requested_.emplace_back(req);
