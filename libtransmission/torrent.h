@@ -458,7 +458,7 @@ struct tr_torrent {
     // a block that straddles two pieces is wanted if either is
     [[nodiscard]] bool is_block_wanted(tr_block_index_t const block) const
     {
-        return piece_is_wanted(block_loc(block).piece) || piece_is_wanted(block_last_loc(block).piece);
+        return completion_.is_block_wanted(block);
     }
 
     [[nodiscard]] constexpr bool file_is_wanted(tr_file_index_t file) const
