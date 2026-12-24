@@ -50,7 +50,6 @@
 #include "libtransmission/net.h" // for tr_port, tr_tos_t
 #include "libtransmission/port-forwarding.h"
 #include "libtransmission/quark.h"
-#include "libtransmission/rpc-server.h"
 #include "libtransmission/session-alt-speeds.h"
 #include "libtransmission/session-id.h"
 #include "libtransmission/session-thread.h"
@@ -70,6 +69,7 @@
 class tr_open_files;
 class tr_peer_socket;
 struct tr_pex;
+class tr_rpc_server;
 struct tr_torrent;
 struct struct_utp_context;
 struct tr_variant;
@@ -1125,35 +1125,14 @@ public:
         return TR_RPC_OK;
     }
 
-    [[nodiscard]] auto get_anti_brute_force_limit() const
-    {
-        return rpc_server_->get_anti_brute_force_limit();
-    }
+    [[nodiscard]] size_t get_anti_brute_force_limit() const;
+    void set_anti_brute_force_limit(size_t limit);
 
-    void set_anti_brute_force_limit(size_t const limit)
-    {
-        rpc_server_->set_anti_brute_force_limit(limit);
-    }
+    [[nodiscard]] bool is_anti_brute_force_enabled() const;
+    void set_anti_brute_force_enabled(bool enabled);
 
-    [[nodiscard]] auto is_anti_brute_force_enabled() const
-    {
-        return rpc_server_->is_anti_brute_force_enabled();
-    }
-
-    void set_anti_brute_force_enabled(bool const enabled)
-    {
-        rpc_server_->set_anti_brute_force_enabled(enabled);
-    }
-
-    [[nodiscard]] constexpr auto get_max_request_body_size() const noexcept
-    {
-        return rpc_server_->get_max_request_body_size();
-    }
-
-    void set_max_request_body_size(size_t const max_request_body_size)
-    {
-        rpc_server_->set_max_request_body_size(max_request_body_size);
-    }
+    [[nodiscard]] size_t get_max_request_body_size() const noexcept;
+    void set_max_request_body_size(size_t max_request_body_size);
 
     [[nodiscard]] size_t count_queue_free_slots(tr_direction dir) const noexcept;
 

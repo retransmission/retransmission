@@ -1949,6 +1949,36 @@ bool tr_session::useRpcWhitelist() const
     return this->rpc_server_->is_whitelist_enabled();
 }
 
+size_t tr_session::get_anti_brute_force_limit() const
+{
+    return rpc_server_->get_anti_brute_force_limit();
+}
+
+void tr_session::set_anti_brute_force_limit(size_t const limit)
+{
+    rpc_server_->set_anti_brute_force_limit(limit);
+}
+
+bool tr_session::is_anti_brute_force_enabled() const
+{
+    return rpc_server_->is_anti_brute_force_enabled();
+}
+
+void tr_session::set_anti_brute_force_enabled(bool const enabled)
+{
+    rpc_server_->set_anti_brute_force_enabled(enabled);
+}
+
+size_t tr_session::get_max_request_body_size() const noexcept
+{
+    return rpc_server_->get_max_request_body_size();
+}
+
+void tr_session::set_max_request_body_size(size_t const max_request_body_size)
+{
+    rpc_server_->set_max_request_body_size(max_request_body_size);
+}
+
 void tr_sessionSetRPCEnabled(tr_session* session, bool is_enabled)
 {
     TR_ASSERT(session != nullptr);
