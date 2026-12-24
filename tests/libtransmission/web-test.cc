@@ -74,6 +74,22 @@ private:
     bool open_ = false;
 };
 
+// curl's error, for failure messages
+[[nodiscard]] std::string errorOf(tr_web::FetchResponse const& response)
+{
+    return response.errmsg.value_or("no error");
+}
+
+void expectUnfinished(std::vector<std::future<tr_web::FetchResponse>>& fetches)
+{
+    for (auto& future : fetches) {
+        if (future.wait_for(0s) != std::future_status::timeout) {
+            auto const response = future.get();
+            ADD_FAILURE() << "fetch ended early with status " << response.status << ": " << errorOf(response);
+        }
+    }
+}
+
 TEST(FetchOptionsTest, effectiveMaxFileSize)
 {
     auto options = tr_web::FetchOptions{ "http://example.invalid/"s, nullptr, nullptr };
@@ -512,9 +528,7 @@ TEST_F(WebTest, stalledBindAddressDoesNotDelayNewBindAddress)
     EXPECT_EQ(200, response.status);
     EXPECT_EQ("live"sv, response.body);
 
-    for (auto const& future : stalled) {
-        EXPECT_EQ(std::future_status::timeout, future.wait_for(0s));
-    }
+    expectUnfinished(stalled);
 }
 
 TEST_F(WebTest, connectionsNotReusedAcrossBindAddresses)
@@ -779,9 +793,7 @@ TEST_F(WebTest, hostWithBacklogDoesNotDelayOtherHosts)
     EXPECT_EQ(200, response.status);
     EXPECT_FALSE(response.errmsg);
 
-    for (auto const& future : stalled) {
-        EXPECT_EQ(std::future_status::timeout, future.wait_for(0s));
-    }
+    expectUnfinished(stalled);
 }
 
 TEST_F(WebTest, nonAsciiAndUserinfoUrlsShareTheirHost)
@@ -811,9 +823,7 @@ TEST_F(WebTest, nonAsciiAndUserinfoUrlsShareTheirHost)
     EXPECT_EQ(200, response.status);
     EXPECT_FALSE(response.errmsg);
 
-    for (auto const& future : stalled) {
-        EXPECT_EQ(std::future_status::timeout, future.wait_for(0s));
-    }
+    expectUnfinished(stalled);
 }
 
 #ifndef _WIN32
@@ -882,9 +892,7 @@ TEST_F(WebTest, envProxyAndNoProxyMatchCurl)
     EXPECT_EQ(200, response.status);
     EXPECT_FALSE(response.errmsg);
 
-    for (auto const& future : stalled) {
-        EXPECT_EQ(std::future_status::timeout, future.wait_for(0s));
-    }
+    expectUnfinished(stalled);
 }
 #endif
 
@@ -915,9 +923,7 @@ TEST_F(WebTest, plainHttpThroughProxyDoesNotDelayTunnels)
     EXPECT_FALSE(response.did_timeout);
     EXPECT_TRUE(response.errmsg);
 
-    for (auto const& future : stalled) {
-        EXPECT_EQ(std::future_status::timeout, future.wait_for(0s));
-    }
+    expectUnfinished(stalled);
 }
 
 TEST_F(WebTest, emptyProxyUrlMeansNoProxy)
@@ -943,9 +949,7 @@ TEST_F(WebTest, emptyProxyUrlMeansNoProxy)
     EXPECT_EQ(200, response.status);
     EXPECT_FALSE(response.errmsg);
 
-    for (auto const& future : stalled) {
-        EXPECT_EQ(std::future_status::timeout, future.wait_for(0s));
-    }
+    expectUnfinished(stalled);
 }
 
 TEST_F(WebTest, waitingFetchesKeepTheirProxyWhenProxyChanges)
@@ -986,11 +990,12 @@ TEST_F(WebTest, waitingFetchesKeepTheirProxyWhenProxyChanges)
     direct_gate.open();
     ASSERT_EQ(std::future_status::ready, waiting_direct.wait_for(15s));
     auto const direct_response = waiting_direct.get();
-    EXPECT_EQ(200, direct_response.status);
+    EXPECT_EQ(200, direct_response.status) << errorOf(direct_response);
     EXPECT_EQ("direct"sv, direct_response.body);
     for (auto& future : held_direct) {
         ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
-        EXPECT_EQ(200, future.get().status);
+        auto const response = future.get();
+        EXPECT_EQ(200, response.status) << errorOf(response);
     }
 
     // now fill the proxy's connections so one more proxied fetch has to wait
@@ -1015,11 +1020,12 @@ TEST_F(WebTest, waitingFetchesKeepTheirProxyWhenProxyChanges)
     proxy_gate.open();
     ASSERT_EQ(std::future_status::ready, waiting_proxied.wait_for(15s));
     auto const waiting_proxied_response = waiting_proxied.get();
-    EXPECT_EQ(200, waiting_proxied_response.status);
+    EXPECT_EQ(200, waiting_proxied_response.status) << errorOf(waiting_proxied_response);
     EXPECT_EQ("proxy"sv, waiting_proxied_response.body);
     for (auto& future : held_proxied) {
         ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
-        EXPECT_EQ(200, future.get().status);
+        auto const response = future.get();
+        EXPECT_EQ(200, response.status) << errorOf(response);
     }
 }
 
@@ -1093,14 +1099,14 @@ TEST_F(WebTest, shutdownStartsWaitingFetchesToFinish)
         ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
         auto const response = future.get();
         EXPECT_FALSE(response.did_timeout);
-        EXPECT_EQ(200, response.status);
+        EXPECT_EQ(200, response.status) << errorOf(response);
     }
 
     // the deadline ends the rest, whether or not they got a connection
     for (auto& future : dead_stops) {
         ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
         auto const response = future.get();
-        EXPECT_TRUE(response.did_timeout);
+        EXPECT_TRUE(response.did_timeout) << errorOf(response);
     }
     EXPECT_GE(std::chrono::steady_clock::now() - start, Deadline - 50ms);
     EXPECT_TRUE(tr::test::waitFor([this]() { return web_->is_idle(); }, 5s));
