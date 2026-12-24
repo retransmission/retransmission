@@ -196,18 +196,31 @@ TEST_F(PeerInfoTest, holepunchAttemptFlag)
     EXPECT_FALSE(info.is_holepunch_attempt());
 
     // entering holepunch mode sets counter to 1
-    info.on_holepunch_attempt();
+    info.on_holepunch_attempt(false);
     EXPECT_TRUE(info.is_holepunch_attempt());
     EXPECT_TRUE(info.can_fast_retry_holepunch());
 
     // cannot attempt again after this one
-    info.on_holepunch_attempt();
+    info.on_holepunch_attempt(false);
     EXPECT_TRUE(info.is_holepunch_attempt());
     EXPECT_FALSE(info.can_fast_retry_holepunch());
 
     // reset clears holepunch mode
     info.reset_holepunch_attempts();
     EXPECT_FALSE(info.is_holepunch_attempt());
+}
+
+TEST_F(PeerInfoTest, unsolicitedHolepunchFlag)
+{
+    auto info = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_PEX, {} };
+    EXPECT_FALSE(info.is_unsolicited_holepunch());
+
+    info.on_holepunch_attempt(true);
+    EXPECT_TRUE(info.is_unsolicited_holepunch());
+
+    // leaving holepunch mode forgets it
+    info.reset_holepunch_attempts();
+    EXPECT_FALSE(info.is_unsolicited_holepunch());
 }
 
 TEST_F(PeerInfoTest, downloadingTorrentRetriesAnUnansweredDialSooner)

@@ -525,18 +525,23 @@ TEST_F(PeerMgrTest, incomingPeerDoesNotTakeADownloadsDial)
     blockingRunInSessionThread([download, &peer] { EXPECT_TRUE(isDialing(download, peer)); });
 }
 
-TEST_F(PeerMgrTest, incomingPeerDoesNotTakeAHolePunch)
+TEST_F(PeerMgrTest, incomingPeerTakesTheSocketOfAHolePunch)
 {
     auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
     auto const peer = silentUtpPeer();
     dialPeer(seed, peer);
 
-    // what a punch looks like if it starts in the second that its peer's failed dial started
-    blockingRunInSessionThread([seed, &peer] { tr::detail::tr_peerMgrKnownPeer(seed, peer)->on_holepunch_attempt(); });
+    // the dial is flagged as a hole punch
+    blockingRunInSessionThread([seed, &peer] { tr::detail::tr_peerMgrKnownPeer(seed, peer)->on_holepunch_attempt(false); });
     fillSession();
 
-    EXPECT_TRUE(waitForHangup(openPeer(seed)));
-    blockingRunInSessionThread([seed, &peer] { EXPECT_TRUE(isDialing(seed, peer)); });
+    std::ignore = connectPeer(seed);
+    blockingRunInSessionThread([seed, &peer] {
+        EXPECT_FALSE(isDialing(seed, peer));
+
+        // a punch given up on isn't retried
+        EXPECT_FALSE(tr::detail::tr_peerMgrKnownPeer(seed, peer)->is_holepunch_attempt());
+    });
 }
 
 TEST_F(PeerMgrTcpTest, incomingPeerDoesNotTakeAnAnsweredDial)
@@ -616,7 +621,7 @@ TEST_F(PeerMgrTest, holePunchRetryIsDialedAheadOfUntriedPeers)
     blockingRunInSessionThread([download, &punched] {
         auto const info = tr::detail::tr_peerMgrKnownPeer(download, punched);
         ASSERT_TRUE(info);
-        info->on_holepunch_attempt();
+        info->on_holepunch_attempt(false);
         info->on_fruitless_connection();
         info->set_connection_attempt_time(tr_time());
     });
