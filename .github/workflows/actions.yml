@@ -2296,6 +2296,8 @@ jobs:
               -DUSE_SYSTEM_SMALL=OFF `# Not packaged in NetBSD`
             cmake --build obj --config Release
             if [ '${{ needs.what-to-make.outputs.make-tests }}' = 'true' ]; then
+              # Web tests here sometimes lose a loopback connection. Curl logs the reason.
+              export TR_CURL_VERBOSE=1
               ctest --test-dir obj -j `getconf NPROCESSORS_ONLN` --build-config Release --output-on-failure
             fi
             cmake --install obj --config Release --strip
