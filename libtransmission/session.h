@@ -20,7 +20,6 @@
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility> // for std::pair
@@ -42,7 +41,6 @@
 #include "libtransmission/blocklist.h"
 #include "libtransmission/config-dir-lock.h"
 #include "libtransmission/converters.h"
-#include "libtransmission/digest.h"
 #include "libtransmission/local-data.h"
 #include "libtransmission/net.h" // for tr_port, tr_tos_t
 #include "libtransmission/quark.h"
@@ -54,7 +52,6 @@
 #include "libtransmission/torrent-queue.h"
 #include "libtransmission/torrents.h"
 #include "libtransmission/tr-assert.h"
-#include "libtransmission/tr-dht.h"
 #include "libtransmission/tr-lpd.h"
 #include "libtransmission/types.h"
 #include "libtransmission/utils-ev.h"
@@ -64,11 +61,11 @@
 
 class tr_announcer;
 class tr_announcer_udp;
+class tr_dht;
 class tr_ip_cache;
 class tr_open_files;
 struct tr_peerMgr;
 class tr_peer_socket;
-struct tr_pex;
 class tr_port_forwarding;
 class tr_rpc_server;
 struct tr_torrent;
@@ -140,40 +137,7 @@ private:
 
     class AnnouncerUdpMediator;
 
-    class DhtMediator : public tr_dht::Mediator
-    {
-    public:
-        explicit DhtMediator(tr_session& session) noexcept
-            : session_{ session }
-        {
-        }
-
-        ~DhtMediator() noexcept override = default;
-
-        [[nodiscard]] std::vector<tr_torrent_id_t> torrents_allowing_dht() const override;
-
-        [[nodiscard]] tr_sha1_digest_t torrent_info_hash(tr_torrent_id_t id) const override;
-
-        [[nodiscard]] std::string_view config_dir() const override
-        {
-            return session_.config_dir_;
-        }
-
-        [[nodiscard]] bool may_write_config_dir() const override
-        {
-            return session_.mayWriteConfigDir();
-        }
-
-        [[nodiscard]] tr::TimerMaker& timer_maker() override
-        {
-            return session_.timerMaker();
-        }
-
-        void add_pex(tr_sha1_digest_t const& info_hash, std::span<tr_pex const> pex) override;
-
-    private:
-        tr_session& session_;
-    };
+    class DhtMediator;
 
     class PortForwardingMediator;
 
@@ -1087,13 +1051,7 @@ public:
 
     void addTorrent(tr_torrent* tor);
 
-    // NOLINTNEXTLINE(readability-make-member-function-const)
-    void maybe_add_dht_node(tr_address const& addr, tr_port port)
-    {
-        if (dht_) {
-            dht_->maybe_add_node(addr, port);
-        }
-    }
+    void maybe_add_dht_node(tr_address const& addr, tr_port port);
 
     [[nodiscard]] constexpr auto unused_cache_size_mbytes() const
     {
@@ -1421,7 +1379,7 @@ private:
     std::unique_ptr<AnnouncerUdpMediator> const announcer_udp_mediator_;
 
     // depends-on: timer_maker_, torrents_, peer_mgr_
-    DhtMediator dht_mediator_{ *this };
+    std::unique_ptr<DhtMediator> const dht_mediator_;
 
 public:
     // depends-on: announcer_udp_mediator_

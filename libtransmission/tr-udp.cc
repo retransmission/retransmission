@@ -39,6 +39,7 @@
 #include "libtransmission/string-utils.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/macros.h"
+#include "libtransmission/tr-dht.h"
 #include "libtransmission/tr-utp.h"
 #include "libtransmission/utils.h" // tr_time()
 

@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -37,6 +38,7 @@
 #include "libtransmission/blocklist.h"
 #include "libtransmission/constants.h"
 #include "libtransmission/crypto-utils.h"
+#include "libtransmission/digest.h"
 #include "libtransmission/error.h"
 #include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
@@ -367,6 +369,41 @@ private:
 
 // ---
 
+class tr_session::DhtMediator final : public tr_dht::Mediator
+{
+public:
+    explicit DhtMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    ~DhtMediator() noexcept override = default;
+
+    [[nodiscard]] std::vector<tr_torrent_id_t> torrents_allowing_dht() const override;
+
+    [[nodiscard]] tr_sha1_digest_t torrent_info_hash(tr_torrent_id_t id) const override;
+
+    [[nodiscard]] std::string_view config_dir() const override
+    {
+        return session_.config_dir_;
+    }
+
+    [[nodiscard]] bool may_write_config_dir() const override
+    {
+        return session_.mayWriteConfigDir();
+    }
+
+    [[nodiscard]] tr::TimerMaker& timer_maker() override
+    {
+        return session_.timerMaker();
+    }
+
+    void add_pex(tr_sha1_digest_t const& info_hash, std::span<tr_pex const> pex) override;
+
+private:
+    tr_session& session_;
+};
+
 std::vector<tr_torrent_id_t> tr_session::DhtMediator::torrents_allowing_dht() const
 {
     auto ids = std::vector<tr_torrent_id_t>{};
@@ -382,7 +419,7 @@ std::vector<tr_torrent_id_t> tr_session::DhtMediator::torrents_allowing_dht() co
     return ids;
 }
 
-tr_sha1_digest_t tr_session::DhtMediator::torrent_info_hash(tr_torrent_id_t id) const
+tr_sha1_digest_t tr_session::DhtMediator::torrent_info_hash(tr_torrent_id_t const id) const
 {
     if (auto const* const tor = session_.torrents().get(id); tor != nullptr) {
         return tor->info_hash();
@@ -647,6 +684,14 @@ bool tr_session::has_source_address(tr_address_type const type) const noexcept
 {
     TR_ASSERT(tr_address::is_valid(type));
     return ip_cache_->has_source_addr(type);
+}
+
+// NOLINTNEXTLINE(readability-make-member-function-const)
+void tr_session::maybe_add_dht_node(tr_address const& addr, tr_port const port)
+{
+    if (dht_) {
+        dht_->maybe_add_node(addr, port);
+    }
 }
 
 tr_address tr_session::bind_address(tr_address_type type) const noexcept
@@ -1091,7 +1136,7 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
     if (!new_settings.dht_enabled) {
         dht_.reset();
     } else if (force || !dht_ || port_changed || addr_changed || new_settings.dht_enabled != old_settings.dht_enabled) {
-        dht_ = tr_dht::create(dht_mediator_, advertisedPeerPort(), udp_core_->socket4(), udp_core_->socket6());
+        dht_ = tr_dht::create(*dht_mediator_, advertisedPeerPort(), udp_core_->socket4(), udp_core_->socket6());
     }
 
     if (auto const& val = new_settings.sleep_per_seconds_during_verify;
@@ -2624,6 +2669,7 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     , blocklist_updater_{ std::make_unique<tr::blocklist::Updater>(*blocklist_mediator_) }
     , peer_mgr_{ tr_peerMgrNew(this), &tr_peerMgrFree }
     , announcer_udp_mediator_{ std::make_unique<AnnouncerUdpMediator>(*this) }
+    , dht_mediator_{ std::make_unique<DhtMediator>(*this) }
     , announcer_udp_{ tr_announcer_udp::create(*announcer_udp_mediator_) }
     , announcer_{ tr_announcer::create(this, *announcer_udp_) }
     , rpc_server_{ std::make_unique<tr_rpc_server>(this, tr_rpc_server::Settings{ settings }) }
