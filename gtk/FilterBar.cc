@@ -80,6 +80,11 @@ public:
 
     [[nodiscard]] Glib::RefPtr<FilterModel> get_filter_model() const;
 
+    void clear()
+    {
+        counts_.clear_filters();
+    }
+
     [[nodiscard]] auto& signal_visible_count_changed() noexcept
     {
         return signal_visible_count_changed_;
@@ -542,6 +547,11 @@ FilterBar::Impl::~Impl()
 Glib::RefPtr<FilterBar::Model> FilterBar::get_filter_model() const
 {
     return impl_->get_filter_model();
+}
+
+void FilterBar::clear()
+{
+    impl_->clear();
 }
 
 sigc::signal<void(guint)>& FilterBar::signal_visible_count_changed()
