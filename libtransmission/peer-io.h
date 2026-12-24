@@ -9,6 +9,7 @@
 #error only libtransmission should #include this header.
 #endif
 
+#include <algorithm> // std::ranges::any_of
 #include <cstddef> // size_t
 #include <cstdint> // uintX_t
 #include <deque>
@@ -164,6 +165,11 @@ public:
     ///
 
     [[nodiscard]] size_t get_write_buffer_space(uint64_t now) const noexcept;
+
+    [[nodiscard]] bool has_piece_data_to_write() const noexcept
+    {
+        return std::ranges::any_of(outbuf_info_, [](auto const& info) { return info.second; });
+    }
 
     // When a write is sent.
     enum class Flush : uint8_t {

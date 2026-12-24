@@ -654,7 +654,7 @@ public:
     }
 
     // A slot counts as rechokeUploads() counts it: an interested, unchoked peer other
-    // than the optimistic one.
+    // than the optimistic one and those that want nothing.
     [[nodiscard]] bool has_free_upload_slot() const;
 
     // Unchokes a peer that just became interested if the swarm has a free upload slot.
@@ -1148,6 +1148,12 @@ public:
     void stop_bandwidth_timer()
     {
         bandwidth_timer_->stop();
+    }
+
+    void pulse_now()
+    {
+        rechoke_pulse();
+        reconnect_pulse();
     }
 
     // The peers and webseeds sending to us over all torrents, and how fast they deliver. Peer
@@ -2004,8 +2010,8 @@ bool tr_swarm::has_free_upload_slot() const
         return false;
     }
 
-    auto const holds_slot = [this](auto const& peer) {
-        return peer.get() != optimistic && peer->peer_is_interested() && !peer->peer_is_choked();
+    auto const holds_slot = [this, now = tr_time()](auto const& peer) {
+        return peer.get() != optimistic && peer->peer_is_interested() && !peer->peer_is_choked() && !peer->wants_nothing(now);
     };
     return std::cmp_less(std::ranges::count_if(peers, holds_slot), manager->session->uploadSlotsPerTorrent());
 }
@@ -2390,6 +2396,7 @@ void rechokeUploads(tr_swarm* s, uint64_t const now)
     auto const* const session = s->manager->session;
     bool const choke_all = !s->tor->client_can_upload();
     bool const is_maxed_out = s->tor->bandwidth().is_maxed_out(tr_direction::Up, now);
+    auto const now_sec = tr_time();
 
     /* an optimistic unchoke peer's "optimistic"
      * state lasts for N calls to rechokeUploads(). */
@@ -2408,6 +2415,8 @@ void rechokeUploads(tr_swarm* s, uint64_t const now)
         } else if (choke_all) {
             /* choke everyone if we're not uploading */
             peer->set_choke(true);
+        } else if (peer->wants_nothing(now_sec)) {
+            // holds no slot, and stays unchoked so that a request can show otherwise
         } else if (peer.get() != s->optimistic) {
             choked.emplace_back(
                 peer.get(),
@@ -3351,6 +3360,11 @@ std::vector<std::pair<tr_torrent_id_t, tr_socket_address>> tr::detail::tr_peerMg
     auto candidates = tr_peerMgr::OutboundCandidates{};
     get_peer_candidates(*manager->session, manager->torrents_, candidates);
     return { std::rbegin(candidates), std::rend(candidates) };
+}
+
+void tr::detail::tr_peerMgrPulse(tr_peerMgr* const manager)
+{
+    manager->pulse_now();
 }
 
 std::shared_ptr<tr_peer_info> tr::detail::tr_peerMgrKnownPeer(tr_torrent const* const tor, tr_socket_address const& address)

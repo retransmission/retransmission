@@ -508,6 +508,21 @@ public:
         return choke_changed_at_ > tr_time() - MinChokePeriodSec;
     }
 
+    [[nodiscard]] bool wants_nothing(time_t const now) const noexcept override
+    {
+        if (peer_is_choked() || !peer_is_interested() || wanted_data_recently(now)) {
+            return false;
+        }
+
+        // unless we still owe it the answer to a request
+        return active_req_count(tr_direction::PeerToClient) == 0U && !io_->has_piece_data_to_write();
+    }
+
+    [[nodiscard]] bool wanted_data_recently(time_t const now) const noexcept override
+    {
+        return now - std::max(choke_changed_at_, peer_wanted_data_at_) <= WantsNothingSecs;
+    }
+
     void pulse() override;
 
     void request_more_blocks() override
@@ -659,10 +674,13 @@ private:
 
     void on_peer_made_request(peer_request const& req)
     {
+        auto const now = tr_time();
+        peer_wanted_data_at_ = now;
+
         if (can_add_request_from_peer(req)) {
             peer_requested_.emplace_back(req);
 
-            fill_output_buffer(tr_time(), tr_time_msec());
+            fill_output_buffer(now, tr_time_msec());
         } else if (io_->supports_fext()) {
             protocol_send_reject(req);
         }
@@ -896,6 +914,9 @@ private:
     time_t client_sent_at_ = tr_time();
 
     time_t choke_changed_at_ = 0;
+
+    // when the peer last became interested, asked for a block, or was sent piece data
+    time_t peer_wanted_data_at_ = 0;
 
     std::vector<std::pair<tr_block_index_t, time_t>> request_timeouts_;
 
@@ -1690,6 +1711,7 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t const id, MessageReader
     case BtPeerMsgs::Interested:
         if (!peer_is_interested()) {
             set_peer_interested(true);
+            peer_wanted_data_at_ = tr_time();
             update_active(tr_direction::ClientToPeer);
             publish(tr_peer_event::GotInterested());
         }
@@ -1973,6 +1995,7 @@ void tr_peerMsgsImpl::did_write(tr_peerIo* /*io*/, size_t bytes_written, bool wa
     msgs->client_sent_at_ = now;
 
     if (was_piece_data) {
+        msgs->peer_wanted_data_at_ = now;
         msgs->peer_info->set_latest_piece_data_time(now);
         msgs->publish(tr_peer_event::SentPieceData(bytes_written));
         msgs->bytes_sent_to_peer.add(now, bytes_written);

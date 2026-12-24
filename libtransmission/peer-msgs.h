@@ -12,6 +12,7 @@
 #include <array>
 #include <atomic>
 #include <cstddef> // for size_t
+#include <ctime> // for time_t
 #include <memory>
 
 #include "libtransmission/bep55-holepunch.h"
@@ -123,6 +124,19 @@ public:
     // Ignored while the choke is locked, so a peer is not choked and unchoked in quick succession.
     virtual void set_choke(bool peer_is_choked) = 0;
     [[nodiscard]] virtual bool is_choke_locked() const = 0;
+
+    // how long an unchoked, interested peer may go without requesting
+    // before it is taken to want nothing from us
+    static auto constexpr WantsNothingSecs = time_t{ 60 };
+
+    // Whether the peer holds an unchoke that it makes no use of:
+    // it says it is interested, but has stopped requesting.
+    [[nodiscard]] virtual bool wants_nothing(time_t now) const noexcept = 0;
+
+    // Whether, in the last WantsNothingSecs, the peer was unchoked, became interested,
+    // asked for a block, or was sent piece data.
+    [[nodiscard]] virtual bool wanted_data_recently(time_t now) const noexcept = 0;
+
     virtual void set_interested(bool client_is_interested) = 0;
 
     virtual void pulse() = 0;
