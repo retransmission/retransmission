@@ -45,7 +45,6 @@
 #include "libtransmission/digest.h"
 #include "libtransmission/local-data.h"
 #include "libtransmission/net.h" // for tr_port, tr_tos_t
-#include "libtransmission/port-forwarding.h"
 #include "libtransmission/quark.h"
 #include "libtransmission/session-alt-speeds.h"
 #include "libtransmission/session-id.h"
@@ -70,6 +69,7 @@ class tr_open_files;
 struct tr_peerMgr;
 class tr_peer_socket;
 struct tr_pex;
+class tr_port_forwarding;
 class tr_rpc_server;
 struct tr_torrent;
 struct struct_utp_context;
@@ -175,45 +175,7 @@ private:
         tr_session& session_;
     };
 
-    class PortForwardingMediator final : public tr_port_forwarding::Mediator
-    {
-    public:
-        explicit PortForwardingMediator(tr_session& session) noexcept
-            : session_{ session }
-        {
-        }
-
-        [[nodiscard]] tr_address incoming_peer_address() const override
-        {
-            return session_.bind_address(TR_AF_INET);
-        }
-
-        [[nodiscard]] tr_port advertised_peer_port() const override
-        {
-            return session_.advertisedPeerPort();
-        }
-
-        [[nodiscard]] tr_port local_peer_port() const override
-        {
-            return session_.localPeerPort();
-        }
-
-        [[nodiscard]] tr::TimerMaker& timer_maker() override
-        {
-            return session_.timerMaker();
-        }
-
-        void on_port_forwarded(tr_port public_port) override
-        {
-            if (session_.advertised_peer_port_ != public_port) {
-                session_.advertised_peer_port_ = public_port;
-                session_.onAdvertisedPeerPortChanged();
-            }
-        }
-
-    private:
-        tr_session& session_;
-    };
+    class PortForwardingMediator;
 
     class QueueMediator final : public tr_torrent_queue::Mediator
     {
@@ -1405,8 +1367,8 @@ private:
     bool bandwidth_groups_dirty_ = false;
 
     // depends-on: timer_maker_, settings_, local_peer_port_
-    PortForwardingMediator port_forwarding_mediator_{ *this };
-    std::unique_ptr<tr_port_forwarding> port_forwarding_ = tr_port_forwarding::create(port_forwarding_mediator_);
+    std::unique_ptr<PortForwardingMediator> const port_forwarding_mediator_;
+    std::unique_ptr<tr_port_forwarding> port_forwarding_;
 
     // depends-on: session_thread_, top_bandwidth_
     AltSpeedMediator alt_speed_mediator_{ *this };

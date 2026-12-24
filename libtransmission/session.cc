@@ -400,6 +400,48 @@ void tr_session::DhtMediator::add_pex(tr_sha1_digest_t const& info_hash, std::sp
 
 // ---
 
+class tr_session::PortForwardingMediator final : public tr_port_forwarding::Mediator
+{
+public:
+    explicit PortForwardingMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    [[nodiscard]] tr_address incoming_peer_address() const override
+    {
+        return session_.bind_address(TR_AF_INET);
+    }
+
+    [[nodiscard]] tr_port advertised_peer_port() const override
+    {
+        return session_.advertisedPeerPort();
+    }
+
+    [[nodiscard]] tr_port local_peer_port() const override
+    {
+        return session_.localPeerPort();
+    }
+
+    [[nodiscard]] tr::TimerMaker& timer_maker() override
+    {
+        return session_.timerMaker();
+    }
+
+    void on_port_forwarded(tr_port const public_port) override
+    {
+        if (session_.advertised_peer_port_ != public_port) {
+            session_.advertised_peer_port_ = public_port;
+            session_.onAdvertisedPeerPortChanged();
+        }
+    }
+
+private:
+    tr_session& session_;
+};
+
+// ---
+
 std::string tr_session::QueueMediator::store_filename(tr_torrent_id_t id) const
 {
     auto const* const tor = session_.torrents().get(id);
@@ -2573,6 +2615,8 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     , settings_{ settings }
     , session_id_{ tr_time }
     , open_files_{ std::make_unique<tr_open_files>() }
+    , port_forwarding_mediator_{ std::make_unique<PortForwardingMediator>(*this) }
+    , port_forwarding_{ tr_port_forwarding::create(*port_forwarding_mediator_) }
     , remove_func{ std::move(func) }
     , ip_cache_mediator_{ std::make_unique<IPCacheMediator>(*this) }
     , ip_cache_{ tr_ip_cache::create(*ip_cache_mediator_) }
