@@ -52,7 +52,6 @@
 #include "libtransmission/torrent-queue.h"
 #include "libtransmission/torrents.h"
 #include "libtransmission/tr-assert.h"
-#include "libtransmission/tr-lpd.h"
 #include "libtransmission/types.h"
 #include "libtransmission/utils-ev.h"
 #include "libtransmission/web.h"
@@ -63,6 +62,7 @@ class tr_announcer;
 class tr_announcer_udp;
 class tr_dht;
 class tr_ip_cache;
+class tr_lpd;
 class tr_open_files;
 struct tr_peerMgr;
 class tr_peer_socket;
@@ -181,43 +181,7 @@ private:
         tr_session* const session_;
     };
 
-    class LpdMediator final : public tr_lpd::Mediator
-    {
-    public:
-        explicit LpdMediator(tr_session& session) noexcept
-            : session_{ session }
-        {
-        }
-
-        [[nodiscard]] tr_address bind_address(tr_address_type type) const override
-        {
-            return session_.bind_address(type);
-        }
-
-        [[nodiscard]] tr_port port() const override
-        {
-            return session_.advertisedPeerPort();
-        }
-
-        [[nodiscard]] bool allowsLPD() const override
-        {
-            return session_.allowsLPD();
-        }
-
-        [[nodiscard]] tr::TimerMaker& timerMaker() override
-        {
-            return session_.timerMaker();
-        }
-
-        [[nodiscard]] std::vector<TorrentInfo> torrents() const override;
-
-        bool onPeerFound(std::string_view info_hash_str, tr_address address, tr_port port) override;
-
-        void setNextAnnounceTime(std::string_view info_hash_str, time_t announce_after) override;
-
-    private:
-        tr_session& session_;
-    };
+    class LpdMediator;
 
     class IPCacheMediator;
 
@@ -1370,7 +1334,7 @@ private:
     std::unique_ptr<tr_peerMgr, void (*)(tr_peerMgr const*)> peer_mgr_;
 
     // depends-on: peer_mgr_, advertised_peer_port_, torrents_
-    LpdMediator lpd_mediator_{ *this };
+    std::unique_ptr<LpdMediator> const lpd_mediator_;
 
     // depends-on: lpd_mediator_
     std::unique_ptr<tr_lpd> lpd_;

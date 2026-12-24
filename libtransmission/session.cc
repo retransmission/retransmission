@@ -487,6 +487,44 @@ std::string tr_session::QueueMediator::store_filename(tr_torrent_id_t id) const
 
 // ---
 
+class tr_session::LpdMediator final : public tr_lpd::Mediator
+{
+public:
+    explicit LpdMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    [[nodiscard]] tr_address bind_address(tr_address_type const type) const override
+    {
+        return session_.bind_address(type);
+    }
+
+    [[nodiscard]] tr_port port() const override
+    {
+        return session_.advertisedPeerPort();
+    }
+
+    [[nodiscard]] bool allowsLPD() const override
+    {
+        return session_.allowsLPD();
+    }
+
+    [[nodiscard]] tr::TimerMaker& timerMaker() override
+    {
+        return session_.timerMaker();
+    }
+
+    [[nodiscard]] std::vector<TorrentInfo> torrents() const override;
+
+    bool onPeerFound(std::string_view info_hash_str, tr_address address, tr_port port) override;
+
+    void setNextAnnounceTime(std::string_view info_hash_str, time_t announce_after) override;
+
+private:
+    tr_session& session_;
+};
+
 bool tr_session::LpdMediator::onPeerFound(std::string_view info_hash_str, tr_address address, tr_port port)
 {
     auto const digest = tr_sha1_from_string(info_hash_str);
@@ -1127,7 +1165,7 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
     // section needs to happen here after the peer port settings changes
     if (auto const& val = new_settings.lpd_enabled; force || val != old_settings.lpd_enabled) {
         if (val) {
-            lpd_ = tr_lpd::create(lpd_mediator_, event_base());
+            lpd_ = tr_lpd::create(*lpd_mediator_, event_base());
         } else {
             lpd_.reset();
         }
@@ -2668,6 +2706,7 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     , blocklist_mediator_{ std::make_unique<BlocklistMediator>(*this) }
     , blocklist_updater_{ std::make_unique<tr::blocklist::Updater>(*blocklist_mediator_) }
     , peer_mgr_{ tr_peerMgrNew(this), &tr_peerMgrFree }
+    , lpd_mediator_{ std::make_unique<LpdMediator>(*this) }
     , announcer_udp_mediator_{ std::make_unique<AnnouncerUdpMediator>(*this) }
     , dht_mediator_{ std::make_unique<DhtMediator>(*this) }
     , announcer_udp_{ tr_announcer_udp::create(*announcer_udp_mediator_) }
