@@ -143,7 +143,8 @@ void Wishlist::add_endgame_blocks(
         return;
     }
 
-    for (auto const& candidate : candidates_) {
+    // most wanted first: candidates_ is sorted least wanted first
+    for (auto const& candidate : candidates_ | std::views::reverse) {
         if (std::size(blocks) >= n_max) {
             break;
         }

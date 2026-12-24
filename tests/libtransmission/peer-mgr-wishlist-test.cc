@@ -404,6 +404,60 @@ TEST_F(PeerMgrWishlistTest, endgameCapsDuplicatesPerPeer)
     EXPECT_EQ(3U, requested.count());
 }
 
+TEST_F(PeerMgrWishlistTest, endgameDuplicatesPreferHighPriorityPieces)
+{
+    auto mediator = MockMediator{};
+    mediator.block_span_[0] = { .begin = 0, .end = 10 };
+    mediator.block_span_[1] = { .begin = 10, .end = 20 };
+    mediator.block_span_[2] = { .begin = 20, .end = 30 };
+    for (tr_piece_index_t piece = 0; piece < 3U; ++piece) {
+        mediator.piece_replication_[piece] = 2;
+        mediator.client_wants_piece_.insert(piece);
+    }
+
+    // the most wanted piece is neither first nor last by index
+    mediator.piece_priority_[0] = TR_PRI_LOW;
+    mediator.piece_priority_[1] = TR_PRI_HIGH;
+    mediator.piece_priority_[2] = TR_PRI_NORMAL;
+
+    // peer 0 holds every block, so all remaining work is endgame duplicates
+    mediator.peer_requests_.emplace_back(30);
+    mediator.peer_requests_[0].set_span(0, 30);
+    mediator.is_endgame_ = true;
+
+    auto wishlist = Wishlist{ mediator };
+    for (auto const cap : { size_t{ 1U }, size_t{ 2U } }) {
+        auto const spans = wishlist.next(30, PeerHasAllPieces, {}, cap);
+        ASSERT_EQ(1U, std::size(spans));
+        EXPECT_EQ(10U, spans[0].begin);
+        EXPECT_EQ(10U + cap, spans[0].end);
+    }
+}
+
+TEST_F(PeerMgrWishlistTest, endgameDuplicatesFollowSequentialOrder)
+{
+    auto mediator = MockMediator{};
+    mediator.block_span_[0] = { .begin = 0, .end = 10 };
+    mediator.block_span_[1] = { .begin = 10, .end = 20 };
+    mediator.block_span_[2] = { .begin = 20, .end = 30 };
+    for (tr_piece_index_t piece = 0; piece < 3U; ++piece) {
+        mediator.piece_replication_[piece] = 2;
+        mediator.client_wants_piece_.insert(piece);
+    }
+    mediator.is_sequential_download_ = true;
+
+    // peer 0 holds every block, so all remaining work is endgame duplicates
+    mediator.peer_requests_.emplace_back(30);
+    mediator.peer_requests_[0].set_span(0, 30);
+    mediator.is_endgame_ = true;
+
+    // sequential mode wants the first piece most
+    auto const spans = Wishlist{ mediator }.next(30, PeerHasAllPieces, {}, 2U);
+    ASSERT_EQ(1U, std::size(spans));
+    EXPECT_EQ(0U, spans[0].begin);
+    EXPECT_EQ(2U, spans[0].end);
+}
+
 TEST_F(PeerMgrWishlistTest, endgameCapDoesNotLimitUnrequestedBlocks)
 {
     auto mediator = MockMediator{};
