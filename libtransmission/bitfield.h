@@ -9,7 +9,6 @@
 #error only libtransmission should #include this header.
 #endif
 
-#include <algorithm> // std::min
 #include <bit>
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t, uint64_t
@@ -126,7 +125,12 @@ public:
             // Bytes are MSB-first, so a big-endian load puts bit `byte * 8`
             // in the word's high bit. A short final word is zero-padded.
             auto word = uint64_t{};
-            std::memcpy(&word, &flags_[byte], std::min(sizeof(word), n_bytes - byte));
+            // The fixed-size copy compiles to a single load.
+            if (auto const n_bytes_left = n_bytes - byte; n_bytes_left >= sizeof(word)) {
+                std::memcpy(&word, &flags_[byte], sizeof(word));
+            } else {
+                std::memcpy(&word, &flags_[byte], n_bytes_left);
+            }
             if constexpr (std::endian::native == std::endian::little) {
                 word = std::byteswap(word);
             }
