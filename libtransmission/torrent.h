@@ -53,6 +53,7 @@ class tr_swarm;
 struct tr_error;
 struct tr_torrent;
 struct tr_torrent_announcer;
+struct tr_tracker_event;
 
 namespace tr
 {

@@ -38,7 +38,6 @@
 #include <sigslot/signal.hpp>
 
 #include "libtransmission/announce-list.h"
-#include "libtransmission/announcer.h"
 #include "libtransmission/bandwidth.h"
 #include "libtransmission/blocklist-download.h"
 #include "libtransmission/blocklist.h"
@@ -66,7 +65,10 @@
 
 [[nodiscard]] tr_peer_id_t tr_peerIdInit();
 
+class tr_announcer;
+class tr_announcer_udp;
 class tr_open_files;
+struct tr_peerMgr;
 class tr_peer_socket;
 struct tr_pex;
 class tr_rpc_server;
@@ -130,33 +132,7 @@ private:
         tr_session& session_;
     };
 
-    class AnnouncerUdpMediator final : public tr_announcer_udp::Mediator
-    {
-    public:
-        explicit AnnouncerUdpMediator(tr_session& session) noexcept
-            : session_{ session }
-        {
-        }
-
-        ~AnnouncerUdpMediator() noexcept override = default;
-
-        void sendto(void const* buf, size_t buflen, sockaddr const* addr, socklen_t addrlen) override
-        {
-            session_.udp_core_->sendto(buf, buflen, addr, addrlen);
-        }
-
-        [[nodiscard]] std::optional<tr_address> announce_ip() const override
-        {
-            if (!session_.useAnnounceIP()) {
-                return {};
-            }
-
-            return tr_address::from_string(session_.announceIP());
-        }
-
-    private:
-        tr_session& session_;
-    };
+    class AnnouncerUdpMediator;
 
     class DhtMediator : public tr_dht::Mediator
     {
@@ -574,10 +550,7 @@ public:
         return torrents_loaded_time_;
     }
 
-    void setTorrentsLoadedTime() noexcept
-    {
-        torrents_loaded_time_ = tr_time();
-    }
+    void setTorrentsLoadedTime() noexcept;
 
     [[nodiscard]] constexpr auto const& downloadDir() const noexcept
     {
@@ -1555,7 +1528,7 @@ private:
     std::unique_ptr<tr::blocklist::Updater> blocklist_updater_ = std::make_unique<tr::blocklist::Updater>(blocklist_mediator_);
 
     // depends-on: timer_maker_, blocklists_, top_bandwidth_, utp_context, torrents_, web_
-    std::unique_ptr<struct tr_peerMgr, void (*)(struct tr_peerMgr const*)> peer_mgr_;
+    std::unique_ptr<tr_peerMgr, void (*)(tr_peerMgr const*)> peer_mgr_;
 
     // depends-on: peer_mgr_, advertised_peer_port_, torrents_
     LpdMediator lpd_mediator_{ *this };
@@ -1564,17 +1537,17 @@ private:
     std::unique_ptr<tr_lpd> lpd_;
 
     // depends-on: udp_core_
-    AnnouncerUdpMediator announcer_udp_mediator_{ *this };
+    std::unique_ptr<AnnouncerUdpMediator> const announcer_udp_mediator_;
 
     // depends-on: timer_maker_, torrents_, peer_mgr_
     DhtMediator dht_mediator_{ *this };
 
 public:
     // depends-on: announcer_udp_mediator_
-    std::unique_ptr<tr_announcer_udp> announcer_udp_ = tr_announcer_udp::create(announcer_udp_mediator_);
+    std::unique_ptr<tr_announcer_udp> announcer_udp_;
 
     // depends-on: settings_, torrents_, web_, announcer_udp_
-    std::unique_ptr<tr_announcer> announcer_ = tr_announcer::create(this, *announcer_udp_);
+    std::unique_ptr<tr_announcer> announcer_;
 
     // depends-on: public_peer_port_, udp_core_, dht_mediator_
     std::unique_ptr<tr_dht> dht_;

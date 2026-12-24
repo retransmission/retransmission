@@ -31,6 +31,7 @@
 
 #include <fmt/format.h>
 
+#include "libtransmission/announcer.h"
 #include "libtransmission/crypto-utils.h" // tr_base64_encode()
 #include "libtransmission/log.h"
 #include "libtransmission/net.h"

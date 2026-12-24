@@ -31,6 +31,7 @@
 
 #include "libtransmission/transmission.h"
 
+#include "libtransmission/announcer.h"
 #include "libtransmission/bandwidth.h"
 #include "libtransmission/blocklist-download.h"
 #include "libtransmission/blocklist.h"
@@ -207,6 +208,36 @@ tr_peer_id_t tr_peerIdInit()
 
     return peer_id;
 }
+
+// ---
+
+class tr_session::AnnouncerUdpMediator final : public tr_announcer_udp::Mediator
+{
+public:
+    explicit AnnouncerUdpMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    ~AnnouncerUdpMediator() noexcept override = default;
+
+    void sendto(void const* const buf, size_t const buflen, sockaddr const* const addr, socklen_t const addrlen) override
+    {
+        session_.udp_core_->sendto(buf, buflen, addr, addrlen);
+    }
+
+    [[nodiscard]] std::optional<tr_address> announce_ip() const override
+    {
+        if (!session_.useAnnounceIP()) {
+            return {};
+        }
+
+        return tr_address::from_string(session_.announceIP());
+    }
+
+private:
+    tr_session& session_;
+};
 
 // ---
 
@@ -2389,6 +2420,9 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     , open_files_{ std::make_unique<tr_open_files>() }
     , remove_func{ std::move(func) }
     , peer_mgr_{ tr_peerMgrNew(this), &tr_peerMgrFree }
+    , announcer_udp_mediator_{ std::make_unique<AnnouncerUdpMediator>(*this) }
+    , announcer_udp_{ tr_announcer_udp::create(*announcer_udp_mediator_) }
+    , announcer_{ tr_announcer::create(this, *announcer_udp_) }
     , rpc_server_{ std::make_unique<tr_rpc_server>(this, tr_rpc_server::Settings{ settings }) }
     , now_timer_{ timer_maker_->create([this] { on_now_timer(); }) }
     , automatic_write_budget_{ tr::detail::write_budget_for_memory(tr::platform::get_memory_size()) }
@@ -2413,6 +2447,11 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
                 "overwrite each other's settings, resume files and stats.",
                 fmt::arg("path", config_dir_)));
     }
+}
+
+void tr_session::setTorrentsLoadedTime() noexcept
+{
+    torrents_loaded_time_ = tr_time();
 }
 
 tr_session::~tr_session()
