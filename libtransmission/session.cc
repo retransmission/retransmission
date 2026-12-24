@@ -108,7 +108,7 @@ void bandwidthGroupRead(tr_session* session, std::string_view const config_dir)
 {
     for (auto const& [key, group_var] : tr::settings::load(get_bandwidth_filename(config_dir))) {
         if (auto const* const group_map = group_var.get_if<tr_variant::Map>()) {
-            auto& group = session->getBandwidthGroup(tr_quark_get_string_view(key));
+            auto& group = session->getBandwidthGroup(key.sv());
             auto limits = tr_bandwidth_limits{};
 
             if (auto const val = group_map->value_if<bool>(TR_KEY_upload_limited); val) {
@@ -150,7 +150,7 @@ void bandwidthGroupWrite(tr_session const* session, std::string_view const confi
         group_map.try_emplace(TR_KEY_name, name.sv());
         group_map.try_emplace(TR_KEY_upload_limit, static_cast<int64_t>(limits.up_limit.count(Speed::Units::KByps)));
         group_map.try_emplace(TR_KEY_upload_limited, limits.up_limited);
-        groups_map.try_emplace(tr_quark_new(name.sv()), std::move(group_map));
+        groups_map.try_emplace(name, std::move(group_map));
     }
 
     tr::settings::save(get_bandwidth_filename(config_dir), groups_map);
@@ -304,7 +304,7 @@ std::optional<std::string> tr_session::WebMediator::cookieFile() const
 
 std::optional<std::string_view> tr_session::WebMediator::userAgent() const
 {
-    return TR_USER_AGENT_NAME "/" TR_USER_AGENT_VERSION;
+    return TR_USER_AGENT;
 }
 
 tr_web::BindAddresses tr_session::WebMediator::bind_addresses() const
@@ -371,7 +371,7 @@ void tr_session::onIncomingPeerConnection(tr_socket_t fd, void* vsession)
 {
     auto* session = static_cast<tr_session*>(vsession);
 
-    if (auto const incoming_info = tr_netAccept(session, fd); incoming_info) {
+    if (auto const incoming_info = tr_netAccept(fd); incoming_info) {
         auto const& [socket_address, sock] = *incoming_info;
         tr_logAddTrace(fmt::format("new incoming connection {} ({})", sock, socket_address.display_name()));
         session->addIncoming(tr_peer_socket_tcp::create(*session, socket_address, sock));
@@ -1828,13 +1828,6 @@ void tr_session::setDefaultTrackers(std::string_view trackers)
     }
 }
 
-void tr_sessionSetDefaultTrackers(tr_session* session, std::string_view const trackers)
-{
-    TR_ASSERT(session != nullptr);
-
-    session->setDefaultTrackers(trackers);
-}
-
 // ---
 
 tr_bandwidth& tr_session::getBandwidthGroup(std::string_view name)
@@ -2164,24 +2157,33 @@ void tr_session::update_active_request_count(size_t const previous, size_t const
     }
 }
 
+void tr_session::defer_requests(tr_torrent_id_t const id)
+{
+    auto& ids = deferred_request_torrents_;
+    if (auto const iter = std::ranges::lower_bound(ids, id); iter == std::end(ids) || *iter != id) {
+        ids.insert(iter, id);
+    }
+}
+
 void tr_session::resume_deferred_requests()
 {
-    if (!requests_deferred_ || isClosing()) {
+    if (std::empty(deferred_request_torrents_) || isClosing()) {
         return;
     }
 
     // While writes are queued, wait for the refill threshold. A disk that
-    // keeps the budget full would otherwise get a pass over every peer per
-    // finished write, and the queued writes keep it busy meanwhile. Once
-    // the queue is empty, no later write will free more. With nothing
-    // spare, a pass could send no requests.
+    // keeps the budget full would otherwise get a pass over the waiting
+    // torrents' peers per finished write, and the queued writes keep it
+    // busy meanwhile. Once the queue is empty, no later write will free
+    // more. With nothing spare, a pass could send no requests.
     auto const spare = spare_request_blocks();
     if (!spare || *spare == 0U || (*spare < request_refill_threshold_blocks() && local_data.has_unheld_writes())) {
         return;
     }
 
-    requests_deferred_ = false;
-    tr_peerMgrRefillRequests(peer_mgr_.get());
+    // Requesters that this refill turns away defer their torrents again.
+    auto const torrents = std::exchange(deferred_request_torrents_, {});
+    tr_peerMgrRefillRequests(peer_mgr_.get(), torrents);
 }
 
 std::optional<size_t> tr_session::spare_request_blocks() const noexcept

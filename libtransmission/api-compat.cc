@@ -737,16 +737,19 @@ void convert_keys(tr_variant& var, State& state);
 void convert_keys(tr_variant::Map& var, State& state)
 {
     for (auto& [old_key, child] : var) {
-        auto const new_key = convert_key(state, old_key);
+        auto path_key = tr_quark{ TR_KEY_NONE };
+        if (auto const old_quark = tr_quark_lookup(old_key.sv())) {
+            path_key = convert_key(state, *old_quark);
 
-        // maybe change the key.
-        // IMPORTANT: this is safe even inside a range loop of `var`:
-        // tr_variant.replace_key() does not invalidate iterators
-        if (old_key != new_key) {
-            var.replace_key(old_key, new_key);
+            // maybe change the key.
+            // IMPORTANT: this is safe even inside a range loop of `var`:
+            // tr_variant::Map::replace_key() does not invalidate iterators
+            if (*old_quark != path_key) {
+                var.replace_key(old_key, path_key);
+            }
         }
 
-        state.path.push_back(new_key);
+        state.path.push_back(path_key);
         convert_keys(child, state);
         state.path.pop_back();
     }

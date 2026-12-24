@@ -27,6 +27,9 @@ env:
   CCACHE_COMPILERCHECK: content
   CCACHE_COMPRESSLEVEL: '5'
   CCACHE_DIR: ${{ github.workspace }}/.ccache
+  # No limit while building: a limit below what one build uses makes ccache
+  # evict entries the build has yet to reach. finalize-ccache trims instead.
+  CCACHE_MAXSIZE: '0'
   CLANG_TIDY_VERSION: 23
   GTEST_OUTPUT: xml:./
 jobs:
@@ -88,11 +91,11 @@ jobs:
           get_changes daemon     CMakeLists.txt cmake third-party libtransmission daemon
           get_changes any-code   CMakeLists.txt cmake Transmission.xcodeproj libtransmission libtransmission-app cli daemon gtk macosx qt utils tests web third-party
           get_changes our-code   CMakeLists.txt cmake Transmission.xcodeproj libtransmission libtransmission-app cli daemon gtk macosx qt utils tests web
-          get_changes tidy-config daemon/.clang-tidy libtransmission/.clang-tidy libtransmission-app/.clang-tidy gtk/.clang-tidy qt/.clang-tidy tests/libtransmission/.clang-tidy tests/qt/.clang-tidy tests/utils/.clang-tidy utils/.clang-tidy
+          get_changes tidy-config daemon/.clang-tidy libtransmission/.clang-tidy libtransmission-app/.clang-tidy gtk/.clang-tidy qt/.clang-tidy tests/libtransmission/.clang-tidy tests/libtransmission-app/.clang-tidy tests/qt/.clang-tidy tests/utils/.clang-tidy utils/.clang-tidy
           # Each tidy cell only checks the directories its regex covers, so it
           # keys off just those sources -- not the wider build deps (a
           # libtransmission-only change has no gtk/qt files to re-check).
-          get_changes tidy-core-src libtransmission libtransmission-app tests/libtransmission
+          get_changes tidy-core-src libtransmission libtransmission-app tests/libtransmission tests/libtransmission-app
           get_changes tidy-daemon-src daemon
           get_changes tidy-gtk-src  gtk
           get_changes tidy-qt-src   qt tests/qt
@@ -218,8 +221,10 @@ jobs:
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_CXX_COMPILER='clang++' \
             -DCMAKE_CXX_FLAGS='-gdwarf-4 -fno-omit-frame-pointer -fsanitize=address,leak,undefined' \
+            -DCMAKE_CXX_FLAGS_DEBUG='-gline-tables-only' `# all that sanitizer stack traces need` \
             -DCMAKE_C_COMPILER='clang' \
             -DCMAKE_C_FLAGS='-gdwarf-4 -fno-omit-frame-pointer -fsanitize=address,leak,undefined' \
+            -DCMAKE_C_FLAGS_DEBUG='-gline-tables-only' `# all that sanitizer stack traces need` \
             -DCMAKE_INSTALL_PREFIX=pfx \
             -DENABLE_CLI=OFF \
             -DENABLE_DAEMON=OFF \
@@ -380,7 +385,9 @@ jobs:
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_BUILD_TYPE=Debug \
             -DCMAKE_CXX_FLAGS='-gdwarf-4 -fno-omit-frame-pointer -fsanitize=address,undefined' \
+            -DCMAKE_CXX_FLAGS_DEBUG='-gline-tables-only' `# all that sanitizer stack traces need` \
             -DCMAKE_C_FLAGS='-gdwarf-4 -fno-omit-frame-pointer -fsanitize=address,undefined' \
+            -DCMAKE_C_FLAGS_DEBUG='-gline-tables-only' `# all that sanitizer stack traces need` \
             -DCMAKE_INSTALL_PREFIX=pfx \
             -DENABLE_CLI=OFF \
             -DENABLE_DAEMON=OFF \
@@ -512,8 +519,6 @@ jobs:
           timeout: 600
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
-        with:
-          trim-age: 3d
 
   clang-tidy-linux:
     runs-on: ${{ matrix.runner }}
@@ -540,7 +545,7 @@ jobs:
             enable-tests: true
             enable-utils: false
             enabled: ${{ needs.what-to-make.outputs.tidy-core }}
-            regex: '(libtransmission|libtransmission-app|tests/libtransmission)/.*'
+            regex: '(?:tests/)?libtransmission(?:-app)?/.*'
             runner: ubuntu-26.04
           - toolkit: daemon
             enable-daemon: true
@@ -622,6 +627,10 @@ jobs:
           enable-qt: ${{ matrix.enable-qt }}
       - name: Configure
         if: matrix.enabled == 'true'
+        env:
+          # Fix LONG_VERSION_STRING so preprocessed sources stay cacheable across commits.
+          JENKINS_URL: 'https://jenkins.invalid/'
+          GIT_COMMIT: '0'
         run: |
           cmake \
             -S . \
@@ -688,7 +697,7 @@ jobs:
             enable-qt: 'OFF'
             enable-utils: 'OFF'
             enabled: ${{ needs.what-to-make.outputs.tidy-core }}
-            regex: '(libtransmission|libtransmission-app|tests/libtransmission)/.*'
+            regex: '(?:tests/)?libtransmission(?:-app)?/.*'
           - toolkit: daemon
             deps: CoreDeps
             enable-daemon: 'ON'
@@ -758,6 +767,10 @@ jobs:
         run: cmd /c "`"$env:VCVARSALL`" $env:VC_ARCH >nul && where clang-tidy.exe"
       - name: Configure
         if: matrix.enabled == 'true'
+        env:
+          # Fix LONG_VERSION_STRING so preprocessed sources stay cacheable across commits.
+          JENKINS_URL: 'https://jenkins.invalid/'
+          GIT_COMMIT: '0'
         run: |
           $CmakeArgs = @(
             '-S .'
@@ -802,6 +815,9 @@ jobs:
           # not treat it as a finding.
           extra-arg: -Wno-unused-command-line-argument
           msvc-env: true
+          # Pin a post-1.2.0 revision because the release does not work parse paths
+          # in compiler arguments correctly
+          ctcache-ref: 311a479de1ef92d7f5547181c31fd856f8c6e7cd
 
   macos-xcodebuild-universal-git-26:
     runs-on: macos-26
@@ -869,8 +885,6 @@ jobs:
           persist-credentials: false
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
-        with:
-          max-size: 600M
       - name: Configure
         run: |
           cmake \
@@ -879,7 +893,7 @@ jobs:
             -G Ninja \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=pfx \
             -DCMAKE_CXX_FLAGS='--system-header-prefix=fmt/' `# Needed to supress system header warnings in macos-15-intel` \
             -DCMAKE_C_FLAGS='--system-header-prefix=fmt/' `# Needed to supress system header warnings in macos-15-intel` \
@@ -896,7 +910,7 @@ jobs:
             -DRUN_CLANG_TIDY=OFF \
             -DUSE_SYSTEM_DEFAULT=OFF
       - name: Make
-        run: cmake --build obj --config RelWithDebInfo
+        run: cmake --build obj --config Release
       - name: Test
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
         env:
@@ -904,21 +918,23 @@ jobs:
         uses: $/.github/actions/run-tests
         with:
           build-dir: obj
-          build-config: RelWithDebInfo
+          build-config: Release
       - name: Install
-        run: cmake --install obj --config RelWithDebInfo --strip
+        run: cmake --install obj --config Release --strip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
-        with:
-          trim-age: 3d
 
   alpine-musl:
     needs: [ what-to-make ]
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      # deletes superseded cache entries
+      actions: write
     container:
       image: alpine:latest # zizmor: ignore[unpinned-images] tracks Alpine's current release on purpose
     if: ${{ needs.what-to-make.outputs.make-cli == 'true' || needs.what-to-make.outputs.make-daemon == 'true' || needs.what-to-make.outputs.make-gtk == 'true' || needs.what-to-make.outputs.make-qt == 'true' || needs.what-to-make.outputs.make-tests == 'true' || needs.what-to-make.outputs.make-utils == 'true' }}
@@ -939,6 +955,7 @@ jobs:
             bash \
             binutils \
             build-base \
+            ccache \
             cmake \
             curl-dev \
             fast_float \
@@ -955,7 +972,9 @@ jobs:
             ninja \
             pkgconfig \
             simdutf-dev \
+            tar `# actions/cache needs GNU tar` \
             xz \
+            yyjson-dev \
             zlib-dev
       - name: Get Dependencies (GTK)
         if: ${{ needs.what-to-make.outputs.make-gtk == 'true' }}
@@ -968,12 +987,18 @@ jobs:
         with:
           submodules: recursive
           persist-credentials: false
+      - name: Setup ccache
+        uses: $/.github/actions/setup-ccache
+        with:
+          in-container: 'true'
       - name: Configure
         run: |
           cmake \
             -S . \
             -B obj \
             -G Ninja \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache \
+            -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_INSTALL_PREFIX=pfx \
             -DENABLE_CLI=${{ (needs.what-to-make.outputs.make-cli == 'true') && 'ON' || 'OFF' }} \
@@ -1006,6 +1031,11 @@ jobs:
         with:
           name: binaries-${{ github.job }}
           path: pfx/**/*
+      - name: Finalize ccache
+        uses: $/.github/actions/finalize-ccache
+      - name: Show ccache stats
+        if: always()
+        run: ccache --show-stats
 
   windows:
     needs: [ what-to-make ]
@@ -1065,8 +1095,6 @@ jobs:
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
         with:
-          # IPO's /GL objects carry IL, so this cell's build is ~2.5x the others
-          max-size: ${{ matrix.ipo == 'ON' && '1G' || '400M' }}
           key-suffix: ${{ matrix.arch }}-${{ matrix.runner }}-ipo-${{ matrix.ipo }}
       - name: Configure
         run: |
@@ -1076,10 +1104,7 @@ jobs:
             '-G Ninja'
             '-DCMAKE_C_COMPILER_LAUNCHER=ccache'
             '-DCMAKE_CXX_COMPILER_LAUNCHER=ccache'
-            # ccache cannot cache /Zi; store debug info in the objects (/Z7) instead
-            '-DCMAKE_POLICY_DEFAULT_CMP0141=NEW'
-            '-DCMAKE_MSVC_DEBUG_INFORMATION_FORMAT=Embedded'
-            '-DCMAKE_BUILD_TYPE=RelWithDebInfo'
+            '-DCMAKE_BUILD_TYPE=Release'
             '-DCMAKE_INSTALL_PREFIX=pfx'
             "-DCMAKE_PREFIX_PATH=`"$Env:DEPS_PREFIX`""
             "-DENABLE_CLI=${{ (needs.what-to-make.outputs.make-cli == 'true') && 'ON' || 'OFF' }}"
@@ -1098,13 +1123,13 @@ jobs:
           cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake $($CmakeArgs -join ' ')"
       - name: Make
         run: |
-          cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake --build obj --config RelWithDebInfo"
+          cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake --build obj --config Release"
       - name: Test
         if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
         uses: $/.github/actions/run-tests
         with:
           build-dir: obj
-          build-config: RelWithDebInfo
+          build-config: Release
           timeout: 600
       # ctest prints a failing test's output but not its exit status, so a test
       # that dies before it can say anything leaves no trace on the console.
@@ -1120,7 +1145,7 @@ jobs:
             Get-Content $log -ErrorAction SilentlyContinue
           }
       - name: Install
-        run: cmake --install obj --config RelWithDebInfo
+        run: cmake --install obj --config Release
       - name: Get Packaging Tools
         if: ${{ needs.what-to-make.outputs.make-dist == 'true' || (needs.what-to-make.outputs.make-daemon == 'true' && needs.what-to-make.outputs.make-qt == 'true') }}
         run: |
@@ -1129,7 +1154,7 @@ jobs:
       - name: Package
         if: ${{ matrix.publish && (needs.what-to-make.outputs.make-dist == 'true' || (needs.what-to-make.outputs.make-daemon == 'true' && needs.what-to-make.outputs.make-qt == 'true')) }}
         run: |
-          cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake --build obj --config RelWithDebInfo --target pack-msi"
+          cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake --build obj --config Release --target pack-msi"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ matrix.publish }}
         with:
@@ -1142,8 +1167,6 @@ jobs:
           path: obj/dist/msi/*.msi
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
-        with:
-          trim-age: 3d
 
   make-source-tarball:
     runs-on: ubuntu-latest
@@ -1237,8 +1260,6 @@ jobs:
         run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
-        with:
-          max-size: 150M
       - name: Configure
         env:
           # Reuse ThinLTO codegen across the executables linked in this build
@@ -1287,8 +1308,6 @@ jobs:
           path: pfx/**/*
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
-        with:
-          trim-age: 3d
 
   debian:
     needs: [ make-source-tarball, what-to-make ]
@@ -1381,7 +1400,8 @@ jobs:
             -DUSE_SYSTEM_FMT=AUTO `# distro may not have fmt >= FMT_MINIMUM` \
             -DUSE_SYSTEM_SIGSLOT=OFF \
             -DUSE_SYSTEM_SIMDUTF=OFF `# TODO: YES in sid` \
-            -DUSE_SYSTEM_SMALL=OFF
+            -DUSE_SYSTEM_SMALL=OFF \
+            -DUSE_SYSTEM_YYJSON=AUTO `# distro may not have yyjson >= YYJSON_MINIMUM`
       - name: Build
         run: cmake --build obj --config Release
       - name: Test
@@ -1398,8 +1418,6 @@ jobs:
           path: pfx/**/*
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
-        with:
-          trim-age: 3d
       - name: Show ccache stats
         if: always()
         run: ccache --show-stats
@@ -1536,7 +1554,7 @@ jobs:
             -B obj \
             -G Ninja \
             -DCMAKE_TOOLCHAIN_FILE="$RUNNER_TEMP/s390x.cmake" \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_BUILD_TYPE=Release \
             -DCMAKE_C_COMPILER_LAUNCHER=ccache \
             -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
             -DENABLE_CLI=OFF \
@@ -1555,11 +1573,11 @@ jobs:
         run: |
           # The inotify watcher fails under qemu-user: https://gitlab.com/qemu-project/qemu/-/work_items/356
           # These are the WatchMode::NATIVE (/0) tests that wait for its events.
-          GTEST_FILTER='-WatchDir/WatchDirTest.watch/0:WatchDir/WatchDirTest.offersANameAgainAfterItsFileLeaves/0' ctest -j --test-dir obj --output-on-failure --no-tests=error
+          # qemu-user passes UDP_SEGMENT's size to the host kernel unswapped, so once µTP batches
+          # its sends, each batch arrives as one datagram and the transfer stalls.
+          GTEST_FILTER='-WatchDir/WatchDirTest.watch/0:WatchDir/WatchDirTest.offersANameAgainAfterItsFileLeaves/0' ctest -j --test-dir obj --output-on-failure --no-tests=error -E '^transport-benchmark-utp-smoke$'
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
-        with:
-          trim-age: 3d
 
   rhel-family:
     needs: [ make-source-tarball, what-to-make ]
@@ -1679,8 +1697,6 @@ jobs:
           path: pfx/**/*
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
-        with:
-          trim-age: 3d
       - name: Show ccache stats
         if: always()
         run: ccache --show-stats
@@ -1725,8 +1741,6 @@ jobs:
         run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
-        with:
-          max-size: 60M
       - name: Configure
         run: |
           cmake \
@@ -1888,8 +1902,6 @@ jobs:
         run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
-        with:
-          max-size: 150M
       - name: Configure
         run: |
           cmake \
@@ -1984,8 +1996,8 @@ jobs:
               miniupnpc \
               ninja \
               pkgconf \
-              rapidjson \
-              simdutf
+              simdutf \
+              yyjson
           run: |
             set -ex
             mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
@@ -2071,7 +2083,6 @@ jobs:
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
         with:
-          max-size: 100M
           key-suffix: ${{ matrix.crypto.cmake }}
       - name: Configure
         run: |
@@ -2166,8 +2177,8 @@ jobs:
               libpsl \
               miniupnpc \
               ninja \
-              rapidjson \
-              simdutf
+              simdutf \
+              yyjson
           run: |
             set -ex
             mkdir src && gtar xf transmission*.tar.* -C src --strip-components 1
@@ -2250,7 +2261,7 @@ jobs:
               miniupnpc \
               ninja-build \
               pkgconf \
-              rapidjson; do
+              yyjson; do
               n=$((n+1))
               [ $n -lt 3 ] || exit 1
               echo "pkg_add attempt $n failed, retrying in 30s..."
@@ -2301,7 +2312,7 @@ jobs:
     # by main. Families that stop being produced age out through the
     # provider's 7-day unused-entry eviction.
     # Runs only on pushes to main: PR runs from forks get a read-only token.
-    needs: [ android, clang-tidy-linux, clang-tidy-windows, crypto, debian, freebsd, macos-cmake-arm64-tar-26, macos-cmake-intel-git-15, netbsd, openbsd, rhel-family, s390x, sanitizer-tests-linux, sanitizer-tests-macos-26, sanitizer-tests-windows, tsan-tests-linux, ubuntu-26-04-arm64, utp-disabled, windows ]
+    needs: [ alpine-musl, android, clang-tidy-linux, clang-tidy-windows, crypto, debian, freebsd, macos-cmake-arm64-tar-26, macos-cmake-intel-git-15, netbsd, openbsd, rhel-family, s390x, sanitizer-tests-linux, sanitizer-tests-macos-26, sanitizer-tests-windows, tsan-tests-linux, ubuntu-26-04-arm64, utp-disabled, windows ]
     if: ${{ always() && github.event_name == 'push' }}
     runs-on: ubuntu-slim
     permissions:

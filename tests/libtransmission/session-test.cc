@@ -38,13 +38,14 @@
 #include <gtest/gtest.h>
 
 #ifdef WITH_UTP
-#include <libutp/utp.h> // UTP_UDP_DONTFRAG
+#include <libutp/utp.h>
 #endif
 
 #include <libtransmission/transmission.h>
 
 #include <libtransmission/announcer.h>
 #include <libtransmission/bandwidth.h>
+#include <libtransmission/clients.h>
 #include <libtransmission/constants.h>
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/file-utils.h> // tr_file_read(), tr_file_save()
@@ -52,6 +53,7 @@
 #include <libtransmission/log.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/net.h>
+#include <libtransmission/peer-socket-utp.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/session-id.h>
 #include <libtransmission/session.h>
@@ -258,6 +260,13 @@ TEST_F(SessionTest, peerId)
         }
 
         EXPECT_EQ(0, val % 36);
+    }
+
+    if (peer_id_prefix.starts_with("-" TR_PROJ_PEER_ID_CODE)) {
+        auto const peer_id = tr_peerIdInit();
+        auto client = std::array<char, 128>{};
+        tr_clientForId(client.data(), client.size(), peer_id);
+        EXPECT_TRUE(std::string_view{ client.data() }.starts_with(TR_PROJ_APPNAME_TITLECASE " "sv)) << client.data();
     }
 }
 
@@ -1404,5 +1413,68 @@ TEST_F(UdpTest, stopsSegmentingWhenNineAddressesRefuse)
     GTEST_SKIP() << "no UDP_SEGMENT to refuse";
 #endif
 }
+#ifdef WITH_UTP
+// The UDP sockets open before the µTP context exists, so the context must still get the
+// receive window that fits them: a whole window may arrive at once.
+TEST_F(UdpTest, utpWindowsFitUdpSocketBuffers)
+{
+    struct Sizes {
+        int rcvbuf = 0;
+        int rcv_window = -1;
+    };
+    auto done = std::promise<Sizes>{};
+    session_->run_in_session_thread([&] {
+        auto sizes = Sizes{};
+        if (session_->udp_core_) {
+            sizes.rcvbuf = session_->udp_core_->receive_buffer();
+        }
+        if (session_->utp_context != nullptr) {
+            sizes.rcv_window = session_->utp_receive_window;
+        }
+        done.set_value(sizes);
+    });
+    auto const sizes = done.get_future().get();
+
+    ASSERT_GT(sizes.rcvbuf, 0);
+    auto const rcv_window = tr_peer_socket_utp::socket_window(sizes.rcvbuf);
+    if (rcv_window == tr_peer_socket_utp::socket_window(0)) {
+        // libutp starts at this window, so a match would not show that it was applied
+        GTEST_SKIP() << "the UDP sockets hold a full window (raised rmem_max, or CAP_NET_ADMIN)";
+    }
+    EXPECT_EQ(rcv_window, sizes.rcv_window);
+}
+
+// The same on any host: a receive buffer smaller than a full window lowers the receive
+// window to fit it. UTP_RCVBUF, the data a connection may hold unread, and UTP_SNDBUF stay
+// at libutp's full window.
+TEST_F(SessionTest, utpWindowsFollowSmallUdpBuffers)
+{
+    static auto constexpr RcvBuf = 2 * 64 * 1024;
+
+    struct Windows {
+        int rcv = -1;
+        int rcvbuf = -1;
+        int sndbuf = -1;
+    };
+    auto done = std::promise<Windows>{};
+    session_->run_in_session_thread([&] {
+        auto* const ctx = session_->utp_context;
+        if (ctx == nullptr) {
+            done.set_value({});
+            return;
+        }
+        tr_utp_set_udp_buffers(session_, RcvBuf);
+        done.set_value(
+            { .rcv = session_->utp_receive_window,
+              .rcvbuf = utp_context_get_option(ctx, UTP_RCVBUF),
+              .sndbuf = utp_context_get_option(ctx, UTP_SNDBUF) });
+    });
+    auto const windows = done.get_future().get();
+
+    EXPECT_EQ(tr_peer_socket_utp::socket_window(RcvBuf), windows.rcv);
+    EXPECT_EQ(tr_peer_socket_utp::socket_window(0), windows.rcvbuf);
+    EXPECT_EQ(tr_peer_socket_utp::socket_window(0), windows.sndbuf);
+}
+#endif
 
 } // namespace tr::test

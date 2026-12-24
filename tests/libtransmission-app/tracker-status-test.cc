@@ -27,6 +27,7 @@ using Phrase = TrackerStatusLine::Phrase;
 namespace tr::app
 {
 // so failures print the lines instead of their bytes
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(TrackerStatusLine const& line, std::ostream* os)
 {
     *os << "{ phrase " << static_cast<int>(line.phrase) << ", seconds " << line.seconds << ", peers " << line.peer_count
@@ -203,7 +204,7 @@ TEST(AppTrackerStatusTest, lastScrapeError)
 TEST(AppTrackerStatusTest, lastScrapeWithoutCounts)
 {
     // a tracker may omit either count from its scrape response
-    for (auto const [seeders, leechers] : { std::pair{ -1, 7 }, std::pair{ 12, -1 }, std::pair{ -1, -1 } }) {
+    for (auto const& [seeders, leechers] : { std::pair{ -1, 7 }, std::pair{ 12, -1 }, std::pair{ -1, -1 } }) {
         auto st = make_tracker();
         st.seeder_count = seeders;
         st.leecher_count = leechers;

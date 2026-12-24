@@ -88,19 +88,6 @@ template<typename T>
 
 // ---
 
-/**
- * Folds `b` into the running hash `a`, so a sequence of values can be
- * hashed one at a time. Order-sensitive: the same values in a different
- * order give a different hash.
- */
-// https://stackoverflow.com/a/27952689/11390656
-[[nodiscard]] constexpr size_t tr_hash_combine(size_t const a, size_t const b) noexcept
-{
-    return a ^ (b + 0x9e3779b9U + (a << 6U) + (a >> 2U));
-}
-
-// ---
-
 template<std::integral T>
 [[nodiscard]] std::optional<T> tr_num_parse(std::string_view str, std::string_view* setme_remainder = nullptr, int base = 10);
 

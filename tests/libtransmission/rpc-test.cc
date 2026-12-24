@@ -507,6 +507,27 @@ TEST_F(RpcTest, tagNoHandlerLegacy)
     EXPECT_EQ(*tag, 12345);
 }
 
+TEST_F(RpcTest, unknownMethodDoesNotInternQuark)
+{
+    static auto constexpr UnknownMethod = "rpc_unknown_method_does_not_intern_quark"sv;
+    ASSERT_FALSE(tr_quark_lookup(UnknownMethod).has_value());
+
+    auto request = tr_variant::Map{ 3U };
+    request.try_emplace(TR_KEY_jsonrpc, JsonRpc::Version);
+    request.try_emplace(TR_KEY_method, UnknownMethod);
+    request.try_emplace(TR_KEY_id, 12345);
+
+    auto response = tr_variant{};
+    tr_rpc_request_exec(session_, std::move(request), [&response](tr_variant&& resp) { response = std::move(resp); });
+
+    auto const* const response_map = response.get_if<tr_variant::Map>();
+    ASSERT_NE(response_map, nullptr);
+    auto const* const error = response_map->find_if<tr_variant::Map>(TR_KEY_error);
+    ASSERT_NE(error, nullptr);
+    EXPECT_EQ(error->value_if<int64_t>(TR_KEY_code), JsonRpc::Error::METHOD_NOT_FOUND);
+    EXPECT_FALSE(tr_quark_lookup(UnknownMethod).has_value());
+}
+
 TEST_F(RpcTest, batch)
 {
     auto request_vec = tr_variant::Vector{};
@@ -530,7 +551,7 @@ TEST_F(RpcTest, batch)
     request_vec.emplace_back(std::move(request));
 
     request = tr_variant::Map{ 1U };
-    request.try_emplace(tr_quark_new("foo"sv), "boo"sv);
+    request.try_emplace("foo"sv, "boo"sv);
     request_vec.emplace_back(std::move(request));
 
     request_vec.emplace_back(1);
@@ -751,7 +772,11 @@ TEST_F(RpcTest, sessionGet)
     // what we got
     std::set<tr_quark> actual_keys;
     for (auto const& key : std::views::keys(*args_map)) {
-        actual_keys.insert(key);
+        auto const quark = tr_quark_lookup(key.sv());
+        EXPECT_TRUE(quark.has_value()) << key.sv();
+        if (quark) {
+            actual_keys.insert(*quark);
+        }
     }
 
     auto missing_keys = std::vector<tr_quark>{};

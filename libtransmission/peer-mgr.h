@@ -285,6 +285,12 @@ public:
         return static_cast<bool>(outgoing_handshake_);
     }
 
+    // whether our dial to this peer still waits for an answer
+    [[nodiscard]] auto is_dial_unanswered() const noexcept
+    {
+        return has_handshake() && !outgoing_handshake_->was_answered();
+    }
+
     template<typename... Args>
     void start_handshake(Args&&... args)
     {
@@ -719,8 +725,8 @@ void tr_peerMgrFree(tr_peerMgr const* manager);
 
 [[nodiscard]] std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_peer const* peer, size_t numwant);
 
-// Give every downloading peer a chance to request more blocks.
-void tr_peerMgrRefillRequests(tr_peerMgr* manager);
+// Give the peers and webseeds of `torrents` a chance to request more blocks.
+void tr_peerMgrRefillRequests(tr_peerMgr* manager, std::span<tr_torrent_id_t const> torrents);
 
 // The peers and webseeds sending to us over all torrents, and how fast they deliver.
 struct tr_peerMgrSenders {

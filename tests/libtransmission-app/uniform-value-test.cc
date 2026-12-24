@@ -38,7 +38,7 @@ TEST(UniformValueTest, noItemsHaveNoValue)
 
 TEST(UniformValueTest, oneItemHasItsValue)
 {
-    auto const a = Item{ "a", 1 };
+    auto const a = Item{ .name_ = "a", .size = 1 };
     auto const items = std::vector{ &a };
 
     EXPECT_EQ(tr::app::uniform_value(items, &Item::size), 1);
@@ -46,9 +46,9 @@ TEST(UniformValueTest, oneItemHasItsValue)
 
 TEST(UniformValueTest, agreeingItemsHaveTheirValue)
 {
-    auto const a = Item{ "a", 1 };
-    auto const b = Item{ "b", 1 };
-    auto const c = Item{ "c", 1 };
+    auto const a = Item{ .name_ = "a", .size = 1 };
+    auto const b = Item{ .name_ = "b", .size = 1 };
+    auto const c = Item{ .name_ = "c", .size = 1 };
     auto const items = std::vector{ &a, &b, &c };
 
     EXPECT_EQ(tr::app::uniform_value(items, &Item::size), 1);
@@ -56,9 +56,9 @@ TEST(UniformValueTest, agreeingItemsHaveTheirValue)
 
 TEST(UniformValueTest, disagreeingItemsHaveNoValue)
 {
-    auto const a = Item{ "a", 1 };
-    auto const b = Item{ "b", 1 };
-    auto const c = Item{ "c", 2 };
+    auto const a = Item{ .name_ = "a", .size = 1 };
+    auto const b = Item{ .name_ = "b", .size = 1 };
+    auto const c = Item{ .name_ = "c", .size = 2 };
     auto const items = std::vector{ &a, &b, &c };
 
     EXPECT_EQ(tr::app::uniform_value(items, &Item::size), std::nullopt);
@@ -66,8 +66,8 @@ TEST(UniformValueTest, disagreeingItemsHaveNoValue)
 
 TEST(UniformValueTest, copiesWhatAGetterReturnsByReference)
 {
-    auto a = Item{ "same", 1 };
-    auto const b = Item{ "same", 2 };
+    auto a = Item{ .name_ = "same", .size = 1 };
+    auto const b = Item{ .name_ = "same", .size = 2 };
     auto const items = std::vector<Item const*>{ &a, &b };
 
     auto const name = tr::app::uniform_value(items, &Item::name);
@@ -79,8 +79,8 @@ TEST(UniformValueTest, copiesWhatAGetterReturnsByReference)
 
 TEST(UniformValueTest, acceptsAnyCallable)
 {
-    auto const a = Item{ "a", 3 };
-    auto const b = Item{ "b", 5 };
+    auto const a = Item{ .name_ = "a", .size = 3 };
+    auto const b = Item{ .name_ = "b", .size = 5 };
     auto const items = std::vector{ &a, &b };
 
     EXPECT_EQ(tr::app::uniform_value(items, [](Item const& item) { return item.size % 2; }), 1);

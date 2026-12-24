@@ -28,6 +28,7 @@
 class BlockRequesterCounts;
 class tr_swarm;
 struct tr_peer;
+struct tr_session;
 struct tr_torrent;
 
 // --- Peer Publish / Subscribe

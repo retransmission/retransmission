@@ -38,7 +38,7 @@ using tr::app::Session;
 using tr::app::TorrentList;
 
 // a torrent's info hash: its id, repeated
-[[nodiscard]] std::string hash_of(tr_torrent_id_t const id)
+[[nodiscard]] auto hash_of(tr_torrent_id_t const id)
 {
     return std::string(40U, static_cast<char>('0' + id));
 }

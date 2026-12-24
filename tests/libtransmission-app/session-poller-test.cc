@@ -38,12 +38,12 @@ using tr::app::TorrentKeySet;
 // whether `body` is a request for `method`
 [[nodiscard]] bool is_request(std::string_view const body, std::string_view const method)
 {
-    return body.find(fmt::format(R"("method":"{:s}")", method)) != std::string_view::npos;
+    return body.contains(fmt::format(R"("method":"{:s}")", method));
 }
 
 [[nodiscard]] bool has_key(std::string_view const body, std::string_view const key)
 {
-    return body.find(fmt::format(R"("{:s}")", key)) != std::string_view::npos;
+    return body.contains(fmt::format(R"("{:s}")", key));
 }
 
 // the one body in `bodies` that requests `method`, or empty if there isn't exactly one

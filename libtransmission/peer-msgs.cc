@@ -8,6 +8,7 @@
 #include <bitset>
 #include <cstddef>
 #include <cstdint> // uint8_t, uint32_t, int64_t
+#include <cstring> // std::memcpy
 #include <ctime>
 #include <deque>
 #include <functional> // std::greater
@@ -292,6 +293,10 @@ struct tr_incoming {
     // Starting one more than MaxPartialBlocks drops the oldest.
     static constexpr auto MaxPartialBlocks = size_t{ 8U };
     std::list<incoming_piece_data> blocks;
+
+    // The block of a Piece message that carries one whole block. Its bytes are read
+    // here instead of into `payload`, which then holds only <index><begin>.
+    std::unique_ptr<tr::LocalData::BlockData> block;
 };
 
 #define myLogMacro(msgs, level, text) \
@@ -763,7 +768,11 @@ private:
     void send_ut_pex();
 
     [[nodiscard]] bool client_got_block(std::unique_ptr<tr::LocalData::BlockData> block_data, tr_block_index_t block);
-    [[nodiscard]] ReadResult read_piece_data(MessageReader& payload);
+    // `block_data` holds the block if can_read_impl() read it there instead of into `payload`.
+    [[nodiscard]] ReadResult read_piece_data(MessageReader& payload, std::unique_ptr<tr::LocalData::BlockData> block_data = {});
+
+    // Whether a Piece message with this <index><begin> carries one whole block of `len` bytes.
+    [[nodiscard]] bool is_whole_block(MessageReader const& piece_header, size_t len) const;
 
     // Bytes still to arrive before the incoming block message is whole, or 1 if no block is incoming.
     [[nodiscard]] size_t bytes_left_in_block(tr_peerIo const& io) const noexcept;
@@ -1832,12 +1841,25 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t const id, MessageReader
     return { ReadState::Now, {} };
 }
 
-ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
+bool tr_peerMsgsImpl::is_whole_block(MessageReader const& piece_header, size_t const len) const
+{
+    // as BufferReader::to_uint32(), which would drain the header
+    auto const read_uint32 = [&piece_header](size_t const pos) {
+        auto val = uint32_t{};
+        std::memcpy(&val, std::data(piece_header) + pos, sizeof(val));
+        return ntohl(val);
+    };
+
+    auto const loc = tor_.piece_loc(read_uint32(0U), read_uint32(sizeof(uint32_t)));
+    return loc.block_offset == 0U && len == tor_.block_size(loc.block);
+}
+
+ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload, std::unique_ptr<tr::LocalData::BlockData> block_data)
 {
     // <index><begin><block>
     auto const piece = payload.to_uint32();
     auto const offset = payload.to_uint32();
-    auto const len = std::size(payload);
+    auto const len = block_data ? std::size(*block_data) : std::size(payload);
 
     auto const loc = tor_.piece_loc(piece, offset);
     auto const block = loc.block;
@@ -1892,12 +1914,9 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
     bytes_sent_to_client.add(now, len);
     publish(tr_peer_event::GotPieceData(len));
 
-    if (loc.block_offset == 0U && len == block_size) // simple case: one message has entire block
+    if (block_data) // simple case: one message has entire block
     {
-        auto buf = std::make_unique<tr::LocalData::BlockData>();
-        buf->resize(block_size);
-        payload.to_buf(std::span{ buf->data(), block_size });
-        auto const ok = client_got_block(std::move(buf), block);
+        auto const ok = client_got_block(std::move(block_data), block);
         return { ok ? ReadState::Now : ReadState::Err, len };
     }
 
@@ -1917,7 +1936,7 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
     }
 
     if (!incoming_block.has_all()) {
-        return { ReadState::Later, len }; // we don't have the full block yet
+        return { ReadState::Now, len }; // we don't have the full block yet
     }
 
     auto block_buf = std::move(incoming_block.buf);
@@ -2044,23 +2063,53 @@ ReadResult tr_peerMsgsImpl::can_read_impl(tr_peerIo* io)
 
     // read <payload>
     auto& current_payload = incoming_.payload;
+    auto& current_block = incoming_.block;
     auto const full_payload_len = *current_message_len - sizeof(*current_message_type);
-    auto n_left = full_payload_len - std::size(current_payload);
-    auto const [buf, n_this_pass] = current_payload.reserve_space(std::min(n_left, io->read_buffer_size()));
-    io->read_bytes(buf, n_this_pass);
-    current_payload.commit_space(n_this_pass);
-    n_left -= n_this_pass;
-    logtrace(this, fmt::format("read {:d} payload bytes; {:d} left to go", n_this_pass, n_left));
+    auto const read_payload = [&](size_t const payload_len) {
+        auto n_left = payload_len - std::size(current_payload);
+        auto const [buf, n_this_pass] = current_payload.reserve_space(std::min(n_left, io->read_buffer_size()));
+        io->read_bytes(buf, n_this_pass);
+        current_payload.commit_space(n_this_pass);
+        n_left -= n_this_pass;
+        logtrace(this, fmt::format("read {:d} payload bytes; {:d} left to go", n_this_pass, n_left));
+        return n_left == 0U;
+    };
 
-    if (n_left > 0U) {
+    // A Piece message that carries a whole block has the block read straight into
+    // its own buffer. Its <index><begin> comes first and tells where the block goes.
+    static auto constexpr PieceHeaderLen = sizeof(uint32_t /*piece*/) + sizeof(uint32_t /*offset*/);
+    if (*current_message_type == BtPeerMsgs::Piece && std::size(current_payload) < PieceHeaderLen) {
+        if (!read_payload(PieceHeaderLen)) {
+            return { ReadState::Later, {} };
+        }
+
+        if (is_whole_block(current_payload, full_payload_len - PieceHeaderLen)) {
+            current_block = std::make_unique<tr::LocalData::BlockData>();
+        }
+    }
+
+    if (current_block) {
+        auto const block_len = full_payload_len - PieceHeaderLen;
+        auto const n_have = std::size(*current_block);
+        auto const n_this_pass = std::min(block_len - n_have, io->read_buffer_size());
+        io->read_bytes(current_block->data() + n_have, n_this_pass);
+        current_block->resize(n_have + n_this_pass);
+        logtrace(
+            this,
+            fmt::format("read {:d} block bytes; {:d} left to go", n_this_pass, block_len - std::size(*current_block)));
+
+        if (std::size(*current_block) < block_len) {
+            return { ReadState::Later, {} };
+        }
+    } else if (!read_payload(full_payload_len)) {
         return { ReadState::Later, {} };
     }
 
-    // The incoming message is now complete. After processing the message
-    // with `process_peer_message()`, reset the peerMsgs' incoming
-    // field so it's ready to receive the next message.
+    // The incoming message is now complete. After processing the message,
+    // reset the peerMsgs' incoming field so it's ready to receive the next message.
 
-    auto const ret = process_peer_message(*current_message_type, current_payload);
+    auto const ret = current_block ? read_piece_data(current_payload, std::move(current_block)) :
+                                     process_peer_message(*current_message_type, current_payload);
 
     current_message_len.reset();
     current_message_type.reset();
@@ -2075,7 +2124,9 @@ size_t tr_peerMsgsImpl::bytes_left_in_block(tr_peerIo const& io) const noexcept
         return 1U;
     }
 
-    auto const n_wanted = *incoming_.length - sizeof(*incoming_.id) - std::size(incoming_.payload);
+    // a whole block is read into `block`, past the <index><begin> in `payload`
+    auto const n_read = std::size(incoming_.payload) + (incoming_.block ? std::size(*incoming_.block) : 0U);
+    auto const n_wanted = *incoming_.length - sizeof(*incoming_.id) - n_read;
     auto const n_have = io.read_buffer_size();
     return n_wanted > n_have ? n_wanted - n_have : 1U;
 }

@@ -430,6 +430,12 @@ private:
         }
 #endif
 
+        // The smallest SO_RCVBUF that getsockopt() reported for the sockets; 0 if unknown.
+        [[nodiscard]] constexpr auto receive_buffer() const noexcept
+        {
+            return receive_buffer_;
+        }
+
     private:
         class SendQueue;
 
@@ -446,6 +452,7 @@ private:
         std::unique_ptr<SendQueue> send_queue4_;
         std::unique_ptr<SendQueue> send_queue6_;
         std::unique_ptr<tr::Timer> flush_timer_;
+        int receive_buffer_ = 0;
         bool is_flush_scheduled_ = false;
     };
 
@@ -792,14 +799,11 @@ public:
     // While writes are queued, a deferred refill waits for this many spare blocks.
     [[nodiscard]] size_t request_refill_threshold_blocks() const noexcept;
 
-    // A request refill found the disk write budget spent, or a peer's
-    // share of it. Refill again when finished disk writes free enough of
-    // it. Budget freed any other way, such as by a disconnect, waits for
-    // the next peer manager pulse.
-    void defer_requests() noexcept
-    {
-        requests_deferred_ = true;
-    }
+    // A requester of torrent `id` found the disk write budget spent, or
+    // its share of it. Refill that torrent's requesters when finished disk
+    // writes free enough of it. Budget freed any other way, such as by a
+    // disconnect, waits for the next peer manager pulse.
+    void defer_requests(tr_torrent_id_t id);
 
     void update_active_request_count(size_t previous, size_t current) noexcept;
 
@@ -1121,22 +1125,22 @@ public:
         return TR_RPC_OK;
     }
 
-    [[nodiscard]] constexpr auto get_anti_brute_force_limit() const noexcept
+    [[nodiscard]] auto get_anti_brute_force_limit() const
     {
         return rpc_server_->get_anti_brute_force_limit();
     }
 
-    constexpr void set_anti_brute_force_limit(size_t const limit) noexcept
+    void set_anti_brute_force_limit(size_t const limit)
     {
         rpc_server_->set_anti_brute_force_limit(limit);
     }
 
-    [[nodiscard]] constexpr auto is_anti_brute_force_enabled() const noexcept
+    [[nodiscard]] auto is_anti_brute_force_enabled() const
     {
         return rpc_server_->is_anti_brute_force_enabled();
     }
 
-    void set_anti_brute_force_enabled(bool const enabled) noexcept
+    void set_anti_brute_force_enabled(bool const enabled)
     {
         rpc_server_->set_anti_brute_force_enabled(enabled);
     }
@@ -1541,6 +1545,9 @@ public:
     // depends-on: udp_core_
     struct struct_utp_context* utp_context = nullptr;
 
+    // The largest receive window a new µTP connection advertises; see tr_utp_set_udp_buffers().
+    int utp_receive_window = std::numeric_limits<int>::max();
+
 private:
     // depends-on: open_files_
     tr_torrents torrents_;
@@ -1613,7 +1620,9 @@ private:
 
     // Request accounting against the disk write budget. Session thread only.
     size_t active_request_count_ = 0U;
-    bool requests_deferred_ = false;
+    // The torrents whose requesters wait for a refill, sorted. A refill
+    // visits only these, so it costs the same however many torrents seed.
+    std::vector<tr_torrent_id_t> deferred_request_torrents_;
 
     // The budget while disk_write_budget_mib is zero.
     uint64_t const automatic_write_budget_;

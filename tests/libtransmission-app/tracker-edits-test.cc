@@ -46,6 +46,7 @@
 namespace tr::app
 {
 // so failures print the set
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(TrackerListSet const& set, std::ostream* os)
 {
     *os << "{ ids:";
@@ -63,6 +64,7 @@ void PrintTo(TrackerListSet const& set, std::ostream* os)
     *os << "\" }";
 }
 
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(TrackerActions const& actions, std::ostream* os)
 {
     *os << "{ edit: " << (actions.edit != nullptr ? actions.edit->id() : 0) << ", add: " << actions.add

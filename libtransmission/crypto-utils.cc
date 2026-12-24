@@ -163,14 +163,14 @@ uint32_t tr_crc32c(void const* data, size_t count)
     return crc32iscsi_byte(0U, data, count);
 }
 
-// fallback implementation in case the system crypto library's RNG fails
+// Fallback for when the crypto library's RNG fails, and the seed source for mbedtls' RNG.
+// Too slow for routine use: libstdc++ on x86 can take milliseconds per KiB.
 void tr_rand_buffer_std(std::span<std::byte> buffer)
 {
-    static thread_local auto gen = std::mt19937{ std::random_device{}() };
-    static thread_local auto dist = std::uniform_int_distribution<unsigned long long>{};
+    static thread_local auto device = std::random_device{};
 
     while (!buffer.empty()) {
-        auto const value = dist(gen);
+        auto const value = device();
         auto const bytes = std::as_bytes(std::span{ &value, 1U });
         auto const step = std::min(bytes.size(), buffer.size());
         std::ranges::copy(bytes.first(step), buffer.begin());

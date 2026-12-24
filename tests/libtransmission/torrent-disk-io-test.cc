@@ -248,6 +248,12 @@ public:
     {
     }
 
+    void setHasPiece(tr_piece_index_t const piece)
+    {
+        has_.set_has_none();
+        has_.set(piece);
+    }
+
     void ban() override
     {
     }
@@ -837,7 +843,7 @@ protected:
         blockingRunInSessionThread([this, tor, &holder, &requested] {
             EXPECT_FALSE(tr_torrentWebseed(tor, 0U).is_downloading);
             holder.reset();
-            session_->defer_requests();
+            session_->defer_requests(tor->id());
             resumeDeferredRequests();
             requested = tr_torrentWebseed(tor, 0U).is_downloading;
             tr_torrentStop(tor);
@@ -3327,6 +3333,62 @@ TEST_F(RequestBudgetTest, aRefillReachesWebseeds)
     EXPECT_TRUE(webseedRequestsInARefill(makeBudgetTorrent("refill-webseed.bin", server->url())));
 }
 
+TEST_F(RequestBudgetTest, aRefillVisitsOnlyTheTorrentsTurnedAway)
+{
+    auto* const turned_away = startBudgetTorrent("refill-turned-away.bin");
+    auto* const other = startBudgetTorrent("refill-other.bin");
+
+    // Both peers unchoke us while the whole budget is spoken for, so neither is asked for blocks.
+    auto holder = std::unique_ptr<RequestBudgetPeer>{};
+    blockingRunInSessionThread([turned_away, &holder] {
+        holder = std::make_unique<RequestBudgetPeer>(*turned_away);
+        holder->set_active_requests({ .begin = 0U, .end = BudgetBlocks });
+    });
+    auto& waiting = addSendingPeer(*turned_away);
+    auto& unvisited = addSendingPeer(*other);
+    ASSERT_TRUE(waitFor([this] { return senderCount() == 2U; }, MaxWaitMsec));
+    EXPECT_EQ(0U, requestCount());
+
+    // The budget frees, and a finished write refills one torrent. The peer manager's pulse
+    // would let the other torrent's peer request too, so it is stopped.
+    auto n_requested = size_t{};
+    blockingRunInSessionThread([this, turned_away, &holder, &n_requested] {
+        tr::detail::tr_peerMgrStopBandwidthTimer(peerManager());
+        holder.reset();
+        clearDeferredRequests();
+        session_->defer_requests(turned_away->id());
+        resumeDeferredRequests();
+        n_requested = session_->active_request_count();
+    });
+
+    EXPECT_NE(0U, n_requested);
+    EXPECT_TRUE(waitFor(
+        [&waiting, n_requested] {
+            collectMessages(waiting);
+            return waiting.requests.size() == n_requested;
+        },
+        MaxWaitMsec));
+    collectMessages(unvisited);
+    EXPECT_TRUE(unvisited.requests.empty());
+}
+
+TEST_F(RequestBudgetTest, aRefillSkipsATorrentRemovedWhileItWaited)
+{
+    auto* const tor = makeBudgetTorrent("refill-removed.bin");
+    auto const id = tor->id();
+    blockingRunInSessionThread([this, tor, id] {
+        session_->defer_requests(id);
+        tr_torrentRemove(tor, false);
+    });
+    ASSERT_TRUE(waitForInSessionThread([this, id] { return session_->torrents().get(id) == nullptr; }, MaxWaitMsec));
+
+    blockingRunInSessionThread([this] {
+        EXPECT_TRUE(requestsDeferred());
+        resumeDeferredRequests();
+        EXPECT_FALSE(requestsDeferred());
+    });
+}
+
 TEST_F(RequestBudgetTest, aWebseedOfATorrentThatCannotDownloadRequestsNothing)
 {
     auto server = LoopbackServer::create(TR_AF_INET);
@@ -3350,6 +3412,49 @@ TEST_F(RequestBudgetTest, aPeerGetsNoMoreThanItsShareOfTheBudget)
     // Three peers send and none has a rate yet. The requester is about to send too, so a share
     // is a quarter of the budget, though all of it is spare.
     EXPECT_EQ(BudgetBlocks / 4U, blocksOfferedOnceTheBudgetFrees(tor, { tor, tor, tor }));
+}
+
+TEST_F(RequestBudgetTest, aPeerThatTakesTheLastSpareBlocksWaitsForWrites)
+{
+    auto* const tor = startBudgetTorrent("spare-tie.bin");
+
+    // The other peer delivers nothing, so the requester's share equals the spare count, below what
+    // it asks for. Taking every spare block leaves nothing for others, so finished writes refill.
+    auto const requester = Requester{ .rate = Speed{ 10U, Speed::Units::MByps } };
+    EXPECT_EQ(BudgetBlocks - 1U, blocksOfferedOnceTheBudgetFrees(tor, { tor }, requester, 1U));
+    EXPECT_TRUE(requests_deferred_);
+}
+
+TEST_F(RequestBudgetTest, aPeerServedShortOfSpareIsNotDeferred)
+{
+    auto* const tor = startBudgetTorrent("spare-short-wishlist.bin");
+
+    auto holder = std::unique_ptr<RequestBudgetPeer>{};
+    blockingRunInSessionThread([tor, &holder] {
+        holder = std::make_unique<RequestBudgetPeer>(*tor);
+        holder->set_active_requests({ .begin = 0U, .end = BudgetBlocks });
+    });
+    std::ignore = addSendingPeer(*tor);
+    ASSERT_EQ(0U, requestCount());
+
+    auto n_blocks = size_t{};
+    blockingRunInSessionThread([this, tor, &holder, &n_blocks] {
+        tr::detail::tr_peerMgrStopBandwidthTimer(peerManager());
+        holder->clear_active_requests();
+        holder->set_active_requests({ .begin = 0U, .end = 4U });
+        EXPECT_EQ(BudgetBlocks - 4U, session_->spare_request_blocks());
+        clearDeferredRequests();
+        auto peer = SeedRequestPeer{ *tor, Speed{ 10U, Speed::Units::MByps } };
+        peer.setHasPiece(0U);
+        for (auto const& span : tr_peerMgrGetNextRequests(tor, &peer, BudgetBlocks)) {
+            n_blocks += span.end - span.begin;
+        }
+        requests_deferred_ = requestsDeferred();
+        holder.reset();
+    });
+
+    EXPECT_EQ(1U, n_blocks);
+    EXPECT_FALSE(requests_deferred_);
 }
 
 TEST_F(RequestBudgetTest, aPeerCutShortByItsShareWithMostOfTheBudgetSpareWaitsForItsBlocks)

@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -33,6 +34,7 @@
 #include <libtransmission/net.h>
 #include <libtransmission/peer-io.h>
 #include <libtransmission/peer-mgr.h>
+#include <libtransmission/peer-mse.h>
 #include <libtransmission/peer-msgs.h>
 #include <libtransmission/peer-socket-tcp.h>
 #include <libtransmission/session.h>
@@ -291,6 +293,124 @@ protected:
 
     static constexpr auto SlotHolderPort = uint16_t{ 48000U };
     static constexpr auto WaitingPeerPort = uint16_t{ 48001U };
+};
+
+// A peer that sends Piece messages to a client missing piece 0, which is all zeroes.
+class PeerMsgsPieceTest : public PeerMsgsTest
+{
+protected:
+    using DH = tr_message_stream_encryption::DH;
+
+    void TearDown() override
+    {
+        blockingRunInSessionThread([this] {
+            msgs_.reset();
+            io_.reset();
+        });
+        PeerMsgsTest::TearDown();
+    }
+
+    void expectCancelledBlockMidReadIsDropped(bool encrypted);
+
+    void connect(bool const encrypted)
+    {
+        tor_ = zeroTorrentInit(ZeroTorrentState::Partial);
+        ASSERT_NE(nullptr, tor_);
+        ASSERT_FALSE(tor_->has_piece(0U));
+        tr_torrentStart(tor_);
+        // The torrent drops any block that arrives before the start has found its files.
+        ASSERT_TRUE(waitForInSessionThread(
+            [this] { return tor_->is_running() && !session_->local_data.admin_op_pending(tor_->id()); },
+            5000));
+
+        io_ = makeIo();
+        ASSERT_TRUE(io_);
+
+        if (encrypted) {
+            auto client_dh = DH{ DH::randomPrivateKey() };
+            auto peer_dh = DH{ DH::randomPrivateKey() };
+            client_dh.setPeerPublicKey(peer_dh.publicKey());
+            peer_dh.setPeerPublicKey(client_dh.publicKey());
+            filter_.encrypt_init(false, peer_dh, tor_->info_hash());
+            blockingRunInSessionThread([this, &client_dh] { io_->decrypt_init(true, client_dh, tor_->info_hash()); });
+        }
+
+        msgs_ = blockingRunInSessionThread([this] {
+            auto info = std::make_shared<tr_peer_info>(
+                *tr_address::from_string("127.0.0.1"),
+                uint8_t{},
+                TR_PEER_FROM_INCOMING,
+                [] { return tr_port{}; });
+            auto msgs = tr_peerMsgs::create(*tor_, std::move(info), io_, tr_peer_id_t{}, [](auto...) {}, nullptr);
+            io_->update_read_enabled(); // as a bandwidth pulse would, had makeIo()'s I/O one
+            return msgs;
+        });
+        ASSERT_TRUE(msgs_);
+    }
+
+    // A Piece message with `len` zero bytes of `piece` from `offset`.
+    [[nodiscard]] static std::string pieceMessage(uint32_t const piece, uint32_t const offset, uint32_t const len)
+    {
+        auto msg = std::string{};
+        auto const add_uint32 = [&msg](uint32_t const val) {
+            for (auto const shift : { 24U, 16U, 8U, 0U }) {
+                msg.push_back(static_cast<char>(val >> shift));
+            }
+        };
+        add_uint32(1U + 4U + 4U + len);
+        msg.push_back('\7'); // Piece
+        add_uint32(piece);
+        add_uint32(offset);
+        msg.append(len, '\0');
+        return msg;
+    }
+
+    // Piece messages for every block of piece 0, each in one message.
+    [[nodiscard]] std::string piece0() const
+    {
+        auto wire = std::string{};
+        auto const [begin, end] = tor_->block_span_for_piece(0U);
+        for (auto block = begin; block < end; ++block) {
+            auto const loc = tor_->block_loc(block);
+            wire += pieceMessage(loc.piece, loc.piece_offset, tor_->block_size(block));
+        }
+        return wire;
+    }
+
+    // Sends `wire` in `chunk_size` pieces, giving the client time to read each one.
+    void send(std::string wire, size_t const chunk_size = SIZE_MAX)
+    {
+        filter_.encrypt(std::data(wire), std::size(wire), std::data(wire));
+        for (size_t pos = 0U; pos < std::size(wire);) {
+            auto const n = std::min(chunk_size, std::size(wire) - pos);
+            ASSERT_NO_FATAL_FAILURE(sendAll(peer_sockets_.back(), std::string_view{ std::data(wire) + pos, n }));
+            pos += n;
+            if (chunk_size != SIZE_MAX) {
+                std::this_thread::sleep_for(1ms);
+            }
+        }
+    }
+
+    [[nodiscard]] bool waitForPiece0()
+    {
+        return waitForInSessionThread([this] { return tor_->has_piece(0U); }, 5000);
+    }
+
+    // Waits until the client has read from the socket.
+    [[nodiscard]] bool waitForClientRead()
+    {
+        return waitForInSessionThread(
+            [this] { return !io_->bandwidth().get_raw_speed(tr_time_msec(), tr_direction::Down).is_zero(); },
+            5000);
+    }
+
+    // Small enough to split a message's block data across reads.
+    static auto constexpr SmallChunk = size_t{ 4093U };
+
+    tr_torrent* tor_ = nullptr;
+    std::shared_ptr<tr_peerIo> io_;
+    std::shared_ptr<tr_peerMsgs> msgs_;
+    tr_message_stream_encryption::Filter filter_;
 };
 } // namespace
 
@@ -1024,5 +1144,158 @@ TEST_F(PeerMgrEndgameTest, messageBehindLateBlockCopyIsRead)
 
     // Without fast extensions, the Choke drops A's request for block 1
     EXPECT_TRUE(waitForRequestsTo(tor, PortA, 0U));
+}
+
+TEST_F(PeerMsgsPieceTest, wholeBlocksInOneRead)
+{
+    ASSERT_NO_FATAL_FAILURE(connect(false));
+    ASSERT_NO_FATAL_FAILURE(send(piece0()));
+    EXPECT_TRUE(waitForPiece0());
+}
+
+TEST_F(PeerMsgsPieceTest, wholeBlocksInSmallReads)
+{
+    ASSERT_NO_FATAL_FAILURE(connect(false));
+    ASSERT_NO_FATAL_FAILURE(send(piece0(), SmallChunk));
+    EXPECT_TRUE(waitForPiece0());
+}
+
+TEST_F(PeerMsgsPieceTest, encryptedWholeBlocksInOneRead)
+{
+    ASSERT_NO_FATAL_FAILURE(connect(true));
+    ASSERT_NO_FATAL_FAILURE(send(piece0()));
+    EXPECT_TRUE(waitForPiece0());
+}
+
+TEST_F(PeerMsgsPieceTest, encryptedWholeBlocksInSmallReads)
+{
+    ASSERT_NO_FATAL_FAILURE(connect(true));
+    ASSERT_NO_FATAL_FAILURE(send(piece0(), SmallChunk));
+    EXPECT_TRUE(waitForPiece0());
+}
+
+// The first block comes in two messages, one per half.
+TEST_F(PeerMsgsPieceTest, blockSplitAcrossTwoMessages)
+{
+    ASSERT_NO_FATAL_FAILURE(connect(true));
+
+    auto const [begin, end] = tor_->block_span_for_piece(0U);
+    auto const block_size = tor_->block_size(begin);
+    auto const half = block_size / 2U;
+    auto wire = pieceMessage(0U, 0U, half) + pieceMessage(0U, half, block_size - half);
+    for (auto block = begin + 1U; block < end; ++block) {
+        auto const loc = tor_->block_loc(block);
+        wire += pieceMessage(loc.piece, loc.piece_offset, tor_->block_size(block));
+    }
+
+    ASSERT_NO_FATAL_FAILURE(send(wire, SmallChunk));
+    EXPECT_TRUE(waitForPiece0());
+}
+
+// Both messages arrive in one read, so no later read makes up for a missed one.
+TEST_F(PeerMsgsPieceTest, messageAfterPartialBlockIsReadAtOnce)
+{
+    ASSERT_NO_FATAL_FAILURE(connect(false));
+    ASSERT_FALSE(blockingRunInSessionThread([this] { return msgs_->peer_is_interested(); }));
+
+    ASSERT_NO_FATAL_FAILURE(send(pieceMessage(0U, 0U, 1U) + makeMessage(2U, {}))); // Interested
+    EXPECT_TRUE(waitForInSessionThread([this] { return msgs_->peer_is_interested(); }, 5000));
+}
+
+// The first read ends inside a Piece message's <index><begin> header.
+TEST_F(PeerMsgsPieceTest, encryptedPieceHeaderSplitAcrossTwoReads)
+{
+    ASSERT_NO_FATAL_FAILURE(connect(true));
+
+    // The length prefix, the id, and the first three bytes of <index>.
+    auto const split = size_t{ 4U + 1U + 3U };
+    auto const wire = piece0();
+    ASSERT_NO_FATAL_FAILURE(send(wire.substr(0U, split)));
+    ASSERT_TRUE(waitForClientRead());
+
+    ASSERT_NO_FATAL_FAILURE(send(wire.substr(split)));
+    EXPECT_TRUE(waitForPiece0());
+}
+
+// A rejected Piece message is still read to its end, so the next message is read whole.
+// A rejection ends the read pass, so keep-alives make the client read on.
+TEST_F(PeerMsgsPieceTest, rejectedBlocksKeepTheStreamInSync)
+{
+    ASSERT_NO_FATAL_FAILURE(connect(true));
+    ASSERT_TRUE(tor_->has_piece(1U));
+
+    // A whole block the client has already.
+    auto const have = tor_->block_loc(tor_->block_span_for_piece(1U).begin);
+    ASSERT_NO_FATAL_FAILURE(send(pieceMessage(have.piece, have.piece_offset, tor_->block_size(have.block))));
+
+    // A block that runs past the end of its block.
+    ASSERT_NO_FATAL_FAILURE(send(pieceMessage(0U, 1U, tor_->block_size(0U))));
+
+    // The torrent's short last block, whole: the client has it.
+    auto const last = tor_->block_count() - 1U;
+    auto const last_loc = tor_->block_loc(last);
+    ASSERT_GT(TrBlockSize, tor_->block_size(last));
+    ASSERT_NO_FATAL_FAILURE(send(pieceMessage(last_loc.piece, last_loc.piece_offset, tor_->block_size(last))));
+
+    // A full-size block where the short last block is.
+    ASSERT_NO_FATAL_FAILURE(send(pieceMessage(last_loc.piece, last_loc.piece_offset, TrBlockSize)));
+
+    // A whole block past the end of the torrent.
+    ASSERT_NO_FATAL_FAILURE(send(pieceMessage(tor_->piece_count(), 0U, TrBlockSize)));
+
+    ASSERT_NO_FATAL_FAILURE(send(piece0()));
+
+    // Each keep-alive lets the client move past one rejection.
+    auto const deadline = std::chrono::steady_clock::now() + 5s;
+    while (std::chrono::steady_clock::now() < deadline && !blockingRunInSessionThread([this] { return tor_->has_piece(0U); })) {
+        ASSERT_NO_FATAL_FAILURE(send(std::string(4U, '\0')));
+        std::this_thread::sleep_for(1ms);
+    }
+    EXPECT_TRUE(waitForPiece0());
+}
+
+// The client cancels a block's request while the block is half read.
+// With the disk write budget spent, the rest of the block is read and dropped.
+void PeerMsgsPieceTest::expectCancelledBlockMidReadIsDropped(bool const encrypted)
+{
+    ASSERT_NO_FATAL_FAILURE(connect(encrypted));
+
+    // A 1 MiB budget is 64 blocks. Requests for all 65 blocks spend it, also after one cancel.
+    auto config = tr_sessionGetSettings(session_);
+    config.insert_or_assign(TR_KEY_disk_write_budget_mib, int64_t{ 1 });
+    tr_sessionSet(session_, config);
+    ASSERT_EQ(65U, tor_->block_count());
+    blockingRunInSessionThread([this] { msgs_->set_active_requests({ .begin = 0U, .end = tor_->block_count() }); });
+
+    auto const first = tor_->block_span_for_piece(0U).begin;
+    auto const second = first + 1U;
+    auto const first_msg = pieceMessage(0U, 0U, tor_->block_size(first));
+    auto const half = std::size(first_msg) / 2U;
+    ASSERT_NO_FATAL_FAILURE(send(first_msg.substr(0U, half)));
+    // the half is read into the block buffer before the cancel
+    ASSERT_TRUE(waitForClientRead());
+
+    auto const spare = blockingRunInSessionThread([this, first] {
+        msgs_->maybe_cancel_block_request(first);
+        return session_->spare_request_blocks();
+    });
+    ASSERT_EQ(std::optional<size_t>{ 0U }, spare);
+
+    auto const second_loc = tor_->block_loc(second);
+    ASSERT_NO_FATAL_FAILURE(
+        send(first_msg.substr(half) + pieceMessage(second_loc.piece, second_loc.piece_offset, tor_->block_size(second))));
+
+    EXPECT_TRUE(waitForInSessionThread([this, second] { return tor_->has_block_or_pending(second); }, 5000));
+    EXPECT_FALSE(blockingRunInSessionThread([this, first] { return tor_->has_block_or_pending(first); }));
+}
+
+TEST_F(PeerMsgsPieceTest, cancelledBlockMidReadIsDropped)
+{
+    expectCancelledBlockMidReadIsDropped(false);
+}
+
+TEST_F(PeerMsgsPieceTest, cancelledEncryptedBlockMidReadIsDropped)
+{
+    expectCancelledBlockMidReadIsDropped(true);
 }
 } // namespace tr::test

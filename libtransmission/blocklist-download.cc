@@ -418,12 +418,6 @@ time_t tr_blocklistGetMTime(tr_session const* session)
     return session->blocklist_mtime();
 }
 
-bool tr_blocklistUpdatesEnabled(tr_session const* session)
-{
-    TR_ASSERT(session != nullptr);
-    return session->blocklist_updates_enabled();
-}
-
 void tr_blocklistSetUpdatesEnabled(tr_session* session, bool enabled)
 {
     TR_ASSERT(session != nullptr);
