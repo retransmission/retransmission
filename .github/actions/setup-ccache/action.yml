@@ -13,17 +13,6 @@ inputs:
   key-suffix:
     description: Extra key component for matrix jobs (e.g. the cell's os or arch)
     default: ''
-  max-size:
-    description: >
-      Local ccache size limit, and the ceiling on the saved snapshot: a
-      full build's objects are the most recently used entries, so LRU
-      eviction at this limit discards superseded generations and keeps
-      the live set. Size it at roughly twice the job's cold-build
-      footprint -- enough for the previous generation to serve hits plus
-      this build's writes. Below one full build the cache evicts entries
-      the build has not reached yet; far above two, it hoards
-      generations that will never be hit again.
-    default: 400M
 runs:
   using: composite
   steps:
@@ -42,9 +31,6 @@ runs:
       shell: bash
       run: | # zizmor: ignore[github-env] sets up later build steps; runs only in unprivileged build jobs
         echo "CCACHE_DIR=$GITHUB_WORKSPACE/.ccache" >> "$GITHUB_ENV"
-        echo "CCACHE_MAXSIZE=${INPUTS_MAX_SIZE}" >> "$GITHUB_ENV"
-      env:
-        INPUTS_MAX_SIZE: ${{ inputs.max-size }}
     - name: Restore ccache
       if: ${{ inputs.in-container == 'true' }}
       uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
@@ -100,5 +86,4 @@ runs:
       uses: hendrikmuhs/ccache-action@c8eb9d11a6190c4bad1cf7dbe822b648672895ae # v1.2.27
       with:
         key: ${{ env.CCACHE_KEY }}
-        max-size: ${{ inputs.max-size }}
         save: false
