@@ -43,7 +43,6 @@
 #include "libtransmission/config-dir-lock.h"
 #include "libtransmission/converters.h"
 #include "libtransmission/digest.h"
-#include "libtransmission/ip-cache.h"
 #include "libtransmission/local-data.h"
 #include "libtransmission/net.h" // for tr_port, tr_tos_t
 #include "libtransmission/port-forwarding.h"
@@ -66,6 +65,7 @@
 
 class tr_announcer;
 class tr_announcer_udp;
+class tr_ip_cache;
 class tr_open_files;
 struct tr_peerMgr;
 class tr_peer_socket;
@@ -293,60 +293,7 @@ private:
         tr_session& session_;
     };
 
-    class IPCacheMediator final : public tr_ip_cache::Mediator
-    {
-    public:
-        explicit IPCacheMediator(tr_session& session) noexcept
-            : session_{ session }
-        {
-        }
-
-        void fetch(tr_web::FetchOptions&& options) override
-        {
-            session_.fetch(std::move(options));
-        }
-
-        void source_addr_changed(tr_address_type const /*type*/) override
-        {
-            if (auto const& web = session_.web_; web) {
-                web->network_changed();
-            }
-        }
-
-        [[nodiscard]] std::string_view settings_bind_addr(tr_address_type type) override
-        {
-            switch (type) {
-            case TR_AF_INET:
-                return session_.settings_.bind_address_ipv4;
-            case TR_AF_INET6:
-                return session_.settings_.bind_address_ipv6;
-            default:
-                TR_ASSERT_MSG(false, "Invalid type");
-                return {};
-            }
-        }
-
-        [[nodiscard]] std::span<std::string const> settings_ip_endpoint(tr_address_type type) noexcept override
-        {
-            switch (type) {
-            case TR_AF_INET:
-                return session_.settings_.ip_endpoint_ipv4;
-            case TR_AF_INET6:
-                return session_.settings_.ip_endpoint_ipv6;
-            default:
-                TR_ASSERT_MSG(false, "Invalid type");
-                return {};
-            }
-        }
-
-        [[nodiscard]] tr::TimerMaker& timer_maker() override
-        {
-            return session_.timerMaker();
-        }
-
-    private:
-        tr_session& session_;
-    };
+    class IPCacheMediator;
 
     class BlocklistMediator;
 
@@ -1100,36 +1047,17 @@ public:
 
     [[nodiscard]] size_t count_queue_free_slots(tr_direction dir) const noexcept;
 
-    [[nodiscard]] bool has_ip_protocol(tr_address_type type) const noexcept
-    {
-        TR_ASSERT(tr_address::is_valid(type));
-        return ip_cache_->has_ip_protocol(type);
-    }
+    [[nodiscard]] bool has_ip_protocol(tr_address_type type) const noexcept;
 
     [[nodiscard]] tr_address bind_address(tr_address_type type) const noexcept;
 
-    [[nodiscard]] std::optional<tr_address> global_address(tr_address_type type) const noexcept
-    {
-        TR_ASSERT(tr_address::is_valid(type));
-        return ip_cache_->global_addr(type);
-    }
+    [[nodiscard]] std::optional<tr_address> global_address(tr_address_type type) const noexcept;
 
-    bool set_global_address(tr_address const& addr) noexcept
-    {
-        return ip_cache_->set_global_addr(addr);
-    }
+    bool set_global_address(tr_address const& addr) noexcept;
 
-    [[nodiscard]] std::optional<tr_address> source_address(tr_address_type type) const noexcept
-    {
-        TR_ASSERT(tr_address::is_valid(type));
-        return ip_cache_->source_addr(type);
-    }
+    [[nodiscard]] std::optional<tr_address> source_address(tr_address_type type) const noexcept;
 
-    [[nodiscard]] bool has_source_address(tr_address_type type) const noexcept
-    {
-        TR_ASSERT(tr_address::is_valid(type));
-        return ip_cache_->has_source_addr(type);
-    }
+    [[nodiscard]] bool has_source_address(tr_address_type type) const noexcept;
 
     [[nodiscard]] auto speed_limit(tr_direction const dir) const noexcept
     {
@@ -1505,8 +1433,8 @@ public:
 
 private:
     // depends-on: settings_, session_thread_, timer_maker_, web_
-    IPCacheMediator ip_cache_mediator_{ *this };
-    std::shared_ptr<tr_ip_cache> ip_cache_ = tr_ip_cache::create(ip_cache_mediator_);
+    std::unique_ptr<IPCacheMediator> const ip_cache_mediator_;
+    std::shared_ptr<tr_ip_cache> ip_cache_;
 
     // depends-on: settings_, session_thread_, torrents_, global_ip_cache (via tr_session::bind_address())
     WebMediator web_mediator_{ this };

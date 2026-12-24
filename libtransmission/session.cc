@@ -280,6 +280,63 @@ private:
 
 // ---
 
+class tr_session::IPCacheMediator final : public tr_ip_cache::Mediator
+{
+public:
+    explicit IPCacheMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    void fetch(tr_web::FetchOptions&& options) override
+    {
+        session_.fetch(std::move(options));
+    }
+
+    void source_addr_changed(tr_address_type const /*type*/) override
+    {
+        if (auto const& web = session_.web_; web) {
+            web->network_changed();
+        }
+    }
+
+    [[nodiscard]] std::string_view settings_bind_addr(tr_address_type const type) override
+    {
+        switch (type) {
+        case TR_AF_INET:
+            return session_.settings_.bind_address_ipv4;
+        case TR_AF_INET6:
+            return session_.settings_.bind_address_ipv6;
+        default:
+            TR_ASSERT_MSG(false, "Invalid type");
+            return {};
+        }
+    }
+
+    [[nodiscard]] std::span<std::string const> settings_ip_endpoint(tr_address_type const type) noexcept override
+    {
+        switch (type) {
+        case TR_AF_INET:
+            return session_.settings_.ip_endpoint_ipv4;
+        case TR_AF_INET6:
+            return session_.settings_.ip_endpoint_ipv6;
+        default:
+            TR_ASSERT_MSG(false, "Invalid type");
+            return {};
+        }
+    }
+
+    [[nodiscard]] tr::TimerMaker& timer_maker() override
+    {
+        return session_.timerMaker();
+    }
+
+private:
+    tr_session& session_;
+};
+
+// ---
+
 class tr_session::AnnouncerUdpMediator final : public tr_announcer_udp::Mediator
 {
 public:
@@ -519,6 +576,35 @@ tr_session::BoundSocket::~BoundSocket()
         tr_net_close_socket(socket_);
         socket_ = TR_BAD_SOCKET;
     }
+}
+
+bool tr_session::has_ip_protocol(tr_address_type const type) const noexcept
+{
+    TR_ASSERT(tr_address::is_valid(type));
+    return ip_cache_->has_ip_protocol(type);
+}
+
+std::optional<tr_address> tr_session::global_address(tr_address_type const type) const noexcept
+{
+    TR_ASSERT(tr_address::is_valid(type));
+    return ip_cache_->global_addr(type);
+}
+
+bool tr_session::set_global_address(tr_address const& addr) noexcept
+{
+    return ip_cache_->set_global_addr(addr);
+}
+
+std::optional<tr_address> tr_session::source_address(tr_address_type const type) const noexcept
+{
+    TR_ASSERT(tr_address::is_valid(type));
+    return ip_cache_->source_addr(type);
+}
+
+bool tr_session::has_source_address(tr_address_type const type) const noexcept
+{
+    TR_ASSERT(tr_address::is_valid(type));
+    return ip_cache_->has_source_addr(type);
 }
 
 tr_address tr_session::bind_address(tr_address_type type) const noexcept
@@ -2488,6 +2574,8 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     , session_id_{ tr_time }
     , open_files_{ std::make_unique<tr_open_files>() }
     , remove_func{ std::move(func) }
+    , ip_cache_mediator_{ std::make_unique<IPCacheMediator>(*this) }
+    , ip_cache_{ tr_ip_cache::create(*ip_cache_mediator_) }
     , blocklist_mediator_{ std::make_unique<BlocklistMediator>(*this) }
     , blocklist_updater_{ std::make_unique<tr::blocklist::Updater>(*blocklist_mediator_) }
     , peer_mgr_{ tr_peerMgrNew(this), &tr_peerMgrFree }
