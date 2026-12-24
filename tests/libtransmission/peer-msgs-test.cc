@@ -881,7 +881,7 @@ protected:
 
     [[nodiscard]] bool requesterCountsMatch(tr_torrent const* const tor)
     {
-        return blockingRunInSessionThread([tor] { return tr_peerMgrRequesterCountsMatch(tor); });
+        return blockingRunInSessionThread([tor] { return tr::detail::tr_peerMgrRequesterCountsMatch(tor); });
     }
 
     [[nodiscard]] bool waitForPeerCount(tr_torrent const* const tor, size_t const n_peers)

@@ -719,13 +719,6 @@ void tr_peerMgrFree(tr_peerMgr const* manager);
 
 [[nodiscard]] std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_peer const* peer, size_t numwant);
 
-// Whether the swarm's per-block requester counts match its peers' and
-// webseeds' requests. A full scan, for tests.
-[[nodiscard]] bool tr_peerMgrRequesterCountsMatch(tr_torrent const* tor);
-
-// Whether `tor`'s swarm counts as in endgame. For tests.
-[[nodiscard]] bool tr_peerMgrIsEndgame(tr_torrent const* tor);
-
 // Give every downloading peer a chance to request more blocks.
 void tr_peerMgrRefillRequests(tr_peerMgr* manager);
 
@@ -763,6 +756,13 @@ void tr_peerMgrStopBandwidthTimer(tr_peerMgr* manager);
 
 // For tests. Whether `tor` holds a wishlist, which its first block request builds.
 [[nodiscard]] bool tr_peerMgrHasWishlist(tr_torrent const* tor);
+
+// For tests. Whether the swarm's per-block requester counts match its peers' and webseeds'
+// requests. A full scan.
+[[nodiscard]] bool tr_peerMgrRequesterCountsMatch(tr_torrent const* tor);
+
+// For tests. Whether `tor`'s swarm counts as in endgame.
+[[nodiscard]] bool tr_peerMgrIsEndgame(tr_torrent const* tor);
 } // namespace tr::detail
 
 void tr_peerMgrAddIncoming(tr_peerMgr* manager, std::shared_ptr<tr_peer_socket> socket);

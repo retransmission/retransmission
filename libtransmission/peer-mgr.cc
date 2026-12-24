@@ -1708,18 +1708,6 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
     return spans;
 }
 
-bool tr_peerMgrRequesterCountsMatch(tr_torrent const* const tor)
-{
-    auto const lock = tor->unique_lock();
-    return tor->swarm->requester_counts_match();
-}
-
-bool tr_peerMgrIsEndgame(tr_torrent const* const tor)
-{
-    auto const lock = tor->unique_lock();
-    return tor->swarm->is_endgame();
-}
-
 // --- BEP 55: Holepunch extension ---
 
 namespace
@@ -3613,6 +3601,18 @@ bool tr::detail::tr_peerMgrHasWishlist(tr_torrent const* const tor)
 {
     auto const lock = tor->swarm->unique_lock();
     return tor->swarm->wishlist_controller != nullptr;
+}
+
+bool tr::detail::tr_peerMgrRequesterCountsMatch(tr_torrent const* const tor)
+{
+    auto const lock = tor->unique_lock();
+    return tor->swarm->requester_counts_match();
+}
+
+bool tr::detail::tr_peerMgrIsEndgame(tr_torrent const* const tor)
+{
+    auto const lock = tor->unique_lock();
+    return tor->swarm->is_endgame();
 }
 
 void HandshakeMediator::set_utp_failed(tr_sha1_digest_t const& info_hash, tr_socket_address const& socket_address)

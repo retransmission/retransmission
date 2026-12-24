@@ -1983,7 +1983,7 @@ TEST_F(TorrentDiskIoTest, pendingWriteInADeselectedPieceDoesNotStartEndgame)
         // block 1, all of file 1, waits for its write
         tor->save_block(1U, zeroBlock(tor, 1U));
         EXPECT_EQ(1U, tor->count_pending_wanted_blocks());
-        EXPECT_FALSE(tr_peerMgrIsEndgame(tor));
+        EXPECT_FALSE(tr::detail::tr_peerMgrIsEndgame(tor));
 
         // File 1 is deselected while its write is pending. Block 0, the only
         // one still needed, is requested from nobody, so this isn't endgame.
@@ -1992,7 +1992,7 @@ TEST_F(TorrentDiskIoTest, pendingWriteInADeselectedPieceDoesNotStartEndgame)
         EXPECT_EQ(1U, tor->count_pending_blocks());
         EXPECT_EQ(0U, tor->count_pending_wanted_blocks());
         EXPECT_EQ(1U, tor->count_missing_wanted_blocks());
-        EXPECT_FALSE(tr_peerMgrIsEndgame(tor));
+        EXPECT_FALSE(tr::detail::tr_peerMgrIsEndgame(tor));
 
         // reselected, the pending block counts again
         tor->set_files_wanted(std::span{ &file, 1U }, true);
