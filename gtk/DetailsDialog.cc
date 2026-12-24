@@ -51,7 +51,6 @@
 #include <gtkmm/textview.h>
 #include <gtkmm/tooltip.h>
 #include <gtkmm/treemodel.h>
-#include <gtkmm/treemodelsort.h>
 #include <gtkmm/treerowreference.h>
 #include <gtkmm/treeview.h>
 
@@ -1069,29 +1068,54 @@ void DetailsDialog::Impl::refreshPeerList(std::vector<tr::app::Torrent const*> c
 {
     auto const& store = peer_store_;
 
+    auto order = TR_GTK_SORT_TYPE(ASCENDING);
+    int sort_column_id = 0;
+    store->get_sort_column_id(sort_column_id, order);
+
+    // Each write to a sorted store moves its row with a scan of the others,
+    // so the rows sort once instead, after the first write holds the sort.
+    bool const at_top = peer_view_->get_vadjustment()->get_value() <= 0.0;
+    bool resort = false;
+    auto const hold_sort = [&store, &resort] {
+        if (!resort) {
+            resort = true;
+            store->set_sort_column(GTK_TREE_SORTABLE_UNSORTED_SORT_COLUMN_ID, TR_GTK_SORT_TYPE(ASCENDING));
+        }
+    };
+
     tr::app::refresh_peer_rows(
         peer_rows_,
         torrents,
         prefs_.get<bool>(TR_KEY_show_not_connected_peers),
         std::time(nullptr),
-        [&store](tr::app::PeerListItem item) {
+        [&store, &hold_sort](tr::app::PeerListItem item) {
+            hold_sort();
             auto row = PeerRow{ .ref = {}, .item = std::make_unique<tr::app::PeerListItem>(std::move(item)) };
             auto const iter = store->append();
             row.ref = Gtk::TreeRowReference{ store, store->get_path(iter) };
             set_peer_row(iter, *row.item);
             return row;
         },
-        [&store](PeerRow& row, tr::app::PeerListItem item) {
-            // a write makes the view sort the row again, and there can be thousands of rows
+        [&store, &hold_sort](PeerRow& row, tr::app::PeerListItem item) {
             if (item == *row.item) {
                 return;
             }
 
+            hold_sort();
             *row.item = std::move(item);
             set_peer_row(store->get_iter(row.ref.get_path()), *row.item);
         },
         // erases each row before its item goes
         [&store](PeerRow const& row) { store->erase(store->get_iter(row.ref.get_path())); });
+
+    if (resort) {
+        store->set_sort_column(sort_column_id, order);
+
+        // the view follows its first visible row to that row's new place
+        if (at_top && !store->children().empty()) {
+            peer_view_->scroll_to_row(Gtk::TreeModel::Path{ "0" });
+        }
+    }
 }
 
 void DetailsDialog::Impl::refreshWebseedList(std::vector<tr::app::Torrent const*> const& torrents)
@@ -1325,9 +1349,8 @@ void DetailsDialog::Impl::peer_page_init(Glib::RefPtr<Gtk::Builder> const& build
     }
 
     peer_store_ = Gtk::ListStore::create(peer_cols);
-    auto const m = Gtk::TreeModelSort::create(peer_store_);
     for (auto const column : tr::app::PeerColumns) {
-        m->set_sort_func(col(column), [column](SortIter const& a, SortIter const& b) {
+        peer_store_->set_sort_func(col(column), [column](SortIter const& a, SortIter const& b) {
             auto const* const lhs = a->get_value(peer_cols.item);
             auto const* const rhs = b->get_value(peer_cols.item);
             if (lhs == nullptr || rhs == nullptr) {
@@ -1336,9 +1359,9 @@ void DetailsDialog::Impl::peer_page_init(Glib::RefPtr<Gtk::Builder> const& build
             return to_sort_result(lhs->compare(*rhs, column));
         });
     }
-    m->set_sort_column(col(tr::app::DefaultPeerSortColumn), TR_GTK_SORT_TYPE(ASCENDING));
+    peer_store_->set_sort_column(col(tr::app::DefaultPeerSortColumn), TR_GTK_SORT_TYPE(ASCENDING));
 
-    peer_view_->set_model(m);
+    peer_view_->set_model(peer_store_);
     peer_view_->set_has_tooltip(true);
     peer_view_->signal_query_tooltip().connect(sigc::mem_fun(*this, &Impl::onPeerViewQueryTooltip), false);
     setup_item_view_button_event_handling(*peer_view_);
