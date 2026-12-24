@@ -22,7 +22,6 @@
 #define LIBTRANSMISSION_VARIANT_MODULE
 
 #include "libtransmission/error.h"
-#include "libtransmission/quark.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/utils.h"
@@ -104,10 +103,9 @@ struct Node {
             if (auto* const key = yyjson_obj_iter_next(&obj_iter)) [[likely]] {
                 auto* const map = var->get_if<tr_variant::Map>();
                 auto* const child = yyjson_obj_iter_get_val(key);
-                auto const key_quark = tr_quark_new({ yyjson_get_str(key), yyjson_get_len(key) });
 
                 // A repeated key always replaces its earlier value.
-                auto& slot = (*map)[key_quark];
+                auto& slot = (*map)[tr::variant::detail::make_key({ yyjson_get_str(key), yyjson_get_len(key) })];
                 slot.clear();
                 stack.emplace_back(&slot, child);
             } else {

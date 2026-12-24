@@ -570,6 +570,8 @@ void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value)
             return;
         }
     }
+
+    combo.unset_active();
 }
 
 void gtr_combo_box_set_enum(Gtk::ComboBox& combo, std::vector<std::pair<Glib::ustring, int>> const& items)

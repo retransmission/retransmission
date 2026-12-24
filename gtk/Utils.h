@@ -151,6 +151,7 @@ void gtr_priority_combo_init(Gtk::ComboBox& combo);
 
 void gtr_combo_box_set_enum(Gtk::ComboBox& combo, std::vector<std::pair<Glib::ustring, int>> const& items);
 [[nodiscard]] int gtr_combo_box_get_active_enum(Gtk::ComboBox const& combo);
+// selects nothing if no item has `value`
 void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value);
 
 // selects the URL that `error` names, from parsing `view`'s text, and says what is wrong with it

@@ -33,7 +33,7 @@ namespace
 TEST(TorrentKeysTest, theAllSetsAreTheUnionOfTheirInfoAndStatsSets)
 {
     for (
-        auto const [all, info, stats] :
+        auto const& [all, info, stats] :
         { std::tuple{ TorrentKeySet::MainAll, TorrentKeySet::MainInfo, TorrentKeySet::MainStats },
           std::tuple{ TorrentKeySet::DetailAll, TorrentKeySet::DetailInfo, TorrentKeySet::DetailStats } }) {
         auto expected = std::vector<tr_quark>{};

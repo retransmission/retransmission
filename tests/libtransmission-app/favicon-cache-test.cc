@@ -92,7 +92,7 @@ public:
                 return;
             }
 
-            auto task = Task{ std::move(func), {} };
+            auto task = Task{ .func = std::move(func), .ran = {} };
             if (wait_for_run) {
                 ran = task.ran.get_future();
             }
@@ -414,7 +414,7 @@ TEST_F(FaviconCacheTest, sitesQueuedForAConnectionAreAnswered)
     GTEST_SKIP() << "127.0.0.2 and up are not loopback addresses here";
 #else
     // 8 http and 8 https fetches per site; enough sites that both kinds wait
-    static auto constexpr NumSites = (tr_web::MaxTotalConnections - tr_web::MaxHostConnections) / 8U + 1U;
+    static auto constexpr NumSites = ((tr_web::MaxTotalConnections - tr_web::MaxHostConnections) / 8U) + 1U;
 
     auto urls = std::vector<std::string>{};
     auto expected = std::vector<std::string>{};
@@ -495,7 +495,7 @@ TEST_F(FaviconCacheTest, fetchesWaitingForAProxyConnectionKeepTheirTimeout)
     auto first_reply = std::once_flag{};
     auto proxy = tr::test::LoopbackServer::create();
     ASSERT_TRUE(proxy);
-    proxy->setHandler([&first_reply, icon_host](evhttp_request* const req) {
+    proxy->setHandler([&first_reply, icon_host = icon_host](evhttp_request* const req) {
         if (auto const* const host = evhttp_request_get_host(req); host != nullptr && host == icon_host) {
             std::call_once(first_reply, [] { std::this_thread::sleep_for(200ms); });
             reply_icon(req);

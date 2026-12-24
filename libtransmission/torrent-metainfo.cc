@@ -693,9 +693,10 @@ std::pair<std::string, uint64_t> tr_torrent_metainfo::make_benc(tr_variant::Map 
     auto before = tr_variant::Map{};
     auto after = tr_variant::Map{};
     for (auto& [key, val] : top) {
-        auto const key_sv = tr_quark_get_string_view(key);
+        auto const key_sv = key.sv();
         TR_ASSERT(key_sv != InfoKey);
-        (key_sv < InfoKey ? before : after).try_emplace(key, std::move(val));
+        auto& dst = key_sv < InfoKey ? before : after;
+        dst.try_emplace(std::move(key), std::move(val));
     }
 
     auto const serde = tr_variant_serde::benc();

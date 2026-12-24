@@ -53,6 +53,7 @@ target_sources(libtransmission-test
         remove-test.cc
         rename-test.cc
         resume-test.cc
+        rpc-server-test.cc
         rpc-test.cc
         serializer-tests.cc
         session-alt-speeds-test.cc
@@ -60,6 +61,7 @@ target_sources(libtransmission-test
         settings-fixtures.h
         settings-test.cc
         shared-string-test.cc
+        siphash-test.cc
         strbuf-test.cc
         string-utils-test.cc
         subprocess-test-script.cmd

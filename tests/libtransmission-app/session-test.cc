@@ -74,7 +74,7 @@ using SourceChange = Session::SourceChange;
 // before the caller holds the tag.
 [[nodiscard]] RpcClient::UiThreadFunc inline_marshaler()
 {
-    return [](std::function<void()> fn) {
+    return [](std::function<void()> const& fn) {
         fn();
     };
 }
@@ -171,12 +171,32 @@ TEST_F(AppSessionTest, featuresFollowTheSessionType)
         bool sleep_inhibit;
     };
 
-    static auto constexpr Rows = std::array{
-        Expected{ "unknown", std::nullopt, false, false, false, false },
-        Expected{ "embedded", Session::Type::Embedded, true, true, true, true },
-        Expected{ "local daemon", Session::Type::Local, true, false, false, true },
-        Expected{ "remote daemon", Session::Type::Remote, false, false, false, false },
-    };
+    static auto constexpr Rows = std::to_array<Expected>({
+        { .name = "unknown",
+          .type = std::nullopt,
+          .local_filesystem = false,
+          .message_log = false,
+          .rpc_server_settings = false,
+          .sleep_inhibit = false },
+        { .name = "embedded",
+          .type = Session::Type::Embedded,
+          .local_filesystem = true,
+          .message_log = true,
+          .rpc_server_settings = true,
+          .sleep_inhibit = true },
+        { .name = "local daemon",
+          .type = Session::Type::Local,
+          .local_filesystem = true,
+          .message_log = false,
+          .rpc_server_settings = false,
+          .sleep_inhibit = true },
+        { .name = "remote daemon",
+          .type = Session::Type::Remote,
+          .local_filesystem = false,
+          .message_log = false,
+          .rpc_server_settings = false,
+          .sleep_inhibit = false },
+    });
 
     for (auto const& row : Rows) {
         SCOPED_TRACE(row.name);
@@ -1067,10 +1087,7 @@ TEST_F(AppSessionErrorReplyTest, aReconnectingSetKeepsItsFollowUpRefetch)
     server->setHandler([srv = server.get()](evhttp_request* const req) {
         auto const body = srv->lastRequest().body;
         // only `DetailStats` asks for `peer_limit`; `MainAll` gets an empty result so it cannot mask a dropped refetch
-        auto const reply = body.find("\"peer_limit\"") != std::string::npos &&
-                body.find("\"torrent_get\"") != std::string::npos ?
-            DetailBody :
-            EmptyBody;
+        auto const reply = body.contains("\"peer_limit\"") && body.contains("\"torrent_get\"") ? DetailBody : EmptyBody;
         tr::test::LoopbackServer::reply(req, 200, "OK", reply);
     });
     rpc_.start(garbled.url());
@@ -1548,15 +1565,19 @@ TEST_F(AppSessionRpcTest, addTorrentDisposesOfTheSourceFileOnceAdded)
         bool renamed;
     };
 
-    auto const tests = std::array{
-        LocalTest{ Debian, false, false, true, false },
-        LocalTest{ Arch, true, false, false, false },
-        LocalTest{ Gimp, false, true, false, true },
-        LocalTest{ "ubuntu-20.04.4-desktop-amd64.iso.torrent"sv, true, true, false, false },
-    };
+    static constexpr auto Tests = std::to_array<LocalTest>({
+        { .asset = Debian, .trash_source = false, .from_watch_dir = false, .source_stays = true, .renamed = false },
+        { .asset = Arch, .trash_source = true, .from_watch_dir = false, .source_stays = false, .renamed = false },
+        { .asset = Gimp, .trash_source = false, .from_watch_dir = true, .source_stays = false, .renamed = true },
+        { .asset = "ubuntu-20.04.4-desktop-amd64.iso.torrent"sv,
+          .trash_source = true,
+          .from_watch_dir = true,
+          .source_stays = false,
+          .renamed = false },
+    });
 
     auto n_listed = size_t{};
-    for (auto const& test : tests) {
+    for (auto const& test : Tests) {
         auto add = AddData{ copy_asset(test.asset) };
         add.trash_source = test.trash_source;
         add.from_watch_dir = test.from_watch_dir;
@@ -2265,12 +2286,24 @@ TEST_F(AppSessionLifecycleTest, startsARemoteSessionAtTheUrlInPrefs)
         std::string_view expected;
     };
 
-    static auto constexpr Tests = std::array{
-        LocalTest{ "example.com"sv, false, "/transmission/"sv, "http://example.com:9091/transmission/rpc"sv },
-        LocalTest{ "example.com"sv, true, "/custom/"sv, "https://example.com:9091/custom/rpc"sv },
-        LocalTest{ "::1"sv, false, "/transmission/"sv, "http://[::1]:9091/transmission/rpc"sv },
-        LocalTest{ "[::1]"sv, false, "/transmission/"sv, "http://[::1]:9091/transmission/rpc"sv },
-    };
+    static auto constexpr Tests = std::to_array<LocalTest>({
+        { .host = "example.com"sv,
+          .https = false,
+          .base_path = "/transmission/"sv,
+          .expected = "http://example.com:9091/transmission/rpc"sv },
+        { .host = "example.com"sv,
+          .https = true,
+          .base_path = "/custom/"sv,
+          .expected = "https://example.com:9091/custom/rpc"sv },
+        { .host = "::1"sv,
+          .https = false,
+          .base_path = "/transmission/"sv,
+          .expected = "http://[::1]:9091/transmission/rpc"sv },
+        { .host = "[::1]"sv,
+          .https = false,
+          .base_path = "/transmission/"sv,
+          .expected = "http://[::1]:9091/transmission/rpc"sv },
+    });
 
     prefs_.set(TR_KEY_remote_session_username, "alice"s);
     prefs_.set(TR_KEY_remote_session_requires_authentication, true);
@@ -2650,12 +2683,12 @@ TEST_F(AppSessionLifecycleTest, requestAddPromptsOrAddsAsItIsTold)
         bool expect_prompt;
     };
 
-    static auto constexpr Tests = std::array{
-        LocalTest{ false, Session::AddPrompt::FromPrefs, false },
-        LocalTest{ true, Session::AddPrompt::FromPrefs, true },
-        LocalTest{ false, Session::AddPrompt::Always, true },
-        LocalTest{ true, Session::AddPrompt::Never, false },
-    };
+    static auto constexpr Tests = std::to_array<LocalTest>({
+        { .show_options_window = false, .prompt = Session::AddPrompt::FromPrefs, .expect_prompt = false },
+        { .show_options_window = true, .prompt = Session::AddPrompt::FromPrefs, .expect_prompt = true },
+        { .show_options_window = false, .prompt = Session::AddPrompt::Always, .expect_prompt = true },
+        { .show_options_window = true, .prompt = Session::AddPrompt::Never, .expect_prompt = false },
+    });
 
     auto server = MockRpcServer{ /*advertise_tr5=*/true };
     start_negotiated(server);
@@ -2886,7 +2919,7 @@ TEST_F(AppSessionLifecycleTest, aStopEndsAPendingFetch)
 TEST_F(AppSessionLifecycleTest, startCanLoadTheTorrentsPaused)
 {
     // whether the session's one torrent is paused, once a fetch brings it back
-    auto const fetch_paused = [this]() -> std::optional<bool> {
+    auto const fetch_paused = [this] -> std::optional<bool> {
         session_.refresh_all_torrents(TorrentKeySet::MainAll);
         if (!loop_.pump_until([this] { return session_.torrents().size() == 1U; })) {
             return {};
@@ -2988,10 +3021,10 @@ TEST_F(AppSessionLifecycleTest, aBlocklistUpdateErrorReportsItsMessage)
         std::string_view expected;
     };
 
-    static auto constexpr Tests = std::array{
-        LocalTest{ true, ErrorBody, "nope"sv },
-        LocalTest{ false, R"({"result":"Not Found","arguments":{}})"sv, "Not Found"sv },
-    };
+    static auto constexpr Tests = std::to_array<LocalTest>({
+        { .advertise_tr5 = true, .body = ErrorBody, .expected = "nope"sv },
+        { .advertise_tr5 = false, .body = R"({"result":"Not Found","arguments":{}})"sv, .expected = "Not Found"sv },
+    });
 
     for (auto const& test : Tests) {
         auto server = MockRpcServer{ test.advertise_tr5, /*require_auth=*/false, std::string{ test.body } };
@@ -3524,7 +3557,7 @@ TEST_F(AppSessionLifecycleTest, aPortTestWhileOneIsPendingSendsNothing)
 
     auto const bodies = server.request_bodies();
     auto const is_port_test = [](std::string const& body) {
-        return body.find(R"("port_test")") != std::string::npos;
+        return body.contains(R"("port_test")");
     };
     EXPECT_EQ(2, std::ranges::count_if(bodies, is_port_test));
 }
@@ -3909,18 +3942,50 @@ TEST(AppConnectionStatusTest, picksTheIconAndTheSentence)
         Health health;
     };
 
-    static auto constexpr Tests = std::array{
-        LocalTest{ false, std::nullopt, std::nullopt, Activity::Idle, Health::NoReplyYet },
-        LocalTest{ false, std::nullopt, 1s, Activity::Sending, Health::NoReplyYet },
-        LocalTest{ false, 1s, 1s, Activity::SendingAndReceiving, Health::Responding },
-        LocalTest{ false, 2s, 10s, Activity::Receiving, Health::Responding },
-        LocalTest{ false, 3s, 3s, Activity::Idle, Health::Responding },
-        LocalTest{ false, 30s, 1s, Activity::Sending, Health::LastResponded },
-        LocalTest{ false, 119s, 1s, Activity::Sending, Health::LastResponded },
-        LocalTest{ false, 120s, 1s, Activity::Sending, Health::NotResponding },
-        LocalTest{ true, std::nullopt, 1s, Activity::Error, Health::Error },
-        LocalTest{ true, 1s, 1s, Activity::Error, Health::Error },
-    };
+    static auto constexpr Tests = std::to_array<LocalTest>({
+        { .network_error = false,
+          .reply_age = std::nullopt,
+          .send_age = std::nullopt,
+          .activity = Activity::Idle,
+          .health = Health::NoReplyYet },
+        { .network_error = false,
+          .reply_age = std::nullopt,
+          .send_age = 1s,
+          .activity = Activity::Sending,
+          .health = Health::NoReplyYet },
+        { .network_error = false,
+          .reply_age = 1s,
+          .send_age = 1s,
+          .activity = Activity::SendingAndReceiving,
+          .health = Health::Responding },
+        { .network_error = false,
+          .reply_age = 2s,
+          .send_age = 10s,
+          .activity = Activity::Receiving,
+          .health = Health::Responding },
+        { .network_error = false, .reply_age = 3s, .send_age = 3s, .activity = Activity::Idle, .health = Health::Responding },
+        { .network_error = false,
+          .reply_age = 30s,
+          .send_age = 1s,
+          .activity = Activity::Sending,
+          .health = Health::LastResponded },
+        { .network_error = false,
+          .reply_age = 119s,
+          .send_age = 1s,
+          .activity = Activity::Sending,
+          .health = Health::LastResponded },
+        { .network_error = false,
+          .reply_age = 120s,
+          .send_age = 1s,
+          .activity = Activity::Sending,
+          .health = Health::NotResponding },
+        { .network_error = true,
+          .reply_age = std::nullopt,
+          .send_age = 1s,
+          .activity = Activity::Error,
+          .health = Health::Error },
+        { .network_error = true, .reply_age = 1s, .send_age = 1s, .activity = Activity::Error, .health = Health::Error },
+    });
 
     auto const now = Status::Clock::now();
     auto const at = [now](std::optional<std::chrono::seconds> const age) {

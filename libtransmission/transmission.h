@@ -337,8 +337,6 @@ void tr_sessionSetRPCUsername(tr_session* session, std::string_view username);
 [[nodiscard]] bool tr_sessionIsRPCPasswordEnabled(tr_session const* session);
 void tr_sessionSetRPCPasswordEnabled(tr_session* session, bool is_enabled);
 
-void tr_sessionSetDefaultTrackers(tr_session* session, std::string_view trackers);
-
 /**
  * Register to be notified whenever something is changed via RPC,
  * such as a torrent being added, removed, started, stopped, etc.
@@ -606,9 +604,6 @@ void tr_blocklistUpdateCancel(tr_session* session);
 /** @brief When the blocklist was last successfully updated (its file's mtime),
            or 0 if no blocklist has been installed yet. */
 [[nodiscard]] time_t tr_blocklistGetMTime(tr_session const* session);
-
-/** @brief Whether the blocklist is periodically re-downloaded on its own. */
-[[nodiscard]] bool tr_blocklistUpdatesEnabled(tr_session const* session);
 
 void tr_blocklistSetUpdatesEnabled(tr_session* session, bool enabled);
 
@@ -932,8 +927,6 @@ std::vector<tr_known_peer_stat> tr_torrentKnownPeers(tr_torrent const* torrent);
 [[nodiscard]] tr_file_view tr_torrentFile(tr_torrent const* torrent, tr_file_index_t file);
 
 [[nodiscard]] size_t tr_torrentFileCount(tr_torrent const* torrent);
-
-[[nodiscard]] std::string_view tr_torrentPrimaryMimeType(tr_torrent const* torrent);
 
 [[nodiscard]] struct tr_webseed_view tr_torrentWebseed(tr_torrent const* torrent, size_t nth);
 

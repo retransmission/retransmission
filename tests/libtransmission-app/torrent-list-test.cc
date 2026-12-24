@@ -60,7 +60,7 @@ auto constexpr Now = time_t{ 1'700'000'000 };
     auto const& first = *rows.front().get_if<tr_variant::Map>();
     auto header = tr_variant::Vector{};
     for (auto const& [key, value] : first) {
-        header.emplace_back(tr_quark_get_string_view(key));
+        header.emplace_back(key.sv());
     }
     table.emplace_back(std::move(header));
 
@@ -69,7 +69,7 @@ auto constexpr Now = time_t{ 1'700'000'000 };
         auto values = tr_variant::Vector{};
         for (auto const& [key, value] : first) {
             auto const iter = map.find(key);
-            EXPECT_NE(iter, std::end(map)) << tr_quark_get_string_view(key);
+            EXPECT_NE(iter, std::end(map)) << key.sv();
             values.emplace_back(iter != std::end(map) ? iter->second.clone() : tr_variant{});
         }
         table.emplace_back(std::move(values));
@@ -104,8 +104,8 @@ public:
     {
         if (std::empty(changes)) {
             ADD_FAILURE() << "`changed` didn't fire";
-            static auto const None = Changes{};
-            return None;
+            static auto const none = Changes{};
+            return none;
         }
 
         return changes.back();
@@ -542,9 +542,6 @@ TEST_F(AppTorrentListTest, tableFormatKeepsColumnsAlignedPastUnknownKeys)
     EXPECT_EQ(list_[0].id(), 1);
     EXPECT_EQ(list_[0].name(), "alpha");
     EXPECT_EQ(recorder_.last_changes().changed_fields, Torrent::fields<TR_KEY_name>());
-
-    // the unknown key wasn't interned
-    EXPECT_FALSE(tr_quark_lookup("not_a_key"sv));
 }
 
 TEST_F(AppTorrentListTest, tableWithoutIdColumnSkipsEveryRow)

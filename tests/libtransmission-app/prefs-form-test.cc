@@ -55,7 +55,7 @@ protected:
         signal.connect([&keys](tr_quark const key) { keys.push_back(key); });
     }
 
-    TestToolkit toolkit_{ [](std::function<void()> fn) { fn(); } };
+    TestToolkit toolkit_{ [](std::function<void()> const& fn) { fn(); } };
     Prefs prefs_;
     TypedSession session_{ std::string{}, prefs_, toolkit_ };
     FakeTimerMaker timer_maker_;

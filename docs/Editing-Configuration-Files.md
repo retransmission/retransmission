@@ -143,8 +143,8 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
  * **seed_queue_size:** Number (default = 10) See `seed_queue_enabled`.
 
 #### [RPC](rpc-spec.md)
- * **anti_brute_force_enabled:**: Boolean (default = false) Enable a very basic brute force protection for the RPC server. See `anti_brute_force_threshold` below.
- * **anti_brute_force_threshold:**: Number (default = 100) After this amount of failed authentication attempts is surpassed, the RPC server will deny any further authentication attempts until it is restarted. This is not tracked per IP but in total.
+ * **anti_brute_force_enabled:** Boolean (default = false) Enable per-address brute-force protection for the RPC server when `rpc_authentication_required` is enabled. Turning either setting off, or changing `rpc_username` or `rpc_password`, clears all recorded lockouts, failures, and trusted addresses, including on a settings reload (`SIGHUP`). Behind a reverse proxy every client shares the proxy's address (Retransmission never trusts `X-Forwarded-For`), so rate limiting belongs at the proxy instead. See `anti_brute_force_threshold` below.
+ * **anti_brute_force_threshold:** Number (default = 100, 0 is treated as 1) Failed authentication attempts from one address (IPv6 addresses are grouped by `/64`, and IPv4-mapped IPv6 counts as IPv4) before that address is locked out for 15 minutes (HTTP 403). Requests without credentials are not counted. A successful login, or 15 minutes without a failure, clears that address's failure count. If total failures across all addresses reach twice this threshold within 10 minutes of the first one, addresses that have not logged in while protection is enabled are locked out for 10 minutes.
  * **rpc_authentication_required:** Boolean (default = false)
  * **rpc_bind_address:** String (default = "0.0.0.0") Where to listen for RPC connections
  * **rpc_enabled:** Boolean (default = true \[transmission-daemon\], false \[others\])

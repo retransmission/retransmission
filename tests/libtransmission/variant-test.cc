@@ -11,11 +11,14 @@
 #include <cstdlib>
 #include <limits>
 #include <map>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+#include <fmt/format.h>
 
 #include <gtest/gtest.h>
 
@@ -24,6 +27,7 @@
 #include <libtransmission/error.h>
 #include <libtransmission/file-utils.h>
 #include <libtransmission/quark.h>
+#include <libtransmission/shared-string.h>
 #include <libtransmission/tr-strbuf.h>
 #include <libtransmission/variant.h>
 
@@ -42,6 +46,18 @@ struct Overloaded : Ts... {
 
 template<class... Ts>
 Overloaded(Ts...) -> Overloaded<Ts...>;
+
+[[nodiscard]] std::vector<tr::shared_string> makeTestKeys(std::string_view const prefix, size_t const count)
+{
+    auto keys = std::vector<tr::shared_string>{};
+    keys.reserve(count);
+    auto buf = std::array<char, 64U>{};
+    for (size_t i = 0U; i < count; ++i) {
+        auto const res = fmt::format_to_n(std::data(buf), std::size(buf), "{}{:x}", prefix, i);
+        keys.emplace_back(std::string_view{ std::data(buf), res.out });
+    }
+    return keys;
+}
 
 } // namespace
 
@@ -463,8 +479,8 @@ TEST_F(VariantTest, mapMergePreservesTargetEntries)
     auto serde = tr_variant_serde::json();
     serde.compact();
 
-    auto const key_dup = tr_quark_new("dup_key"sv);
-    auto const key_src = tr_quark_new("src_key"sv);
+    auto const key_dup = tr::shared_string{ "dup_key"sv };
+    auto const key_src = tr::shared_string{ "src_key"sv };
     auto map_src = tr_variant::Map{};
     map_src.try_emplace(key_dup, 2);
     map_src.try_emplace(key_src, 3);
@@ -482,8 +498,8 @@ TEST_F(VariantTest, mapMergeMovePreservesTargetEntries)
     auto serde = tr_variant_serde::json();
     serde.compact();
 
-    auto const key_dup = tr_quark_new("dup_key"sv);
-    auto const key_src = tr_quark_new("src_key"sv);
+    auto const key_dup = tr::shared_string{ "dup_key"sv };
+    auto const key_src = tr::shared_string{ "src_key"sv };
     auto map_src = tr_variant::Map{};
     map_src.try_emplace(key_dup, 2);
     map_src.try_emplace(key_src, 3);
@@ -501,8 +517,8 @@ TEST_F(VariantTest, mapCloneReturnsDeepCopy)
     auto serde = tr_variant_serde::json();
     serde.compact();
 
-    auto const key_outer = tr_quark_new("outer"sv);
-    auto const key_inner = tr_quark_new("inner"sv);
+    auto const key_outer = tr::shared_string{ "outer"sv };
+    auto const key_inner = tr::shared_string{ "inner"sv };
 
     auto original = tr_variant::Map{};
     auto nested = tr_variant::make_map();
@@ -528,8 +544,8 @@ TEST_F(VariantTest, variantCloneReturnsDeepCopy)
     auto serde = tr_variant_serde::json();
     serde.compact();
 
-    auto const key_outer = tr_quark_new("outer"sv);
-    auto const key_inner = tr_quark_new("inner"sv);
+    auto const key_outer = tr::shared_string{ "outer"sv };
+    auto const key_inner = tr::shared_string{ "inner"sv };
 
     auto original = tr_variant::make_map();
     auto* original_map = original.get_if<tr_variant::Map>();
@@ -657,7 +673,7 @@ TEST_F(VariantTest, jsonWritesUtf8Strings)
 
     auto const serialize_key = [&serde](std::string_view const key) {
         auto var = tr_variant::make_map(1U);
-        var.get_if<tr_variant::Map>()->try_emplace(tr_quark_new(key), 1);
+        var.get_if<tr_variant::Map>()->try_emplace(key, 1);
         return serde.to_string(var);
     };
     EXPECT_EQ(R"({"valid":1})"sv, serialize_key("valid"sv));
@@ -706,9 +722,9 @@ TEST_F(VariantTest, jsonPrettyPrints)
     vec.emplace_back(true);
 
     auto map = tr_variant::Map{};
-    map.try_emplace(tr_quark_new("z"sv), nullptr);
-    map.try_emplace(tr_quark_new("a"sv), std::move(vec));
-    map.try_emplace(tr_quark_new("empty"sv), tr_variant::make_map());
+    map.try_emplace("z"sv, nullptr);
+    map.try_emplace("a"sv, std::move(vec));
+    map.try_emplace("empty"sv, tr_variant::make_map());
 
     static auto constexpr Expected = R"json({
     "a": [
@@ -790,10 +806,10 @@ TEST_F(VariantTest, jsonRejectsBomAndNonUtf8Encodings)
 
 TEST_F(VariantTest, valueIfCanReadBoolsAndIntsInterchangeably)
 {
-    auto const key1 = tr_quark_new("key1"sv);
-    auto const key2 = tr_quark_new("key2"sv);
-    auto const key3 = tr_quark_new("key3"sv);
-    auto const key4 = tr_quark_new("key4"sv);
+    auto const key1 = tr::shared_string{ "key1"sv };
+    auto const key2 = tr::shared_string{ "key2"sv };
+    auto const key3 = tr::shared_string{ "key3"sv };
+    auto const key4 = tr::shared_string{ "key4"sv };
 
     auto top = tr_variant::make_map(4U);
     auto* map = top.get_if<tr_variant::Map>();
@@ -838,11 +854,11 @@ TEST_F(VariantTest, dictFindType)
     static auto constexpr ExpectedInt = 1234;
     static auto constexpr ExpectedReal = 0.3;
 
-    auto const key_bool = tr_quark_new("this-is-a-bool"sv);
-    auto const key_real = tr_quark_new("this-is-a-real"sv);
-    auto const key_int = tr_quark_new("this-is-an-int"sv);
-    auto const key_str = tr_quark_new("this-is-a-string"sv);
-    auto const key_unknown = tr_quark_new("this-is-a-missing-entry"sv);
+    auto const key_bool = tr::shared_string{ "this-is-a-bool"sv };
+    auto const key_real = tr::shared_string{ "this-is-a-real"sv };
+    auto const key_int = tr::shared_string{ "this-is-an-int"sv };
+    auto const key_str = tr::shared_string{ "this-is-a-string"sv };
+    auto const key_unknown = tr::shared_string{ "this-is-a-missing-entry"sv };
 
     // populate a dict
     auto top = tr_variant::make_map(4U);
@@ -991,7 +1007,7 @@ TEST_F(VariantTest, visitsNodesDepthFirst)
                 }
             } else if constexpr (std::is_same_v<ValueType, tr_variant::Map>) {
                 for (auto const& [key, child] : val) {
-                    flattened.emplace_back(tr_variant::unmanaged_string(key));
+                    flattened.emplace_back(tr_variant::unmanaged_string(key.sv()));
                     self(child, self);
                 }
             }
@@ -1103,4 +1119,651 @@ TEST_F(VariantTest, serdeParseFileOptional)
     EXPECT_TRUE(tr_file_save(filename.sv(), "{"sv));
     EXPECT_FALSE(serde.parse_file_optional(filename));
     EXPECT_TRUE(serde.error_);
+}
+
+TEST_F(VariantTest, largeMapInsertAndLookupPreservesOrder)
+{
+    static auto constexpr Count = size_t{ 100000U };
+    auto const keys = makeTestKeys("lm_ins_"sv, Count + 1U);
+
+    auto via_emplace = tr_variant::Map{};
+    auto via_subscript = tr_variant::Map{};
+    size_t insert_failures = 0U;
+    for (size_t i = 0U; i < Count; ++i) {
+        auto const& key = keys[i];
+        auto const val = static_cast<int64_t>(i * 3U);
+
+        auto const [slot, inserted] = via_emplace.try_emplace(key, val);
+        if (!inserted || slot.value_if<int64_t>() != val) {
+            ++insert_failures;
+        }
+
+        via_subscript[key] = val;
+    }
+
+    ASSERT_EQ(0U, insert_failures);
+    ASSERT_EQ(Count, via_emplace.size());
+    ASSERT_EQ(Count, via_subscript.size());
+
+    auto const& const_emplace = std::as_const(via_emplace);
+    size_t idx = 0U;
+    size_t order_failures = 0U;
+    for (auto const& [key, child] : const_emplace) {
+        if (key != keys[idx] || child.value_if<int64_t>() != static_cast<int64_t>(idx * 3U)) {
+            ++order_failures;
+        }
+        ++idx;
+    }
+    EXPECT_EQ(Count, idx);
+    EXPECT_EQ(0U, order_failures);
+
+    size_t lookup_failures = 0U;
+    for (size_t i = 0U; i < Count; ++i) {
+        auto const& key = keys[i];
+        auto const expected = static_cast<int64_t>(i * 3U);
+
+        auto const* const ptr = const_emplace.find_if<int64_t>(key);
+        auto const sub_it = via_subscript.find(key.sv());
+        if (!const_emplace.contains(key) || const_emplace.value_if<int64_t>(key) != expected || ptr == nullptr ||
+            *ptr != expected || sub_it == via_subscript.end() || sub_it->second.value_if<int64_t>() != expected) {
+            ++lookup_failures;
+        }
+    }
+    EXPECT_EQ(0U, lookup_failures);
+
+    EXPECT_FALSE(const_emplace.contains(keys[Count]));
+    EXPECT_EQ(const_emplace.end(), const_emplace.find(keys[Count]));
+    EXPECT_EQ(nullptr, const_emplace.find_if<int64_t>(keys[Count]));
+    EXPECT_EQ(std::nullopt, const_emplace.value_if<int64_t>(keys[Count]));
+}
+
+TEST_F(VariantTest, largeMapParseBencAndJson)
+{
+    static auto constexpr Count = size_t{ 2000U };
+
+    auto keys = std::vector<std::string>{};
+    keys.reserve(Count);
+
+    auto benc_buf = fmt::memory_buffer{};
+    auto json_buf = fmt::memory_buffer{};
+    benc_buf.push_back('d');
+    json_buf.push_back('{');
+
+    for (size_t i = 0U; i < Count; ++i) {
+        auto key_str = fmt::format("lm_{:x}", i);
+
+        if (i == 0U) {
+            fmt::format_to(fmt::appender(benc_buf), "{}:{}d4:nesti-7ee", std::size(key_str), key_str);
+            fmt::format_to(fmt::appender(json_buf), R"("{}":{{"nest":-7}})", key_str);
+        } else {
+            fmt::format_to(fmt::appender(benc_buf), "{}:{}i{}e", std::size(key_str), key_str, i);
+            fmt::format_to(fmt::appender(json_buf), R"(,"{}":{})", key_str, i);
+        }
+        keys.push_back(std::move(key_str));
+    }
+
+    benc_buf.push_back('e');
+    json_buf.push_back('}');
+
+    static auto constexpr NestKey = "nest"sv;
+
+    auto benc_serde = tr_variant_serde::benc().inplace();
+    auto const benc_var = benc_serde.parse(std::string_view{ std::data(benc_buf), std::size(benc_buf) });
+    ASSERT_TRUE(benc_var) << benc_serde.error_;
+
+    auto json_serde = tr_variant_serde::json();
+    auto const json_var = json_serde.parse(std::string_view{ std::data(json_buf), std::size(json_buf) });
+    ASSERT_TRUE(json_var) << json_serde.error_;
+
+    for (auto const* const top : { &*benc_var, &*json_var }) {
+        auto const* const map = top->get_if<tr_variant::Map>();
+        ASSERT_NE(nullptr, map);
+        ASSERT_EQ(Count, map->size());
+
+        auto const* const nested = map->find_if<tr_variant::Map>(keys[0]);
+        ASSERT_NE(nullptr, nested);
+        EXPECT_EQ(-7, nested->value_if<int64_t>(NestKey));
+
+        size_t idx = 0U;
+        for (auto const& [key, child] : *map) {
+            ASSERT_EQ(keys[idx], key.sv());
+            if (idx > 0U) {
+                ASSERT_EQ(static_cast<int64_t>(idx), child.value_if<int64_t>());
+            }
+            ++idx;
+        }
+        EXPECT_EQ(Count, idx);
+    }
+}
+
+TEST_F(VariantTest, mapDuplicateKeysAcrossThreshold)
+{
+    static auto constexpr Count = size_t{ 200U };
+    auto const keys = makeTestKeys("dup_thr_"sv, Count);
+
+    // try_emplace keeps the first value across small -> indexed transitions
+    {
+        auto map = tr_variant::Map{};
+        for (size_t i = 0U; i < 16U; ++i) {
+            auto [slot, inserted] = map.try_emplace(keys[i], static_cast<int64_t>(i));
+            EXPECT_TRUE(inserted);
+            EXPECT_EQ(static_cast<int64_t>(i), slot.value_if<int64_t>());
+        }
+
+        auto unmoved = tr_variant{ "keep_me"sv };
+        auto [dup_small, dup_small_inserted] = map.try_emplace(keys[5U], std::move(unmoved));
+        EXPECT_FALSE(dup_small_inserted);
+        EXPECT_EQ(5, dup_small.value_if<int64_t>());
+        EXPECT_EQ("keep_me"sv, unmoved.value_if<std::string_view>());
+
+        for (size_t i = 16U; i < Count; ++i) {
+            auto [slot, inserted] = map.try_emplace(keys[i], static_cast<int64_t>(i));
+            EXPECT_TRUE(inserted);
+            EXPECT_EQ(static_cast<int64_t>(i), slot.value_if<int64_t>());
+        }
+
+        for (
+            size_t const probe : { size_t{ 0U }, size_t{ 15U }, size_t{ 95U }, size_t{ 96U }, size_t{ 97U }, size_t{ 150U } }) {
+            auto keep = tr_variant{ "still_intact"sv };
+            auto [slot, inserted] = map.try_emplace(keys[probe], std::move(keep));
+            EXPECT_FALSE(inserted);
+            EXPECT_EQ(static_cast<int64_t>(probe), slot.value_if<int64_t>());
+            EXPECT_EQ("still_intact"sv, keep.value_if<std::string_view>());
+        }
+        EXPECT_EQ(Count, map.size());
+    }
+
+    // operator[] and insert_or_assign overwrite in place without changing insertion order
+    {
+        auto map = tr_variant::Map{};
+        for (size_t i = 0U; i < Count; ++i) {
+            auto [slot, inserted] = map.insert_or_assign(keys[i], static_cast<int64_t>(i));
+            EXPECT_TRUE(inserted);
+            EXPECT_EQ(static_cast<int64_t>(i), slot.value_if<int64_t>());
+        }
+
+        auto [over0, ins0] = map.insert_or_assign(keys[3U], int64_t{ 3000 });
+        EXPECT_FALSE(ins0);
+        EXPECT_EQ(3000, over0.value_if<int64_t>());
+
+        auto [over96, ins96] = map.insert_or_assign(keys[96U].sv(), int64_t{ 96000 });
+        EXPECT_FALSE(ins96);
+        EXPECT_EQ(96000, over96.value_if<int64_t>());
+
+        map[keys[0U]] = int64_t{ 9999 };
+        map[keys[97U].sv()] = int64_t{ 97000 };
+        map[keys[199U]] = int64_t{ 199000 };
+
+        ASSERT_EQ(Count, map.size());
+        size_t idx = 0U;
+        for (auto const& [key, child] : map) {
+            ASSERT_EQ(keys[idx], key);
+            ++idx;
+        }
+        EXPECT_EQ(9999, map.value_if<int64_t>(keys[0U]));
+        EXPECT_EQ(3000, map.value_if<int64_t>(keys[3U]));
+        EXPECT_EQ(96000, map.value_if<int64_t>(keys[96U]));
+        EXPECT_EQ(97000, map.value_if<int64_t>(keys[97U]));
+        EXPECT_EQ(199000, map.value_if<int64_t>(keys[199U]));
+    }
+
+    // bencode and JSON parsing keep last-value-wins and first-seen insertion order across threshold
+    {
+        static auto constexpr ParseCount = size_t{ 160U };
+        auto parse_keys = std::vector<std::string>{};
+        parse_keys.reserve(ParseCount);
+
+        auto benc = std::string{ "d" };
+        auto json = std::string{ "{" };
+        for (size_t i = 0U; i < ParseCount; ++i) {
+            auto k = fmt::format("dk_{}", i);
+            benc += (i == 0U) ? fmt::format("{}:{}li1ei2ee", std::size(k), k) : fmt::format("{}:{}i{}e", std::size(k), k, i);
+            if (i > 0U) {
+                json.push_back(',');
+            }
+            json += (i == 0U) ? fmt::format(R"("{}":[1,2])", k) : fmt::format(R"("{}":{})", k, i);
+            parse_keys.push_back(std::move(k));
+        }
+
+        // Repeat keys originally inserted before, at, and after the threshold
+        for (size_t const dup : { size_t{ 0U }, size_t{ 10U }, size_t{ 95U }, size_t{ 96U }, size_t{ 97U }, size_t{ 140U } }) {
+            auto const k = fmt::format("dk_{}", dup);
+            auto const replacement = static_cast<int64_t>(dup + 5000U);
+            benc += fmt::format("{}:{}i{}e", std::size(k), k, replacement);
+            json += fmt::format(R"(,"{}":{})", k, replacement);
+        }
+        benc.push_back('e');
+        json.push_back('}');
+
+        auto const benc_var = tr_variant_serde::benc().parse(benc);
+        auto const json_var = tr_variant_serde::json().parse(json);
+        ASSERT_TRUE(benc_var);
+        ASSERT_TRUE(json_var);
+
+        for (auto const* const top : { &*benc_var, &*json_var }) {
+            auto const* const map = top->get_if<tr_variant::Map>();
+            ASSERT_NE(nullptr, map);
+            ASSERT_EQ(ParseCount, map->size());
+
+            size_t idx = 0U;
+            for (auto const& [key, child] : *map) {
+                ASSERT_EQ(parse_keys[idx], key.sv());
+                auto const is_dup = idx == 0U || idx == 10U || idx == 95U || idx == 96U || idx == 97U || idx == 140U;
+                auto const expected = static_cast<int64_t>(is_dup ? idx + 5000U : idx);
+                EXPECT_EQ(expected, child.value_if<int64_t>());
+                ++idx;
+            }
+        }
+    }
+}
+
+TEST_F(VariantTest, mapEraseAcrossThresholdPreservesOrderAndIndex)
+{
+    static auto constexpr Count = size_t{ 600U };
+    auto const keys = makeTestKeys("erase_thr_"sv, Count + 200U);
+
+    auto map = tr_variant::Map{};
+    auto expected = std::vector<std::pair<tr::shared_string, int64_t>>{};
+    expected.reserve(Count);
+
+    for (size_t i = 0U; i < Count; ++i) {
+        auto const& key = keys[i];
+        auto const val = static_cast<int64_t>(i);
+        map.try_emplace(key, val);
+        expected.emplace_back(key, val);
+    }
+
+    auto const verify_matches = [&] {
+        ASSERT_EQ(std::size(expected), map.size());
+        size_t idx = 0U;
+        for (auto const& [key, child] : map) {
+            ASSERT_EQ(expected[idx].first, key);
+            ASSERT_EQ(expected[idx].second, child.value_if<int64_t>());
+            auto const found = map.find(key);
+            ASSERT_NE(map.end(), found);
+            ASSERT_EQ(static_cast<ptrdiff_t>(idx), found - map.begin());
+            ++idx;
+        }
+    };
+
+    auto const erase_at = [&](size_t const pos) {
+        auto const key = expected[pos].first;
+        expected.erase(std::begin(expected) + static_cast<ptrdiff_t>(pos));
+        EXPECT_EQ(1U, (pos & 1U) != 0U ? map.erase(key.sv()) : map.erase(key));
+        EXPECT_EQ(0U, map.erase(key.sv()));
+        EXPECT_FALSE(map.contains(key));
+        EXPECT_EQ(map.end(), map.find(key.sv()));
+    };
+
+    EXPECT_EQ(0U, map.erase(keys[Count + 99U].sv()));
+
+    // Erase at the back, near the back, at the front, and in the middle
+    erase_at(std::size(expected) - 1U);
+    erase_at(std::size(expected) - 2U);
+    erase_at(std::size(expected) - 5U);
+    verify_matches();
+
+    erase_at(0U);
+    erase_at(0U);
+    erase_at(std::size(expected) / 2U);
+    verify_matches();
+
+    // Drain every other element, then drain completely past the shrink threshold to empty
+    for (size_t pos = std::size(expected); pos > 0U; --pos) {
+        if ((pos % 2U) == 0U) {
+            erase_at(pos - 1U);
+        }
+    }
+    verify_matches();
+
+    while (!std::empty(expected)) {
+        erase_at(std::size(expected) / 3U);
+        if ((std::size(expected) % 15U) == 0U) {
+            verify_matches();
+        }
+    }
+    EXPECT_TRUE(map.empty());
+
+    // Re-populate back past the threshold after draining to empty
+    for (size_t i = 0U; i < 150U; ++i) {
+        auto const& key = keys[Count + i];
+        map.try_emplace(key, static_cast<int64_t>(i));
+        expected.emplace_back(key, static_cast<int64_t>(i));
+    }
+    verify_matches();
+}
+
+TEST_F(VariantTest, mapReplaceKeyPreservesIteratorsBelowAndAboveThreshold)
+{
+    auto const orig_keys = makeTestKeys("rep_old_"sv, 305U);
+    auto const new_keys = makeTestKeys("rep_new_"sv, 305U);
+
+    for (size_t const count : { size_t{ 12U }, size_t{ 96U }, size_t{ 97U }, size_t{ 300U } }) {
+        auto map = tr_variant::Map{};
+        for (size_t i = 0U; i < count; ++i) {
+            map.try_emplace(orig_keys[i], static_cast<int64_t>(i * 10U));
+        }
+
+        // Reject missing old_key, colliding new_key, and self-replacement
+        EXPECT_FALSE(map.replace_key(orig_keys[count + 1U], orig_keys[count + 2U]));
+        EXPECT_FALSE(map.replace_key(orig_keys[0U], orig_keys[1U]));
+        EXPECT_FALSE(map.replace_key(orig_keys[0U], orig_keys[0U]));
+
+        auto value_addrs = std::vector<tr_variant const*>{};
+        value_addrs.reserve(count);
+        for (auto const& [key, val] : map) {
+            (void)key;
+            value_addrs.push_back(&val);
+        }
+
+        // Replace every key in place during a range-for loop without invalidating iterators
+        size_t idx = 0U;
+        for (auto& [old_key, val] : map) {
+            auto const& orig_key = orig_keys[idx];
+            auto const& new_key = new_keys[idx];
+            ASSERT_EQ(orig_key, old_key);
+            EXPECT_TRUE(map.replace_key(old_key, new_key));
+            EXPECT_EQ(new_key, old_key);
+            EXPECT_EQ(value_addrs[idx], &val);
+            ++idx;
+        }
+        EXPECT_EQ(count, idx);
+
+        idx = 0U;
+        for (auto const& [key, val] : map) {
+            auto const& orig_key = orig_keys[idx];
+            auto const& new_key = new_keys[idx];
+            EXPECT_EQ(new_key, key);
+            EXPECT_EQ(value_addrs[idx], &val);
+            EXPECT_FALSE(map.contains(orig_key));
+            EXPECT_TRUE(map.contains(new_key));
+            EXPECT_EQ(static_cast<int64_t>(idx * 10U), map.value_if<int64_t>(new_key));
+            ++idx;
+        }
+    }
+}
+
+TEST_F(VariantTest, mapMergeCloneAndMoveAcrossThreshold)
+{
+    static_assert(sizeof(tr_variant::Map::Key) == sizeof(void*));
+    static_assert(sizeof(tr_variant::Map) == sizeof(std::vector<std::pair<tr_variant::Map::Key, tr_variant>>) + sizeof(void*));
+
+    auto const keys = makeTestKeys("mcm_"sv, 1000U);
+
+    auto const make_counted_map = [&keys](size_t const start, size_t const count, int64_t const tag) {
+        auto m = tr_variant::Map{};
+        for (size_t i = 0U; i < count; ++i) {
+            auto nested = tr_variant::make_map(1U);
+            nested.get_if<tr_variant::Map>()->try_emplace(TR_KEY_id, tag + static_cast<int64_t>(start + i));
+            m.try_emplace(keys[start + i], std::move(nested));
+        }
+        return m;
+    };
+
+    auto const nested_id = [](tr_variant::Map const& map, tr::shared_string const& key) -> std::optional<int64_t> {
+        auto const* const nested = map.find_if<tr_variant::Map>(key);
+        return nested != nullptr ? nested->value_if<int64_t>(TR_KEY_id) : std::nullopt;
+    };
+
+    // const& merge: small -> large crossing threshold, keeping target entries on collision
+    {
+        auto tgt = make_counted_map(0U, 20U, 1000);
+        auto const src = make_counted_map(10U, 120U, 9000);
+        tgt.merge(src);
+        tgt.merge(tgt);
+
+        ASSERT_EQ(130U, tgt.size());
+        size_t idx = 0U;
+        for (auto const& [key, child] : tgt) {
+            ASSERT_EQ(keys[idx], key);
+            auto const* const nested = child.get_if<tr_variant::Map>();
+            ASSERT_NE(nullptr, nested);
+            auto const expected_id = (idx < 20U ? 1000 : 9000) + static_cast<int64_t>(idx);
+            EXPECT_EQ(expected_id, nested->value_if<int64_t>(TR_KEY_id));
+            auto const found = tgt.find(key);
+            ASSERT_NE(tgt.end(), found);
+            EXPECT_EQ(&child, &found->second);
+            ++idx;
+        }
+
+        // const& merge into an empty map
+        auto into_empty_copy = tr_variant::Map{};
+        into_empty_copy.merge(tgt);
+        ASSERT_EQ(130U, into_empty_copy.size());
+        EXPECT_EQ(1005, nested_id(into_empty_copy, keys[5U]));
+        EXPECT_EQ(9050, nested_id(into_empty_copy, keys[50U]));
+    }
+
+    // rvalue merge: into empty map, small -> large crossing threshold, and into populated large map
+    {
+        static_assert(noexcept(std::declval<tr_variant::Map&>().find(TR_KEY_id)));
+        static_assert(noexcept(std::declval<tr_variant::Map const&>().find(TR_KEY_id)));
+        static_assert(noexcept(std::declval<tr_variant::Map const&>().contains(TR_KEY_id)));
+        static_assert(noexcept(std::declval<tr_variant::Map&>().find_if<int64_t>(TR_KEY_id)));
+        static_assert(noexcept(std::declval<tr_variant::Map const&>().find_if<int64_t>(TR_KEY_id)));
+        static_assert(noexcept(std::declval<tr_variant::Map const&>().value_if<int64_t>(TR_KEY_id)));
+        static_assert(noexcept(std::declval<tr_variant::Map&>().replace_key(TR_KEY_id, TR_KEY_tag)));
+
+        auto small_tgt = make_counted_map(0U, 20U, 1500);
+        small_tgt.merge(make_counted_map(10U, 120U, 5000));
+        ASSERT_EQ(130U, small_tgt.size());
+        for (size_t i = 0U; i < 130U; ++i) {
+            auto const* const nested = small_tgt.find_if<tr_variant::Map>(keys[i]);
+            ASSERT_NE(nullptr, nested);
+            auto const expected_id = (i < 20U ? 1500 : 5000) + static_cast<int64_t>(i);
+            EXPECT_EQ(expected_id, nested->value_if<int64_t>(TR_KEY_id));
+        }
+
+        auto into_empty = tr_variant::Map{};
+        into_empty.merge(make_counted_map(0U, 100U, 2000));
+        ASSERT_EQ(100U, into_empty.size());
+        for (size_t i = 0U; i < 100U; ++i) {
+            auto const* const nested = into_empty.find_if<tr_variant::Map>(keys[i]);
+            ASSERT_NE(nullptr, nested);
+            EXPECT_EQ(2000 + static_cast<int64_t>(i), nested->value_if<int64_t>(TR_KEY_id));
+        }
+
+        into_empty.merge(make_counted_map(50U, 100U, 7000));
+        ASSERT_EQ(150U, into_empty.size());
+        for (size_t i = 0U; i < 150U; ++i) {
+            auto const* const nested = into_empty.find_if<tr_variant::Map>(keys[i]);
+            ASSERT_NE(nullptr, nested);
+            auto const expected_id = (i < 100U ? 2000 : 7000) + static_cast<int64_t>(i);
+            EXPECT_EQ(expected_id, nested->value_if<int64_t>(TR_KEY_id));
+        }
+    }
+
+    // clone, reserve, move construction, and move assignment on an indexed map
+    {
+        auto original = make_counted_map(0U, 140U, 3000);
+        original.reserve(512U);
+
+        auto cloned = original.clone();
+        ASSERT_EQ(140U, cloned.size());
+        auto* const cloned_child = cloned.find_if<tr_variant::Map>(keys[5U]);
+        ASSERT_NE(nullptr, cloned_child);
+        cloned_child->insert_or_assign(TR_KEY_id, int64_t{ -1 });
+        EXPECT_EQ(3005, nested_id(original, keys[5U]));
+        EXPECT_EQ(-1, nested_id(cloned, keys[5U]));
+        EXPECT_EQ(1U, cloned.erase(keys[5U]));
+        EXPECT_TRUE(original.contains(keys[5U]));
+
+        auto move_constructed = tr_variant::Map{ std::move(original) };
+        // NOLINTBEGIN(bugprone-use-after-move)
+        EXPECT_TRUE(original.empty());
+        EXPECT_EQ(original.end(), original.find(keys[0U]));
+        original.try_emplace(keys[999U], int64_t{ 42 });
+        EXPECT_EQ(42, original.value_if<int64_t>(keys[999U]));
+        // NOLINTEND(bugprone-use-after-move)
+
+        ASSERT_EQ(140U, move_constructed.size());
+        EXPECT_EQ(3139, nested_id(move_constructed, keys[139U]));
+
+        auto move_assigned = make_counted_map(500U, 110U, 4000);
+        move_assigned = std::move(move_constructed);
+        EXPECT_TRUE(move_constructed.empty()); // NOLINT(bugprone-use-after-move)
+        ASSERT_EQ(140U, move_assigned.size());
+        for (size_t i = 0U; i < 140U; ++i) {
+            auto const* const nested = move_assigned.find_if<tr_variant::Map>(keys[i]);
+            ASSERT_NE(nullptr, nested);
+            EXPECT_EQ(3000 + static_cast<int64_t>(i), nested->value_if<int64_t>(TR_KEY_id));
+        }
+
+        // Child-into-ancestor move assignment and rvalue merge (`that` owned inside `this->vec_`)
+        auto parent = make_counted_map(0U, 110U, 6000);
+        parent.insert_or_assign(keys[7U], tr_variant{ make_counted_map(200U, 115U, 8000) });
+        auto* const child_map = parent.find_if<tr_variant::Map>(keys[7U]);
+        ASSERT_NE(nullptr, child_map);
+        parent = std::move(*child_map);
+        ASSERT_EQ(115U, parent.size());
+        EXPECT_EQ(8200, nested_id(parent, keys[200U]));
+        EXPECT_EQ(8314, nested_id(parent, keys[314U]));
+
+        parent.insert_or_assign(keys[200U], tr_variant{ make_counted_map(400U, 110U, 9000) });
+        auto* const merge_child = parent.find_if<tr_variant::Map>(keys[200U]);
+        ASSERT_NE(nullptr, merge_child);
+        parent.merge(std::move(*merge_child));
+        ASSERT_EQ(225U, parent.size());
+        EXPECT_EQ(9400, nested_id(parent, keys[400U]));
+        EXPECT_EQ(9509, nested_id(parent, keys[509U]));
+    }
+}
+
+TEST_F(VariantTest, heterogeneousStringViewLookupDoesNotPoolMisses)
+{
+    auto const baseline = tr::test::sharedStringPoolBaseline();
+
+    static auto constexpr EmbeddedNulKey = "hetero\0nul\0key"sv;
+
+    for (size_t const count : { size_t{ 16U }, size_t{ 160U } }) {
+        {
+            auto map = tr_variant::Map{};
+            map.try_emplace(""sv, int64_t{ -1 });
+            map.try_emplace(EmbeddedNulKey, int64_t{ -2 });
+            for (size_t i = 0U; i < count; ++i) {
+                auto const k = fmt::format("hetero_present_{}_{}", count, i);
+                map.try_emplace(std::string_view{ k }, static_cast<int64_t>(i));
+            }
+
+            // Empty key is not pooled; EmbeddedNulKey + `count` novel keys are pooled.
+            auto const expected_pool = baseline + count + 1U;
+            ASSERT_EQ(expected_pool, tr::shared_string::pool_size());
+
+            auto const& cmap = std::as_const(map);
+            EXPECT_EQ(-1, cmap.value_if<int64_t>(""sv));
+            EXPECT_EQ(-2, cmap.value_if<int64_t>(EmbeddedNulKey));
+            EXPECT_TRUE(cmap.contains(""sv));
+            EXPECT_TRUE(cmap.contains(EmbeddedNulKey));
+
+            // Misses on find, contains, find_if, value_if, and erase must not intern into string_pool.
+            for (size_t i = 0U; i < 128U; ++i) {
+                auto const miss = fmt::format("hetero_never_pooled_miss_{}_{}", count, i);
+                auto const miss_sv = std::string_view{ miss };
+                EXPECT_EQ(map.end(), map.find(miss_sv));
+                EXPECT_EQ(cmap.end(), cmap.find(miss_sv));
+                EXPECT_FALSE(cmap.contains(miss_sv));
+                EXPECT_EQ(nullptr, map.find_if<int64_t>(miss_sv));
+                EXPECT_EQ(nullptr, cmap.find_if<int64_t>(miss_sv));
+                EXPECT_EQ(std::nullopt, cmap.value_if<int64_t>(miss_sv));
+                EXPECT_EQ(0U, map.erase(miss_sv));
+            }
+            EXPECT_EQ(expected_pool, tr::shared_string::pool_size());
+
+            // Mutating methods on an existing key reuse its pooled string.
+            auto const existing = fmt::format("hetero_present_{}_5", count);
+            auto const [dup_slot, dup_inserted] = map.try_emplace(std::string_view{ existing }, int64_t{ 999 });
+            EXPECT_FALSE(dup_inserted);
+            EXPECT_EQ(5, dup_slot.value_if<int64_t>());
+            map.insert_or_assign(std::string_view{ existing }, int64_t{ 555 });
+            EXPECT_EQ(555, map[std::string_view{ existing }].value_if<int64_t>());
+            EXPECT_EQ(expected_pool, tr::shared_string::pool_size());
+
+            // Erasing a novel key releases its pooled string.
+            EXPECT_EQ(1U, map.erase(std::string_view{ existing }));
+            EXPECT_EQ(expected_pool - 1U, tr::shared_string::pool_size());
+        }
+
+        EXPECT_EQ(baseline, tr::shared_string::pool_size());
+    }
+}
+
+TEST_F(VariantTest, mapInsertOrAssignAcceptsKeyViewingItsValue)
+{
+    // Short enough to live inside the string object, so moving the value out clobbers the viewed text.
+    static auto constexpr Name = "short"sv;
+
+    // Below, at, and past the size where a map gains its index.
+    for (size_t const count : { size_t{ 95U }, size_t{ 96U }, size_t{ 97U } }) {
+        auto map = tr_variant::Map{};
+        for (auto const& key : makeTestKeys("alias_"sv, count)) {
+            map.try_emplace(key, int64_t{ 1 });
+        }
+
+        auto value = tr_variant{ Name };
+        auto const key = value.value_if<std::string_view>().value_or(""sv);
+        EXPECT_TRUE(map.insert_or_assign(key, std::move(value)).second);
+        EXPECT_EQ(Name, map.value_if<std::string_view>(Name));
+    }
+}
+
+TEST_F(VariantTest, novelParsedKeysDrainFromPoolOnDestroy)
+{
+    auto const baseline = tr::test::sharedStringPoolBaseline();
+
+    static auto constexpr NovelCount = size_t{ 4000U };
+    static auto constexpr NulKey = "novel\0embedded\0nul"sv;
+
+    auto benc_buf = fmt::memory_buffer{};
+    auto json_buf = fmt::memory_buffer{};
+    benc_buf.push_back('d');
+    json_buf.push_back('{');
+
+    // Empty key `""`, predefined static key `announce`, and embedded-NUL binary key.
+    benc_buf.append("0:i-10e8:announce19:https://example.org"sv);
+    fmt::format_to(fmt::appender(benc_buf), "{}:", std::size(NulKey));
+    benc_buf.append(NulKey);
+    benc_buf.append("i-20e"sv);
+
+    json_buf.append(R"("":-10,"announce":"https://example.org","novel\u0000embedded\u0000nul":-20)"sv);
+
+    for (size_t i = 0U; i < NovelCount; ++i) {
+        auto const key = fmt::format("parsed_novel_key_{:06x}", i);
+        fmt::format_to(fmt::appender(benc_buf), "{}:{}i{}e", std::size(key), key, i);
+        fmt::format_to(fmt::appender(json_buf), R"(,"{}":{})", key, i);
+    }
+
+    benc_buf.push_back('e');
+    json_buf.push_back('}');
+
+    {
+        auto benc_serde = tr_variant_serde::benc().inplace();
+        auto const benc_var = benc_serde.parse(std::string_view{ std::data(benc_buf), std::size(benc_buf) });
+        ASSERT_TRUE(benc_var) << benc_serde.error_;
+
+        auto json_serde = tr_variant_serde::json();
+        auto const json_var = json_serde.parse(std::string_view{ std::data(json_buf), std::size(json_buf) });
+        ASSERT_TRUE(json_var) << json_serde.error_;
+
+        // NovelCount novel keys + NulKey are newly pooled; "" is unpooled and "announce" reuses its pinned quark node.
+        EXPECT_EQ(baseline + NovelCount + 1U, tr::shared_string::pool_size());
+
+        for (auto const* const top : { &*benc_var, &*json_var }) {
+            auto const* const map = top->get_if<tr_variant::Map>();
+            ASSERT_NE(nullptr, map);
+            EXPECT_EQ(NovelCount + 3U, map->size());
+            EXPECT_EQ(-10, map->value_if<int64_t>(""sv));
+            EXPECT_EQ(-10, map->value_if<int64_t>(TR_KEY_NONE));
+            EXPECT_EQ("https://example.org"sv, map->value_if<std::string_view>(TR_KEY_announce));
+            EXPECT_EQ(-20, map->value_if<int64_t>(NulKey));
+            EXPECT_EQ(0, map->value_if<int64_t>("parsed_novel_key_000000"sv));
+            EXPECT_EQ(
+                static_cast<int64_t>(NovelCount - 1U),
+                map->value_if<int64_t>(fmt::format("parsed_novel_key_{:06x}", NovelCount - 1U)));
+        }
+
+        // Non-string bencode key must still be rejected cleanly even though empty key "" is valid.
+        EXPECT_FALSE(tr_variant_serde::benc().parse("di1ei2ee"sv));
+    }
+
+    EXPECT_EQ(baseline, tr::shared_string::pool_size());
 }

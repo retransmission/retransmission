@@ -34,6 +34,7 @@ using tr::app::TorrentActions;
 namespace tr::app
 {
 // so failures name the actions that are on instead of printing bytes
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(TorrentActions const& actions, std::ostream* os)
 {
     static auto constexpr Names = std::to_array<char const*>({
@@ -277,6 +278,8 @@ TEST_F(AppTorrentActionsTest, aDisabledClientActionDoesNotRun)
     EXPECT_EQ(std::nullopt, run_in_client(TorrentAction::Properties, { 9 }));
 }
 
+namespace
+{
 class AppRunTorrentActionTest : public MockRpcSessionTest
 {
 protected:
@@ -288,6 +291,7 @@ protected:
         });
     }
 };
+} // namespace
 
 TEST_F(AppRunTorrentActionTest, aVerbRunsOnTheListedSelection)
 {

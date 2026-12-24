@@ -3,19 +3,19 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm>
+#include <cstddef>
+#include <exception>
 #include <mutex>
+#include <span>
 
 #include <mbedtls/base64.h>
 #include <mbedtls/ctr_drbg.h>
-#include <mbedtls/error.h>
 #include <mbedtls/sha1.h>
 #include <mbedtls/sha256.h>
 #include <mbedtls/version.h>
 
-#include <fmt/format.h>
-
 #include "libtransmission/crypto-utils.h"
-#include "libtransmission/log.h"
 #include "libtransmission/types.h"
 
 #if !defined(WITH_MBEDTLS)
@@ -24,50 +24,18 @@
 
 namespace
 {
-void log_mbedtls_error(int error_code, char const* file, int line)
-{
-    if (tr_logLevelIsActive(TR_LOG_ERROR)) {
-        char error_message[256];
-        mbedtls_strerror(error_code, error_message, sizeof(error_message));
-
-        tr_logAddMessage(
-            file,
-            line,
-            TR_LOG_ERROR,
-            fmt::format(
-                "{crypto_library} error: {error} ({error_code})",
-                fmt::arg("crypto_library", "MbedTLS"),
-                fmt::arg("error", error_message),
-                fmt::arg("error_code", error_code)));
-    }
-}
-
-#define log_error(error_code) log_mbedtls_error((error_code), __FILE__, __LINE__)
-
-bool check_mbedtls_result(int result, int expected_result, char const* file, int line)
-{
-    bool const ret = result == expected_result;
-
-    if (!ret) {
-        log_mbedtls_error(result, file, line);
-    }
-
-    return ret;
-}
-
-#define check_result(result) check_mbedtls_result((result), 0, __FILE__, __LINE__)
-#define check_result_eq(result, x_result) check_mbedtls_result((result), (x_result), __FILE__, __LINE__)
-
-// ---
-
-int my_rand(void* /*context*/, unsigned char* buffer, size_t buffer_size)
+int my_rand(void* /*context*/, unsigned char* const buffer, size_t const buffer_size)
 {
     // since we're initializing tr_rand_buffer()'s rng, we can't use tr_rand_buffer() here
-    tr_rand_buffer_std(std::as_writable_bytes(std::span{ buffer, buffer_size }));
-    return 0;
+    try {
+        tr_rand_buffer_std(std::as_writable_bytes(std::span{ buffer, buffer_size }));
+        return 0;
+    } catch (std::exception const&) { // don't unwind through mbedtls' C code
+        return -1;
+    }
 }
 
-mbedtls_ctr_drbg_context* get_rng()
+[[nodiscard]] mbedtls_ctr_drbg_context* get_rng()
 {
     static mbedtls_ctr_drbg_context rng;
     static bool rng_initialized = false;
@@ -76,12 +44,13 @@ mbedtls_ctr_drbg_context* get_rng()
 #if MBEDTLS_VERSION_NUMBER >= 0x02000000
         mbedtls_ctr_drbg_init(&rng);
 
-        if (!check_result(mbedtls_ctr_drbg_seed(&rng, my_rand, nullptr, nullptr, 0)))
+        if (mbedtls_ctr_drbg_seed(&rng, my_rand, nullptr, nullptr, 0) != 0)
 #else
 
-        if (!check_result(mbedtls_ctr_drbg_init(&rng, my_rand, nullptr, nullptr, 0)))
+        if (mbedtls_ctr_drbg_init(&rng, my_rand, nullptr, nullptr, 0) != 0)
 #endif
         {
+            mbedtls_ctr_drbg_free(&rng);
             return nullptr;
         }
 
@@ -200,9 +169,14 @@ bool tr_rand_buffer_crypto(std::span<std::byte> buffer)
 
     auto const lock = std::scoped_lock{ rng_mutex_ };
 
+    auto* const rng = get_rng();
+    if (rng == nullptr) {
+        return false;
+    }
+
     while (!buffer.empty()) {
         auto const chunk_size = std::min(ChunkSize, buffer.size());
-        if (!check_result(mbedtls_ctr_drbg_random(get_rng(), reinterpret_cast<unsigned char*>(buffer.data()), chunk_size))) {
+        if (mbedtls_ctr_drbg_random(rng, reinterpret_cast<unsigned char*>(buffer.data()), chunk_size) != 0) {
             return false;
         }
         buffer = buffer.subspan(chunk_size);
