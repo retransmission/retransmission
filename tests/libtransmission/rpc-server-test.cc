@@ -172,7 +172,6 @@ void addDistinctFailures(
     }
 }
 
-
 class RpcFramingTest : public SessionTest
 {
 protected:
