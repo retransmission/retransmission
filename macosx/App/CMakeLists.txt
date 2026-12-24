@@ -199,40 +199,9 @@ set_source_files_properties(
     PROPERTIES
         MACOSX_PACKAGE_LOCATION Resources)
 
-set(IMAGESETS
-    ActionHover
-    CleanupTemplate
-    CompleteCheck
-    CreateLarge
-    DownArrowGroupTemplate
-    DownArrowTemplate
-    DownloadBadge
-    EllipsisTemplate
-    Globe
-    Magnet
-    PauseHover
-    PauseOff
-    PauseOn
-    PinTemplate
-    ResumeHover
-    ResumeNoWaitHover
-    ResumeNoWaitOff
-    ResumeNoWaitOn
-    ResumeOff
-    ResumeOn
-    RevealHover
-    RevealOff
-    RevealOn
-    TortoiseTemplate
-    UpArrowGroupTemplate
-    UpArrowTemplate
-    UploadBadge
-    YingYangGroupTemplate
-    YingYangTemplate)
-
 set(APPICON_NAME AppIcon)
 
-set(IMAGE_ASSETS_DIR Images/Images.xcassets)
+set(IMAGE_ASSETS_DIR Images/Assets.xcassets)
 set(APPICONSET_DIR "${IMAGE_ASSETS_DIR}/${APPICON_NAME}.appiconset")
 
 set(IMAGE_ASSETS
@@ -254,14 +223,6 @@ set(COLORSETS
 foreach(CLR IN LISTS COLORSETS)
     list(APPEND IMAGE_ASSETS
         ${IMAGE_ASSETS_DIR}/${CLR}.colorset/Contents.json)
-endforeach()
-
-foreach(IMG IN LISTS IMAGESETS)
-    set(IMG_DIR "${IMAGE_ASSETS_DIR}/${IMG}.imageset")
-    list(APPEND IMAGE_ASSETS
-        ${IMG_DIR}/${IMG}.png
-        ${IMG_DIR}/${IMG}@2x.png
-        ${IMG_DIR}/Contents.json)
 endforeach()
 
 foreach(SIZE IN ITEMS 16 32 128 256 512)
