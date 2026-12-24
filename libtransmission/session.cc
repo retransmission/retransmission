@@ -37,6 +37,7 @@
 #include "libtransmission/blocklist.h"
 #include "libtransmission/constants.h"
 #include "libtransmission/crypto-utils.h"
+#include "libtransmission/error.h"
 #include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
 #include "libtransmission/ip-cache.h"
@@ -208,6 +209,74 @@ tr_peer_id_t tr_peerIdInit()
 
     return peer_id;
 }
+
+// ---
+
+class tr_session::BlocklistMediator final : public tr::blocklist::Updater::Mediator
+{
+public:
+    explicit BlocklistMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    void fetch(tr_web::FetchOptions&& options) override
+    {
+        session_.fetch(std::move(options));
+    }
+
+    void run_in_session_thread(std::function<void()> func) override
+    {
+        session_.run_in_session_thread(std::move(func));
+    }
+
+    [[nodiscard]] time_t mtime() const override
+    {
+        return session_.blocklist_mtime();
+    }
+
+    [[nodiscard]] std::string blocklist_url() const override
+    {
+        return session_.blocklistUrl();
+    }
+
+    [[nodiscard]] std::optional<size_t> set_blocklist_content(std::string_view const content, std::string& error) override
+    {
+        // tr_blocklistSetContent() needs a source file, so persist the decompressed
+        // content into a tmpfile first, then clean it up.
+        auto const filename = tr_pathbuf{ session_.configDir(), "/blocklist.tmp"sv };
+        if (auto err = tr_error{}; !tr_file_save(filename, content, &err)) {
+            error = fmt::format(
+                fmt::runtime(_("Couldn't save '{path}': {error} ({error_code})")),
+                fmt::arg("path", filename),
+                fmt::arg("error", err.message()),
+                fmt::arg("error_code", err.code()));
+            return {};
+        }
+
+        auto const n_rules = tr_blocklistSetContent(&session_, filename);
+        tr_sys_path_remove(filename);
+        return n_rules;
+    }
+
+    [[nodiscard]] bool enabled() const noexcept override
+    {
+        return session_.blocklist_enabled();
+    }
+
+    [[nodiscard]] bool updates_enabled() const noexcept override
+    {
+        return session_.blocklist_updates_enabled();
+    }
+
+    [[nodiscard]] tr::TimerMaker& timer_maker() noexcept override
+    {
+        return session_.timerMaker();
+    }
+
+private:
+    tr_session& session_;
+};
 
 // ---
 
@@ -2419,6 +2488,8 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     , session_id_{ tr_time }
     , open_files_{ std::make_unique<tr_open_files>() }
     , remove_func{ std::move(func) }
+    , blocklist_mediator_{ std::make_unique<BlocklistMediator>(*this) }
+    , blocklist_updater_{ std::make_unique<tr::blocklist::Updater>(*blocklist_mediator_) }
     , peer_mgr_{ tr_peerMgrNew(this), &tr_peerMgrFree }
     , announcer_udp_mediator_{ std::make_unique<AnnouncerUdpMediator>(*this) }
     , announcer_udp_{ tr_announcer_udp::create(*announcer_udp_mediator_) }

@@ -39,7 +39,6 @@
 
 #include "libtransmission/announce-list.h"
 #include "libtransmission/bandwidth.h"
-#include "libtransmission/blocklist-download.h"
 #include "libtransmission/blocklist.h"
 #include "libtransmission/config-dir-lock.h"
 #include "libtransmission/converters.h"
@@ -76,6 +75,13 @@ struct tr_torrent;
 struct struct_utp_context;
 struct tr_variant;
 class tr_verifier;
+
+namespace tr::blocklist
+{
+
+class Updater;
+
+} // namespace tr::blocklist
 
 namespace tr::test
 {
@@ -342,22 +348,7 @@ private:
         tr_session& session_;
     };
 
-    class BlocklistMediator final : public tr::blocklist::Updater::Mediator
-    {
-    public:
-        explicit BlocklistMediator(tr_session& session) noexcept;
-        void fetch(tr_web::FetchOptions&& options) override;
-        void run_in_session_thread(std::function<void()> func) override;
-        [[nodiscard]] time_t mtime() const override;
-        [[nodiscard]] std::string blocklist_url() const override;
-        [[nodiscard]] std::optional<size_t> set_blocklist_content(std::string_view content, std::string& error) override;
-        [[nodiscard]] bool enabled() const noexcept override;
-        [[nodiscard]] bool updates_enabled() const noexcept override;
-        [[nodiscard]] tr::TimerMaker& timer_maker() noexcept override;
-
-    private:
-        tr_session& session_;
-    };
+    class BlocklistMediator;
 
     // UDP connectivity used for the DHT and µTP
     class tr_udp_core
@@ -1522,10 +1513,10 @@ private:
     std::unique_ptr<tr_web> web_ = tr_web::create(this->web_mediator_);
 
     // depends-on: settings_, session_thread_, timer_maker_, blocklists_, web_, config_dir_
-    BlocklistMediator blocklist_mediator_{ *this };
+    std::unique_ptr<BlocklistMediator> const blocklist_mediator_;
 
     // depends-on: blocklist_mediator_
-    std::unique_ptr<tr::blocklist::Updater> blocklist_updater_ = std::make_unique<tr::blocklist::Updater>(blocklist_mediator_);
+    std::unique_ptr<tr::blocklist::Updater> blocklist_updater_;
 
     // depends-on: timer_maker_, blocklists_, top_bandwidth_, utp_context, torrents_, web_
     std::unique_ptr<tr_peerMgr, void (*)(tr_peerMgr const*)> peer_mgr_;
