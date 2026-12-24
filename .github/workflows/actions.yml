@@ -627,6 +627,10 @@ jobs:
           enable-qt: ${{ matrix.enable-qt }}
       - name: Configure
         if: matrix.enabled == 'true'
+        env:
+          # Fix LONG_VERSION_STRING so preprocessed sources stay cacheable across commits.
+          JENKINS_URL: 'https://jenkins.invalid/'
+          GIT_COMMIT: '0'
         run: |
           cmake \
             -S . \
@@ -763,6 +767,10 @@ jobs:
         run: cmd /c "`"$env:VCVARSALL`" $env:VC_ARCH >nul && where clang-tidy.exe"
       - name: Configure
         if: matrix.enabled == 'true'
+        env:
+          # Fix LONG_VERSION_STRING so preprocessed sources stay cacheable across commits.
+          JENKINS_URL: 'https://jenkins.invalid/'
+          GIT_COMMIT: '0'
         run: |
           $CmakeArgs = @(
             '-S .'
@@ -807,6 +815,9 @@ jobs:
           # not treat it as a finding.
           extra-arg: -Wno-unused-command-line-argument
           msvc-env: true
+          # Pin a post-1.2.0 revision because the release does not work parse paths
+          # in compiler arguments correctly
+          ctcache-ref: 311a479de1ef92d7f5547181c31fd856f8c6e7cd
 
   macos-xcodebuild-universal-git-26:
     runs-on: macos-26

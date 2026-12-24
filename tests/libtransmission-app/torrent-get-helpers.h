@@ -64,6 +64,7 @@ template<typename... Items>
 
 // the `arguments` of a `torrent_get` response; `removed` is omitted unless given
 [[nodiscard]] inline tr_variant::Map make_args(
+    // NOLINTNEXTLINE(performance-unnecessary-value-param): https://github.com/llvm/llvm-project/issues/179090
     tr_variant::Vector torrents,
     std::optional<std::vector<tr_torrent_id_t>> const& removed = {})
 {
