@@ -10,11 +10,14 @@
 #include <cstdint>
 #include <cstring> /* for strcspn() */
 #include <ctime>
+#include <limits>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <span>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -28,6 +31,8 @@
 #endif
 
 #include <event2/buffer.h>
+#include <event2/bufferevent.h>
+#include <event2/event.h>
 #include <event2/http.h>
 #include <event2/listener.h>
 
@@ -55,6 +60,7 @@
 #include "libtransmission/timer.h"
 #include "libtransmission/tr-strbuf.h"
 #include "libtransmission/types.h"
+#include "libtransmission/utils.h"
 #include "libtransmission/variant.h"
 #include "libtransmission/web-utils.h"
 
@@ -168,6 +174,369 @@ private:
     tr_rpc_address_type type_ = TR_RPC_INET_ADDR;
     struct tr_address inet_addr_;
     class tr_unix_addr unix_addr_;
+};
+
+namespace
+{
+// Cap on the request line, headers, and trailers combined. libevent enforces it.
+auto constexpr MaxRequestHeadersSize = size_t{ 64U * 1024U };
+
+// Cap on a chunk-size line, without its CRLF. A 64-bit size needs 16 hex digits.
+auto constexpr MaxChunkSizeLine = size_t{ 64U };
+
+// Idle read/write timeout on incoming HTTP connections. Must be longer than a
+// reverse proxy keeps an idle connection (2 minutes in Caddy, less in nginx and
+// Traefik), or the proxy may reuse one just as the server closes it.
+auto constexpr RequestTimeout = 180s;
+auto constexpr RequestTimeoutTv = timeval{ .tv_sec = RequestTimeout.count(), .tv_usec = 0 };
+
+[[nodiscard]] constexpr ev_ssize_t clamp_max_body_size(size_t const size) noexcept
+{
+    return static_cast<ev_ssize_t>(std::min(size, static_cast<size_t>(std::numeric_limits<ev_ssize_t>::max())));
+}
+
+// Rejects chunk-size lines longer than MaxChunkSizeLine. libevent has no such
+// limit: it buffers input until the line ends.
+//
+// Finding those lines means following each request's framing in step with
+// libevent, so framing that libevent versions read differently is rejected too.
+class RpcInputInspector
+{
+public:
+    // Inspects the `n_added` bytes at the end of `buf`.
+    // Returns the offset of the first line to reject, if any.
+    [[nodiscard]] std::optional<size_t> on_input(struct evbuffer* const buf, size_t const n_added)
+    {
+        // An unfinished line stays in `buf` until the rest of it arrives.
+        auto const len = evbuffer_get_length(buf);
+        auto const n_unread = partial_line_len_ + n_added;
+        if (n_unread > len) {
+            return 0U;
+        }
+
+        // Skip the body before seeking, because a seek walks the whole buffer
+        partial_line_len_ = 0U;
+        auto pos = len - n_unread;
+        pos += skip_body(n_unread);
+        if (pos == len) {
+            return {};
+        }
+
+        auto line = std::string{};
+        auto ptr = evbuffer_ptr{};
+        evbuffer_ptr_set(buf, &ptr, pos, EVBUFFER_PTR_SET);
+        while (pos < len) {
+            auto const eol = evbuffer_search_eol(buf, &ptr, nullptr, EVBUFFER_EOL_LF).pos;
+            auto const line_len = (eol < 0 ? len : static_cast<size_t>(eol)) - pos;
+            if (line_len > max_line_len()) {
+                return pos;
+            }
+            if (eol < 0) {
+                partial_line_len_ = line_len;
+                return {};
+            }
+
+            line.resize(line_len);
+            evbuffer_copyout_from(buf, &ptr, std::data(line), line_len);
+            if (!on_line(line)) {
+                return pos;
+            }
+
+            auto advance = line_len + 1U;
+            advance += skip_body(len - pos - advance);
+            evbuffer_ptr_set(buf, &ptr, advance, EVBUFFER_PTR_ADD);
+            pos += advance;
+        }
+
+        return {};
+    }
+
+private:
+    enum class State : uint8_t {
+        RequestLine,
+        Headers,
+        ChunkSize,
+        Trailers,
+    };
+
+    struct Request {
+        bool is_post = false;
+        bool is_chunked = false;
+        bool in_framing_header = false;
+        std::optional<size_t> content_length;
+    };
+
+    [[nodiscard]] constexpr size_t max_line_len() const noexcept
+    {
+        if (state_ == State::ChunkSize) {
+            return MaxChunkSizeLine + 1U; // '\r'
+        }
+
+        // libevent rejects headers over MaxRequestHeadersSize. A line well past that
+        // means libevent is not reading headers, so stop trusting `state_`.
+        return 2U * MaxRequestHeadersSize;
+    }
+
+    [[nodiscard]] constexpr size_t skip_body(size_t const n_bytes) noexcept
+    {
+        auto const n_skipped = std::min(n_bytes, body_left_);
+        body_left_ -= n_skipped;
+        return n_skipped;
+    }
+
+    // `line` has had its '\n' removed, but not its '\r'.
+    [[nodiscard]] bool on_line(std::string_view line)
+    {
+        auto const is_crlf = line.ends_with('\r');
+        if (is_crlf) {
+            line.remove_suffix(1U);
+        }
+
+        // libevent ignores the rest of a line after a NUL
+        if (line.contains('\0')) {
+            return false;
+        }
+
+        switch (state_) {
+        case State::RequestLine:
+            {
+                request_ = {};
+                state_ = State::Headers;
+
+                // libevent keeps the connection open after rejecting a CONNECT
+                auto const method = line.substr(0U, line.find(' '));
+                request_.is_post = method == "POST"sv;
+                return method != "CONNECT"sv;
+            }
+
+        case State::Headers:
+            if (!std::empty(line)) {
+                return on_header(line);
+            }
+            state_ = request_.is_chunked ? State::ChunkSize : State::RequestLine;
+            body_left_ = request_.content_length.value_or(0U);
+            return true;
+
+        case State::ChunkSize:
+            // libevent versions disagree on whether a bare LF ends the line
+            return is_crlf && on_chunk_size(line);
+
+        case State::Trailers:
+            if (std::empty(line)) {
+                state_ = State::RequestLine;
+            }
+            return true;
+        }
+
+        return false;
+    }
+
+    [[nodiscard]] bool on_header(std::string_view const line)
+    {
+        if (line.starts_with(' ') || line.starts_with('\t')) { // continues the previous header
+            return !request_.in_framing_header;
+        }
+
+        auto const parsed = tr_httpParseHeaderLine(line);
+        if (!parsed) {
+            return false;
+        }
+
+        auto const name = tr_strlower(parsed->first);
+        auto const value = parsed->second;
+        auto const is_transfer_encoding = name == "transfer-encoding"sv;
+        request_.in_framing_header = is_transfer_encoding || name == "content-length"sv;
+        if (!request_.in_framing_header) {
+            return true;
+        }
+
+        if (request_.is_chunked || request_.content_length) {
+            return false;
+        }
+
+        // Which other methods can have a body depends on the libevent version
+        if (is_transfer_encoding) {
+            request_.is_chunked = true;
+            // libevent keeps a tab that precedes the value, but tr_httpParseHeaderLine() trims it
+            return request_.is_post && tr_strlower(value) == "chunked"sv && !line.contains('\t');
+        }
+
+        // Where `size_t` has 32 bits, libevent truncates a longer length
+        auto remainder = std::string_view{};
+        auto const content_length = tr_num_parse<size_t>(value, &remainder);
+        request_.content_length = content_length;
+        return content_length && std::empty(remainder) && (request_.is_post || *content_length == 0U);
+    }
+
+    [[nodiscard]] bool on_chunk_size(std::string_view const line)
+    {
+        if (std::empty(line)) { // the CRLF after the previous chunk's data
+            return true;
+        }
+
+        auto remainder = std::string_view{};
+        auto const chunk_size = tr_num_parse<size_t>(line, &remainder, 16);
+        if (!chunk_size || (!std::empty(remainder) && !remainder.starts_with(' '))) {
+            return false;
+        }
+
+        if (*chunk_size == 0U) {
+            state_ = State::Trailers;
+        }
+        body_left_ = *chunk_size;
+        return true;
+    }
+
+    State state_ = State::RequestLine;
+    Request request_;
+    size_t body_left_ = 0U;
+    size_t partial_line_len_ = 0U;
+};
+} // namespace
+
+class tr_rpc_input_inspectors
+{
+public:
+    void attach(struct evhttp* const httpd) noexcept
+    {
+        evhttp_set_bevcb(httpd, &make_bufferevent_cb, this);
+    }
+
+    void on_request(struct evhttp_request* const req, struct evhttp_connection* const con) noexcept
+    {
+        evhttp_connection_set_closecb(con, &on_close_cb, this);
+
+        // libevent keeps reading during a reply to notice a client that hangs up, so a
+        // read timeout would cut off a slow download. Reading must be enabled while the
+        // timeout is removed, or libevent restores it at the next input.
+        auto* const bev = evhttp_connection_get_bufferevent(con);
+        bufferevent_enable(bev, EV_READ);
+        bufferevent_set_timeouts(bev, nullptr, &RequestTimeoutTv);
+        bufferevent_disable(bev, EV_READ);
+        evhttp_request_set_on_complete_cb(req, &on_request_complete_cb, nullptr);
+
+        if (auto const it = connections_.find(bufferevent_get_input(bev)); it != std::end(connections_)) {
+            it->second.has_close_cb = true;
+        } else {
+            // A later request was rejected, so nothing inspects this connection's input
+            evhttp_add_header(evhttp_request_get_output_headers(req), "Connection", "close");
+        }
+    }
+
+    void clear() noexcept
+    {
+        connections_.clear();
+    }
+
+private:
+    using Clock = std::chrono::steady_clock;
+
+    struct Connection {
+        RpcInputInspector inspector;
+        Clock::time_point last_input = Clock::now();
+        bool has_close_cb = false;
+    };
+
+    [[nodiscard]] static struct bufferevent* make_bufferevent_cb(struct event_base* const base, void* const arg)
+    {
+        // The bufferevent must own the socket: libevent 2.2 and RHEL's 2.1 close it
+        // only through BEV_OPT_CLOSE_ON_FREE, and upstream 2.1 skips its own close
+        // when the flag is set.
+        auto* const bev = bufferevent_socket_new(base, -1, BEV_OPT_CLOSE_ON_FREE);
+        if (bev == nullptr) {
+            return nullptr;
+        }
+
+        auto* const inbuf = bufferevent_get_input(bev);
+        auto* const self = static_cast<tr_rpc_input_inspectors*>(arg);
+        self->remove_expired();
+        self->connections_.insert_or_assign(inbuf, Connection{});
+        evbuffer_add_cb(inbuf, &on_input_cb, self);
+        evbuffer_add_cb(bufferevent_get_output(bev), &on_output_cb, bev);
+        return bev;
+    }
+
+    static void on_input_cb(struct evbuffer* const buf, struct evbuffer_cb_info const* const info, void* const arg)
+    {
+        if (info->n_added > 0U) {
+            static_cast<tr_rpc_input_inspectors*>(arg)->on_input(buf, info->n_added);
+        }
+    }
+
+    static void on_output_cb(struct evbuffer* const buf, struct evbuffer_cb_info const* const info, void* const arg) noexcept
+    {
+        auto* const bev = static_cast<struct bufferevent*>(arg);
+
+        // The write timeout starts from libevent's cached time, which is stale if
+        // something has just blocked the session thread.
+        if (info->n_added > 0U) {
+            event_base_update_cache_time(bufferevent_get_base(bev));
+        }
+
+        // Nothing consumes the input while a reply is being sent, so cap it
+        auto const max_unread = evbuffer_get_length(buf) > 0U ? MaxRequestHeadersSize : size_t{ 0U };
+        bufferevent_setwatermark(bev, EV_READ, 0U, max_unread);
+    }
+
+    static void on_close_cb(struct evhttp_connection* const con, void* const arg) noexcept
+    {
+        auto* const inbuf = bufferevent_get_input(evhttp_connection_get_bufferevent(con));
+        static_cast<tr_rpc_input_inspectors*>(arg)->connections_.erase(inbuf);
+    }
+
+    static void on_request_complete_cb(struct evhttp_request* const req, void* /*arg*/) noexcept
+    {
+        auto* const bev = evhttp_connection_get_bufferevent(evhttp_request_get_connection(req));
+        bufferevent_set_timeouts(bev, &RequestTimeoutTv, &RequestTimeoutTv);
+    }
+
+    void on_input(struct evbuffer* const buf, size_t const n_added)
+    {
+        auto bad_line = std::optional<size_t>{ 0U };
+        if (auto const it = connections_.find(buf); it != std::end(connections_)) {
+            it->second.last_input = Clock::now();
+            bad_line = it->second.inspector.on_input(buf, n_added);
+        }
+
+        if (bad_line) {
+            // Remove the callback first: reject() changes `buf`
+            evbuffer_remove_cb(buf, &on_input_cb, this);
+            connections_.erase(buf);
+            reject(buf, *bad_line);
+        }
+    }
+
+    // Replaces everything from `bad_line` on with a line that libevent rejects as a
+    // request line, header, trailer, and chunk size alike.
+    static void reject(struct evbuffer* const buf, size_t const bad_line) noexcept
+    {
+        auto* const good = evbuffer_new();
+        evbuffer_remove_buffer(buf, good, bad_line);
+        evbuffer_drain(buf, evbuffer_get_length(buf));
+        evbuffer_add_buffer(buf, good);
+        evbuffer_free(good);
+        evbuffer_add(buf, "!\r\n", 3U);
+    }
+
+    // A connection that ends before its first request has no close callback, but
+    // libevent has closed it by the time it has been idle for RequestTimeout. Allow
+    // twice that, in case a busy session thread is late to handle its input.
+    void remove_expired()
+    {
+        auto const now = Clock::now();
+        if (now - last_expiry_ < 10s) {
+            return;
+        }
+
+        last_expiry_ = now;
+        std::erase_if(connections_, [now](auto const& item) {
+            auto const& connection = item.second;
+            return !connection.has_close_cb && now - connection.last_input > 2 * RequestTimeout;
+        });
+    }
+
+    Clock::time_point last_expiry_ = Clock::now();
+    std::unordered_map<struct evbuffer*, Connection> connections_;
 };
 
 namespace
@@ -769,6 +1138,7 @@ void handle_request(struct evhttp_request* req, void* arg)
     }
 
     auto* server = static_cast<tr_rpc_server*>(arg);
+    server->input_inspectors_->on_request(req, con);
 
 #if LIBEVENT_VERSION_NUMBER >= 0x02020001
     char const* remote_host = nullptr;
@@ -1023,8 +1393,11 @@ void start_server(tr_rpc_server* server)
                 fmt::arg("count", ServerStartRetryCount)));
     } else {
         evhttp_set_gencb(httpd, handle_request, server);
+        server->input_inspectors_->attach(httpd);
 
-        evhttp_set_max_body_size(httpd, static_cast<ev_ssize_t>(server->get_max_request_body_size()));
+        evhttp_set_max_headers_size(httpd, static_cast<ev_ssize_t>(MaxRequestHeadersSize));
+        evhttp_set_max_body_size(httpd, clamp_max_body_size(server->get_max_request_body_size()));
+        evhttp_set_timeout_tv(httpd, &RequestTimeoutTv);
         // N.B. One may be tempted to set EVHTTP_SERVER_LINGERING_CLOSE so that browsers display the
         // HTTP 413 page properly. DO NOT set this as it opens the door to DoS attacks that keeps
         // the connection alive indefinitely. Setting timeouts using evhttp_set_timeout or its siblings
@@ -1052,6 +1425,7 @@ void stop_server(tr_rpc_server* server)
     auto const address = server->get_bind_address();
 
     httpd.reset();
+    server->input_inspectors_->clear();
 
     if (server->bind_address_->is_unix_addr()) {
         unlink(address.c_str() + std::size(TrUnixSocketPrefix));
@@ -1337,9 +1711,12 @@ void tr_rpc_server::set_max_request_body_size(size_t const max_request_body_size
 
     settings_.max_request_body_size = max_request_body_size;
 
-    if (httpd) {
-        evhttp_set_max_body_size(httpd.get(), static_cast<ev_ssize_t>(max_request_body_size));
-    }
+    auto const limit = clamp_max_body_size(max_request_body_size);
+    session->run_in_session_thread([this, limit] {
+        if (httpd) {
+            evhttp_set_max_body_size(httpd.get(), limit);
+        }
+    });
 }
 
 // --- LIFECYCLE
@@ -1347,6 +1724,7 @@ void tr_rpc_server::set_max_request_body_size(size_t const max_request_body_size
 tr_rpc_server::tr_rpc_server(tr_session* session_in, Settings&& settings)
     : web_client_dir_{ tr_getWebClientDir(session_in) }
     , bind_address_{ std::make_unique<class tr_rpc_address>() }
+    , input_inspectors_{ std::make_unique<class tr_rpc_input_inspectors>() }
     , session{ session_in }
 {
     load(std::move(settings));

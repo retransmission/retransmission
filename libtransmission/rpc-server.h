@@ -25,6 +25,7 @@
 #include "libtransmission/utils-ev.h"
 
 class tr_rpc_address;
+class tr_rpc_input_inspectors;
 struct tr_session;
 
 namespace tr
@@ -209,6 +210,7 @@ public:
     std::string const web_client_dir_;
 
     std::unique_ptr<tr_rpc_address> bind_address_;
+    std::unique_ptr<tr_rpc_input_inspectors> input_inspectors_;
 
     std::unique_ptr<tr::Timer> start_retry_timer;
     // Freeing it frees its requests, including any whose RPC is still
