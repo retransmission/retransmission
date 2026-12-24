@@ -139,8 +139,11 @@ enum class PeerColumn : uint8_t {
     DownloadRequests,
     Progress,
     Flags,
+    State,
     Address,
     Client,
+    Source,
+    Fails, // connections in a row that exchanged no data
 };
 
 inline constexpr auto PeerColumns = std::to_array<PeerColumn>({
@@ -151,14 +154,31 @@ inline constexpr auto PeerColumns = std::to_array<PeerColumn>({
     PeerColumn::DownloadRequests,
     PeerColumn::Progress,
     PeerColumn::Flags,
+    PeerColumn::State,
     PeerColumn::Address,
     PeerColumn::Client,
+    PeerColumn::Source,
+    PeerColumn::Fails,
 });
 
-// Whether `column` is shown only when `show_extra_peer_details` is set
-[[nodiscard]] constexpr bool is_extra_peer_column(PeerColumn const column) noexcept
+// Whether `column` is shown, given the `show_extra_peer_details` and `show_not_connected_peers` prefs
+[[nodiscard]] constexpr bool is_peer_column_shown(
+    PeerColumn const column,
+    bool const extra_details,
+    bool const not_connected) noexcept
 {
-    return column == PeerColumn::UploadRequests || column == PeerColumn::DownloadRequests;
+    switch (column) {
+    case PeerColumn::UploadRequests:
+    case PeerColumn::DownloadRequests:
+    case PeerColumn::Source:
+        return extra_details;
+    case PeerColumn::State:
+        return not_connected;
+    case PeerColumn::Fails:
+        return extra_details && not_connected;
+    default:
+        return true;
+    }
 }
 
 // a peer list starts out sorted by this column, ascending
@@ -169,6 +189,8 @@ struct PeerKey {
     tr_torrent_id_t torrent_id = {};
     std::string address;
     uint16_t port = 0;
+    // A connected peer's address is its socket's, a known one's is where it listens, so two peers can share one.
+    bool is_connected = true;
 
     [[nodiscard]] std::strong_ordering operator<=>(PeerKey const&) const = default;
     [[nodiscard]] bool operator==(PeerKey const&) const = default;
@@ -177,8 +199,10 @@ struct PeerKey {
 class PeerListItem
 {
 public:
-    PeerListItem(tr_torrent_id_t torrent_id, Peer peer, tr::Values::Percent progress);
-    PeerListItem(Torrent const& tor, Peer const& peer);
+    PeerListItem(tr_torrent_id_t torrent_id, Peer peer, tr::Values::Percent progress, PeerState state = PeerState::Connected);
+    PeerListItem(Torrent const& tor, Peer const& peer, time_t now);
+
+    [[nodiscard]] bool operator==(PeerListItem const&) const = default;
 
     [[nodiscard]] constexpr auto torrent_id() const noexcept
     {
@@ -190,6 +214,15 @@ public:
         return peer_;
     }
 
+    // the peer's `peer_state()` when this item was made
+    [[nodiscard]] constexpr auto state() const noexcept
+    {
+        return state_;
+    }
+
+    // see `peer_status_lines()`; not held, since its times change by the second
+    [[nodiscard]] PeerStatusLines status_lines(time_t now) const;
+
     [[nodiscard]] PeerKey key() const;
 
     // a zero is nullopt, a blank cell, so the busy peers stand out in a long list
@@ -199,6 +232,7 @@ public:
         std::optional<tr::Values::Speed> download_speed;
         std::optional<size_t> download_requests;
         std::optional<tr::Values::Percent> progress;
+        std::optional<size_t> fails;
     };
 
     [[nodiscard]] Cells cells() const;
@@ -213,26 +247,44 @@ private:
     PeerAddressKey address_key_;
     tr::Values::Percent progress_; // see `Torrent::peer_progress()`
     tr_torrent_id_t torrent_id_ = {};
+    PeerState state_ = PeerState::Connected;
+    bool torrent_is_paused_ = false;
+    bool torrent_is_done_ = false;
 };
 
 // `add(item)` returns a new peer's row, `update(row, item)` refreshes a known peer's,
 // and `remove(row)` takes the row of each peer that has left.
+// `not_connected` is the `show_not_connected_peers` pref.
 template<typename Row, typename Add, typename Update, typename Remove>
 void refresh_peer_rows(
     KeyedRows<PeerKey, Row>& rows,
     std::span<Torrent const* const> const torrents,
+    bool const not_connected,
+    time_t const now,
     Add const& add,
     Update const& update,
     Remove const& remove)
 {
+    auto const show = [&](Torrent const& tor, Peer const& peer) {
+        auto item = PeerListItem{ tor, peer, now };
+        auto const key = item.key();
+        rows.add_or_update(
+            key,
+            [&add, &item] { return std::invoke(add, std::move(item)); },
+            [&update, &item](Row& row) { std::invoke(update, row, std::move(item)); });
+    };
+
     for (auto const* const tor : torrents) {
         for (auto const& peer : tor->peers()) {
-            auto item = PeerListItem{ *tor, peer };
-            auto const key = item.key();
-            rows.add_or_update(
-                key,
-                [&add, &item] { return std::invoke(add, std::move(item)); },
-                [&update, &item](Row& row) { std::invoke(update, row, std::move(item)); });
+            show(*tor, peer);
+        }
+
+        if (not_connected) {
+            for (auto const& peer : tor->known_peers()) {
+                if (!peer.is_connected) { // `peers()` has the connected ones
+                    show(*tor, peer);
+                }
+            }
         }
     }
 

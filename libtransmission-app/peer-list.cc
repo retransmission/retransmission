@@ -136,22 +136,35 @@ PeerAddressKey::PeerAddressKey(std::string_view const address)
     text_ = tr_strlower(address);
 }
 
-PeerListItem::PeerListItem(tr_torrent_id_t const torrent_id, Peer peer, tr::Values::Percent const progress)
+PeerListItem::PeerListItem(
+    tr_torrent_id_t const torrent_id,
+    Peer peer,
+    tr::Values::Percent const progress,
+    PeerState const state)
     : peer_{ std::move(peer) }
     , address_key_{ peer_.address }
     , progress_{ progress }
     , torrent_id_{ torrent_id }
+    , state_{ state }
 {
 }
 
-PeerListItem::PeerListItem(Torrent const& tor, Peer const& peer)
-    : PeerListItem{ tor.id(), peer, tor.peer_progress(peer) }
+PeerListItem::PeerListItem(Torrent const& tor, Peer const& peer, time_t const now)
+    : PeerListItem{ tor.id(), peer, tor.peer_progress(peer), peer_state(peer, now) }
 {
+    // a queued or checking torrent connects to nobody either
+    torrent_is_paused_ = !tor.is_ready_to_transfer();
+    torrent_is_done_ = tor.has_metadata() && tor.is_done();
+}
+
+PeerStatusLines PeerListItem::status_lines(time_t const now) const
+{
+    return peer_status_lines(peer_, torrent_is_paused_, torrent_is_done_, now);
 }
 
 PeerKey PeerListItem::key() const
 {
-    return { .torrent_id = torrent_id_, .address = peer_.address, .port = peer_.port };
+    return { .torrent_id = torrent_id_, .address = peer_.address, .port = peer_.port, .is_connected = peer_.is_connected };
 }
 
 PeerListItem::Cells PeerListItem::cells() const
@@ -169,6 +182,7 @@ PeerListItem::Cells PeerListItem::cells() const
         .download_speed = speed(peer_.rate_to_client),
         .download_requests = count(peer_.active_reqs_to_peer),
         .progress = progress_ == tr::Values::Percent{} ? std::nullopt : std::optional{ progress_ },
+        .fails = count(peer_.fruitless_count),
     };
 }
 
@@ -208,10 +222,16 @@ std::weak_ordering PeerListItem::compare_column(PeerListItem const& that, PeerCo
         return progress_ <=> that.progress_;
     case PeerColumn::Flags:
         return a.flags <=> b.flags;
+    case PeerColumn::State:
+        return state_ <=> that.state_;
     case PeerColumn::Address:
         return address_key_ <=> that.address_key_;
     case PeerColumn::Client:
         return tr_strlower(a.client_name.sv()) <=> tr_strlower(b.client_name.sv());
+    case PeerColumn::Source:
+        return peer_source(a.from_first.sv()) <=> peer_source(b.from_first.sv());
+    case PeerColumn::Fails:
+        return a.fruitless_count <=> b.fruitless_count;
     }
 
     return std::weak_ordering::equivalent;
