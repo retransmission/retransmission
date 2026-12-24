@@ -37,7 +37,7 @@ public:
     // Which blocks are in a piece we want.
     struct Wanted {
         virtual ~Wanted() = default;
-        [[nodiscard]] virtual bool is_block_wanted(tr_block_index_t block) const noexcept = 0;
+        [[nodiscard]] virtual bool is_block_wanted(tr_block_index_t block) const = 0;
     };
 
     BlockRequesterCounts() noexcept = default;
@@ -91,7 +91,7 @@ public:
     }
 
     // a requester that had requested `block` no longer does
-    void on_released(tr_block_index_t const block) noexcept
+    void on_released(tr_block_index_t const block)
     {
         decrement(block);
         maybe_release();
@@ -110,7 +110,7 @@ public:
     }
 
     // ...or leave
-    void remove(tr_bitfield const& requests) noexcept
+    void remove(tr_bitfield const& requests)
     {
         for_each_request(requests, [this](tr_block_index_t const block) { decrement(block); });
         maybe_release();
@@ -118,7 +118,7 @@ public:
 
     // The wanted pieces changed, so recount which requested blocks are in
     // them. One pass over the storage, only on a file selection change.
-    void on_wanted_changed() noexcept
+    void on_wanted_changed()
     {
         n_requested_wanted_blocks_ = 0U;
         for (auto block = tr_block_index_t{}; block < std::size(counts_); ++block) {
@@ -144,7 +144,7 @@ private:
         requests.for_each_set_bit([&func](size_t const block) { func(static_cast<tr_block_index_t>(block)); });
     }
 
-    [[nodiscard]] bool is_wanted(tr_block_index_t const block) const noexcept
+    [[nodiscard]] bool is_wanted(tr_block_index_t const block) const
     {
         return wanted_ == nullptr || wanted_->is_block_wanted(block);
     }
@@ -166,7 +166,7 @@ private:
         }
     }
 
-    void increment(tr_block_index_t const block) noexcept
+    void increment(tr_block_index_t const block)
     {
         TR_ASSERT(block < std::size(counts_));
         TR_ASSERT(counts_[block] < std::numeric_limits<uint8_t>::max());
@@ -182,7 +182,7 @@ private:
         }
     }
 
-    void decrement(tr_block_index_t const block) noexcept
+    void decrement(tr_block_index_t const block)
     {
         TR_ASSERT(block < std::size(counts_));
         TR_ASSERT(counts_[block] > 0U);

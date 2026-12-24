@@ -888,7 +888,7 @@ public:
         {
         }
 
-        [[nodiscard]] bool is_block_wanted(tr_block_index_t const block) const noexcept override
+        [[nodiscard]] bool is_block_wanted(tr_block_index_t const block) const override
         {
             return tor_.is_block_wanted(block);
         }
@@ -1084,7 +1084,7 @@ private:
         release_requester_counts_when_idle();
     }
 
-    void on_files_wanted_changed() noexcept
+    void on_files_wanted_changed()
     {
         peer_requesters.on_wanted_changed();
         webseed_requesters.on_wanted_changed();

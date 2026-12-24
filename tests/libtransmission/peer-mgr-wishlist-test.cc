@@ -164,7 +164,7 @@ protected:
             wanted_.set_has_all();
         }
 
-        [[nodiscard]] bool is_block_wanted(tr_block_index_t const block) const noexcept override
+        [[nodiscard]] bool is_block_wanted(tr_block_index_t const block) const override
         {
             return wanted_.test(block);
         }
