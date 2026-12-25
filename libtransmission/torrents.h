@@ -11,10 +11,12 @@
 
 #include <algorithm>
 #include <cstddef> // size_t
+#include <cstring> // std::memcpy
 #include <ctime>
 #include <functional>
 #include <iterator>
 #include <string_view>
+#include <unordered_map>
 #include <utility>
 #include <vector>
 
@@ -50,7 +52,7 @@ public:
         return get(metainfo.info_hash());
     }
 
-    // O(n)}
+    // O(1)
     [[nodiscard]] tr_torrent* find_from_obfuscated_hash(tr_sha1_digest_t const& obfuscated_hash) const;
 
     // These convenience functions use get(tr_sha1_digest_t const&)
@@ -122,7 +124,18 @@ public:
     }
 
 private:
+    // A SHA-1 digest's bytes are evenly distributed, so any of them will do as a hash.
+    struct DigestHash {
+        [[nodiscard]] size_t operator()(tr_sha1_digest_t const& digest) const noexcept
+        {
+            auto ret = size_t{};
+            std::memcpy(&ret, std::data(digest), sizeof(ret));
+            return ret;
+        }
+    };
+
     std::vector<tr_torrent*> by_hash_;
+    std::unordered_map<tr_sha1_digest_t, tr_torrent*, DigestHash> by_obfuscated_hash_;
 
     // This is a lookup table where by_id_[id]->id() == id.
     // There is a small tradeoff here -- lookup is O(1) at the cost

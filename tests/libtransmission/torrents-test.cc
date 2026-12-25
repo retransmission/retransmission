@@ -15,6 +15,7 @@
 
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/crypto-utils.h>
 #include <libtransmission/torrent.h>
 #include <libtransmission/torrents.h>
 #include <libtransmission/torrent-metainfo.h>
@@ -301,6 +302,49 @@ TEST_F(TorrentsTest, removedSince)
     EXPECT_EQ(remove, torrents.removedSince(200));
     remove = { torrents_v[0]->id(), torrents_v[1]->id(), torrents_v[2]->id(), torrents_v[3]->id() };
     EXPECT_EQ(remove, torrents.removedSince(50));
+}
+
+TEST_F(TorrentsTest, findFromObfuscatedHash)
+{
+    auto constexpr Filenames = std::to_array<std::string_view>({
+        "Android-x86 8.1 r6 iso.torrent"sv,
+        "debian-11.2.0-amd64-DVD-1.iso.torrent"sv,
+        "ubuntu-18.04.6-desktop-amd64.iso.torrent"sv,
+        "ubuntu-20.04.4-desktop-amd64.iso.torrent"sv,
+    });
+
+    auto owned = std::vector<std::unique_ptr<tr_torrent>>{};
+    auto torrents = tr_torrents{};
+
+    for (auto const& name : Filenames) {
+        auto const path = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, '/', name };
+        auto tm = tr_torrent_metainfo{};
+        ASSERT_TRUE(tm.parse_torrent_file(path));
+        owned.emplace_back(std::make_unique<tr_torrent>(std::move(tm)));
+        auto* const tor = owned.back().get();
+        tor->init_id(torrents.add(tor));
+    }
+
+    EXPECT_EQ(nullptr, torrents.find_from_obfuscated_hash(tr_sha1::digest("unknown"sv)));
+
+    for (auto const& tor : owned) {
+        auto const expected_obf = tr_sha1::digest("req2"sv, tor->info_hash());
+        EXPECT_EQ(expected_obf, tor->obfuscated_hash());
+        EXPECT_EQ(tor.get(), torrents.find_from_obfuscated_hash(expected_obf));
+    }
+
+    // Removing one torrent drops only its obfuscated-hash entry.
+    auto const removed_obf = owned[1]->obfuscated_hash();
+    torrents.remove(owned[1].get());
+    EXPECT_EQ(nullptr, torrents.find_from_obfuscated_hash(removed_obf));
+    EXPECT_EQ(owned[0].get(), torrents.find_from_obfuscated_hash(owned[0]->obfuscated_hash()));
+    EXPECT_EQ(owned[2].get(), torrents.find_from_obfuscated_hash(owned[2]->obfuscated_hash()));
+    EXPECT_EQ(owned[3].get(), torrents.find_from_obfuscated_hash(owned[3]->obfuscated_hash()));
+
+    torrents.remove(owned[0].get());
+    torrents.remove(owned[2].get());
+    torrents.remove(owned[3].get());
+    EXPECT_EQ(nullptr, torrents.find_from_obfuscated_hash(owned[0]->obfuscated_hash()));
 }
 
 using TorrentsPieceSpanTest = tr::test::SessionTest;

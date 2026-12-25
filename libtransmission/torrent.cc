@@ -913,7 +913,6 @@ void tr_torrentFreeInSessionThread(tr_torrent* tor)
 void tr_torrent::on_metainfo_updated()
 {
     completion_ = tr_completion{ this, &block_info() };
-    obfuscated_hash_ = tr_sha1::digest("req2"sv, info_hash());
     fpm_ = std::empty(metainfo_) ? tr_file_piece_map::empty_shared() : std::make_shared<tr_file_piece_map const>(metainfo_);
     file_mtimes_.resize(file_count());
     file_priorities_ = tr_file_priorities{ fpm_.get() };
@@ -987,6 +986,7 @@ namespace
 tr_torrent::tr_torrent(tr_torrent_metainfo&& tm)
     : metainfo_{ std::move(tm) }
     , completion_{ this, &metainfo_.block_info() }
+    , obfuscated_hash_{ tr_sha1::digest("req2"sv, metainfo_.info_hash()) }
     , announce_key_{ tr_rand_obj<tr_announce_key_t>() }
 {
 }

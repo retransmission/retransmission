@@ -1049,9 +1049,9 @@ struct tr_torrent {
 
     void stop_if_seed_limit_reached();
 
-    [[nodiscard]] constexpr auto obfuscated_hash_equals(tr_sha1_digest_t const& test) const noexcept
+    [[nodiscard]] constexpr tr_sha1_digest_t const& obfuscated_hash() const noexcept
     {
-        return obfuscated_hash_ == test;
+        return obfuscated_hash_;
     }
 
     // --- queue position
@@ -1526,7 +1526,8 @@ private:
     // Will equal either download_dir or incomplete_dir
     tr::shared_string current_dir_;
 
-    tr_sha1_digest_t obfuscated_hash_ = {};
+    // SHA-1 of "req2" and the info hash: the key for tr_torrents::find_from_obfuscated_hash().
+    tr_sha1_digest_t const obfuscated_hash_;
 
     mutable SimpleSmoothedSpeed eta_speed_;
 
