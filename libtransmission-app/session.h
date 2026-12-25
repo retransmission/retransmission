@@ -30,7 +30,6 @@
 #include "libtransmission/digest.h" // tr_sha1_digest_t
 #include "libtransmission/quark.h"
 #include "libtransmission/serializer.h"
-#include "libtransmission/transmission.h"
 #include "libtransmission/types.h" // tr_address_type, tr_session_stats
 #include "libtransmission/variant.h"
 
@@ -40,6 +39,7 @@
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 
+struct tr_disk_activity;
 struct tr_error;
 struct tr_session;
 

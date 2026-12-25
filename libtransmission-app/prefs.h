@@ -10,6 +10,7 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -23,7 +24,6 @@
 #include "libtransmission/macros.h"
 #include "libtransmission/quark.h"
 #include "libtransmission/serializer.h"
-#include "libtransmission/transmission.h"
 #include "libtransmission/types.h"
 #include "libtransmission/values.h"
 #include "libtransmission/variant.h"
@@ -38,12 +38,14 @@ struct AppPrefs {
     template<auto MemberPtr>
     using Field = tr::serializer::Field<MemberPtr>;
 
+    AppPrefs();
+
     // sorted in descending-alignment order to minimize struct padding.
-    std::string dir_watch_ = tr::platform::get_download_dir();
+    std::string dir_watch_; // defaults to the download dir
     std::string filter_text_;
     std::string filter_trackers_;
     std::string new_torrent_dialog_folder_; // see `TorrentCreator::destination_dir()`
-    std::string open_dialog_folder_ = tr::platform::get_home_dir();
+    std::string open_dialog_folder_; // defaults to the home dir
     std::string session_remote_host_ = "localhost";
     std::string session_remote_password_;
     std::string session_remote_url_base_path_ = TR_PROJ_WEB_SERVER_BASE_PATH;
