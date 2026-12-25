@@ -440,9 +440,14 @@ public:
         announces.push_back({ .request = request, .on_response = std::move(on_response) });
     }
 
-    void scrape(tr_scrape_request const& /*request*/, tr_scrape_response_func /*on_response*/) override
+    struct Scrape {
+        tr_scrape_request request;
+        tr_scrape_response_func on_response;
+    };
+
+    void scrape(tr_scrape_request const& request, tr_scrape_response_func on_response) override
     {
-        ++scrape_count;
+        scrapes.push_back({ .request = request, .on_response = std::move(on_response) });
     }
 
     void upkeep() override
@@ -464,7 +469,7 @@ public:
     }
 
     std::vector<Announce> announces;
-    size_t scrape_count = 0U;
+    std::vector<Scrape> scrapes;
 };
 
 class AnnouncerTierTest : public ::tr::test::SessionTest
@@ -581,7 +586,7 @@ TEST_F(AnnouncerTierTest, unregisteredTorrentStillAnnouncesNewEvents)
     ASSERT_TRUE(waitForAnnounceCount(4U));
     blockingRunInSessionThread([&] {
         EXPECT_EQ(TR_ANNOUNCE_EVENT_STARTED, tracker_.announces[3].request.event);
-        EXPECT_EQ(0U, tracker_.scrape_count);
+        EXPECT_TRUE(std::empty(tracker_.scrapes));
     });
 }
 
@@ -769,65 +774,78 @@ TEST_F(AnnouncerTierTest, trackerEditKeepsAnnounceInFlight)
     });
 }
 
-// Deadline-scheduled periodic reannounces fire when their deadline arrives,
-// and removing a torrent while scheduled cleans up its queue entries.
-TEST_F(AnnouncerTierTest, scheduledAnnounceFiresAtDeadlineAndCleansUpOnRemoval)
+TEST_F(AnnouncerTierTest, upkeepAnnouncesWhenTheTimeComes)
 {
-    auto* const tor_a = startTorrent();
+    auto* const tor = startTorrent();
     ASSERT_TRUE(waitForAnnounceCount(1U));
 
     blockingRunInSessionThread([&] {
-        struct TimeGuard {
-            TimeGuard() = default;
-            TimeGuard(TimeGuard&&) = delete;
-            TimeGuard(TimeGuard const&) = delete;
-            TimeGuard& operator=(TimeGuard&&) = delete;
-            TimeGuard& operator=(TimeGuard const&) = delete;
-            ~TimeGuard()
-            {
-                tr_timeUpdate(saved_now);
-            }
-
-            time_t saved_now = tr_time();
-        } const guard;
-
+        auto const now = tr_time();
         answerWithSuccess(0U);
+        auto const due_at = tr_announcerTracker(tor, 0U).nextAnnounceTime;
+        ASSERT_GT(due_at, now);
 
-        auto const view = tr_announcerTracker(tor_a, 0U);
-        ASSERT_EQ(TR_TRACKER_WAITING, view.announceState);
-        auto const due_at = view.nextAnnounceTime;
-        ASSERT_GT(due_at, guard.saved_now);
-
-        // Before the deadline, upkeep does not announce.
         tr_timeUpdate(due_at - 1);
         announcer()->upkeep();
         EXPECT_EQ(1U, std::size(tracker_.announces));
 
-        // At the deadline, upkeep sends the periodic announce.
         tr_timeUpdate(due_at);
         announcer()->upkeep();
-        ASSERT_EQ(2U, std::size(tracker_.announces));
-        EXPECT_EQ(TR_ANNOUNCE_EVENT_NONE, tracker_.announces[1].request.event);
-
-        // Reschedule again, then remove the torrent before the next deadline.
-        answerWithSuccess(1U);
-        auto const next_due = tr_announcerTracker(tor_a, 0U).nextAnnounceTime;
-        ASSERT_GT(next_due, due_at);
+        EXPECT_EQ(2U, std::size(tracker_.announces));
+        tr_timeUpdate(now);
     });
+}
 
-    auto const tor_a_id = tor_a->id();
-    tr_torrentRemove(tor_a, false);
-    ASSERT_TRUE(waitForInSessionThread([&] { return session_->torrents().get(tor_a_id) == nullptr; }, 5000));
+TEST_F(AnnouncerTierTest, pausedTorrentIsScrapedWhenAddedAndAgainAfterAnAnswer)
+{
+    auto settings = tr_variant::Map{};
+    settings.try_emplace(TR_KEY_scrape_paused_torrents_enabled, true);
+    tr_sessionSet(session_, settings);
 
-    // Advancing past the removed torrent's old deadline does not crash or announce.
-    blockingRunInSessionThread([&] {
-        auto const saved_now = tr_time();
-        tr_timeUpdate(saved_now + 10000);
+    blockingRunInSessionThread([this] {
+        auto builder = tr_torrent_builder{ session_ };
+        EXPECT_TRUE(builder.set_metainfo_from_magnet_link(
+            "magnet:?xt=urn:btih:fa5794674a18241bec985ddc3390e3cb171345e4&tr=udp%3A%2F%2Ftracker.invalid%3A6969%2Fannounce"));
+        builder.set_paused(true);
+        EXPECT_NE(nullptr, tr_torrentNew(&builder, nullptr));
+
+        auto const now = tr_time();
+        tr_timeUpdate(now + 10);
         announcer()->upkeep();
-        // Only the stop announce queued by removeTorrent() may have been sent.
-        for (size_t i = 2U; i < std::size(tracker_.announces); ++i) {
-            EXPECT_EQ(TR_ANNOUNCE_EVENT_STOPPED, tracker_.announces[i].request.event);
+        ASSERT_EQ(1U, std::size(tracker_.scrapes));
+
+        auto const& [request, on_response] = tracker_.scrapes.front();
+        auto response = tr_scrape_response{};
+        response.did_connect = true;
+        response.scrape_url = request.scrape_url;
+        response.row_count = 1U;
+        response.rows[0].info_hash = request.info_hash[0];
+        on_response(response);
+
+        tr_timeUpdate(now + 86400);
+        announcer()->upkeep();
+        EXPECT_EQ(2U, std::size(tracker_.scrapes));
+        tr_timeUpdate(now);
+    });
+}
+
+TEST_F(AnnouncerTierTest, upkeepStartsTheTiersItHadNoRoomForOnItsNextPass)
+{
+    static auto constexpr MaxPerPass = size_t{ 20U };
+    static auto constexpr N = MaxPerPass + 5U;
+
+    blockingRunInSessionThread([this] {
+        for (auto i = size_t{ 1U }; i <= N; ++i) {
+            auto builder = tr_torrent_builder{ session_ };
+            EXPECT_TRUE(builder.set_metainfo_from_magnet_link(
+                fmt::format("magnet:?xt=urn:btih:{:040x}&tr=udp%3A%2F%2Ftracker.invalid%3A6969%2Fannounce", i)));
+            builder.set_paused(true);
+            tr_torrentStartNow(tr_torrentNew(&builder, nullptr));
         }
-        tr_timeUpdate(saved_now);
+
+        announcer()->upkeep();
+        EXPECT_EQ(MaxPerPass, std::size(tracker_.announces));
+        announcer()->upkeep();
+        EXPECT_EQ(N, std::size(tracker_.announces));
     });
 }

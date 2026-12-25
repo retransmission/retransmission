@@ -11,7 +11,6 @@
 #include <cstdint>
 #include <ctime>
 #include <deque>
-#include <functional>
 #include <iterator>
 #include <map>
 #include <memory>
@@ -108,26 +107,12 @@ struct tr_scrape_info {
     }
 };
 
-struct tr_tier;
-
 /**
  * "global" (per-tr_session) fields
  */
 class tr_announcer_impl final : public tr_announcer
 {
 public:
-    // std::pair::operator< uses built-in `<` on unrelated pointers, which is not
-    // a strict weak ordering; std::less<tr_tier*> gives a total order.
-    struct ScheduleKeyCompare {
-        [[nodiscard]] constexpr bool operator()(std::pair<time_t, tr_tier*> const& lhs, std::pair<time_t, tr_tier*> const& rhs)
-            const noexcept
-        {
-            return lhs.first != rhs.first ? lhs.first < rhs.first : std::less<tr_tier*>{}(lhs.second, rhs.second);
-        }
-    };
-
-    using ScheduleQueue = std::set<std::pair<time_t, tr_tier*>, ScheduleKeyCompare>;
-
     explicit tr_announcer_impl(tr_session* session_in, tr_announcer_udp& announcer_udp)
         : session{ session_in }
         , announcer_udp_{ announcer_udp }
@@ -209,22 +194,11 @@ public:
         }
     }
 
-    void registerTorrent(tr_torrent_announcer& ta);
-    void unregisterTorrent(tr_torrent_announcer& ta) noexcept;
-    void syncTierSchedule(tr_tier& tier);
-    void unscheduleTier(tr_tier& tier) noexcept;
-
-    [[nodiscard]] constexpr ScheduleQueue const& announceQueue() const noexcept
-    {
-        return announce_queue_;
-    }
-
-    [[nodiscard]] constexpr ScheduleQueue const& scrapeQueue() const noexcept
-    {
-        return scrape_queue_;
-    }
-
     tr_session* const session;
+
+    // When upkeep() next looks at which torrents: see tr_torrent_announcer::wake().
+    // The other torrents cost upkeep() nothing. An entry may be stale, so upkeep() checks.
+    std::set<std::pair<time_t, tr_torrent_id_t>> wakeups;
 
 private:
     // Queues a "stopped" for each tier that told its tracker it started.
@@ -256,9 +230,6 @@ private:
     std::unique_ptr<tr::Timer> const upkeep_timer_;
 
     std::set<tr_announce_request, StopsCompare> stops_;
-
-    ScheduleQueue announce_queue_;
-    ScheduleQueue scrape_queue_;
 
     bool is_shutting_down_ = false;
 };
@@ -421,31 +392,16 @@ struct tr_tier { // NOLINT(bugprone-exception-escape): falsely reports on MSVC S
         return announceAt != 0 && !std::empty(announce_events);
     }
 
-    [[nodiscard]] constexpr std::optional<time_t> scheduledAnnounceAt() const noexcept
+    [[nodiscard]] constexpr bool needsToAnnounce(time_t now) const
     {
-        return !isAnnouncing && !isScraping && hasScheduledAnnounce() ? std::optional<time_t>{ announceAt } : std::nullopt;
+        return !isAnnouncing && !isScraping && hasScheduledAnnounce() && announceAt <= now;
     }
 
-    [[nodiscard]] std::optional<time_t> scheduledScrapeAt() const
+    [[nodiscard]] bool needsToScrape(time_t now) const
     {
-        if (isScraping || scrapeAt == 0) {
-            return {};
-        }
-
         auto const* const tracker = currentTracker();
-        return tracker != nullptr && tracker->scrape_info != nullptr ? std::optional<time_t>{ scrapeAt } : std::nullopt;
-    }
 
-    [[nodiscard]] constexpr bool needsToAnnounce(time_t const now) const noexcept
-    {
-        auto const at = scheduledAnnounceAt();
-        return at && *at <= now;
-    }
-
-    [[nodiscard]] bool needsToScrape(time_t const now) const
-    {
-        auto const at = scheduledScrapeAt();
-        return at && *at <= now;
+        return !isScraping && scrapeAt != 0 && scrapeAt <= now && tracker != nullptr && tracker->scrape_info != nullptr;
     }
 
     [[nodiscard]] auto countDownloaders() const
@@ -510,16 +466,6 @@ struct tr_tier { // NOLINT(bugprone-exception-escape): falsely reports on MSVC S
     {
         this->scrapeAt = getNextScrapeTime(tor->session, this, interval_secs);
     }
-
-    // The tier's entries in tr_announcer_impl's deadline queues, which syncTierSchedule() keeps.
-    // The queues point at the tier, so it is unregistered before it is moved or destroyed.
-    struct ScheduleSlot {
-        tr_announcer_impl* announcer = nullptr; // set while registered
-        std::optional<time_t> announce_at;
-        std::optional<time_t> scrape_at;
-    };
-
-    ScheduleSlot schedule;
 
     std::deque<tr_announce_event> announce_events;
 
@@ -603,6 +549,7 @@ private:
  */
 struct tr_torrent_announcer {
     tr_torrent_announcer(tr_announcer_impl* announcer, tr_torrent* tor)
+        : announcer_{ announcer }
     {
         // build the trackers
         auto tier_to_infos = std::map<tr_tracker_tier_t, std::vector<tr_announce_list::tracker_info const*>>{};
@@ -656,11 +603,27 @@ struct tr_torrent_announcer {
         return {};
     }
 
+    // Has upkeep look at this torrent at each time that its tiers have set to announce or scrape.
+    // Call after a tier sets one, or finishes the announce or scrape that kept it from another.
+    void wake() const
+    {
+        auto const lock = announcer_->session->unique_lock();
+        for (auto const& tier : tiers) {
+            for (auto const at : { tier.announceAt, tier.scrapeAt }) {
+                if (at != 0) {
+                    announcer_->wakeups.emplace(at, tier.tor->id());
+                }
+            }
+        }
+    }
+
     std::vector<tr_tier> tiers;
 
     tr_tracker_callback callback;
 
 private:
+    tr_announcer_impl* const announcer_;
+
     [[nodiscard]] static tr_announce_list getAnnounceList(tr_torrent const* tor)
     {
         auto announce_list = tor->announce_list();
@@ -752,80 +715,13 @@ void publishPeersPex(tr_tier const* const tier, std::vector<tr_pex> const& pex)
 
 // ---
 
-namespace
-{
-void eraseScheduleSlot(tr_announcer_impl::ScheduleQueue& queue, std::optional<time_t>& slot, tr_tier& tier) noexcept
-{
-    if (slot) {
-        queue.erase({ *slot, &tier });
-        slot.reset();
-    }
-}
-
-void updateScheduleSlot(
-    tr_announcer_impl::ScheduleQueue& queue,
-    std::optional<time_t>& slot,
-    tr_tier& tier,
-    std::optional<time_t> const desired)
-{
-    if (slot == desired) {
-        return;
-    }
-
-    eraseScheduleSlot(queue, slot, tier);
-    if (desired) {
-        queue.emplace(*desired, &tier);
-        slot = desired;
-    }
-}
-} // namespace
-
-void tr_announcer_impl::syncTierSchedule(tr_tier& tier)
-{
-    if (tier.schedule.announcer == nullptr) {
-        return;
-    }
-
-    TR_ASSERT(tier.schedule.announcer == this);
-
-    updateScheduleSlot(announce_queue_, tier.schedule.announce_at, tier, tier.scheduledAnnounceAt());
-    updateScheduleSlot(scrape_queue_, tier.schedule.scrape_at, tier, tier.scheduledScrapeAt());
-}
-
-void tr_announcer_impl::unscheduleTier(tr_tier& tier) noexcept
-{
-    TR_ASSERT(tier.schedule.announcer == nullptr || tier.schedule.announcer == this);
-
-    eraseScheduleSlot(announce_queue_, tier.schedule.announce_at, tier);
-    eraseScheduleSlot(scrape_queue_, tier.schedule.scrape_at, tier);
-    tier.schedule.announcer = nullptr;
-}
-
-void tr_announcer_impl::registerTorrent(tr_torrent_announcer& ta)
-{
-    for (auto& tier : ta.tiers) {
-        TR_ASSERT(tier.schedule.announcer == nullptr);
-        tier.schedule.announcer = this;
-        syncTierSchedule(tier);
-    }
-}
-
-void tr_announcer_impl::unregisterTorrent(tr_torrent_announcer& ta) noexcept
-{
-    for (auto& tier : ta.tiers) {
-        unscheduleTier(tier);
-    }
-}
-
 tr_torrent_announcer* tr_announcer_impl::addTorrent(tr_torrent* tor, tr_tracker_callback callback)
 {
     TR_ASSERT(tr_isTorrent(tor));
 
-    auto const lock = session->unique_lock();
-
     auto* ta = new tr_torrent_announcer{ this, tor };
     ta->callback = std::move(callback);
-    registerTorrent(*ta);
+    ta->wake();
     return ta;
 }
 
@@ -923,9 +819,6 @@ void tier_announce_event_push(tr_tier* tier, tr_announce_event e, time_t announc
     events.push_back(e);
     tier->announceAt = announce_at;
     tier_update_announce_priority(tier);
-    if (tier->schedule.announcer != nullptr) {
-        tier->schedule.announcer->syncTierSchedule(*tier);
-    }
 
     tr_logAddTrace_tier_announce_queue(tier);
     tr_logAddTraceTier(tier, fmt::format("announcing in {} seconds", difftime(announce_at, tr_time())));
@@ -1035,12 +928,11 @@ void torrentAddAnnounce(tr_torrent* const tor, tr_announce_event const e, time_t
 {
     using namespace announce_helpers;
 
-    auto const lock = tor->unique_lock();
-
     // tell each tier to announce
     for (auto& tier : tor->torrent_announcer->tiers) {
         tier_announce_event_push(&tier, e, announce_at);
     }
+    tor->torrent_announcer->wake();
 }
 } // namespace
 
@@ -1054,8 +946,6 @@ void tr_announcer_impl::onAnnounceDone(
 {
     using namespace announce_helpers;
     using namespace publish_helpers;
-
-    auto const lock = session->unique_lock();
 
     auto* const tier = getTier(this, response.info_hash, tier_id);
     if (tier == nullptr) {
@@ -1081,7 +971,7 @@ void tr_announcer_impl::onAnnounceDone(
                 tier_announce_event_push(tier, queued_event, now);
             }
         }
-        syncTierSchedule(*tier);
+        tier->tor->torrent_announcer->wake();
         return;
     }
 
@@ -1236,7 +1126,7 @@ void tr_announcer_impl::onAnnounceDone(
         }
     }
 
-    syncTierSchedule(*tier);
+    tier->tor->torrent_announcer->wake();
 }
 
 void tr_announcer_impl::startTorrent(tr_torrent* tor)
@@ -1308,10 +1198,8 @@ void tr_announcer_impl::startShutdown()
 
 void tr_announcer_impl::removeTorrent(tr_torrent* tor)
 {
-    auto const lock = session->unique_lock();
-
     // FIXME(ckerr)
-    auto* const ta = tor->torrent_announcer;
+    auto const* const ta = tor->torrent_announcer;
     if (ta == nullptr) {
         return;
     }
@@ -1321,7 +1209,6 @@ void tr_announcer_impl::removeTorrent(tr_torrent* tor)
         queueStops(tor);
     }
 
-    unregisterTorrent(*ta);
     tor->torrent_announcer = nullptr;
     delete ta;
 }
@@ -1406,8 +1293,6 @@ void tr_announcer_impl::onScrapeDone(tr_scrape_response const& response)
     using namespace on_scrape_done_helpers;
     using namespace publish_helpers;
 
-    auto const lock = session->unique_lock();
-
     auto const now = tr_time();
 
     for (size_t i = 0; i < response.row_count; ++i) {
@@ -1475,7 +1360,7 @@ void tr_announcer_impl::onScrapeDone(tr_scrape_response const& response)
             publishPeerCounts(tier, row.seeders, row.leechers, row.downloaders);
         }
 
-        syncTierSchedule(*tier);
+        tor->torrent_announcer->wake();
     }
 
     checkMultiscrapeMax(this, response);
@@ -1521,7 +1406,6 @@ void multiscrape(tr_announcer_impl* announcer, std::vector<tr_tier*> const& tier
             ++req->info_hash_count;
             tier->isScraping = true;
             tier->lastScrapeStartTime = now;
-            announcer->syncTierSchedule(*tier);
             found = true;
         }
 
@@ -1535,7 +1419,6 @@ void multiscrape(tr_announcer_impl* announcer, std::vector<tr_tier*> const& tier
             ++req->info_hash_count;
             tier->isScraping = true;
             tier->lastScrapeStartTime = now;
-            announcer->syncTierSchedule(*tier);
 
             ++request_count;
         }
@@ -1604,7 +1487,6 @@ void tierAnnounce(tr_announcer_impl* announcer, tr_tier* tier)
 
     tier->isAnnouncing = true;
     tier->lastAnnounceStartTime = now;
-    announcer->syncTierSchedule(*tier);
 
     auto const tier_id = tier->id;
     auto const is_running_on_success = tor->is_running();
@@ -1619,38 +1501,40 @@ void tierAnnounce(tr_announcer_impl* announcer, tr_tier* tier)
         });
 }
 
-// The tiers at the due end of `queue`.
-[[nodiscard]] auto dueTiers(
-    tr_announcer_impl::ScheduleQueue const& queue,
-    time_t const now,
-    bool (tr_tier::* const is_due)(time_t) const)
-{
-    auto tiers = std::vector<tr_tier*>{};
-
-    for (auto const& [when, tier] : queue) {
-        if (when > now) {
-            break;
-        }
-
-        // true for as long as syncTierSchedule() follows every change to a tier's schedule
-        auto const due = (tier->*is_due)(now);
-        TR_ASSERT(due);
-        if (due) {
-            tiers.push_back(tier);
-        }
-    }
-
-    return tiers;
-}
-
 void scrapeAndAnnounceMore(tr_announcer_impl* announcer)
 {
     auto const now = tr_time();
 
-    // Collect due scrapes and announces before starting any so neither queue
-    // is mutated during iteration and a tier due for both still gets both.
-    auto const scrape_me = dueTiers(announcer->scrapeQueue(), now, &tr_tier::needsToScrape);
-    auto announce_me = dueTiers(announcer->announceQueue(), now, &tr_tier::needsToAnnounce);
+    // take the torrents whose time has come, each of them once
+    auto& wakeups = announcer->wakeups;
+    auto const due_end = wakeups.lower_bound({ now + 1, {} });
+    auto ids = std::set<tr_torrent_id_t>{};
+    std::ranges::transform(std::begin(wakeups), due_end, std::inserter(ids, std::end(ids)), [](auto const& wakeup) {
+        return wakeup.second;
+    });
+    wakeups.erase(std::begin(wakeups), due_end);
+
+    /* build a list of tiers that need to be announced */
+    auto announce_me = std::vector<tr_tier*>{};
+    auto scrape_me = std::vector<tr_tier*>{};
+    auto due = std::vector<tr_torrent const*>{};
+    for (auto const id : ids) {
+        auto const* const tor = announcer->session->torrents().get(id);
+        if (tor == nullptr || tor->torrent_announcer == nullptr) {
+            continue;
+        }
+
+        due.push_back(tor);
+        for (auto& tier : tor->torrent_announcer->tiers) {
+            if (tier.needsToAnnounce(now)) {
+                announce_me.push_back(&tier);
+            }
+
+            if (tier.needsToScrape(now)) {
+                scrape_me.push_back(&tier);
+            }
+        }
+    }
 
     /* First, scrape what we can. We handle scrapes first because
      * we can work through that queue much faster than announces
@@ -1675,6 +1559,15 @@ void scrapeAndAnnounceMore(tr_announcer_impl* announcer)
     for (auto*& tier : announce_me) {
         tr_logAddTraceTier(tier, "Announcing to tracker");
         tierAnnounce(announcer, tier);
+    }
+
+    // a tier that this pass had no room to start stays due
+    for (auto const* const tor : due) {
+        if (std::ranges::any_of(tor->torrent_announcer->tiers, [now](auto const& tier) {
+                return tier.needsToAnnounce(now) || tier.needsToScrape(now);
+            })) {
+            wakeups.emplace(now, tor->id());
+        }
     }
 }
 } // namespace upkeep_helpers
@@ -1827,8 +1720,6 @@ void tr_announcer_impl::resetTorrent(tr_torrent* tor)
 {
     using namespace announce_helpers;
 
-    auto const lock = session->unique_lock();
-
     auto* const older = tor->torrent_announcer;
     tor->torrent_announcer = new tr_torrent_announcer{ this, tor };
     auto* const newer = tor->torrent_announcer;
@@ -1837,7 +1728,6 @@ void tr_announcer_impl::resetTorrent(tr_torrent* tor)
     auto old_tier_of = std::vector<tr_tier*>(std::size(newer->tiers));
 
     if (older != nullptr) {
-        unregisterTorrent(*older); // some of its tiers move below
         newer->callback = std::move(older->callback);
 
         // a kept tracker's replacement takes over its state
@@ -1930,7 +1820,7 @@ void tr_announcer_impl::resetTorrent(tr_torrent* tor)
         tiers.push_back(std::move(*old_tier));
     }
     newer->tiers = std::move(tiers);
-    registerTorrent(*newer);
+    newer->wake();
 
     delete older;
 }
