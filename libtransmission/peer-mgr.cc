@@ -1160,29 +1160,20 @@ private:
     static auto constexpr PeerInfoPeriod = 1min;
     static auto constexpr RechokePeriod = 10s;
 
+    // Choosing the peers to dial visits every torrent, so make_new_peer_connections()
+    // does it on one pulse in this many and dials that many pulses' worth at once.
+    static auto constexpr PulsesPerDialPass = size_t{ 4U };
+
     // Max number of outbound peer connections to initiate.
     // This throttle is an arbitrary number to avoid overloading routers.
     static auto constexpr MaxConnectionsPerSecond = size_t{ 18U };
-    static auto constexpr MaxConnectionsPerPulse = size_t{ MaxConnectionsPerSecond * BandwidthTimerPeriod / 1s };
-
-    // BEP 55: how many of a pulse's connections may be unsolicited hole punches
-    static auto constexpr MaxUnsolicitedPunchesPerPulse = MaxConnectionsPerPulse / 3U;
-
-    // Building a peer candidate list is expensive, so cache it across pulses.
-    // We want to cache it long enough to avoid excess CPU cycles,
-    // but short enough that the data isn't too stale.
-    static auto constexpr OutboundCandidatesListTtl = BandwidthTimerPeriod * 4U;
-    static auto constexpr OutboundCandidatesTtlPulses = static_cast<size_t>(OutboundCandidatesListTtl / BandwidthTimerPeriod);
-
-    // How big the candidate list should be when we create it.
-    static auto constexpr OutboundCandidateListCapacity = MaxConnectionsPerPulse * OutboundCandidatesTtlPulses;
 
 public:
-    // The peers we might try connecting to in the next few seconds.
-    // This list is cached between pulses so use resilient keys, e.g.
-    // a `tr_torrent_id_t` instead of a `tr_torrent*` that can be freed.
-    using OutboundCandidates = small::
-        max_size_vector<std::pair<tr_torrent_id_t, tr_socket_address>, OutboundCandidateListCapacity>;
+    static auto constexpr MaxConnectionsPerDialPass = size_t{ MaxConnectionsPerSecond * PulsesPerDialPass *
+                                                              BandwidthTimerPeriod / 1s };
+
+    // BEP 55: how many of a pass's connections may be unsolicited hole punches
+    static auto constexpr MaxUnsolicitedPunchesPerDialPass = MaxConnectionsPerDialPass / 3U;
 
     explicit tr_peerMgr(
         tr_session* session_in,
@@ -1294,7 +1285,7 @@ public:
 
     [[nodiscard]] constexpr bool can_start_unsolicited_punch() const noexcept
     {
-        return n_unsolicited_punches_ < MaxUnsolicitedPunchesPerPulse;
+        return n_unsolicited_punches_ < MaxUnsolicitedPunchesPerDialPass;
     }
 
     constexpr void on_unsolicited_punch() noexcept
@@ -1383,15 +1374,13 @@ private:
         return senders;
     }
 
-    OutboundCandidates outbound_candidates_;
-
-    // How many more pulses make_new_peer_connections() waits before it rebuilds an empty list.
-    size_t outbound_candidates_ttl_pulses_ = 0U;
+    // pulses since make_new_peer_connections() last dialed
+    size_t n_pulses_since_dial_pass_ = 0U;
 
     // Our dials, oldest first, some of them over.
     std::deque<Dial> dials_;
 
-    // unsolicited hole punches started since make_new_peer_connections() last ran
+    // unsolicited hole punches started since make_new_peer_connections() last dialed
     size_t n_unsolicited_punches_ = 0U;
 
     tr_peerMgrSenders senders_;
@@ -3154,34 +3143,24 @@ struct ScoreCriterion {
     return tr_peer_socket::open_count() < dial_limit(session);
 }
 
-void get_peer_candidates(
+struct peer_candidate {
+    uint64_t score;
+    tr_torrent* tor;
+    tr_peer_info* peer_info;
+};
+
+// The peers to dial now, best first, and no more than `n_max` of them.
+[[nodiscard]] std::vector<peer_candidate> get_peer_candidates(
     tr_session const& session,
     tr_torrents& torrents,
     std::vector<tr_swarm*> const& active_swarms,
-    tr_peerMgr::OutboundCandidates& setme)
+    size_t const n_max)
 {
-    struct peer_candidate {
-        peer_candidate() = default;
-
-        peer_candidate(uint64_t score_in, tr_torrent const* const tor_in, tr_peer_info const* const peer_info_in)
-            : score{ score_in }
-            , tor{ tor_in }
-            , peer_info{ peer_info_in }
-        {
-        }
-
-        uint64_t score;
-        tr_torrent const* tor;
-        tr_peer_info const* peer_info;
-    };
-
-    setme.clear();
-
     auto const now = tr_time();
     auto const now_msec = tr_time_msec();
 
     // make_new_peer_connections() doesn't dial for a torrent that isn't downloading while such
-    // torrents can't dial, so its candidates would only hold up the next list.
+    // torrents can't dial, so its candidates would only take up the list.
     auto const others_can_dial = other_torrents_can_dial(session);
 
     // A downloading torrent also dials into a session that other torrents have filled:
@@ -3195,7 +3174,7 @@ void get_peer_candidates(
     auto const downloading_can_dial = n_downloading_peers < dial_limit(session);
 
     if (!downloading_can_dial && !others_can_dial) {
-        return;
+        return {};
     }
 
     auto candidates = std::vector<peer_candidate>{};
@@ -3235,7 +3214,8 @@ void get_peer_candidates(
             if (peer_info->has_handshake()) {
                 ++n_dialing;
             } else if (is_peer_candidate(tor, *peer_info, now)) {
-                candidates.emplace_back(get_peer_candidate_score(tor, *peer_info, salter(), now), tor, peer_info.get());
+                auto const score = get_peer_candidate_score(tor, *peer_info, salter(), now);
+                candidates.push_back({ .score = score, .tor = tor, .peer_info = peer_info.get() });
             }
         }
 
@@ -3257,18 +3237,15 @@ void get_peer_candidates(
         }
     }
 
-    // only keep the best `max` candidates
-    auto const n_keep = std::min(tr_peerMgr::OutboundCandidates::requested_inline_size, std::size(candidates));
+    // only keep the best `n_max` candidates
+    auto const n_keep = std::min(n_max, std::size(candidates));
     std::ranges::partial_sort(
         candidates,
         std::begin(candidates) + static_cast<decltype(candidates)::difference_type>(n_keep),
-        [](auto const& a, auto const& b) { return a.score < b.score; });
+        {},
+        &peer_candidate::score);
     candidates.resize(n_keep);
-
-    // put the best candidates at the end of the list
-    for (auto const& candidate : std::ranges::reverse_view(candidates)) {
-        setme.emplace_back(candidate.tor->id(), candidate.peer_info->listen_socket_address());
-    }
+    return candidates;
 }
 
 void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
@@ -3400,7 +3377,7 @@ void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
     }
 
     // Note: BEP 55 connect timing matters, so a punch is dialed at once instead of
-    // waiting in the outbound candidate list. tr_peerMgrConnectHolepunch() paces
+    // waiting for make_new_peer_connections(). tr_peerMgrConnectHolepunch() paces
     // unsolicited punches, and make_new_peer_connections() paces retries.
     tr_logAddDebugTor(tor, fmt::format("BEP 55: initiating uTP holepunch connect to {}", endpoint.display_name()));
 
@@ -3438,7 +3415,7 @@ void tr_peerMgrConnectHolepunch(tr_torrent* const tor, tr_socket_address const& 
     if (unsolicited && !mgr->can_start_unsolicited_punch()) {
         tr_logAddTraceTor(
             tor,
-            fmt::format("BEP 55: too many unsolicited punches this pulse, skipping {}", endpoint.display_name()));
+            fmt::format("BEP 55: too many unsolicited punches for now, skipping {}", endpoint.display_name()));
         return;
     }
 
@@ -3453,58 +3430,37 @@ void tr_peerMgr::make_new_peer_connections()
 
     auto const lock = unique_lock();
 
-    // counted per pulse, so reset it even on a pulse that dials nothing
-    auto const n_budget = MaxConnectionsPerPulse - std::min(n_unsolicited_punches_, MaxConnectionsPerPulse);
+    if (++n_pulses_since_dial_pass_ < PulsesPerDialPass) {
+        return;
+    }
+    n_pulses_since_dial_pass_ = 0U;
+
+    // the unsolicited hole punches that peers had us start since the last pass count as its dials
+    auto const n_max = MaxConnectionsPerDialPass - std::min(n_unsolicited_punches_, MaxConnectionsPerDialPass);
     n_unsolicited_punches_ = 0U;
 
-    // An empty list waits as long to be rebuilt as a full one would take to be used up.
-    auto& candidates = outbound_candidates_;
-    if (std::empty(candidates)) {
-        if (outbound_candidates_ttl_pulses_ > 0U) {
-            --outbound_candidates_ttl_pulses_;
-            return;
+    for (auto const& [score, tor, peer_info] : get_peer_candidates(*session, torrents_, active_swarms_, n_max)) {
+        // A torrent that isn't downloading dials only while other_torrents_can_dial(), checked
+        // again here because each dial opens a socket. Downloading torrents aren't held to it,
+        // as get_peer_candidates() explains.
+        if (!is_downloading(*tor) && !other_torrents_can_dial(*session)) {
+            continue;
         }
 
-        get_peer_candidates(*session, torrents_, active_swarms_, candidates);
-        if (std::empty(candidates)) {
-            outbound_candidates_ttl_pulses_ = OutboundCandidatesTtlPulses - 1U;
-            return;
-        }
-    }
-
-    // initiate connections to the last N candidates,
-    // less the unsolicited hole punches that peers had us start since the last pass
-    auto const n_this_pass = std::min(std::size(candidates), n_budget);
-    for (auto const& [tor_id, sock_addr] : candidates | std::views::reverse | std::views::take(n_this_pass)) {
-        if (auto* const tor = torrents_.get(tor_id); tor != nullptr) {
-            // A queued candidate can become connected or start a handshake before it is consumed.
-            if (auto const& peer_info = tor->swarm->get_existing_peer_info(sock_addr); peer_info && !peer_info->is_in_use()) {
-                // A torrent that isn't downloading dials only while other_torrents_can_dial(), checked
-                // again here because a list of candidates outlives the moment it was made. Downloading
-                // torrents aren't held to it, as get_peer_candidates() explains.
-                if (!is_downloading(*tor) && !other_torrents_can_dial(*session)) {
-                    continue;
-                }
-
-                // BEP 55: a candidate still flagged as a holepunch attempt is in sticky
-                // fast-retry mode. Re-issue the punch instead of a normal connect: a punch
-                // dials µTP first, while a normal connect follows the session's transport
-                // preference and skips µTP for a peer marked as not supporting it.
-                // A flagged peer has no reconnect delay, so it is a candidate whenever its torrent is
-                // listed. A punch that connect_holepunch() refuses leaves the mode, or it would be
-                // retried on every list. One skipped above keeps it: its torrent isn't listed while it
-                // may not dial.
-                if (!peer_info->is_holepunch_attempt()) {
-                    initiate_connection(this, tor->swarm, *peer_info);
-                } else if (!connect_holepunch(tor, sock_addr, peer_info->is_unsolicited_holepunch())) {
-                    peer_info->reset_holepunch_attempts();
-                }
-            }
+        // BEP 55: a candidate still flagged as a holepunch attempt is in sticky
+        // fast-retry mode. Re-issue the punch instead of a normal connect: a punch
+        // dials µTP first, while a normal connect follows the session's transport
+        // preference and skips µTP for a peer marked as not supporting it.
+        // A flagged peer has no reconnect delay, so it is a candidate whenever its torrent is
+        // listed. A punch that connect_holepunch() refuses leaves the mode, or it would be
+        // retried on every pass. One skipped above keeps it: its torrent isn't listed while it
+        // may not dial.
+        if (!peer_info->is_holepunch_attempt()) {
+            initiate_connection(this, tor->swarm, *peer_info);
+        } else if (!connect_holepunch(tor, peer_info->listen_socket_address(), peer_info->is_unsolicited_holepunch())) {
+            peer_info->reset_holepunch_attempts();
         }
     }
-
-    // remove the N candidates that we just consumed
-    candidates.resize(std::size(candidates) - n_this_pass);
 }
 
 std::vector<std::pair<tr_torrent_id_t, tr_socket_address>> tr::detail::tr_peerMgrOutboundCandidates(tr_peerMgr* const manager)
@@ -3512,9 +3468,13 @@ std::vector<std::pair<tr_torrent_id_t, tr_socket_address>> tr::detail::tr_peerMg
     using namespace connect_helpers;
 
     auto const lock = manager->unique_lock();
-    auto candidates = tr_peerMgr::OutboundCandidates{};
-    get_peer_candidates(*manager->session, manager->torrents_, manager->active_swarms_, candidates);
-    return { std::rbegin(candidates), std::rend(candidates) };
+    auto const n_max = tr_peerMgr::MaxConnectionsPerDialPass;
+    auto const candidates = get_peer_candidates(*manager->session, manager->torrents_, manager->active_swarms_, n_max);
+    auto ret = std::vector<std::pair<tr_torrent_id_t, tr_socket_address>>{};
+    for (auto const& [score, tor, peer_info] : candidates) {
+        ret.emplace_back(tor->id(), peer_info->listen_socket_address());
+    }
+    return ret;
 }
 
 std::shared_ptr<tr_peer_info> tr::detail::tr_peerMgrKnownPeer(tr_torrent const* const tor, tr_socket_address const& address)

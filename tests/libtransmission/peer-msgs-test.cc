@@ -1456,8 +1456,7 @@ TEST_F(PeerMsgsTest, holepunchConnectsFromOnePeerAreBounded)
     EXPECT_LT(0U, n_dials);
     EXPECT_GE(4U, n_dials);
 
-    // a pulse later, the pace has room again, but this peer's allowance is spent
-    std::this_thread::sleep_for(1200ms);
+    // the pace has room for more, but this peer's allowance is spent
     auto const later = makeEndpoints("198.51.100.2"sv, 500U);
     ASSERT_TRUE(sendAndWaitForRead(sock, makeHolepunchConnects(later)));
     EXPECT_EQ(0U, countPunched(tor, later));
@@ -1470,7 +1469,7 @@ TEST_F(PeerMsgsTest, holepunchConnectsShareTheOutboundConnectionPace)
     auto* const tor = startTorrent(zeroTorrentMagnetInit());
     ASSERT_NE(nullptr, tor);
 
-    // all in one pulse: without the pulse that dials, nothing makes room for more
+    // all in one dial pass: without the pulses, nothing makes room for more
     blockingRunInSessionThread([this] { tr::detail::tr_peerMgrStopBandwidthTimer(peerManager()); });
 
     static auto constexpr NumPeers = size_t{ 8U };
@@ -1492,8 +1491,8 @@ TEST_F(PeerMsgsTest, holepunchConnectsShareTheOutboundConnectionPace)
         ASSERT_TRUE(waitForReceived(sock, received, readMarkerReply()));
     }
 
-    // MaxConnectionsPerPulse / 3: 18 dials a second, a pulse every 500 ms
-    EXPECT_EQ(3U, countPunched(tor, all_targets));
+    // a third of a dial pass: 18 dials a second, a pass every 2 s
+    EXPECT_EQ(12U, countPunched(tor, all_targets));
 
     blockingRunInSessionThread([&] { peers.clear(); });
 }
@@ -1509,8 +1508,7 @@ TEST_F(PeerMsgsTest, holepunchConnectThatAnswersOurRendezvousIsDialledPastThePee
     ASSERT_TRUE(sendAndWaitForRead(introducer_sock, makeHolepunchConnects(makeEndpoints("198.51.100.1"sv, 4U))));
     ASSERT_TRUE(sendAndWaitForRead(other_sock, makeHolepunchConnects(makeEndpoints("198.51.100.2"sv, 4U))));
 
-    // a pulse later, only their allowances hold them back
-    std::this_thread::sleep_for(1200ms);
+    // the pace has room for more, so only their allowances hold them back
 
     // we ask one of them to introduce us to a peer
     auto const target = *tr_socket_address::from_string("203.0.113.1:6881"sv);

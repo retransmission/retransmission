@@ -849,8 +849,8 @@ TEST_F(PeerMgrTcpTest, dialsInFlightTakeATorrentsFreeSlots)
     };
     EXPECT_TRUE(waitFor([&count_dials] { return count_dials() >= Slots; }, MaxWaitMsec));
 
-    // Three more of the peer manager's pulses dial nobody else.
-    EXPECT_FALSE(waitFor([&count_dials] { return count_dials() > Slots; }, 1500));
+    // The peer manager's next dial pass, 2 s later, dials nobody else.
+    EXPECT_FALSE(waitFor([&count_dials] { return count_dials() > Slots; }, 2500));
     EXPECT_EQ(dials({}), dialOrder());
 }
 
@@ -1310,25 +1310,42 @@ TEST_F(PeerMgrTcpTest, seedRedialsASeedThatLostAPiece)
     expectRedial(seed, remote, address);
 }
 
-TEST_F(PeerMgrTest, emptyCandidateListWaitsFourPulsesToBeRebuilt)
+TEST_F(PeerMgrTest, peersAreDialedOnEveryFourthPulseAllAtOnce)
 {
-    blockingRunInSessionThread([this] { tr::detail::tr_peerMgrStopBandwidthTimer(peerManager()); });
-    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+    // more than two pulses' worth, at 18 dials a second
+    static auto constexpr NumPeers = size_t{ 20U };
 
-    blockingRunInSessionThread([this, seed] {
-        // with no one to dial, this pulse builds an empty list
-        tr::detail::tr_peerMgrBandwidthPulse(peerManager());
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
 
-        // so a peer that turns up now waits out three pulses
-        auto const address = nextAddress();
-        EXPECT_EQ(1U, tr_peerMgrAddPex(seed, TR_PEER_FROM_PEX, std::array{ tr_pex{ address } }));
-        for (auto i = 0U; i < 3U; ++i) {
-            tr::detail::tr_peerMgrBandwidthPulse(peerManager());
-            EXPECT_FALSE(isDialing(seed, address));
+    auto const add_peers = [this, download] {
+        auto pex = std::vector<tr_pex>{};
+        std::ranges::generate_n(std::back_inserter(pex), NumPeers, [this] { return tr_pex{ silentUtpPeer() }; });
+        EXPECT_EQ(NumPeers, tr_peerMgrAddPex(download, TR_PEER_FROM_LPD, pex));
+        return pex;
+    };
+    auto const count_dialing = [download](std::vector<tr_pex> const& pex) {
+        return static_cast<size_t>(
+            std::ranges::count_if(pex, [download](tr_pex const& peer) { return isDialing(download, peer.socket_address); }));
+    };
+
+    blockingRunInSessionThread([this, &add_peers, &count_dialing] {
+        auto* const mgr = peerManager();
+        tr::detail::tr_peerMgrStopBandwidthTimer(mgr);
+
+        // The timer stopped an unknown number of pulses after a pass.
+        auto const first = add_peers();
+        for (auto i = 0U; i < 4U && count_dialing(first) == 0U; ++i) {
+            tr::detail::tr_peerMgrBandwidthPulse(mgr);
         }
+        EXPECT_EQ(NumPeers, count_dialing(first));
 
-        tr::detail::tr_peerMgrBandwidthPulse(peerManager());
-        EXPECT_TRUE(isDialing(seed, address));
+        auto const second = add_peers();
+        for (auto i = 0U; i < 3U; ++i) {
+            tr::detail::tr_peerMgrBandwidthPulse(mgr);
+            EXPECT_EQ(0U, count_dialing(second));
+        }
+        tr::detail::tr_peerMgrBandwidthPulse(mgr);
+        EXPECT_EQ(NumPeers, count_dialing(second));
     });
 }
 
