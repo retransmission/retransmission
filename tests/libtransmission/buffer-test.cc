@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <array>
 #include <cstddef> // std::byte
 #include <cstdint> // uint16_t, uint32_t, uint64_t
 #include <memory>
@@ -61,6 +62,32 @@ TEST_F(BufferTest, reserveSpaceGrowthKeepsLiveBytes)
     EXPECT_EQ(live, buf.to_string_view());
     EXPECT_EQ(4096U, buf.reserve_space(4096).second);
     EXPECT_EQ(live, buf.to_string_view());
+}
+
+// A queue that stays nearly full must not move all its data on every write.
+TEST_F(BufferTest, nearlyFullQueueRarelyMovesItsData)
+{
+    static auto constexpr Chunk = size_t{ 16U };
+    static auto constexpr Queued = size_t{ 60U };
+    static auto constexpr Writes = size_t{ 1000U };
+
+    auto buf = tr::StackBuffer<Chunk * 64U>{};
+    auto const chunk = std::array<std::byte, Chunk>{};
+    for (auto i = size_t{}; i < Queued; ++i) {
+        buf.add(chunk);
+    }
+
+    auto n_moves = size_t{};
+    for (auto i = size_t{}; i < Writes; ++i) {
+        buf.drain(Chunk);
+        auto const* const before = buf.data();
+        buf.add(chunk);
+        n_moves += buf.data() != before ? 1U : 0U;
+    }
+
+    EXPECT_EQ(Queued * Chunk, std::size(buf));
+    // A move frees at least a quarter of the buffer, so at least a third of what it holds.
+    EXPECT_LE(n_moves, Writes / (Queued / 3U));
 }
 
 TEST_F(BufferTest, startsWithInSingleSegment)
