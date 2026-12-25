@@ -1454,6 +1454,7 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
 
     // Keep the session's in-flight data under its disk budget. Every
     // requester comes through here, so this is the one place to clamp.
+    auto is_cut_short = false;
     if (auto const spare = torrent->session->spare_request_blocks(); spare) {
         // Each peer asks for seconds of data, so many peers can want far more than the budget.
         // Capping each peer at its share keeps the first peer in a refill pass from taking every
@@ -1470,32 +1471,14 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
             budget_full.stop();
         }
 
-        // A peer cut short by its share asks again as its blocks arrive. While little is spare, refill
-        // it as writes finish too: shares grow as writes drain. With more spare, a refill per finished
-        // write would walk its torrent's peers for a few blocks each.
-        auto const share_cut = share_left < std::min(numwant, *spare) &&
-            *spare < torrent->session->request_refill_threshold_blocks();
-        if (share_cut || *spare == 0U) {
-            torrent->session->defer_requests(torrent->id());
-        }
-
-        // A peer cut short by the spare count that takes the last of it waits for writes like a peer
-        // turned away. One the wishlist serves short leaves blocks spare, and deferring it would
-        // refill its torrent on every finished write for nothing.
-        auto const& controller = torrent->swarm->wishlist_controller;
-        if (controller && *spare != 0U && *spare < numwant && *spare <= share_left) {
-            auto spans = controller->next(*spare, [peer](tr_piece_index_t p) { return peer->has_piece(p); });
-            auto n_blocks = size_t{};
-            for (auto const& span : spans) {
-                n_blocks += span.end - span.begin;
-            }
-            if (n_blocks == *spare) {
-                torrent->session->defer_requests(torrent->id());
-            }
-            return spans;
-        }
-
-        numwant = std::min({ numwant, *spare, share_left });
+        // A peer cut short by the spare count waits for writes. One cut short by its share asks
+        // again as its blocks arrive. While little is spare, refill it as writes finish too: shares
+        // grow as writes drain. With more spare, a refill per finished write would walk its
+        // torrent's peers for a few blocks each.
+        auto const n_allowed = std::min(*spare, share_left);
+        is_cut_short = n_allowed < numwant &&
+            (*spare <= share_left || *spare < torrent->session->request_refill_threshold_blocks());
+        numwant = std::min(numwant, n_allowed);
     }
 
     // Built by the first request, so a torrent with nothing to download holds none.
@@ -1505,7 +1488,21 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
         controller = std::make_unique<tr_swarm::WishlistController>(*torrent->swarm);
     }
 
-    return controller->next(numwant, [peer](tr_piece_index_t p) { return peer->has_piece(p); });
+    auto spans = controller->next(numwant, [peer](tr_piece_index_t p) { return peer->has_piece(p); });
+
+    // Defer the peer only if it took all it was allowed. If the wishlist had less for
+    // it, a refill on every finished write would find nothing more.
+    if (is_cut_short) {
+        auto n_blocks = size_t{};
+        for (auto const& [begin, end] : spans) {
+            n_blocks += end - begin;
+        }
+        if (n_blocks == numwant) {
+            torrent->session->defer_requests(torrent->id());
+        }
+    }
+
+    return spans;
 }
 
 // --- BEP 55: Holepunch extension ---

@@ -248,9 +248,14 @@ public:
     {
     }
 
-    void setHasPiece(tr_piece_index_t const piece)
+    void setHasNone()
     {
         has_.set_has_none();
+    }
+
+    void setHasPiece(tr_piece_index_t const piece)
+    {
+        setHasNone();
         has_.set(piece);
     }
 
@@ -273,6 +278,7 @@ struct Requester {
     // Whether the count of senders counted it, as one of the peers it was given, and its rate then.
     bool counted = false;
     Speed counted_rate = Speed{ 0U, Speed::Units::Byps };
+    bool has_pieces = true;
 };
 
 // Helpers for the torrent call sites that read and write through tr::LocalData.
@@ -803,6 +809,9 @@ protected:
             // The peers above found the budget full, which left a refill waiting for writes.
             clearDeferredRequests();
             auto peer = SeedRequestPeer{ *tor, requester.rate, requester.in_flight };
+            if (!requester.has_pieces) {
+                peer.setHasNone();
+            }
             if (requester.counted) {
                 peer.sender_count_id = senders.id;
                 peer.sender_rate_byps = requester.counted_rate.base_quantity();
@@ -3392,6 +3401,15 @@ TEST_F(RequestBudgetTest, aPeerCutShortByItsShareWithLittleSpareRequestsMoreAsWr
     auto constexpr Queued = BudgetBlocks - 4U;
     EXPECT_EQ(1U, blocksOfferedOnceTheBudgetFrees(tor, { tor, tor, tor }, {}, Queued));
     EXPECT_TRUE(requests_deferred_);
+}
+
+TEST_F(RequestBudgetTest, aPeerCutShortByItsShareThatFindsNoBlocksIsNotDeferred)
+{
+    auto* const tor = startBudgetTorrent("share-nothing-left.bin");
+    auto constexpr Queued = BudgetBlocks - 4U;
+    auto const requester = Requester{ .has_pieces = false };
+    EXPECT_EQ(0U, blocksOfferedOnceTheBudgetFrees(tor, { tor, tor, tor }, requester, Queued));
+    EXPECT_FALSE(requests_deferred_);
 }
 
 TEST_F(RequestBudgetTest, aCountedPeerSharesWithTheOthersCounted)
