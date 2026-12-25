@@ -8,7 +8,6 @@
 #include <cassert>
 #include <cstdint> // int64_t
 #include <optional>
-#include <type_traits>
 
 #include <QtCore/QCoreApplication>
 #include <QtCore/QDateTime>
@@ -117,13 +116,7 @@ void PrefsDialog::initFormWidget(QCheckBox* const w, tr_quark const key)
 template<typename T, typename Spin>
 void PrefsDialog::initFormSpin(Spin* const w, tr_quark const key)
 {
-    auto const& number = tr::app::PrefsForm::control(key).number;
-    if constexpr (std::is_floating_point_v<T>) {
-        // first, as it rounds the range
-        w->setDecimals(number.decimals);
-    }
-    w->setRange(static_cast<T>(number.min), static_cast<T>(number.max));
-    w->setSingleStep(static_cast<T>(number.step));
+    Utils::setRange(w, tr::app::PrefsForm::control(key).number);
     // so a typed number is one edit, made when its editing finishes
     w->setKeyboardTracking(false);
 
