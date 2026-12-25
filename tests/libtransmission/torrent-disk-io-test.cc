@@ -3638,6 +3638,26 @@ TEST_F(RequestBudgetTest, aMessageBehindALateCopyIsRead)
     EXPECT_TRUE(waitFor([this] { return senderCount() == 0U; }, MaxWaitMsec));
 }
 
+// A block that arrives while its piece is deselected is dropped. That answers
+// the request, so reselecting the piece requests the block again right away.
+TEST_F(RequestBudgetTest, aBlockDroppedWhileDeselectedIsRequestedAgainOnceReselected)
+{
+    static auto constexpr File = tr_file_index_t{ 0U };
+    auto* const tor = zeroPiecesTorrentInit("reselect", TrBlockSize, 2U, { TrBlockSize, TrBlockSize });
+    tr_torrentStart(tor);
+    ASSERT_TRUE(waitForStart(tor));
+    auto& peer = addPeer(*tor);
+    ASSERT_TRUE(waitFor([this] { return requestCount() == 2U; }, 15000));
+
+    tr_torrentSetFileDLs(tor, std::span{ &File, 1U }, false);
+    receiveBlock(peer, { .piece = 0U, .offset = 0U, .length = TrBlockSize });
+    EXPECT_TRUE(waitFor([this] { return spareBlocks() == BudgetBlocks - 1U; }, MaxWaitMsec));
+
+    tr_torrentSetFileDLs(tor, std::span{ &File, 1U }, true);
+    EXPECT_TRUE(waitFor([this] { return requestCount() == 3U; }, MaxWaitMsec));
+    EXPECT_EQ(0U, peer.requests.back().piece);
+}
+
 // A peer's block that the torrent turns down while a move is pending frees its
 // request and write budget right away and is re-requested once the move ends.
 TEST_F(RequestBudgetTest, aPeerBlockTheTorrentTurnsDownIsRejectedAndReRequested)

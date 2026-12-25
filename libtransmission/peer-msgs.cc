@@ -2134,6 +2134,8 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload, std::unique_
     if (auto const pieces = std::views::iota(tor_.block_loc(block).piece, tor_.block_last_loc(block).piece + 1U);
         std::ranges::none_of(pieces, [this](tr_piece_index_t const p) { return tor_.piece_is_wanted(p); })) {
         logwarn(this, fmt::format("got unwanted block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
+        // answered, so if the piece is wanted again, the block can be requested again
+        unset_active_request(block);
         return { ReadState::Now, len };
     }
 
