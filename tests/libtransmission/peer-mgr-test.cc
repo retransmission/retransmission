@@ -474,6 +474,28 @@ protected:
         settings().insert_or_assign(TR_KEY_upload_slots_per_torrent, 0);
         PeerMgrTest::SetUp();
     }
+
+    // Has a peer that wants data connect to `tor`. Returns the peer's end of the connection.
+    [[nodiscard]] evutil_socket_t connectInterestedPeer(tr_torrent const* const tor)
+    {
+        auto const remote = connectPeer(tor);
+        sendFromPeer(remote, Interested);
+        EXPECT_TRUE(waitForInSessionThread([tor] { return tr_peerMgrPeerStats(tor).front().peer_is_interested; }, MaxWaitMsec));
+        return remote;
+    }
+
+    // Whether the only peer of `tor` is choked after a rechoke at `now`.
+    // A peer's choke state changes at most once in 10 seconds.
+    [[nodiscard]] bool isChokedAfterRechoke(tr_torrent const* const tor, time_t const now)
+    {
+        return blockingRunInSessionThread([this, tor, now] {
+            auto const old_now = tr_time();
+            tr_timeUpdate(now);
+            tr::detail::tr_peerMgrRechoke(peerManager());
+            tr_timeUpdate(old_now);
+            return tr_peerMgrPeerStats(tor).front().peer_is_choked;
+        });
+    }
 };
 
 TEST_F(PeerMgrTest, downloadsAreDialedFirst)
@@ -794,6 +816,25 @@ TEST_F(PeerMgrTcpTest, handshakeWithoutUploadOnlyOverridesAnOlderHint)
     EXPECT_TRUE(waitForUnchoke(download));
 }
 
+TEST_F(PeerMgrTcpTest, interestedPeerIsNoLongerARememberedSeed)
+{
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    auto const [listener, address] = listenOnLoopback();
+    dialPeer(download, address);
+    auto const info = tr::detail::tr_peerMgrKnownPeer(download, address);
+    blockingRunInSessionThread([&info] { info->set_seed(); });
+    auto const remote = answerDial(download, listener);
+
+    // says nothing about its pieces, so it may still be a seed
+    sendFromPeer(remote, makeLtepHandshake("d1:v4:TESTe"sv));
+    EXPECT_TRUE(waitForInSessionThread([&info] { return info->upload_only_hint().has_value(); }, MaxWaitMsec));
+    EXPECT_TRUE(blockingRunInSessionThread([&info] { return info->is_upload_only(); }));
+
+    // a peer that has no pieces may skip its bitfield
+    sendFromPeer(remote, Interested);
+    EXPECT_TRUE(waitForUnchoke(download));
+}
+
 TEST_F(PeerMgrTest, peerThatIsNoLongerUploadOnlyIsUnchoked)
 {
     auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
@@ -810,21 +851,7 @@ TEST_F(PeerMgrTest, peerThatIsNoLongerUploadOnlyIsUnchoked)
 TEST_F(PeerMgrOptimisticTest, uploadOnlyPeerGivesUpTheOptimisticSlot)
 {
     auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
-    auto const remote = connectPeer(seed);
-    sendFromPeer(remote, Interested);
-    EXPECT_TRUE(waitForInSessionThread([seed] { return tr_peerMgrPeerStats(seed).front().peer_is_interested; }, MaxWaitMsec));
-
-    // Whether the peer is choked after a rechoke `secs` from now.
-    // A peer's choke state changes at most once in 10 seconds.
-    auto const is_choked_after = [this, seed, start = tr_time()](time_t const secs) {
-        return blockingRunInSessionThread([this, seed, now = start + secs] {
-            auto const old_now = tr_time();
-            tr_timeUpdate(now);
-            tr::detail::tr_peerMgrRechoke(peerManager());
-            tr_timeUpdate(old_now);
-            return tr_peerMgrPeerStats(seed).front().peer_is_choked;
-        });
-    };
+    auto const remote = connectInterestedPeer(seed);
     auto const say_upload_only = [this, seed, remote](bool const value) {
         sendFromPeer(remote, makeLtepHandshake(fmt::format("d11:upload_onlyi{:d}ee", value)));
         EXPECT_TRUE(waitForInSessionThread(
@@ -832,11 +859,32 @@ TEST_F(PeerMgrOptimisticTest, uploadOnlyPeerGivesUpTheOptimisticSlot)
             MaxWaitMsec));
     };
 
-    EXPECT_FALSE(is_choked_after(0));
+    auto const now = tr_time();
+    EXPECT_FALSE(isChokedAfterRechoke(seed, now));
     say_upload_only(true);
-    EXPECT_TRUE(is_choked_after(20));
+    EXPECT_TRUE(isChokedAfterRechoke(seed, now + 20));
     say_upload_only(false);
-    EXPECT_FALSE(is_choked_after(40));
+    EXPECT_FALSE(isChokedAfterRechoke(seed, now + 40));
+}
+
+TEST_F(PeerMgrOptimisticTest, peerGivesUpTheOptimisticSlotWhenUploadsAreOff)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+    [[maybe_unused]] auto const remote = connectInterestedPeer(seed);
+    auto const allow_uploads = [this, seed](bool const allowed) {
+        blockingRunInSessionThread([seed, allowed] {
+            tr_torrentSetSpeedLimit_KBps(seed, tr_direction::Up, 0U);
+            tr_torrentUseSpeedLimit(seed, tr_direction::Up, !allowed);
+            EXPECT_EQ(allowed, seed->client_can_upload());
+        });
+    };
+
+    auto const now = tr_time();
+    EXPECT_FALSE(isChokedAfterRechoke(seed, now));
+    allow_uploads(false);
+    EXPECT_TRUE(isChokedAfterRechoke(seed, now + 20));
+    allow_uploads(true);
+    EXPECT_FALSE(isChokedAfterRechoke(seed, now + 40));
 }
 
 TEST_F(PeerMgrTest, privateTorrentTakesUploadOnlyUpdates)
