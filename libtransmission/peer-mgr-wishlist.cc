@@ -138,7 +138,8 @@ void Wishlist::on_got_bad_piece(tr_piece_index_t const piece)
         }
     }
 
-    std::ranges::sort(candidates_);
+    // drops the piece if it was deselected while it was written or hashed
+    candidate_list_upkeep();
 }
 
 tr_piece_index_t Wishlist::get_salt(tr_piece_index_t const piece)
