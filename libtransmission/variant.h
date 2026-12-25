@@ -692,7 +692,8 @@ using Settings = tr_variant::Map;
 
 namespace settings
 {
-[[nodiscard]] Settings load(std::string_view filename);
+// Empty if there is no such file. Also empty, setting `error`, if the file can't be read or isn't a JSON object.
+[[nodiscard]] Settings load(std::string_view filename, tr_error* error = nullptr);
 bool save(std::string_view filename, Settings const& settings);
 } // namespace settings
 } // namespace tr

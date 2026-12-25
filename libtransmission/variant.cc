@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <bit> // std::bit_ceil, std::has_single_bit
+#include <cerrno> // EILSEQ
 #include <cstddef> // ptrdiff_t, size_t
 #include <cstdint> // uint64_t
 #include <iterator>
@@ -376,13 +377,20 @@ bool tr_variant_serde::to_file(tr_variant const& var, std::string_view filename)
 namespace tr::settings
 {
 
-Settings load(std::string_view filename)
+Settings load(std::string_view const filename, tr_error* const error)
 {
-    if (auto var = tr_variant_serde::json().parse_file_optional(filename)) {
+    auto serde = tr_variant_serde::json();
+    if (auto var = serde.parse_file_optional(filename)) {
         if (auto* settings = var->get_if<tr_variant::Map>()) {
             tr::api_compat::convert_incoming_data(*settings);
             return std::move(*settings);
         }
+
+        serde.error_.set(EILSEQ, "Not a JSON object");
+    }
+
+    if (error != nullptr) {
+        *error = std::move(serde.error_);
     }
 
     return {};
