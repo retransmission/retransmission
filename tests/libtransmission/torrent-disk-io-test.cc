@@ -1729,7 +1729,7 @@ TEST_F(TorrentDiskIoTest, aTrackerEditDuringAPieceCheckKeepsThePiece)
         auto const length = std::min<uint32_t>(TrBlockSize, tor->piece_size(0U));
         tor->read_piece_data(0U, 0U, length, [&read_error](auto, auto, tr_error const& error, auto) { read_error = error; });
 
-        EXPECT_TRUE(tor->set_announce_list("https://a.example.com/announce\nhttps://b.example.com/announce"));
+        EXPECT_TRUE(tor->set_announce_list("https://a.invalid/announce\nhttps://b.invalid/announce"));
         pump();
         pump();
         pump();
