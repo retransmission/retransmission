@@ -133,9 +133,12 @@ public:
     // Every request gets exactly one reply, unless this client is destroyed first or a signal handler throws.
     // One no session can answer, e.g. after stop(), reaches `on_done` as a network error,
     // without firing signals or changing client state.
+    // exec() never waits for the session, embedded or remote.
+    // `args` outlives the call, so any `tr_variant::unmanaged_string()` in it must be of static storage.
     void exec(tr_quark method, tr_variant::Map args, ResponseFunc on_done);
 
     // through an embedded session, for the user's proxy, bind address and cookies; else directly.
+    // Like exec(), never waits for the session.
     // `on_done` runs on the UI thread, unless `stop()` comes first.
     void fetch(std::string url, std::chrono::seconds timeout, std::function<void(tr_web::FetchResponse const&)> on_done);
 

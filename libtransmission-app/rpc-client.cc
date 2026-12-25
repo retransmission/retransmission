@@ -19,7 +19,7 @@
 #include <libtransmission/env.h> // tr_env_key_exists
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
-#include <libtransmission/rpcimpl.h> // JsonRpc::Version, tr_rpc_request_exec
+#include <libtransmission/rpcimpl.h> // JsonRpc::Version, tr_rpc_request_exec_async
 #include <libtransmission/variant.h>
 #include <libtransmission/version.h> // TR_USER_AGENT
 
@@ -223,9 +223,9 @@ void RpcClient::send_embedded_request(tr_variant&& req, int64_t const id)
         fmt::print("{:s}:{:d} sending req:\n{:s}\n", __FILE__, __LINE__, tr_variant_serde::json().to_string(req));
     }
 
-    // Runs inside this call for a sync method, or later on the libtransmission thread.
+    // Queued, because running the request here would make the UI thread wait for the session lock.
     // `gate` drops the reply if this client is destroyed first.
-    tr_rpc_request_exec(session_, std::move(req), [this, gate = ui_gate_, id](tr_variant response) {
+    tr_rpc_request_exec_async(session_, std::move(req), [this, gate = ui_gate_, id](tr_variant response) {
         auto result = parse_response_data(response);
 
         // answer() drops the reply to a request that stop() already answered

@@ -258,4 +258,6 @@ private:
     explicit tr_web(Mediator& mediator);
 };
 
+// Fetches through `session`'s proxy and bind addresses, without making the caller wait for the session.
+// `options.done_func` runs on the session thread.
 void tr_sessionFetch(struct tr_session* session, tr_web::FetchOptions&& options);

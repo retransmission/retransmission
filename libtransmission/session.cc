@@ -349,9 +349,14 @@ std::chrono::steady_clock::time_point tr_session::WebMediator::now() const
     return std::chrono::steady_clock::now();
 }
 
-void tr_sessionFetch(tr_session* session, tr_web::FetchOptions&& options)
+void tr_sessionFetch(tr_session* const session, tr_web::FetchOptions&& options)
 {
-    session->fetch(std::move(options));
+    // Held by pointer so that moving the lambda can't throw: MSVC's `std::map` move constructor allocates.
+    auto shared_options = std::make_shared<tr_web::FetchOptions>(std::move(options));
+
+    // `tr_session::fetch()` takes the session lock to read the proxy and bind addresses
+    session->run_in_session_thread(
+        [session, shared_options = std::move(shared_options)] { session->fetch(std::move(*shared_options)); });
 }
 
 // ---
@@ -462,11 +467,19 @@ tr::Settings tr_sessionGetDefaultSettings()
     return ret;
 }
 
-tr::Settings tr_sessionGetSettings(tr_session const* session)
+tr::Settings tr_sessionGetSettings(tr_session* const session)
 {
-    auto settings = tr::serializer::save(session->settings_, session->alt_speeds_.settings(), session->rpc_server_->settings());
-    settings.insert_or_assign(TR_KEY_message_level, tr::serializer::to_variant(tr_logGetLevel()));
-    return settings;
+    auto settings_promise = std::promise<tr::Settings>{};
+    auto settings_future = settings_promise.get_future();
+    session->run_in_session_thread([session, &settings_promise] {
+        auto settings = tr::serializer::save(
+            session->settings_,
+            session->alt_speeds_.settings(),
+            session->rpc_server_->settings());
+        settings.insert_or_assign(TR_KEY_message_level, tr::serializer::to_variant(tr_logGetLevel()));
+        settings_promise.set_value(std::move(settings));
+    });
+    return settings_future.get();
 }
 
 std::string tr_sessionGetSettingsFilename(std::string_view const config_dir)

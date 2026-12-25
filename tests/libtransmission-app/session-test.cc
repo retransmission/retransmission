@@ -519,7 +519,8 @@ protected:
     }
 
     // Pumps until the session has answered every request sent so far.
-    // It answers `torrent_get` and `session_stats` inside exec(), so their replies queue in order.
+    // It runs requests in order and answers `torrent_get` and `session_stats` as it runs them,
+    // so their replies queue in order.
     void pump_replies()
     {
         std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
@@ -2001,6 +2002,7 @@ TEST_F(AppSessionRpcTest, setTorrentsAfterStopFiresItsTag)
     auto const id = add_torrent(Debian);
 
     auto const set = session_.set_torrents({ id }, TR_KEY_peer_limit, 7);
+    ASSERT_TRUE(loop_.wait_for_queued(1U)); // the reply, ahead of stop()'s answer
     rpc_.stop();
 
     ASSERT_TRUE(loop_.pump_until([this] { return !std::empty(set_done_); }));
@@ -3198,6 +3200,20 @@ TEST_F(AppSessionLifecycleTest, stoppingAnEmbeddedSessionSavesItsSettings)
     auto const saved = saved_settings();
     EXPECT_EQ(77, saved.value_if<int64_t>(TR_KEY_peer_limit_global));
     EXPECT_EQ(std::optional{ false }, saved.value_if<bool>(TR_KEY_show_toolbar));
+    EXPECT_TRUE(pump_until_closed());
+}
+
+// The session may not have applied the newest change yet when the user quits.
+TEST_F(AppSessionLifecycleTest, stoppingAnEmbeddedSessionSavesAChangeStillOnItsWay)
+{
+    session_.start();
+    ASSERT_TRUE(session_.is_embedded());
+
+    session_.embedded_session()->run_in_session_thread([] { std::this_thread::sleep_for(200ms); });
+    prefs_.set(TR_KEY_peer_limit_global, 77);
+
+    session_.stop();
+    EXPECT_EQ(77, saved_settings().value_if<int64_t>(TR_KEY_peer_limit_global));
     EXPECT_TRUE(pump_until_closed());
 }
 
