@@ -35,8 +35,6 @@
 
 #include "libtransmission-app/add-data.h"
 #include "libtransmission-app/rpc-client.h"
-#include "libtransmission-app/session-source.h"
-#include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 
 struct tr_disk_activity;
@@ -59,7 +57,9 @@ namespace tr::app
 
 class Prefs;
 class SessionPoller;
+struct SessionSource;
 class Toolkit;
+enum class TorrentKeySet : uint8_t;
 class WatchDir;
 
 // a `torrent_get` or `session_get` `fields` list: `keys` as unmanaged strings
