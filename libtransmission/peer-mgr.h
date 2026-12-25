@@ -177,9 +177,19 @@ public:
         return is_seed_;
     }
 
+    // The peer's own word. It outranks hints until the peer disconnects.
     constexpr void set_upload_only(bool value = true) noexcept
     {
         is_upload_only_ = value;
+        peer_said_upload_only_ = is_connected_;
+    }
+
+    // someone else's word that the peer is upload-only
+    constexpr void hint_upload_only() noexcept
+    {
+        if (!peer_said_upload_only_) {
+            is_upload_only_ = true;
+        }
     }
 
     [[nodiscard]] constexpr auto is_upload_only() const noexcept
@@ -264,6 +274,7 @@ public:
         connection_changed_at_ = now;
 
         is_connected_ = is_connected;
+        peer_said_upload_only_ = false;
 
         if (is_connected_) {
             piece_data_at_ = {};
@@ -437,7 +448,7 @@ public:
         }
 
         if ((pex_flags & ADDED_F_UPLOAD_ONLY_FLAG) != 0U) {
-            set_upload_only();
+            hint_upload_only();
         }
     }
 
@@ -453,14 +464,23 @@ public:
         return holepunch_attempts_ < MaxHolepunchFastRetries;
     }
 
-    constexpr void on_holepunch_attempt() noexcept
+    constexpr void on_holepunch_attempt(bool const unsolicited) noexcept
     {
         ++holepunch_attempts_;
+        is_unsolicited_holepunch_ = unsolicited;
     }
 
     constexpr void reset_holepunch_attempts() noexcept
     {
         holepunch_attempts_ = {};
+        is_unsolicited_holepunch_ = false;
+    }
+
+    // whether a peer asked for the punch, or for the punch that this one retries,
+    // without answering a rendezvous of ours
+    [[nodiscard]] constexpr auto is_unsolicited_holepunch() const noexcept
+    {
+        return is_unsolicited_holepunch_;
     }
 
     [[nodiscard]] constexpr auto holepunch_attempt_count() const noexcept
@@ -618,6 +638,7 @@ private:
 
     uint8_t num_consecutive_fruitless_ = {};
     uint8_t holepunch_attempts_ = {};
+    bool is_unsolicited_holepunch_ = false;
     uint8_t pex_flags_ = {};
 
     // https://www.bittorrent.org/beps/bep_0040.html
@@ -625,6 +646,7 @@ private:
 
     bool is_banned_ = false;
     bool is_connected_ = false;
+    bool peer_said_upload_only_ = false; // whether is_upload_only_ is the connected peer's own word
 
     std::unique_ptr<tr_handshake> outgoing_handshake_;
 
@@ -750,6 +772,9 @@ namespace tr::detail
 // sends new requests.
 void tr_peerMgrStopBandwidthTimer(tr_peerMgr* manager);
 
+// For tests. Does now what the periodic rechoke does.
+void tr_peerMgrRechoke(tr_peerMgr* manager);
+
 // For tests. Counts the senders now, instead of within the last quarter second, and keeps the
 // count for the requests that follow.
 [[nodiscard]] tr_peerMgrSenders tr_peerMgrCountSenders(tr_peerMgr* manager);
@@ -805,7 +830,8 @@ void tr_peerMgrHandleHolepunchRendezvous(tr_torrent* tor, tr_peerMsgs& sender, t
 
 // BEP 55: Initiate an outgoing uTP-only connection to an endpoint in response
 // to a received connect message. The normal handshake, socket, blocklist, and
-// peer-limit checks still apply.
-void tr_peerMgrConnectHolepunch(tr_torrent* tor, tr_socket_address const& endpoint);
+// peer-limit checks still apply. A connect that doesn't answer one of our
+// rendezvous is unsolicited, and is held to tighter limits.
+void tr_peerMgrConnectHolepunch(tr_torrent* tor, tr_socket_address const& endpoint, bool unsolicited);
 
 /* @} */

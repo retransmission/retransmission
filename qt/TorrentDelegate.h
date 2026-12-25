@@ -72,7 +72,10 @@ protected:
     [[nodiscard]] static QString shortStatusString(tr::app::Torrent const& tor);
 
 private:
-    [[nodiscard]] static QString lineText(tr::app::RowParts const& parts, tr::app::Torrent const& tor);
+    [[nodiscard]] static QString lineText(
+        tr::app::RowParts const& parts,
+        tr::app::Torrent const& tor,
+        QString const& separator);
     [[nodiscard]] static QString partText(tr::app::RowPart part, tr::app::Torrent const& tor);
     [[nodiscard]] static QString progressText(tr::app::TorrentProgress const& progress);
     [[nodiscard]] static QString transferText(tr::app::Torrent const& tor);

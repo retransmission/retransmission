@@ -94,7 +94,7 @@ SessionDialog::SessionDialog(tr::app::Session& session, tr::app::Prefs& prefs, Q
     connect(ui_.hostEdit, &QLineEdit::textChanged, this, &SessionDialog::resensitize);
     remote_widgets_ << ui_.hostLabel << ui_.hostEdit;
 
-    ui_.portSpin->setRange(tr::app::RemoteSessionPortRange.min, tr::app::RemoteSessionPortRange.max);
+    Utils::setRange(ui_.portSpin, tr::app::RemoteSessionPortRange);
     ui_.portSpin->setValue(source.port);
     remote_widgets_ << ui_.portLabel << ui_.portSpin;
 

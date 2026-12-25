@@ -92,6 +92,13 @@ runs:
 
           dnf install -y "${BASE_PACKAGES[@]}"
 
+          # actions/cache runs the zstd tool, which exits with an error unless
+          # libzstd is its exact version. The install above can upgrade
+          # libzstd while leaving the image's zstd behind.
+          if [[ "${INPUTS_ENABLE_CCACHE}" == "true" ]] && rpm --query zstd; then
+            dnf upgrade -y zstd
+          fi
+
         elif [[ "$PKG_FAMILY" == "apt" ]]; then
           # Debian/Ubuntu/APT-based installation
           SUDO_CMD=""

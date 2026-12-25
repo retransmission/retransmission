@@ -34,6 +34,8 @@
 namespace tr::app
 {
 
+using tr::serializer::Field;
+
 class Prefs;
 
 // One entry of a torrent's `files` and `file_stats` lists.
@@ -49,9 +51,6 @@ struct TorrentFile {
     {
         return { have, size };
     }
-
-    template<auto MemberPtr>
-    using Field = tr::serializer::Field<MemberPtr>;
 
     static constexpr auto Fields = std::make_tuple(
         Field<&TorrentFile::have>{ TR_KEY_bytes_completed },
@@ -74,9 +73,6 @@ struct Peer {
     uint16_t port = 0;
     bool is_encrypted = false;
 
-    template<auto MemberPtr>
-    using Field = tr::serializer::Field<MemberPtr>;
-
     static constexpr auto Fields = std::make_tuple(
         Field<&Peer::active_reqs_to_client>{ TR_KEY_active_reqs_to_client },
         Field<&Peer::active_reqs_to_peer>{ TR_KEY_active_reqs_to_peer },
@@ -91,7 +87,19 @@ struct Peer {
         Field<&Peer::rate_to_peer>{ TR_KEY_rate_to_peer });
 };
 
-// one entry of `tracker_stats`, or of `trackers`: announce URL, id, sitename and tier only
+// One entry of a torrent's `trackers` list: its own announce list.
+struct Tracker {
+    // pooled: many torrents share a tracker
+    tr::shared_string announce;
+    tr::shared_string sitename; // empty from sessions older than 4.0; `Torrent::sitenames()` derives it
+
+    static constexpr auto Fields = std::make_tuple(
+        Field<&Tracker::announce>{ TR_KEY_announce },
+        Field<&Tracker::sitename>{ TR_KEY_sitename });
+};
+
+// One entry of a torrent's `tracker_stats` list: the trackers it announces to,
+// which for a public torrent include the session's `default_trackers`.
 struct TrackerStat {
     // pooled: many torrents share a tracker
     tr::shared_string announce;
@@ -119,9 +127,6 @@ struct TrackerStat {
     bool last_announce_timed_out = false;
     bool last_scrape_succeeded = false;
     bool sitename_is_derived = false; // from `announce`; set by Torrent, not by the session
-
-    template<auto MemberPtr>
-    using Field = tr::serializer::Field<MemberPtr>;
 
     static constexpr auto Fields = std::make_tuple(
         Field<&TrackerStat::announce>{ TR_KEY_announce },
@@ -155,9 +160,6 @@ struct Webseed {
     std::string url;
     tr::Values::Speed download_speed; // TR_KEY_download_bytes_per_second
     bool is_downloading = false;
-
-    template<auto MemberPtr>
-    using Field = tr::serializer::Field<MemberPtr>;
 
     static constexpr auto Fields = std::make_tuple(
         Field<&Webseed::download_speed>{ TR_KEY_download_bytes_per_second },
@@ -237,26 +239,13 @@ class Torrent
         using Entries = std::remove_cvref_t<decltype(Fields)>;
         constexpr auto N = std::tuple_size_v<Entries>;
 
-        // the index of the first entry that feeds the member of entry `I`;
-        // a `Field`'s type names its member, so the entries of one member share a type
-        auto const first_entry = []<size_t I>(std::integral_constant<size_t, I> /*index*/) {
-            auto const same = []<size_t... J>(std::index_sequence<J...> /*earlier*/) {
-                return std::array<bool, I>{
-                    std::is_same_v<std::tuple_element_t<J, Entries>, std::tuple_element_t<I, Entries>>...
-                };
-            }(std::make_index_sequence<I>{});
-            return static_cast<size_t>(std::ranges::find(same, true) - std::begin(same));
-        };
-
-        auto const firsts = [&first_entry]<size_t... I>(std::index_sequence<I...> /*indices*/) {
-            return std::array{ first_entry(std::integral_constant<size_t, I>{})... };
-        }(std::make_index_sequence<N>{});
-
+        // a `Field`'s type names its member, so the entries of one member share a type; they are adjacent
         auto bits = std::array<size_t, N>{};
-        auto n_bits = size_t{};
-        for (size_t i = 0; i < N; ++i) {
-            bits[i] = firsts[i] == i ? n_bits++ : bits[firsts[i]];
-        }
+        [&bits]<size_t... I>(std::index_sequence<I...> /*indices*/) {
+            ((bits[I + 1U] = bits[I] +
+                  (std::is_same_v<std::tuple_element_t<I, Entries>, std::tuple_element_t<I + 1U, Entries>> ? 0U : 1U)),
+             ...);
+        }(std::make_index_sequence<N - 1U>{});
         return bits;
     }
 
@@ -371,11 +360,6 @@ public:
         return is_folder_ || file_count_ > 1U;
     }
 
-    [[nodiscard]] static consteval TorrentFieldSet is_folder_fields() noexcept
-    {
-        return fields<TR_KEY_file_count, TR_KEY_is_folder>();
-    }
-
     [[nodiscard]] constexpr bool is_private() const noexcept
     {
         return is_private_;
@@ -436,19 +420,9 @@ public:
         return have_unchecked_;
     }
 
-    [[nodiscard]] static consteval TorrentFieldSet have_total_fields() noexcept
-    {
-        return fields<TR_KEY_have_valid, TR_KEY_have_unchecked>();
-    }
-
     [[nodiscard]] constexpr auto have_total() const noexcept
     {
         return have_valid_ + have_unchecked_;
-    }
-
-    [[nodiscard]] static consteval TorrentFieldSet is_seed_fields() noexcept
-    {
-        return fields<TR_KEY_have_valid, TR_KEY_total_size>();
     }
 
     // true iff every piece is present, not just the wanted ones
@@ -460,11 +434,6 @@ public:
     [[nodiscard]] constexpr auto desired_available() const noexcept
     {
         return desired_available_;
-    }
-
-    [[nodiscard]] static consteval TorrentFieldSet size_done_fields() noexcept
-    {
-        return fields<TR_KEY_left_until_done, TR_KEY_size_when_done>();
     }
 
     // everything on disk, wanted or not: `size_when_done` counts held unwanted data too
@@ -513,14 +482,14 @@ public:
 
     [[nodiscard]] static consteval TorrentFieldSet percent_complete_fields() noexcept
     {
-        return metadata_percent_complete_fields() | have_total_fields() | fields<TR_KEY_total_size>();
+        return metadata_percent_complete_fields() | fields<TR_KEY_have_unchecked, TR_KEY_have_valid, TR_KEY_total_size>();
     }
 
     [[nodiscard]] Percent percent_complete() const noexcept;
 
     [[nodiscard]] static consteval TorrentFieldSet percent_done_fields() noexcept
     {
-        return metadata_percent_complete_fields() | size_done_fields();
+        return metadata_percent_complete_fields() | fields<TR_KEY_left_until_done, TR_KEY_size_when_done>();
     }
 
     [[nodiscard]] Percent percent_done() const noexcept;
@@ -648,11 +617,6 @@ public:
         return start_date_;
     }
 
-    [[nodiscard]] constexpr bool can_manual_announce_at(time_t const now) const noexcept
-    {
-        return is_ready_to_transfer() && manual_announce_time_ <= now;
-    }
-
     [[nodiscard]] constexpr auto const& peers() const noexcept
     {
         return peers_;
@@ -724,18 +688,29 @@ public:
         return webseeds_;
     }
 
+    [[nodiscard]] constexpr auto const& trackers() const noexcept
+    {
+        return trackers_;
+    }
+
     [[nodiscard]] constexpr auto const& tracker_stats() const noexcept
     {
         return tracker_stats_;
     }
 
     // the announce list in `tracker_list` format: one URL per line, tiers separated by blank lines
-    [[nodiscard]] constexpr auto const& tracker_list() const noexcept
+    [[nodiscard]] tr::shared_string tracker_list() const noexcept
     {
-        return tracker_list_;
+        return tracker_list_.value_or(tr::shared_string{});
     }
 
-    // the distinct sitenames of `tracker_stats()`, sorted
+    // false until a row carries `tracker_list`, which sessions older than 4.0 never send
+    [[nodiscard]] constexpr bool has_tracker_list() const noexcept
+    {
+        return tracker_list_.has_value();
+    }
+
+    // the distinct sitenames of `trackers()`, sorted
     [[nodiscard]] constexpr auto const& sitenames() const noexcept
     {
         return sitenames_;
@@ -849,6 +824,7 @@ private:
 
     std::vector<Peer> peers_;
     std::vector<TorrentFile> files_;
+    std::vector<Tracker> trackers_;
     std::vector<TrackerStat> tracker_stats_;
     std::vector<Webseed> webseeds_;
 
@@ -863,7 +839,7 @@ private:
     tr::shared_string download_dir_;
     tr::shared_string error_string_;
     tr::shared_string primary_mime_type_;
-    tr::shared_string tracker_list_;
+    std::optional<tr::shared_string> tracker_list_;
 
     tr_sha1_digest_t hash_ = {};
 
@@ -884,10 +860,10 @@ private:
     uint64_t download_limit_kbyps_ = 0;
     uint64_t upload_limit_kbyps_ = 0;
 
-    // daemons without these keys send only `metadata_percent_complete` and `recheck_progress`
-    std::optional<uint64_t> checked_bytes_;
-    std::optional<uint64_t> metadata_have_;
-    std::optional<uint64_t> metadata_size_;
+    // 0 also if the session lacks these keys: 3.00 answers an unknown key with 0
+    uint64_t checked_bytes_ = 0;
+    uint64_t metadata_have_ = 0;
+    uint64_t metadata_size_ = 0;
 
     double metadata_percent_complete_ = 0.0;
     double recheck_progress_ = 0.0;
@@ -899,7 +875,6 @@ private:
     time_t date_created_ = 0;
     time_t edit_date_ = 0;
     time_t eta_ = TR_ETA_NOT_AVAIL;
-    time_t manual_announce_time_ = 0;
     time_t start_date_ = 0;
 
     size_t queue_position_ = 0;
@@ -930,9 +905,6 @@ private:
 
 public:
     // two keys may feed one member; see `fields()`
-    template<auto MemberPtr>
-    using Field = tr::serializer::Field<MemberPtr>;
-
     static constexpr auto Fields = std::make_tuple(
         Field<&Torrent::activity_date_>{ TR_KEY_activity_date },
         Field<&Torrent::added_date_>{ TR_KEY_added_date },
@@ -965,7 +937,6 @@ public:
         Field<&Torrent::is_stalled_>{ TR_KEY_is_stalled },
         Field<&Torrent::labels_>{ TR_KEY_labels },
         Field<&Torrent::left_until_done_>{ TR_KEY_left_until_done },
-        Field<&Torrent::manual_announce_time_>{ TR_KEY_manual_announce_time },
         Field<&Torrent::metadata_have_>{ TR_KEY_metadata_have },
         Field<&Torrent::metadata_percent_complete_>{ TR_KEY_metadata_percent_complete },
         Field<&Torrent::metadata_size_>{ TR_KEY_metadata_size },
@@ -992,7 +963,7 @@ public:
         Field<&Torrent::total_size_>{ TR_KEY_total_size },
         Field<&Torrent::tracker_list_>{ TR_KEY_tracker_list },
         Field<&Torrent::tracker_stats_>{ TR_KEY_tracker_stats },
-        Field<&Torrent::tracker_stats_>{ TR_KEY_trackers },
+        Field<&Torrent::trackers_>{ TR_KEY_trackers },
         Field<&Torrent::upload_limit_kbyps_>{ TR_KEY_upload_limit },
         Field<&Torrent::upload_limited_>{ TR_KEY_upload_limited },
         Field<&Torrent::upload_ratio_>{ TR_KEY_upload_ratio },

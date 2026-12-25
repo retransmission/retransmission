@@ -52,12 +52,14 @@
 #include <sigslot/signal.hpp>
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
+#include <gtkmm/gestureclick.h>
 #include <gtkmm/listitemfactory.h>
 #include <gtkmm/multiselection.h>
 #include <gtkmm/popovermenu.h>
 #else
 #include <gdkmm/display.h>
 #include <gdkmm/window.h>
+#include <gtkmm/container.h>
 #include <gtkmm/menu.h>
 #include <gtkmm/treeselection.h>
 #include <gtkmm/treeviewcolumn.h>
@@ -703,6 +705,26 @@ MainWindow::Impl::Impl(
 
     init_view(view_, filter_->get_filter_model());
     filter_->signal_visible_count_changed().connect(sigc::mem_fun(*this, &Impl::update_filter_notice));
+
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    auto const click = Gtk::GestureClick::create();
+    click->signal_pressed().connect([this](int const n_press, double /*x*/, double /*y*/) {
+        if (n_press == 2) {
+            filter_->clear();
+        }
+    });
+    filter_notice_->add_controller(click);
+#else
+    // the label's event box: a label gets no events
+    filter_notice_->get_parent()->signal_button_press_event().connect([this](GdkEventButton const* const event) {
+        if (event->type != GDK_2BUTTON_PRESS || event->button != GDK_BUTTON_PRIMARY) {
+            return false;
+        }
+
+        filter_->clear();
+        return true;
+    });
+#endif
 
     {
         // size the speed labels to fit any speed, so they keep their width as the speeds change

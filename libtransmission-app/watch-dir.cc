@@ -5,7 +5,6 @@
 
 #include "libtransmission-app/watch-dir.h"
 
-#include <algorithm>
 #include <chrono>
 #include <ctime>
 #include <string>
@@ -14,6 +13,7 @@
 
 #include "libtransmission/file.h"
 #include "libtransmission/quark.h"
+#include "libtransmission/string-utils.h"
 #include "libtransmission/timer.h"
 #include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-strbuf.h"
@@ -30,18 +30,10 @@ namespace tr::app
 namespace
 {
 
-[[nodiscard]] constexpr bool is_torrent_name(std::string_view const name) noexcept
+[[nodiscard]] bool is_torrent_name(std::string_view const name)
 {
-    auto constexpr Suffix = ".torrent"sv;
-    auto const ascii_lower = [](char const ch) {
-        return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch;
-    };
-    return std::size(name) >= std::size(Suffix) &&
-        std::ranges::equal(name.substr(std::size(name) - std::size(Suffix)), Suffix, {}, ascii_lower);
+    return tr_strlower(name).ends_with(".torrent"sv);
 }
-
-static_assert(is_torrent_name("a.TORRENT"sv));
-static_assert(!is_torrent_name("a.torrent.added"sv));
 
 // whether `path` changed so recently that it may still be being written
 [[nodiscard]] bool is_settling(std::string_view const path)

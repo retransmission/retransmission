@@ -34,6 +34,7 @@
 #include <libtransmission/handshake.h>
 #include <libtransmission/net.h>
 #include <libtransmission/peer-io.h>
+#include <libtransmission/peer-mgr.h>
 #include <libtransmission/peer-mse.h>
 #include <libtransmission/peer-socket-tcp.h>
 #include <libtransmission/peer-socket.h>
@@ -110,6 +111,13 @@ public:
         error_cb(tr_net_error(code));
     }
 
+    // Has the client read the end of the stream.
+    void hangUp()
+    {
+        is_at_eof_ = true;
+        read_cb();
+    }
+
     std::string output;
 
 protected:
@@ -118,7 +126,7 @@ protected:
         auto const n = std::min(max, input_.size());
         if (n == 0U) {
             if (error != nullptr) {
-                *error = tr_net_error(EWOULDBLOCK);
+                *error = tr_net_error(is_at_eof_ ? ENOTCONN : EWOULDBLOCK);
             }
             return 0;
         }
@@ -141,6 +149,7 @@ private:
     bool is_connected_;
     bool read_enabled_ = false;
     bool write_enabled_ = false;
+    bool is_at_eof_ = false;
     std::vector<std::byte> input_;
 };
 
@@ -148,6 +157,15 @@ private:
 
 class HandshakeTest : public SessionTest
 {
+protected:
+    // Without the bandwidth pulse, which enables reading on every connection,
+    // these tests pass only if the handshake does that itself.
+    void SetUp() override
+    {
+        SessionTest::SetUp();
+        blockingRunInSessionThread([this] { tr::detail::tr_peerMgrStopBandwidthTimer(peerManager()); });
+    }
+
 public:
     class MediatorMock final : public tr_handshake::Mediator
     {
@@ -410,15 +428,18 @@ public:
         return io.can_read_ != nullptr || io.did_write_ != nullptr || io.got_error_ != nullptr || io.user_data_ != nullptr;
     }
 
-    [[nodiscard]] static auto startHandshake(
+    // Starts it on the session thread, which polls the new connection at once.
+    [[nodiscard]] auto startHandshake(
         std::optional<tr_handshake::Result>& result,
         tr_handshake::Mediator* mediator,
         std::shared_ptr<tr_peerIo> const& peer_io,
         tr_encryption_mode encryption_mode = TR_CLEAR_PREFERRED)
     {
-        return std::make_unique<tr_handshake>(mediator, peer_io, encryption_mode, [&result](auto const& resin) {
-            result = resin;
-            return true;
+        return blockingRunInSessionThread([&] {
+            return std::make_unique<tr_handshake>(mediator, peer_io, encryption_mode, [&result](auto const& resin) {
+                result = resin;
+                return true;
+            });
         });
     }
 };
@@ -488,6 +509,52 @@ TEST_F(HandshakeTest, skipsAlternateModeWhenTransportDidNotConnect)
                 EXPECT_EQ(transports[1], script.sockets.back()->type());
                 expectAttempt(*io, *script.sockets.back(), mode == TR_ENCRYPTION_PREFERRED);
             }
+        }
+    });
+}
+
+TEST_F(HandshakeTest, readsEachConnectionAtOnce)
+{
+    blockingRunInSessionThread([this] {
+        for (auto const mode : { TR_CLEAR_PREFERRED, TR_ENCRYPTION_PREFERRED }) {
+            SCOPED_TRACE(static_cast<int>(mode));
+
+            auto script = RetryScript{};
+            auto mediator = MediatorMock{ session_ };
+            mediator.torrents.emplace(UbuntuTorrent.info_hash, UbuntuTorrent);
+            constexpr auto Transports = std::array{ tr_transport_protocol::UTP, tr_transport_protocol::TCP };
+            auto const io = createRetryIo(script, Transports);
+            auto result = std::optional<tr_handshake::Result>{};
+            auto const handshake = startHandshake(result, &mediator, io, mode);
+            EXPECT_TRUE(script.sockets.back()->is_read_enabled());
+
+            // The read that finds the end of the stream turns off reading on that socket.
+            // The retry's socket is read all the same.
+            script.sockets.back()->hangUp();
+            ASSERT_FALSE(result);
+            ASSERT_EQ(2U, script.sockets.size());
+            EXPECT_TRUE(script.sockets.back()->is_read_enabled());
+        }
+    });
+}
+
+TEST_F(HandshakeTest, readsNothingWithoutDownloadQuota)
+{
+    blockingRunInSessionThread([this] {
+        session_->top_bandwidth_.set_limited(tr_direction::Down, true);
+        session_->top_bandwidth_.set_desired_speed(tr_direction::Down, {});
+
+        for (auto const incoming : { false, true }) {
+            SCOPED_TRACE(incoming);
+
+            auto script = RetryScript{};
+            auto mediator = MediatorMock{ session_ };
+            mediator.torrents.emplace(UbuntuTorrent.info_hash, UbuntuTorrent);
+            constexpr auto Transports = std::array{ tr_transport_protocol::TCP };
+            auto const io = createRetryIo(script, Transports, true, incoming);
+            auto result = std::optional<tr_handshake::Result>{};
+            auto const handshake = startHandshake(result, &mediator, io);
+            EXPECT_FALSE(script.sockets.back()->is_read_enabled());
         }
     });
 }

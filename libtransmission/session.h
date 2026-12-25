@@ -1125,22 +1125,22 @@ public:
         return TR_RPC_OK;
     }
 
-    [[nodiscard]] constexpr auto get_anti_brute_force_limit() const noexcept
+    [[nodiscard]] auto get_anti_brute_force_limit() const
     {
         return rpc_server_->get_anti_brute_force_limit();
     }
 
-    constexpr void set_anti_brute_force_limit(size_t const limit) noexcept
+    void set_anti_brute_force_limit(size_t const limit)
     {
         rpc_server_->set_anti_brute_force_limit(limit);
     }
 
-    [[nodiscard]] constexpr auto is_anti_brute_force_enabled() const noexcept
+    [[nodiscard]] auto is_anti_brute_force_enabled() const
     {
         return rpc_server_->is_anti_brute_force_enabled();
     }
 
-    void set_anti_brute_force_enabled(bool const enabled) noexcept
+    void set_anti_brute_force_enabled(bool const enabled)
     {
         rpc_server_->set_anti_brute_force_enabled(enabled);
     }
@@ -1369,7 +1369,7 @@ private:
         tr_session* session,
         double timeout_secs,
         std::function<void(tr_disk_activity const&)> const& on_progress);
-    friend tr::Settings tr_sessionGetSettings(tr_session const* s);
+    friend tr::Settings tr_sessionGetSettings(tr_session* session);
     friend void tr_sessionLimitSpeed(tr_session* session, tr_direction dir, bool limited);
     friend void tr_sessionReloadBlocklists(tr_session* session);
     friend void tr_sessionSet(tr_session* session, tr::Settings const& settings);

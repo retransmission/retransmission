@@ -28,8 +28,7 @@ SessionPoller::SessionPoller(Session& session, tr::TimerMaker& timer_maker, Poll
 
 void SessionPoller::tick()
 {
-    auto const now = std::chrono::steady_clock::now();
-    if (!last_full_ || now - *last_full_ >= intervals_.full_list) {
+    if (auto const now = std::chrono::steady_clock::now(); now - last_full_ >= intervals_.full_list) {
         last_full_ = now;
         session_.refresh_all_torrents(TorrentKeySet::MainStats);
     } else {
@@ -40,20 +39,6 @@ void SessionPoller::tick()
     session_.refresh_session_info();
 }
 
-void SessionPoller::start()
-{
-    if (!running_) {
-        running_ = true;
-        timer_->start_repeating(intervals_.tick);
-    }
-}
-
-void SessionPoller::stop()
-{
-    running_ = false;
-    timer_->stop();
-}
-
 void SessionPoller::refresh_now()
 {
     last_full_ = std::chrono::steady_clock::now();
@@ -61,11 +46,9 @@ void SessionPoller::refresh_now()
     session_.refresh_session_stats();
     session_.refresh_session_info();
 
-    if (running_) {
-        // tr::Timer::start() ignores a running timer, so a restart is stop then start
-        timer_->stop();
-        timer_->start();
-    }
+    // starting a running timer does nothing
+    timer_->stop();
+    timer_->start_repeating(intervals_.tick);
 }
 
 } // namespace tr::app

@@ -42,9 +42,9 @@ enum class StartupDecision : uint8_t {
 {
     auto const theirs = other.config_dir();
 
-    // a release too old to have ConfigDir(): take it rather than start a second instance
+    // no answer: it may be serving any config dir
     if (std::empty(theirs)) {
-        return true;
+        return false;
     }
 
     // when both dirs exist, sees through bind mounts and hard links, which comparing resolved paths doesn't

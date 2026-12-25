@@ -358,6 +358,7 @@ enum // NOLINT(performance-enum-size)
     TR_KEY_location,
     TR_KEY_lpd_enabled_kebab_APICOMPAT,
     TR_KEY_lpd_enabled,
+    TR_KEY_lt_donthave,
     TR_KEY_m,
     TR_KEY_magnet_link_camel_APICOMPAT,
     TR_KEY_magnet_link,

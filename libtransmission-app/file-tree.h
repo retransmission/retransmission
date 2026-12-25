@@ -191,6 +191,9 @@ private:
     // whether `that`'s rows are this tree's, under any names
     [[nodiscard]] bool has_rows_of(FileTree const& that) const noexcept;
 
+    template<typename Val>
+    [[nodiscard]] Edit set(std::span<tr_file_index_t const> files, Val TorrentFile::* member, Val val);
+
     // recomputes every folder from `files_`; returns the rows whose values changed
     std::vector<Id> roll_up();
 

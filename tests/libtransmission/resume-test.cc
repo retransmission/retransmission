@@ -10,6 +10,7 @@
 #include <ctime> // time_t
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
@@ -315,6 +316,47 @@ TEST_F(ResumeTest, ignoresAPendingCompletionMoveUntilTheTorrentIsDone)
     expectContents(tr_pathbuf{ incomplete, "/root/f0"sv }, "00000"sv);
 
     tr_torrentRemove(tor, false);
+}
+
+// ThreadSanitizer checks here that the periodic save locks what it reads.
+TEST_F(ResumeTest, periodicSaveCatchesChangesMadeOnAnotherThread)
+{
+    static auto constexpr NumSaves = 20;
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { 5U, 5U }, {});
+    ASSERT_NE(nullptr, tor);
+    waitForLoadToSettle(tor);
+
+    auto done = std::atomic<bool>{ false };
+    auto wanted = true;
+    auto client = std::thread{ [this, tor, &done, &wanted] {
+        auto const file = tr_file_index_t{};
+        for (auto running = true; running; running = !done) {
+            wanted = !wanted;
+            tr_torrentSetFileDLs(tor, { &file, 1U }, wanted);
+            tor->set_bandwidth_group(wanted ? "wanted"sv : "unwanted"sv);
+            tr_sessionClearStats(session_);
+            std::this_thread::yield();
+        }
+    } };
+    for (int i = 0; i < NumSaves; ++i) {
+        runSaveTimer();
+    }
+    done = true;
+    client.join();
+
+    // the last change came after a save, or during one
+    runSaveTimer();
+    auto const resume = tr_variant_serde::benc().parse_file(tor->resume_file());
+    ASSERT_TRUE(resume);
+    auto const* const map = resume->get_if<tr_variant::Map>();
+    ASSERT_NE(nullptr, map);
+    EXPECT_EQ(wanted ? "wanted"sv : "unwanted"sv, map->value_if<std::string_view>(TR_KEY_group));
+    auto const* const dnd = map->find_if<tr_variant::Vector>(TR_KEY_dnd);
+    ASSERT_NE(nullptr, dnd);
+    ASSERT_EQ(2U, std::size(*dnd));
+    EXPECT_EQ(!wanted, dnd->front().value_if<bool>());
 }
 
 // A full-length list is the ordinary case: apply it verbatim. This is also

@@ -311,17 +311,19 @@ public:
         }
 
         auto const& peer = item_.peer();
-        setIcon(col(PeerColumn::Encrypted), peer.is_encrypted ? encrypted_icon : QIcon{});
-        setToolTip(col(PeerColumn::Encrypted), peer.is_encrypted ? DetailsDialog::tr("Encrypted connection") : QString{});
+        setEncrypted(peer.is_encrypted, encrypted_icon);
         setText(col(PeerColumn::Address), Utils::qstringFromUtf8(peer.address));
-        setText(col(PeerColumn::Client), Utils::qstringFromUtf8(peer.client_name.sv()));
         setToolTip(col(PeerColumn::Flags), peerFlagsTooltip(peer.flags));
         refreshCells();
     }
 
     // `item` has this row's key
-    void refresh(PeerListItem item)
+    void refresh(PeerListItem item, QIcon const& encrypted_icon)
     {
+        if (item.peer().is_encrypted != item_.peer().is_encrypted) {
+            setEncrypted(item.peer().is_encrypted, encrypted_icon);
+        }
+
         if (item.peer().flags != item_.peer().flags) {
             setToolTip(col(PeerColumn::Flags), peerFlagsTooltip(item.peer().flags));
         }
@@ -342,6 +344,12 @@ public:
     }
 
 private:
+    void setEncrypted(bool const encrypted, QIcon const& icon)
+    {
+        setIcon(col(PeerColumn::Encrypted), encrypted ? icon : QIcon{});
+        setToolTip(col(PeerColumn::Encrypted), encrypted ? DetailsDialog::tr("Encrypted connection") : QString{});
+    }
+
     void refreshCells()
     {
         auto const cells = item_.cells();
@@ -358,6 +366,8 @@ private:
         setText(col(PeerColumn::DownloadRequests), count_text(cells.download_requests));
         setText(col(PeerColumn::Progress), cells.progress ? Formatter::percentToString(*cells.progress) : QString{});
         setText(col(PeerColumn::Flags), Utils::qstringFromUtf8(item_.peer().flags));
+        // a guess from the peer id until the peer's extended handshake names it
+        setText(col(PeerColumn::Client), Utils::qstringFromUtf8(item_.peer().client_name.sv()));
     }
 };
 
@@ -461,7 +471,6 @@ void DetailsDialog::resetUI()
     ui_debounce_timer_.stop();
     pending_parts_ = {};
 
-    refreshLabels();
     comment_text_.reset();
 
     refreshUI(tr::app::AllDetailsParts, /*reset=*/true);
@@ -522,14 +531,16 @@ void DetailsDialog::scheduleRefreshUI(tr::app::DetailsParts const& parts)
 void DetailsDialog::commitLabels()
 {
     details_.set_labels(labels_field_, ui_.labelsLineEdit->text().toStdString());
+    refreshLabels(); // the typed text may have held back a redraw
 }
 
-// Filled when the torrents are first shown, so no poll overwrites what the user types.
 void DetailsDialog::refreshLabels()
 {
-    auto const mixed = tr("Mixed");
+    if (!details_.show_labels(labels_field_, ui_.labelsLineEdit->text().toStdString())) {
+        return;
+    }
 
-    labels_field_.show(details_.labels());
+    auto const mixed = tr("Mixed");
     ui_.labelsLineEdit->setText(Utils::qstringFromUtf8(labels_field_.text()));
     ui_.labelsLineEdit->setPlaceholderText(labels_field_.mixed() ? mixed : tr("None"));
     ui_.labelsLineEdit->setAccessibleDescription(labels_field_.mixed() ? mixed : QString{});
@@ -545,6 +556,10 @@ void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts, bool const res
 
     if (parts.contains(DetailsPart::Title)) {
         refreshTitle(torrents);
+    }
+
+    if (parts.contains(DetailsPart::Labels)) {
+        refreshLabels();
     }
 
     if (parts.contains(DetailsPart::Info)) {
@@ -636,7 +651,7 @@ void DetailsDialog::refreshPeers(std::vector<Torrent const*> const& torrents)
             new_items << row;
             return row;
         },
-        [](PeerItem* const row, PeerListItem item) { row->refresh(std::move(item)); },
+        [this](PeerItem* const row, PeerListItem item) { row->refresh(std::move(item), icon_encrypted_); },
         [](PeerItem* const row) { delete row; }); // ~QTreeWidgetItem removes it from the view
     ui_.peersView->addTopLevelItems(new_items);
 }
@@ -978,7 +993,6 @@ void DetailsDialog::initOptionsTab()
     Utils::setRange(ui_.singleDownSpin, tr::app::SpeedLimitRange);
     Utils::setRange(ui_.singleUpSpin, tr::app::SpeedLimitRange);
     Utils::setRange(ui_.ratioSpin, tr::app::SeedRatioLimitRange);
-    ui_.ratioSpin->setSingleStep(tr::app::SeedRatioLimitStep);
     Utils::setRange(ui_.idleSpin, tr::app::SeedIdleLimitRange);
     Utils::setRange(ui_.peerLimitSpin, tr::app::PeerLimitRange);
 

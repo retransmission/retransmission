@@ -23,6 +23,21 @@
 
 #include "SessionErrors.h"
 
+#ifdef Q_OS_UNIX
+#include <array>
+#include <cerrno>
+#include <csignal>
+#include <cstdio> // stderr
+#include <tuple> // std::ignore
+
+#include <fmt/format.h>
+
+#include <QtCore/QSocketNotifier>
+
+#include <fcntl.h>
+#include <unistd.h>
+#endif
+
 #ifdef Q_OS_WIN
 #include <windows.h>
 
@@ -165,6 +180,47 @@ QAccessibleInterface* accessibleFactory(QString const& className, QObject* objec
     return icon.scaled({ Cache::Width, Cache::Height }, Qt::KeepAspectRatio, Qt::SmoothTransformation);
 }
 
+#ifdef Q_OS_UNIX
+
+// `onTerminationSignal()` writes to the second, and the UI loop reads the first
+// NOLINTNEXTLINE(cppcoreguidelines-avoid-non-const-global-variables)
+auto termination_pipe = std::array<int, 2U>{ -1, -1 };
+
+void onTerminationSignal(int /*signal_number*/)
+{
+    auto const saved_errno = errno;
+    std::ignore = ::write(termination_pipe[1], "", 1U);
+    errno = saved_errno;
+}
+
+// Repeating the signal kills the process, in case the shutdown gets stuck.
+void quitOnTerminationSignals(QObject* const parent)
+{
+    if (::pipe(std::data(termination_pipe)) != 0) {
+        return;
+    }
+
+    for (auto const fd : termination_pipe) {
+        ::fcntl(fd, F_SETFD, FD_CLOEXEC); // NOLINT(*-vararg)
+    }
+
+    auto* const notifier = new QSocketNotifier{ termination_pipe[0], QSocketNotifier::Read, parent };
+    QObject::connect(notifier, &QSocketNotifier::activated, notifier, [] {
+        auto ch = char{};
+        std::ignore = ::read(termination_pipe[0], &ch, 1U);
+        fmt::print(stderr, "Got termination signal, trying to shut down cleanly. Do it again if it gets stuck.\n");
+        QCoreApplication::quit();
+    });
+
+    struct sigaction action = {};
+    action.sa_handler = &onTerminationSignal; // NOLINT(cppcoreguidelines-pro-type-union-access)
+    action.sa_flags = static_cast<int>(SA_RESETHAND | SA_RESTART);
+    ::sigaction(SIGINT, &action, nullptr);
+    ::sigaction(SIGTERM, &action, nullptr);
+}
+
+#endif
+
 } // namespace
 
 Application::Application(
@@ -190,6 +246,10 @@ Application::Application(
 
 #if QT_CONFIG(accessibility)
     QAccessible::installFactory(&accessibleFactory);
+#endif
+
+#ifdef Q_OS_UNIX
+    quitOnTerminationSignals(this);
 #endif
 
     session_ = std::make_unique<tr::app::Session>(config_dir.toStdString(), prefs_, toolkit_);
@@ -247,7 +307,9 @@ Application::Application(
     }
 
     for (QString const& filename : filenames) {
-        addTorrent(tr::app::AddData{ filename.toStdString() });
+        if (session_->request_add_key(filename.toStdString())) {
+            raise();
+        }
     }
 
 #ifdef QT_DBUS_LIB

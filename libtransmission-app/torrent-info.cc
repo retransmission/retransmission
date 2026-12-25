@@ -8,16 +8,17 @@
 #include <algorithm>
 #include <cstdint>
 #include <ctime> // time_t
+#include <functional> // std::invoke()
 #include <iterator> // std::back_inserter(), std::empty(), std::size()
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "libtransmission/string-utils.h" // tr_strv_strip()
 
 #include "libtransmission-app/duration.h"
-#include "libtransmission-app/sum.h"
 #include "libtransmission-app/torrent-status.h"
 #include "libtransmission-app/torrent.h"
 #include "libtransmission-app/uniform-value.h"
@@ -28,6 +29,16 @@ namespace
 {
 
 using Torrents = std::span<Torrent const* const>;
+
+template<typename Getter>
+[[nodiscard]] auto sum(Torrents const torrents, Getter const getter) noexcept
+{
+    auto total = std::remove_cvref_t<std::invoke_result_t<Getter, Torrent const&>>{};
+    for (auto const* const tor : torrents) {
+        total += std::invoke(getter, *tor);
+    }
+    return total;
+}
 
 [[nodiscard]] std::optional<TorrentInfo::RunningTime> running_time(Torrents const torrents, time_t const now) noexcept
 {

@@ -164,6 +164,10 @@ using RowParts = small::max_size_vector<RowPart, 3>;
 // the transfer indicator unless `None`, the compact status, then the time left if shown
 [[nodiscard]] RowParts compact_line(Torrent const& tor);
 
+// Goes between a compact line's parts. Spaces, because the full rows' " - " reads there
+// as part of the text after it: "- 7 hours left".
+inline constexpr auto CompactLineSeparator = std::string_view{ "    " };
+
 struct RowLook {
     // the progress bar's colour
     enum class Tone : uint8_t {
@@ -211,8 +215,6 @@ inline constexpr auto TransferIndicatorFields = Torrent::shows_speed_fields() |
     Torrent::fields<TR_KEY_is_stalled, TR_KEY_rate_download, TR_KEY_rate_upload, TR_KEY_status>();
 
 inline constexpr auto TorrentProgressFields = Torrent::effective_seed_ratio_fields() |
-    Torrent::have_total_fields() |
-    Torrent::is_seed_fields() |
     Torrent::percent_complete_fields() |
     Torrent::percent_done_fields() |
     Torrent::fields<TR_KEY_upload_ratio, TR_KEY_uploaded_ever>();

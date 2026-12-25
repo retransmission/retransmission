@@ -41,6 +41,9 @@ The configuration folder typically has the following files:
 ### settings.json
 This is a JSON-encoded file that holds all the client's settings and preferences. It's currently only used by the daemon, GTK+ and CLI clients. JSON was chosen because it's mostly human-readable and -writable, but also allows data hierarchies to be stored. See the [Editing Configuration Files](Editing-Configuration-Files.md) page on how to modify them.
 
+### settings.json.bad
+A copy of the last `settings.json` that couldn't be parsed, e.g. because of a typo in a manual edit. The client then uses default settings for whatever it couldn't load, or keeps its current settings if it was already running. It replaces `settings.json` with them when it saves.
+
 ### stats.json
 This is a JSON-encoded file that holds session statistics such as running upload and download byte counts.
 

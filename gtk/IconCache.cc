@@ -8,6 +8,7 @@
 #include "IconCache.h"
 
 #include "GtkCompat.h"
+#include "Utils.h"
 
 #include <libtransmission-app/torrent-icon.h>
 
@@ -53,7 +54,17 @@ Glib::RefPtr<Gio::Icon> gtr_get_mime_type_icon(std::string_view mime_type)
     }
 
     auto mime_type_str = std::string{ mime_type };
-    auto icon = Gio::content_type_get_icon(mime_type_str);
+    // content_type_get_icon() doesn't resolve aliases, which miss their type's icons
+    auto const content_type = Gio::content_type_from_mime_type(mime_type_str);
+    auto icon = Gio::content_type_get_icon(content_type);
+    if (auto const themed = gtr_ptr_dynamic_cast<Gio::ThemedIcon>(icon);
+        themed != nullptr && content_type.raw() != mime_type_str) {
+        // some themes name a type's icon after its alias
+        auto alias_icon_name = mime_type_str;
+        std::ranges::replace(alias_icon_name, '/', '-');
+        themed->prepend_name(alias_icon_name);
+    }
+
     if (icon != nullptr) {
         cache.try_emplace(std::move(mime_type_str), icon);
     }

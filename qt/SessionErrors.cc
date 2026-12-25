@@ -50,6 +50,8 @@ SessionErrors::SessionErrors(tr::app::Session& session)
     : connections_{ session.torrent_rename_failed.connect_scoped(&SessionErrors::onRenameFailed),
                     session.torrent_location_failed.connect_scoped(&SessionErrors::onLocationFailed),
                     session.session_stats_reset_failed.connect_scoped(&SessionErrors::onStatsResetFailed),
+                    session.session_set_failed.connect_scoped(&SessionErrors::onSessionSetFailed),
+                    session.torrent_edit_failed.connect_scoped(&SessionErrors::onTorrentEditFailed),
                     session.torrent_add_report.connect_scoped(&SessionErrors::onAddReport) }
 {
 }
@@ -110,6 +112,16 @@ void SessionErrors::onLocationFailed(tr::app::Session::LocationError const& erro
 void SessionErrors::onStatsResetFailed(tr::app::RequestError const& error)
 {
     showMessage(QMessageBox::Warning, tr("Statistics"), headlineAndBody(tr("Couldn't reset statistics"), errorText(error)));
+}
+
+void SessionErrors::onSessionSetFailed(tr::app::RequestError const& error)
+{
+    Utils::showError(QApplication::activeWindow(), tr("Couldn't save settings"), errorText(error));
+}
+
+void SessionErrors::onTorrentEditFailed(tr::app::RequestError const& error)
+{
+    Utils::showError(QApplication::activeWindow(), tr("Couldn't edit torrent"), errorText(error));
 }
 
 /***

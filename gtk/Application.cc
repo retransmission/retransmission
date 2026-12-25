@@ -198,6 +198,8 @@ private:
     void on_location_failed(tr::app::Session::LocationError const& error) const;
     void on_rename_failed(tr::app::Session::RenameError const& error) const;
     void on_stats_reset_failed(tr::app::RequestError const& error) const;
+    void on_session_set_failed(tr::app::RequestError const& error) const;
+    void on_torrent_edit_failed(tr::app::RequestError const& error) const;
     void show_error(Glib::ustring const& primary, Glib::ustring const& secondary, Gtk::Window* parent = nullptr) const;
     void on_prefs_changed(tr_quark key);
 
@@ -234,6 +236,8 @@ private:
     sigslot::scoped_connection location_failed_tag_;
     sigslot::scoped_connection rename_failed_tag_;
     sigslot::scoped_connection stats_reset_failed_tag_;
+    sigslot::scoped_connection session_set_failed_tag_;
+    sigslot::scoped_connection torrent_edit_failed_tag_;
     sigslot::scoped_connection add_fetch_tag_;
     sigslot::scoped_connection type_changed_tag_;
 
@@ -541,9 +545,7 @@ void Application::Impl::open_files(std::vector<Glib::RefPtr<Gio::File>> const& f
     }
 
     for (auto const& file : files) {
-        if (!core_->request_add(tr::app::AddData{ gtr_add_key(file) }, tr::app::Session::AddPrompt::FromPrefs, options)) {
-            gtr_warning(fmt::format("Couldn't add torrent file '{path}'", fmt::arg("path", file->get_parse_name())));
-        }
+        core_->request_add_key(gtr_add_key(file), tr::app::Session::AddPrompt::FromPrefs, options);
     }
 }
 
@@ -590,6 +592,8 @@ void Application::Impl::app_setup()
     location_failed_tag_ = core_->torrent_location_failed.connect_scoped(&Impl::on_location_failed, this);
     rename_failed_tag_ = core_->torrent_rename_failed.connect_scoped(&Impl::on_rename_failed, this);
     stats_reset_failed_tag_ = core_->session_stats_reset_failed.connect_scoped(&Impl::on_stats_reset_failed, this);
+    session_set_failed_tag_ = core_->session_set_failed.connect_scoped(&Impl::on_session_set_failed, this);
+    torrent_edit_failed_tag_ = core_->torrent_edit_failed.connect_scoped(&Impl::on_torrent_edit_failed, this);
     add_fetch_tag_ = core_->add_fetch_changed.connect_scoped([this] {
         if (wind_ != nullptr) {
             wind_->set_busy(core_->add_fetch_pending());
@@ -878,6 +882,16 @@ void Application::Impl::on_stats_reset_failed(tr::app::RequestError const& error
     show_error(_("Couldn't reset statistics"), gtr_request_error_text(error));
 }
 
+void Application::Impl::on_session_set_failed(tr::app::RequestError const& error) const
+{
+    show_error(_("Couldn't save settings"), gtr_request_error_text(error), prefs_dialog_.get());
+}
+
+void Application::Impl::on_torrent_edit_failed(tr::app::RequestError const& error) const
+{
+    show_error(_("Couldn't edit torrent"), gtr_request_error_text(error), details_.get());
+}
+
 // a modal error box on `parent` (or the main window); `secondary` may be empty
 void Application::Impl::show_error(Glib::ustring const& primary, Glib::ustring const& secondary, Gtk::Window* const parent)
     const
@@ -990,7 +1004,7 @@ void Application::Impl::run_torrent_action(TorrentAction const action)
         }
     };
 
-    tr::app::run_torrent_action(*core_, action, wind_->get_selected_torrent_ids(), time(nullptr), run_in_client);
+    tr::app::run_torrent_action(*core_, action, wind_->get_selected_torrent_ids(), run_in_client);
 }
 
 void Application::Impl::copy_magnet_link_to_clipboard(tr_torrent_id_t const id) const

@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -28,6 +29,7 @@
 
 #include <gtest/gtest.h>
 
+#include <libtransmission/bep55-holepunch.h>
 #include <libtransmission/bitfield.h>
 #include <libtransmission/crypto-utils.h> // tr_base64_decode()
 #include <libtransmission/error.h>
@@ -37,8 +39,11 @@
 #include <libtransmission/peer-mse.h>
 #include <libtransmission/peer-msgs.h>
 #include <libtransmission/peer-socket-tcp.h>
+#include <libtransmission/peer-socket.h>
 #include <libtransmission/session.h>
 #include <libtransmission/torrent.h>
+#include <libtransmission/tr-buffer.h>
+#include <libtransmission/types.h>
 #include <libtransmission/utils.h>
 
 #include "test-fixtures.h"
@@ -49,14 +54,20 @@ namespace tr::test
 {
 namespace
 {
+// a number as peer messages hold it
+[[nodiscard]] std::string makeUint32(uint32_t const value)
+{
+    auto bytes = std::string{};
+    for (auto const shift : { 24U, 16U, 8U, 0U }) {
+        bytes.push_back(static_cast<char>(value >> shift));
+    }
+    return bytes;
+}
+
 // a length-prefixed peer message
 [[nodiscard]] std::string makeMessage(uint8_t const id, std::string_view const payload)
 {
-    auto message = std::string{};
-    auto const length = static_cast<uint32_t>(std::size(payload) + 1U);
-    for (auto const shift : { 24U, 16U, 8U, 0U }) {
-        message.push_back(static_cast<char>(length >> shift));
-    }
+    auto message = makeUint32(static_cast<uint32_t>(std::size(payload) + 1U));
     message.push_back(static_cast<char>(id));
     message.append(payload);
     return message;
@@ -65,11 +76,22 @@ namespace
 // our ut_metadata id, which the test peers also announce as theirs
 auto constexpr UtMetadataId = uint8_t{ 3U };
 
+// our upload_only id
+auto constexpr UploadOnlyId = uint8_t{ 4U };
+
+// our lt_donthave id
+auto constexpr DontHaveId = uint8_t{ 5U };
+
 [[nodiscard]] std::string makeLtepMessage(uint8_t const ltep_id, std::string_view const payload)
 {
     auto body = std::string(1U, static_cast<char>(ltep_id));
     body.append(payload);
     return makeMessage(20U, body);
+}
+
+[[nodiscard]] std::string makeDontHave(tr_piece_index_t const piece)
+{
+    return makeLtepMessage(DontHaveId, makeUint32(piece));
 }
 
 [[nodiscard]] std::string makeLtepHandshake(size_t const metadata_size)
@@ -82,6 +104,60 @@ auto constexpr UtMetadataId = uint8_t{ 3U };
     auto const dict = fmt::format("d8:msg_typei1e5:piecei{}e10:total_sizei{}ee", piece, total_size);
     return makeLtepMessage(UtMetadataId, dict + std::string{ data });
 }
+
+// the ut_holepunch id that the test peers announce
+auto constexpr PeerUtHolepunchId = uint8_t{ 4U };
+
+// a ut_holepunch payload, encoded as we encode ours
+[[nodiscard]] std::string makeHolepunchPayload(
+    bep55::MsgType const msg_type,
+    tr_socket_address const& addr,
+    bep55::ErrorCode const err_code = bep55::ErrNonError)
+{
+    auto payload = tr::StackBuffer<bep55::PayloadFullIPv6>{};
+    EXPECT_TRUE(bep55::encode(payload, msg_type, addr, err_code));
+    return payload.to_string();
+}
+
+[[nodiscard]] std::string makeHolepunchMessage(bep55::MsgType const msg_type, tr_socket_address const& addr)
+{
+    return makeLtepMessage(bep55::LtepExtensionId, makeHolepunchPayload(msg_type, addr));
+}
+
+// `count` endpoints, each a port of `address`
+[[nodiscard]] std::vector<tr_socket_address> makeEndpoints(std::string_view const address, size_t const count)
+{
+    auto endpoints = std::vector<tr_socket_address>{};
+    for (size_t i = 0U; i < count; ++i) {
+        endpoints.push_back(*tr_socket_address::from_string(fmt::format("{}:{}", address, 10000U + i)));
+    }
+    return endpoints;
+}
+
+[[nodiscard]] std::string makeHolepunchConnects(std::vector<tr_socket_address> const& targets)
+{
+    auto wire = std::string{};
+    for (auto const& target : targets) {
+        wire += makeHolepunchMessage(bep55::MsgConnect, target);
+    }
+    return wire;
+}
+
+// A rendezvous for an endpoint that isn't connected, which we answer with readMarkerReply().
+// Sent last, it shows when we have read a peer's messages.
+[[nodiscard]] std::string makeReadMarker()
+{
+    return makeHolepunchMessage(bep55::MsgRendezvous, *tr_socket_address::from_string("192.0.2.1:6881"sv));
+}
+
+[[nodiscard]] std::string readMarkerReply()
+{
+    return makeHolepunchPayload(bep55::MsgError, *tr_socket_address::from_string("192.0.2.1:6881"sv), bep55::ErrNotConnected);
+}
+
+// message ids
+auto constexpr BtHave = uint8_t{ 4U };
+auto constexpr BtHaveAll = uint8_t{ 14U };
 
 auto constexpr MetadataRequest0 = "d8:msg_typei0e5:piecei0ee"sv;
 auto constexpr MetadataRequest1 = "d8:msg_typei0e5:piecei1ee"sv;
@@ -118,7 +194,7 @@ protected:
 
     // An I/O over a socketpair, left outside the bandwidth tree
     // so its periodic flush cannot conceal a stalled message.
-    [[nodiscard]] std::shared_ptr<tr_peerIo> makeIo()
+    [[nodiscard]] std::shared_ptr<tr_peerIo> makeIo(std::string_view const peer_address = "127.0.0.1"sv)
     {
         auto sockets = std::array<evutil_socket_t, 2>{};
         EXPECT_EQ(0, evutil_socketpair(TR_IF_WIN32(AF_INET, AF_UNIX), SOCK_STREAM, 0, std::data(sockets)));
@@ -126,8 +202,8 @@ protected:
         EXPECT_EQ(0, evutil_make_socket_nonblocking(sockets[0]));
         EXPECT_EQ(0, evutil_make_socket_nonblocking(sockets[1]));
 
-        return blockingRunInSessionThread([this, fd = sockets[0]] {
-            auto const address = tr_socket_address{ *tr_address::from_string("127.0.0.1"), tr_port::from_host(48000) };
+        return blockingRunInSessionThread([this, fd = sockets[0], peer_address] {
+            auto const address = tr_socket_address{ *tr_address::from_string(peer_address), tr_port::from_host(48000) };
             return tr_peerIo::new_incoming(
                 session_,
                 nullptr,
@@ -155,21 +231,85 @@ protected:
     }
 
     // A peer of `tor`, and the socket that the test talks to it through.
-    [[nodiscard]] std::pair<std::shared_ptr<tr_peerMsgs>, tr_socket_t> makePeer(tr_torrent& tor)
+    // The peer supports BEP 6. `lost_pieces` gets the piece of each GotDontHave event.
+    [[nodiscard]] std::pair<std::shared_ptr<tr_peerMsgs>, tr_socket_t> makePeer(
+        tr_torrent& tor,
+        std::string_view const peer_address = "127.0.0.1"sv,
+        std::vector<tr_piece_index_t>* const lost_pieces = nullptr)
     {
-        auto io = makeIo();
-        auto msgs = blockingRunInSessionThread([&tor, &io] {
+        static auto constexpr OnEvent = [](tr_peerMsgs*, tr_peer_event const& event, void* const vpieces) {
+            if (vpieces != nullptr && event.type == tr_peer_event::Type::ClientGotDontHave) {
+                static_cast<std::vector<tr_piece_index_t>*>(vpieces)->push_back(event.pieceIndex);
+            }
+        };
+
+        auto io = makeIo(peer_address);
+        auto msgs = blockingRunInSessionThread([&tor, &io, peer_address, lost_pieces] {
+            io->set_supports_fext(true);
             auto info = std::make_shared<tr_peer_info>(
-                *tr_address::from_string("127.0.0.1"),
+                *tr_address::from_string(peer_address),
                 uint8_t{},
                 TR_PEER_FROM_INCOMING,
                 [] { return tr_port{}; });
-            auto peer = tr_peerMsgs::create(tor, std::move(info), io, tr_peer_id_t{}, [](auto...) {}, nullptr);
+            auto peer = tr_peerMsgs::create(tor, std::move(info), io, tr_peer_id_t{}, OnEvent, lost_pieces);
             // outside the bandwidth tree, nothing else enables reading
             io->set_enabled(tr_direction::Down, true);
             return peer;
         });
         return { std::move(msgs), peer_sockets_.back() };
+    }
+
+    [[nodiscard]] tr_torrent* startTorrent(tr_torrent* const tor)
+    {
+        if (tor != nullptr) {
+            tr_torrentStart(tor);
+            EXPECT_TRUE(waitForStart(tor));
+        }
+        return tor;
+    }
+
+    // Like makePeer(), for a peer that supports ut_holepunch.
+    [[nodiscard]] std::pair<std::shared_ptr<tr_peerMsgs>, tr_socket_t> makeHolepunchPeer(
+        tr_torrent& tor,
+        std::string_view const peer_address = "127.0.0.1"sv)
+    {
+        auto peer = makePeer(tor, peer_address);
+        sendAll(peer.second, makeLtepMessage(0U, fmt::format("d1:md12:ut_holepunchi{}eee", PeerUtHolepunchId)));
+
+        // our own handshake goes out once the peer's has been read
+        auto received = std::string{};
+        EXPECT_TRUE(waitForReceived(peer.second, received, "12:ut_holepunch"sv));
+        return peer;
+    }
+
+    // Sends `wire` from the peer at `sock`, and waits until we have read it.
+    [[nodiscard]] bool sendAndWaitForRead(tr_socket_t const sock, std::string const& wire)
+    {
+        sendAll(sock, wire + makeReadMarker());
+        auto received = std::string{};
+        return waitForReceived(sock, received, readMarkerReply());
+    }
+
+    // How many of `addresses` `tor` started a hole punch to.
+    [[nodiscard]] size_t countPunched(tr_torrent const* const tor, std::vector<tr_socket_address> const& addresses)
+    {
+        return blockingRunInSessionThread([tor, &addresses] {
+            return static_cast<size_t>(std::ranges::count_if(addresses, [tor](auto const& address) {
+                auto const info = tr::detail::tr_peerMgrKnownPeer(tor, address);
+                return info && info->from_first() == TR_PEER_FROM_HOLEPUNCH && info->connection_attempt_time() != 0;
+            }));
+        });
+    }
+
+    [[nodiscard]] bool wasPunched(tr_torrent const* const tor, tr_socket_address const& address)
+    {
+        return countPunched(tor, { address }) == 1U;
+    }
+
+    // Whether `tor` knows of a peer at `address`, as it does before it dials one.
+    [[nodiscard]] bool isKnown(tr_torrent const* const tor, tr_socket_address const& address)
+    {
+        return blockingRunInSessionThread([tor, &address] { return tr::detail::tr_peerMgrKnownPeer(tor, address) != nullptr; });
     }
 
     // Appends what the peer at `sock` receives to `received` until it holds `bytes`.
@@ -196,12 +336,13 @@ protected:
             5000);
     }
 
+    // Connects a peer that sends its handshake and then nothing.
     // Each peer needs its own port, or the peer manager treats it as already connected.
-    void connectPeer(tr_torrent* const tor, bool const remote_is_seed, uint16_t const port = 48000U)
+    void connectSilentPeer(tr_torrent* const tor, uint16_t const port = 48000U)
     {
         if (!blockingRunInSessionThread([tor] { return tor->is_running(); })) {
             tr_torrentStart(tor);
-            ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, 2000));
+            ASSERT_TRUE(waitForStart(tor));
         }
         auto const peer_count = std::size(tr_peerMgrPeerStats(tor)) + 1U;
 
@@ -225,21 +366,43 @@ protected:
         });
         ASSERT_TRUE(
             waitForInSessionThread([tor, peer_count] { return std::size(tr_peerMgrPeerStats(tor)) == peer_count; }, 2000));
+    }
+
+    void connectPeer(tr_torrent* const tor, bool const remote_is_seed, uint16_t const port = 48000U)
+    {
+        connectSilentPeer(tor, port);
+        ASSERT_FALSE(HasFatalFailure());
+        auto const peer_socket = peer_sockets_.back();
 
         // Real peers send their bitfield a round trip after the handshake.
         std::this_thread::sleep_for(300ms);
 
-        auto pieces = tr_bitfield{ tor->piece_count() };
-        if (remote_is_seed) {
-            pieces.set_has_all();
-        }
-        auto const raw = pieces.raw();
-        wire = makeMessage(5U, { reinterpret_cast<char const*>(std::data(raw)), std::size(raw) }); // Bitfield
+        auto wire = makeBitfield(*tor, remote_is_seed);
         if (!remote_is_seed) {
-            wire += makeMessage(2U, {}); // Interested
+            wire += Interested;
         }
         ASSERT_EQ(static_cast<int>(std::size(wire)), send(peer_socket, std::data(wire), std::size(wire), 0));
     }
+
+    // The Bitfield message of a peer that has all of the torrent, or none of it.
+    [[nodiscard]] static std::string makeBitfield(tr_torrent const& tor, bool const has_all)
+    {
+        auto pieces = tr_bitfield{ tor.piece_count() };
+        if (has_all) {
+            pieces.set_has_all();
+        }
+        auto const raw = pieces.raw();
+        return makeMessage(5U, { reinterpret_cast<char const*>(std::data(raw)), std::size(raw) });
+    }
+
+    [[nodiscard]] static auto countPeers(tr_torrent const* const tor, bool tr_peer_stat::* const field)
+    {
+        return std::ranges::count_if(tr_peerMgrPeerStats(tor), [field](auto const& peer) { return peer.*field; });
+    }
+
+    static constexpr auto Interested = "\0\0\0\1\2"sv;
+    static constexpr auto NotInterested = "\0\0\0\1\3"sv;
+    static constexpr auto Unchoke = "\0\0\0\1\1"sv;
 
     // The test's end of each socketpair, oldest first.
     std::vector<tr_socket_t> peer_sockets_;
@@ -255,31 +418,48 @@ protected:
     }
 
     // Connects two downloaders. The first takes the only upload slot.
-    // The unchoke decision is made when Interested arrives, so once both peers
-    // are interested the second one has already been refused the slot.
     void connectSlotHolderAndWaitingPeer(tr_torrent* const tor)
     {
-        connectPeer(tor, false, SlotHolderPort);
+        connectSilentPeerAndWaitingPeer(tor);
         ASSERT_FALSE(HasFatalFailure());
-        ASSERT_TRUE(waitForInSessionThread(
-            [tor] {
-                auto const peers = tr_peerMgrPeerStats(tor);
-                return std::size(peers) == 1U && !peers.front().peer_is_choked;
-            },
-            2000));
-
-        connectPeer(tor, false, WaitingPeerPort);
-        ASSERT_FALSE(HasFatalFailure());
-        ASSERT_TRUE(waitForInSessionThread(
-            [tor] {
-                auto const peers = tr_peerMgrPeerStats(tor);
-                return std::ranges::count_if(peers, [](auto const& peer) { return peer.peer_is_interested; }) == 2;
-            },
-            2000));
+        sendAll(peer_sockets_.front(), Interested);
+        ASSERT_TRUE(waitForInterestedPeers(tor, 2));
     }
 
-    // The timeout is a fraction of the 10 seconds between periodic rechokes.
-    [[nodiscard]] bool waitForWaitingPeerUnchoke(tr_torrent* const tor)
+    // Connects a peer that takes the only upload slot before it says that it's interested,
+    // and another that is interested. Expects the second to get the slot once the first sends `answer`.
+    void expectAnswerFreesSlot(tr_torrent* const tor, std::string_view const answer)
+    {
+        connectSilentPeerAndWaitingPeer(tor);
+        ASSERT_FALSE(HasFatalFailure());
+        sendAll(peer_sockets_.front(), answer);
+        EXPECT_TRUE(waitForWaitingPeerUnchoke(tor));
+    }
+
+    // The silent peer holds the slot for only 3 seconds, so callers have to be done sooner.
+    void connectSilentPeerAndWaitingPeer(tr_torrent* const tor)
+    {
+        connectSilentPeer(tor, SlotHolderPort);
+        ASSERT_FALSE(HasFatalFailure());
+        ASSERT_EQ(0, countPeers(tor, &tr_peer_stat::peer_is_choked));
+
+        connectSilentPeer(tor, WaitingPeerPort);
+        ASSERT_FALSE(HasFatalFailure());
+        sendAll(peer_sockets_.back(), Interested);
+        ASSERT_TRUE(waitForInterestedPeers(tor, 1));
+        ASSERT_EQ(1, countPeers(tor, &tr_peer_stat::peer_is_choked));
+    }
+
+    [[nodiscard]] bool waitForInterestedPeers(tr_torrent const* const tor, int const n_peers)
+    {
+        return waitForInSessionThread(
+            [tor, n_peers] { return countPeers(tor, &tr_peer_stat::peer_is_interested) == n_peers; },
+            2000);
+    }
+
+    // The default timeout is less than the 3 seconds that a silent peer may hold the slot,
+    // and a fraction of the 10 seconds between periodic rechokes.
+    [[nodiscard]] bool waitForWaitingPeerUnchoke(tr_torrent* const tor, std::chrono::milliseconds const timeout = 2s)
     {
         return waitForInSessionThread(
             [tor] {
@@ -288,7 +468,7 @@ protected:
                     return peer.port == WaitingPeerPort && !peer.peer_is_choked;
                 });
             },
-            2000);
+            timeout.count());
     }
 
     static constexpr auto SlotHolderPort = uint16_t{ 48000U };
@@ -318,10 +498,7 @@ protected:
         ASSERT_NE(nullptr, tor_);
         ASSERT_FALSE(tor_->has_piece(0U));
         tr_torrentStart(tor_);
-        // The torrent drops any block that arrives before the start has found its files.
-        ASSERT_TRUE(waitForInSessionThread(
-            [this] { return tor_->is_running() && !session_->local_data.admin_op_pending(tor_->id()); },
-            5000));
+        ASSERT_TRUE(waitForStart(tor_));
 
         io_ = makeIo();
         ASSERT_TRUE(io_);
@@ -573,7 +750,6 @@ TEST_F(PeerMsgsTest, haveWaitsForInterestedMessage)
 
     blockingRunInSessionThread([&msgs] { msgs->set_interested(true); });
     static auto constexpr Have = "\x00\x00\x00\x05\x04\x00\x00\x00\x00"sv;
-    static auto constexpr Interested = "\x00\x00\x00\x01\x02"sv;
     EXPECT_TRUE(waitForInSessionThread(
         [this, &received] {
             receive(received);
@@ -677,14 +853,53 @@ TEST_F(PeerMsgsTest, NewDownloaderIsUnchokedBeforePeriodicRechoke)
 {
     auto* tor = zeroTorrentInit(ZeroTorrentState::Complete);
     ASSERT_NE(nullptr, tor);
-    connectPeer(tor, false);
+
+    // uploads are off when it connects, so it starts choked
+    blockingRunInSessionThread([tor] {
+        tr_torrentUseSpeedLimit(tor, tr_direction::Up, true);
+        tr_torrentSetSpeedLimit_KBps(tor, tr_direction::Up, 0U);
+    });
+    connectSilentPeer(tor);
     ASSERT_FALSE(HasFatalFailure());
+    EXPECT_EQ(1, countPeers(tor, &tr_peer_stat::peer_is_choked));
+
+    blockingRunInSessionThread([tor] { tr_torrentUseSpeedLimit(tor, tr_direction::Up, false); });
+    sendAll(peer_sockets_.back(), Interested);
     EXPECT_TRUE(waitForInSessionThread(
         [tor] {
             auto const peers = tr_peerMgrPeerStats(tor);
             return std::size(peers) == 1U && peers.front().peer_is_interested && !peers.front().peer_is_choked;
         },
         2000));
+}
+
+TEST_F(PeerMsgsTest, newPeerIsUnchokedAfterOurBitfield)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    connectSilentPeer(tor);
+    ASSERT_FALSE(HasFatalFailure());
+    EXPECT_EQ(0, countPeers(tor, &tr_peer_stat::peer_is_choked));
+
+    auto const expected = makeBitfield(*tor, true) + std::string{ Unchoke };
+    auto received = std::string{};
+    EXPECT_TRUE(waitForReceived(peer_sockets_.back(), received, expected));
+    EXPECT_TRUE(received.ends_with(expected));
+
+    // some clients ignore an unchoke that comes before they're interested
+    received.clear();
+    sendAll(peer_sockets_.back(), Interested);
+    EXPECT_TRUE(waitForReceived(peer_sockets_.back(), received, Unchoke));
+    EXPECT_EQ(Unchoke, received);
+}
+
+TEST_F(PeerMsgsTest, newPeerStaysChokedWhileWeHaveNoPieces)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
+    ASSERT_NE(nullptr, tor);
+    connectSilentPeer(tor);
+    ASSERT_FALSE(HasFatalFailure());
+    EXPECT_EQ(1, countPeers(tor, &tr_peer_stat::peer_is_choked));
 }
 
 TEST_F(PeerMsgsTest, handshakeAddressKeysNeedPeerExchange)
@@ -752,11 +967,7 @@ TEST_F(PeerMsgsOneSlotTest, WaitingDownloaderIsUnchokedWhenSlotHolderLosesIntere
     connectSlotHolderAndWaitingPeer(tor);
     ASSERT_FALSE(HasFatalFailure());
 
-    static constexpr auto NotInterested = "\0\0\0\1\3"sv;
-    ASSERT_EQ(
-        static_cast<int>(std::size(NotInterested)),
-        send(peer_sockets_.front(), std::data(NotInterested), std::size(NotInterested), 0));
-
+    sendAll(peer_sockets_.front(), NotInterested);
     EXPECT_TRUE(waitForWaitingPeerUnchoke(tor));
 }
 
@@ -772,6 +983,209 @@ TEST_F(PeerMsgsOneSlotTest, WaitingDownloaderIsUnchokedWhenSlotHolderDisconnects
     peer_sockets_.erase(std::begin(peer_sockets_));
 
     EXPECT_TRUE(waitForWaitingPeerUnchoke(tor));
+}
+
+TEST_F(PeerMsgsOneSlotTest, burstOfNewPeersStaysWithinUploadSlots)
+{
+    static auto constexpr Peers = 5;
+
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    for (auto i = 0; i < Peers; ++i) {
+        connectSilentPeer(tor, static_cast<uint16_t>(SlotHolderPort + i));
+        ASSERT_FALSE(HasFatalFailure());
+    }
+    EXPECT_EQ(Peers - 1, countPeers(tor, &tr_peer_stat::peer_is_choked));
+
+    // the choked peers ask first
+    for (auto const sock : std::views::reverse(peer_sockets_)) {
+        sendAll(sock, Interested);
+    }
+    ASSERT_TRUE(waitForInterestedPeers(tor, Peers));
+    EXPECT_EQ(Peers - 1, countPeers(tor, &tr_peer_stat::peer_is_choked));
+}
+
+TEST_F(PeerMsgsOneSlotTest, silentPeerGivesUpItsSlot)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    connectSilentPeerAndWaitingPeer(tor);
+    ASSERT_FALSE(HasFatalFailure());
+
+    EXPECT_TRUE(waitForWaitingPeerUnchoke(tor, 6s));
+}
+
+TEST_F(PeerMsgsOneSlotTest, rechokeCountsASilentPeersSlot)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    connectSilentPeerAndWaitingPeer(tor);
+    ASSERT_FALSE(HasFatalFailure());
+    connectSilentPeer(tor, WaitingPeerPort + 1U);
+    ASSERT_FALSE(HasFatalFailure());
+    sendAll(peer_sockets_.back(), Interested);
+    ASSERT_TRUE(waitForInterestedPeers(tor, 2));
+    EXPECT_EQ(2, countPeers(tor, &tr_peer_stat::peer_is_choked));
+
+    // the optimistic unchoke is on top of the one slot
+    blockingRunInSessionThread([this] { tr::detail::tr_peerMgrRechoke(peerManager()); });
+    EXPECT_EQ(1, countPeers(tor, &tr_peer_stat::peer_is_choked));
+}
+
+TEST_F(PeerMsgsOneSlotTest, uninterestedPeerGivesUpItsSlot)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    expectAnswerFreesSlot(tor, NotInterested);
+}
+
+TEST_F(PeerMsgsOneSlotTest, seedGivesUpItsSlot)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    expectAnswerFreesSlot(tor, makeBitfield(*tor, true));
+}
+
+TEST_F(PeerMsgsOneSlotTest, peerThatBecomesASeedGivesUpItsSlot)
+{
+    static auto constexpr Have0 = "\0\0\0\5\4\0\0\0\0"sv;
+
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    auto all_but_piece0 = makeBitfield(*tor, true);
+    all_but_piece0[5] = '\x7F'; // the first byte of the bitfield
+    expectAnswerFreesSlot(tor, all_but_piece0 + std::string{ Interested } + std::string{ Have0 });
+}
+
+TEST_F(PeerMsgsOneSlotTest, uploadOnlyPeerGivesUpItsSlot)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    expectAnswerFreesSlot(tor, makeLtepMessage(0U, "d11:upload_onlyi1ee"sv));
+}
+
+TEST_F(PeerMsgsOneSlotTest, interestedUploadOnlyPeerGivesUpItsSlot)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    expectAnswerFreesSlot(tor, makeLtepMessage(0U, "d11:upload_onlyi1ee"sv) + std::string{ Interested });
+}
+
+TEST_F(PeerMsgsTest, firstHandshakeWithoutUploadOnlyClearsAnOlderHint)
+{
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+    auto [msgs, sock] = makePeer(*tor);
+    blockingRunInSessionThread([&] { msgs->peer_info->hint_upload_only(); });
+
+    // our handshake reply shows that the peer's was read
+    sendAll(sock, makeLtepMessage(0U, "d1:v4:TESTe"sv));
+    auto received = std::string{};
+    ASSERT_TRUE(waitForReceived(sock, received, "11:upload_only"sv));
+    EXPECT_FALSE(blockingRunInSessionThread([&] { return msgs->peer_info->is_upload_only(); }));
+
+    blockingRunInSessionThread([&] { msgs.reset(); });
+}
+
+TEST_F(PeerMsgsTest, laterHandshakeWithoutUploadOnlyKeepsIt)
+{
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+    auto [msgs, sock] = makePeer(*tor);
+
+    sendAll(sock, makeLtepMessage(0U, "d11:upload_onlyi1ee"sv));
+    ASSERT_TRUE(waitForInSessionThread([&] { return msgs->peer_info->is_upload_only(); }, 5000));
+
+    // the new client name shows that the second handshake was read
+    sendAll(sock, makeLtepMessage(0U, "d1:v4:TESTe"sv));
+    ASSERT_TRUE(waitForInSessionThread([&] { return msgs->user_agent() == "TEST"sv; }, 5000));
+    EXPECT_TRUE(blockingRunInSessionThread([&] { return msgs->peer_info->is_upload_only(); }));
+
+    blockingRunInSessionThread([&] { msgs.reset(); });
+}
+
+TEST_F(PeerMsgsTest, uploadOnlyMessageUpdatesThePeer)
+{
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+    auto [msgs, sock] = makePeer(*tor);
+    auto const is_upload_only = [&] {
+        return msgs->peer_info->is_upload_only();
+    };
+
+    // upload_only is off, then on
+    sendAll(sock, makeLtepMessage(0U, "de"sv) + makeLtepMessage(UploadOnlyId, "\1"sv));
+    EXPECT_TRUE(waitForInSessionThread(is_upload_only, 5000));
+
+    // Payloads of the wrong size are ignored.
+    // The new client name shows that they were read.
+    sendAll(
+        sock,
+        makeLtepMessage(UploadOnlyId, ""sv) + makeLtepMessage(UploadOnlyId, "\0\0"sv) + makeLtepMessage(0U, "d1:v4:TESTe"sv));
+    ASSERT_TRUE(waitForInSessionThread([&] { return msgs->user_agent() == "TEST"sv; }, 5000));
+    EXPECT_TRUE(blockingRunInSessionThread(is_upload_only));
+
+    sendAll(sock, makeLtepMessage(UploadOnlyId, "\0"sv));
+    EXPECT_TRUE(waitForInSessionThread([&] { return !is_upload_only(); }, 5000));
+
+    blockingRunInSessionThread([&] { msgs.reset(); });
+}
+
+TEST_F(PeerMsgsTest, dontHaveClearsAPieceOnce)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
+    ASSERT_NE(nullptr, tor);
+    auto const n_pieces = tor->piece_count();
+    auto lost_pieces = std::vector<tr_piece_index_t>{};
+    auto [msgs, sock] = makePeer(*tor, "127.0.0.1"sv, &lost_pieces);
+
+    sendAll(sock, makeMessage(BtHaveAll, {}));
+    ASSERT_TRUE(waitForInSessionThread([&] { return msgs->is_seed() && msgs->peer_info->is_seed(); }, 5000));
+
+    // Messages of the wrong size, or about a piece that doesn't exist, are ignored.
+    // The new client name shows that they were read.
+    sendAll(
+        sock,
+        makeLtepMessage(DontHaveId, ""sv) + makeLtepMessage(DontHaveId, "\0\0\1"sv) +
+            makeLtepMessage(DontHaveId, "\0\0\0\0\1"sv) + makeDontHave(n_pieces) + makeDontHave(~tr_piece_index_t{}) +
+            makeLtepMessage(0U, "d1:v4:TESTe"sv));
+    ASSERT_TRUE(waitForInSessionThread([&] { return msgs->user_agent() == "TEST"sv; }, 5000));
+    blockingRunInSessionThread([&] {
+        EXPECT_TRUE(msgs->is_seed());
+        EXPECT_FALSE(msgs->is_disconnecting());
+        EXPECT_TRUE(std::empty(lost_pieces));
+    });
+
+    // the second message about a piece says nothing new
+    sendAll(sock, makeDontHave(3U) + makeDontHave(3U) + makeLtepMessage(0U, "d1:v4:DONEe"sv));
+    ASSERT_TRUE(waitForInSessionThread([&] { return msgs->user_agent() == "DONE"sv; }, 5000));
+    blockingRunInSessionThread([&] {
+        EXPECT_FALSE(msgs->has_piece(3U));
+        EXPECT_EQ(n_pieces - 1U, msgs->has().count());
+        EXPECT_FALSE(msgs->is_seed());
+        EXPECT_FALSE(msgs->peer_info->is_seed());
+        EXPECT_FALSE(msgs->is_disconnecting());
+        EXPECT_EQ(std::vector<tr_piece_index_t>{ 3U }, lost_pieces);
+    });
+
+    // the peer gets the piece again
+    sendAll(sock, makeMessage(BtHave, "\0\0\0\3"sv));
+    EXPECT_TRUE(waitForInSessionThread([&] { return msgs->is_seed() && msgs->peer_info->is_seed(); }, 5000));
+
+    blockingRunInSessionThread([&] { msgs.reset(); });
+}
+
+TEST_F(PeerMsgsTest, magnetIsNotUploadOnly)
+{
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+    auto [msgs, sock] = makePeer(*tor);
+
+    sendAll(sock, makeLtepMessage(0U, "d1:v4:TESTe"sv));
+    auto received = std::string{};
+    EXPECT_TRUE(waitForReceived(sock, received, "11:upload_onlyi0e"sv));
+
+    blockingRunInSessionThread([&] { msgs.reset(); });
 }
 
 TEST_F(PeerMsgsTest, wrongMetadataSizeDoesNotBlockRightSize)
@@ -1027,5 +1441,210 @@ TEST_F(PeerMsgsPieceTest, cancelledBlockMidReadIsDropped)
 TEST_F(PeerMsgsPieceTest, cancelledEncryptedBlockMidReadIsDropped)
 {
     expectCancelledBlockMidReadIsDropped(true);
+}
+
+TEST_F(PeerMsgsTest, holepunchConnectsFromOnePeerAreBounded)
+{
+    auto* const tor = startTorrent(zeroTorrentMagnetInit());
+    ASSERT_NE(nullptr, tor);
+    auto [msgs, sock] = makeHolepunchPeer(*tor);
+
+    // a peer that streams connects for endpoints of its choosing gets only a few dialled
+    auto const targets = makeEndpoints("198.51.100.1"sv, 500U);
+    ASSERT_TRUE(sendAndWaitForRead(sock, makeHolepunchConnects(targets)));
+    auto const n_dials = countPunched(tor, targets);
+    EXPECT_LT(0U, n_dials);
+    EXPECT_GE(4U, n_dials);
+
+    // a pulse later, the pace has room again, but this peer's allowance is spent
+    std::this_thread::sleep_for(1200ms);
+    auto const later = makeEndpoints("198.51.100.2"sv, 500U);
+    ASSERT_TRUE(sendAndWaitForRead(sock, makeHolepunchConnects(later)));
+    EXPECT_EQ(0U, countPunched(tor, later));
+
+    blockingRunInSessionThread([&] { msgs.reset(); });
+}
+
+TEST_F(PeerMsgsTest, holepunchConnectsShareTheOutboundConnectionPace)
+{
+    auto* const tor = startTorrent(zeroTorrentMagnetInit());
+    ASSERT_NE(nullptr, tor);
+
+    // all in one pulse: without the pulse that dials, nothing makes room for more
+    blockingRunInSessionThread([this] { tr::detail::tr_peerMgrStopBandwidthTimer(peerManager()); });
+
+    static auto constexpr NumPeers = size_t{ 8U };
+    auto peers = std::vector<std::pair<std::shared_ptr<tr_peerMsgs>, tr_socket_t>>{};
+    for (size_t i = 0U; i < NumPeers; ++i) {
+        peers.emplace_back(makeHolepunchPeer(*tor));
+    }
+
+    // each peer stays within its own allowance, but together they ask for many dials at once
+    static auto constexpr ConnectsPerPeer = size_t{ 4U };
+    auto all_targets = std::vector<tr_socket_address>{};
+    for (size_t i = 0U; i < NumPeers; ++i) {
+        auto const targets = makeEndpoints(fmt::format("198.51.100.{}", i + 1U), ConnectsPerPeer);
+        all_targets.insert(std::end(all_targets), std::begin(targets), std::end(targets));
+        sendAll(peers[i].second, makeHolepunchConnects(targets) + makeReadMarker());
+    }
+    for (auto const& [msgs, sock] : peers) {
+        auto received = std::string{};
+        ASSERT_TRUE(waitForReceived(sock, received, readMarkerReply()));
+    }
+
+    // MaxConnectionsPerPulse / 3: 18 dials a second, a pulse every 500 ms
+    EXPECT_EQ(3U, countPunched(tor, all_targets));
+
+    blockingRunInSessionThread([&] { peers.clear(); });
+}
+
+TEST_F(PeerMsgsTest, holepunchConnectThatAnswersOurRendezvousIsDialledPastThePeersAllowance)
+{
+    auto* const tor = startTorrent(zeroTorrentMagnetInit());
+    ASSERT_NE(nullptr, tor);
+    auto [introducer, introducer_sock] = makeHolepunchPeer(*tor);
+    auto [other, other_sock] = makeHolepunchPeer(*tor);
+
+    // both peers use up their allowance of connects
+    ASSERT_TRUE(sendAndWaitForRead(introducer_sock, makeHolepunchConnects(makeEndpoints("198.51.100.1"sv, 4U))));
+    ASSERT_TRUE(sendAndWaitForRead(other_sock, makeHolepunchConnects(makeEndpoints("198.51.100.2"sv, 4U))));
+
+    // a pulse later, only their allowances hold them back
+    std::this_thread::sleep_for(1200ms);
+
+    // we ask one of them to introduce us to a peer
+    auto const target = *tr_socket_address::from_string("203.0.113.1:6881"sv);
+    blockingRunInSessionThread([&introducer, &target] { introducer->send_ut_holepunch(bep55::MsgRendezvous, target); });
+    auto received = std::string{};
+    ASSERT_TRUE(waitForReceived(introducer_sock, received, makeHolepunchPayload(bep55::MsgRendezvous, target)));
+
+    // only the peer that we asked can answer
+    ASSERT_TRUE(sendAndWaitForRead(other_sock, makeHolepunchMessage(bep55::MsgConnect, target)));
+    EXPECT_FALSE(wasPunched(tor, target));
+    ASSERT_TRUE(sendAndWaitForRead(introducer_sock, makeHolepunchMessage(bep55::MsgConnect, target)));
+    EXPECT_TRUE(wasPunched(tor, target));
+
+    blockingRunInSessionThread([&] {
+        introducer.reset();
+        other.reset();
+    });
+}
+
+TEST_F(PeerMsgsTest, unsolicitedHolepunchConnectStopsAtTheDialLimit)
+{
+    // a magnet is downloading, which the session's limit wouldn't hold back
+    auto* const tor = startTorrent(zeroTorrentMagnetInit());
+    ASSERT_NE(nullptr, tor);
+    auto [msgs, sock] = makeHolepunchPeer(*tor);
+
+    // room for one more socket, which dial_limit() keeps for incoming peers
+    blockingRunInSessionThread(
+        [this] { tr_sessionSetPeerLimit(session_, static_cast<uint16_t>(tr_peer_socket::open_count() + 1U)); });
+    auto const refused = *tr_socket_address::from_string("198.51.100.1:10000"sv);
+    ASSERT_TRUE(sendAndWaitForRead(sock, makeHolepunchMessage(bep55::MsgConnect, refused)));
+    EXPECT_FALSE(wasPunched(tor, refused));
+
+    // with room to dial
+    blockingRunInSessionThread([this] { tr_sessionSetPeerLimit(session_, 200U); });
+    auto const dialled = *tr_socket_address::from_string("198.51.100.1:10001"sv);
+    ASSERT_TRUE(sendAndWaitForRead(sock, makeHolepunchMessage(bep55::MsgConnect, dialled)));
+    EXPECT_TRUE(wasPunched(tor, dialled));
+
+    blockingRunInSessionThread([&] { msgs.reset(); });
+}
+
+TEST_F(PeerMsgsTest, unsolicitedHolepunchRetryStopsAtTheDialLimit)
+{
+    // a magnet is downloading, which the session's limit wouldn't hold back
+    auto* const tor = startTorrent(zeroTorrentMagnetInit());
+    ASSERT_NE(nullptr, tor);
+    auto [msgs, sock] = makeHolepunchPeer(*tor);
+
+    auto const target = *tr_socket_address::from_string("198.51.100.1:6881"sv);
+    ASSERT_TRUE(sendAndWaitForRead(sock, makeHolepunchMessage(bep55::MsgConnect, target)));
+    ASSERT_TRUE(wasPunched(tor, target));
+
+    // the punch didn't connect, and the session now has room for one more socket,
+    // which dial_limit() keeps for incoming peers
+    blockingRunInSessionThread([this, tor, &target] {
+        auto const info = tr::detail::tr_peerMgrKnownPeer(tor, target);
+        ASSERT_TRUE(info);
+        info->destroy_handshake();
+        EXPECT_TRUE(info->is_holepunch_attempt());
+        tr_sessionSetPeerLimit(session_, static_cast<uint16_t>(tr_peer_socket::open_count() + 1U));
+    });
+
+    // the retry is refused, which ends the punch
+    EXPECT_TRUE(waitForInSessionThread(
+        [tor, &target] { return !tr::detail::tr_peerMgrKnownPeer(tor, target)->is_holepunch_attempt(); },
+        5000));
+    blockingRunInSessionThread([tor, &target] {
+        auto const info = tr::detail::tr_peerMgrKnownPeer(tor, target);
+        EXPECT_FALSE(info->has_handshake());
+        EXPECT_EQ(0U, info->fruitless_connection_count());
+    });
+
+    blockingRunInSessionThread([&] { msgs.reset(); });
+}
+
+TEST_F(PeerMsgsTest, holepunchConnectFromAPublicPeerToANonPublicAddressIsIgnored)
+{
+    auto* const tor = startTorrent(zeroTorrentMagnetInit());
+    ASSERT_NE(nullptr, tor);
+    auto [public_peer, public_sock] = makeHolepunchPeer(*tor, "1.2.3.4"sv);
+
+    // documentation and unique local addresses aren't public
+    auto const non_public = *tr_socket_address::from_string("192.0.2.7:6881"sv);
+    auto const unique_local = *tr_socket_address::from_string("[fd00::7]:6881"sv);
+    ASSERT_TRUE(sendAndWaitForRead(
+        public_sock,
+        makeHolepunchMessage(bep55::MsgConnect, non_public) + makeHolepunchMessage(bep55::MsgConnect, unique_local)));
+    EXPECT_FALSE(isKnown(tor, non_public));
+    EXPECT_FALSE(isKnown(tor, unique_local));
+
+    // a peer that isn't public can send us there
+    auto [local_peer, local_sock] = makeHolepunchPeer(*tor);
+    ASSERT_TRUE(sendAndWaitForRead(
+        local_sock,
+        makeHolepunchMessage(bep55::MsgConnect, non_public) + makeHolepunchMessage(bep55::MsgConnect, unique_local)));
+    EXPECT_TRUE(wasPunched(tor, non_public));
+    EXPECT_TRUE(isKnown(tor, unique_local)); // whether or not this host can dial IPv6
+
+    blockingRunInSessionThread([&] {
+        public_peer.reset();
+        local_peer.reset();
+    });
+}
+
+TEST_F(PeerMsgsTest, incomingPeerTakesTheSocketOfAnUnsolicitedHolepunch)
+{
+    auto* const tor = startTorrent(zeroTorrentInit(ZeroTorrentState::Complete));
+    ASSERT_NE(nullptr, tor);
+    auto [msgs, sock] = makeHolepunchPeer(*tor);
+
+    auto const target = *tr_socket_address::from_string("198.51.100.1:6881"sv);
+    auto const is_dialing = [tor, &target] {
+        auto const info = tr::detail::tr_peerMgrKnownPeer(tor, target);
+        return info && info->has_handshake();
+    };
+    ASSERT_TRUE(sendAndWaitForRead(sock, makeHolepunchMessage(bep55::MsgConnect, target)));
+    ASSERT_TRUE(blockingRunInSessionThread(is_dialing));
+
+    // a session with no socket to spare
+    blockingRunInSessionThread(
+        [this] { tr_sessionSetPeerLimit(session_, static_cast<uint16_t>(tr_peer_socket::open_count())); });
+    connectPeer(tor, false, 48001U);
+    ASSERT_FALSE(HasFatalFailure());
+
+    // the punch was given up on, rather than failing
+    blockingRunInSessionThread([tor, &target] {
+        auto const info = tr::detail::tr_peerMgrKnownPeer(tor, target);
+        ASSERT_TRUE(info);
+        EXPECT_FALSE(info->has_handshake());
+        EXPECT_FALSE(info->is_holepunch_attempt());
+        EXPECT_EQ(0U, info->fruitless_connection_count());
+    });
+
+    blockingRunInSessionThread([&] { msgs.reset(); });
 }
 } // namespace tr::test

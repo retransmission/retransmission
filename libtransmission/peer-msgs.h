@@ -123,6 +123,15 @@ public:
     // Ignored while the choke is locked, so a peer is not choked and unchoked in quick succession.
     virtual void set_choke(bool peer_is_choked) = 0;
     [[nodiscard]] virtual bool is_choke_locked() const = 0;
+
+    // Unchokes a new peer before it says whether it's interested, which saves it a round trip.
+    virtual void unchoke_early() = 0;
+
+    // Whether the peer counts toward the upload slot limit: it's unchoked, and it's interested or,
+    // after unchoke_early(), may be about to say so. Other unchoked peers use no slot, and
+    // neither do upload-only peers: they don't download, and a rechoke chokes them.
+    [[nodiscard]] virtual bool holds_upload_slot() const noexcept = 0;
+
     virtual void set_interested(bool client_is_interested) = 0;
 
     virtual void pulse() = 0;
@@ -130,6 +139,12 @@ public:
     virtual void on_torrent_got_metainfo() = 0;
 
     virtual void on_piece_completed(tr_piece_index_t) = 0;
+
+    // Tells the peer that we lost a piece we had announced (BEP 54), unless it already knows.
+    virtual void on_piece_lost(tr_piece_index_t piece) = 0;
+
+    // Tells the peer whether we're upload-only (BEP 21), unless it already knows.
+    virtual void send_upload_only() = 0;
 
     [[nodiscard]] virtual bool can_ut_pex() const noexcept = 0;
     [[nodiscard]] virtual bool can_ut_holepunch() const noexcept = 0;

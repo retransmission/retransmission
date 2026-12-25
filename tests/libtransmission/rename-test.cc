@@ -219,7 +219,7 @@ TEST_F(RenameTest, singleFilenameTorrent)
     // (while it's renamed: confirm that the .resume file remembers the changes)
     auto const loaded = blockingRunInSessionThread([tor] {
         auto resume_helper = tr_torrent::ResumeHelper{ *tor };
-        tr_resume::save(tor, resume_helper);
+        tr_resume::save(tor, resume_helper, tor->unique_lock());
         sync();
         return tr_resume::load(tor, resume_helper, tr_resume::All);
     });
@@ -330,7 +330,7 @@ TEST_F(RenameTest, multifileTorrent)
     // (while the branch is renamed: confirm that the .resume file remembers the changes)
     auto const loaded = blockingRunInSessionThread([tor] {
         auto resume_helper = tr_torrent::ResumeHelper{ *tor };
-        tr_resume::save(tor, resume_helper);
+        tr_resume::save(tor, resume_helper, tor->unique_lock());
         // this is a bit dodgy code-wise, but let's make sure the .resume file got the name
         auto files = tor->files();
         files.set_path(1, "gabba gabba hey"sv);

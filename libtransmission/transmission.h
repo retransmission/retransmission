@@ -67,8 +67,9 @@ namespace tr::platform
 // Get a session's default settings
 [[nodiscard]] tr::Settings tr_sessionGetDefaultSettings();
 
-// Get `session`'s current settings
-[[nodiscard]] tr::Settings tr_sessionGetSettings(tr_session const* session);
+// Get `session`'s current settings.
+// Waits for the session thread, so that changes already queued there are included.
+[[nodiscard]] tr::Settings tr_sessionGetSettings(tr_session* session);
 
 // The settings file in `config_dir`, which tr_sessionLoadSettings() reads and tr_sessionSaveSettings() writes.
 [[nodiscard]] std::string tr_sessionGetSettingsFilename(std::string_view config_dir);
@@ -76,7 +77,12 @@ namespace tr::platform
 // Load settings from disk.
 // Fills in any missing settings with `app_defaults`,
 // then with defaults from `tr_sessionGetDefaultSettings()`.
+// If the file exists but can't be read or parsed to the end, logs why and fills in what wasn't loaded.
 [[nodiscard]] tr::Settings tr_sessionLoadSettings(std::string_view config_dir, tr::Settings const& app_defaults = {});
+
+// Load settings from `session`'s config dir, as tr_sessionLoadSettings() does, and apply them.
+// If the file is missing, or can't be read or parsed to the end, logs why and leaves the current settings alone.
+void tr_sessionReloadSettings(tr_session* session, tr::Settings const& app_defaults);
 
 // Save `session`'s settings to disk.
 void tr_sessionSaveSettings(tr_session* session, std::string_view config_dir, tr::Settings const& app_settings);
