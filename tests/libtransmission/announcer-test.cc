@@ -25,6 +25,7 @@
 #include <libtransmission/torrent-builder.h>
 #include <libtransmission/transmission.h>
 #include <libtransmission/types.h>
+#include <libtransmission/utils.h>
 
 #include "test-fixtures.h"
 
@@ -765,5 +766,68 @@ TEST_F(AnnouncerTierTest, trackerEditKeepsAnnounceInFlight)
         auto const kept = tr_announcerTracker(tor, 0U);
         EXPECT_EQ(TR_TRACKER_WAITING, kept.announceState);
         EXPECT_TRUE(kept.lastAnnounceSucceeded);
+    });
+}
+
+// Deadline-scheduled periodic reannounces fire when their deadline arrives,
+// and removing a torrent while scheduled cleans up its queue entries.
+TEST_F(AnnouncerTierTest, scheduledAnnounceFiresAtDeadlineAndCleansUpOnRemoval)
+{
+    auto* const tor_a = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        struct TimeGuard {
+            TimeGuard() = default;
+            TimeGuard(TimeGuard&&) = delete;
+            TimeGuard(TimeGuard const&) = delete;
+            TimeGuard& operator=(TimeGuard&&) = delete;
+            TimeGuard& operator=(TimeGuard const&) = delete;
+            ~TimeGuard()
+            {
+                tr_timeUpdate(saved_now);
+            }
+
+            time_t saved_now = tr_time();
+        } const guard;
+
+        answerWithSuccess(0U);
+
+        auto const view = tr_announcerTracker(tor_a, 0U);
+        ASSERT_EQ(TR_TRACKER_WAITING, view.announceState);
+        auto const due_at = view.nextAnnounceTime;
+        ASSERT_GT(due_at, guard.saved_now);
+
+        // Before the deadline, upkeep does not announce.
+        tr_timeUpdate(due_at - 1);
+        announcer()->upkeep();
+        EXPECT_EQ(1U, std::size(tracker_.announces));
+
+        // At the deadline, upkeep sends the periodic announce.
+        tr_timeUpdate(due_at);
+        announcer()->upkeep();
+        ASSERT_EQ(2U, std::size(tracker_.announces));
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_NONE, tracker_.announces[1].request.event);
+
+        // Reschedule again, then remove the torrent before the next deadline.
+        answerWithSuccess(1U);
+        auto const next_due = tr_announcerTracker(tor_a, 0U).nextAnnounceTime;
+        ASSERT_GT(next_due, due_at);
+    });
+
+    auto const tor_a_id = tor_a->id();
+    tr_torrentRemove(tor_a, false);
+    ASSERT_TRUE(waitForInSessionThread([&] { return session_->torrents().get(tor_a_id) == nullptr; }, 5000));
+
+    // Advancing past the removed torrent's old deadline does not crash or announce.
+    blockingRunInSessionThread([&] {
+        auto const saved_now = tr_time();
+        tr_timeUpdate(saved_now + 10000);
+        announcer()->upkeep();
+        // Only the stop announce queued by removeTorrent() may have been sent.
+        for (size_t i = 2U; i < std::size(tracker_.announces); ++i) {
+            EXPECT_EQ(TR_ANNOUNCE_EVENT_STOPPED, tracker_.announces[i].request.event);
+        }
+        tr_timeUpdate(saved_now);
     });
 }
