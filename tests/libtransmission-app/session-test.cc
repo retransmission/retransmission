@@ -1266,6 +1266,55 @@ TEST_F(AppSessionErrorReplyTest, aFailedStatsResetFiresTheSignal)
     EXPECT_TRUE(std::empty(updates));
 }
 
+// e.g. Preferences sends several as it closes
+TEST_F(AppSessionErrorReplyTest, aBurstOfRefusedEditsMakesOneReport)
+{
+    auto const server = MockRpcServer{ /*advertise_tr5=*/true,
+                                       /*require_auth=*/false,
+                                       R"({"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"no"}})" };
+    rpc_.start(server.url());
+    auto set_failures = Emissions{ session_.session_set_failed };
+    auto edit_failures = Emissions{ session_.torrent_edit_failed };
+
+    for (auto const n_bursts : { 1U, 2U }) {
+        prefs_.set(TR_KEY_download_dir, fmt::format("relative/{:d}", n_bursts));
+        prefs_.set(TR_KEY_peer_limit_global, 100U + n_bursts);
+        std::ignore = session_.set_torrents({ 1 }, TR_KEY_peer_limit, 7);
+        std::ignore = session_.set_torrents({ 1 }, TR_KEY_labels, std::vector{ "a"s });
+        ASSERT_TRUE(
+            loop_.pump_until([&] { return std::size(set_failures) == n_bursts && std::size(edit_failures) == n_bursts; }));
+        loop_.drain();
+        EXPECT_EQ(n_bursts, std::size(set_failures));
+        EXPECT_EQ(n_bursts, std::size(edit_failures));
+    }
+    EXPECT_EQ("no"sv, set_failures.front().message);
+    EXPECT_EQ("no"sv, edit_failures.front().message);
+
+    // its editor reports it
+    auto done = Emissions<Session::Tag, Session::SetResult const&>{ session_.torrent_set_done };
+    std::ignore = session_.set_torrents({ 1 }, TR_KEY_tracker_list, "http://example.com/announce"s);
+    ASSERT_TRUE(loop_.pump_until([&done] { return !std::empty(done); }));
+    EXPECT_EQ(2U, std::size(edit_failures));
+}
+
+// The connection's own indicator says that the daemon is unreachable.
+TEST_F(AppSessionErrorReplyTest, anEditThatNeverArrivesMakesNoReport)
+{
+    auto const server = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, "not a reply" };
+    rpc_.start(server.url());
+    auto set_failures = Emissions{ session_.session_set_failed };
+    auto edit_failures = Emissions{ session_.torrent_edit_failed };
+    auto done = Emissions<Session::Tag, Session::SetResult const&>{ session_.torrent_set_done };
+
+    prefs_.set(TR_KEY_peer_limit_global, 101U);
+    std::ignore = session_.set_torrents({ 1 }, TR_KEY_peer_limit, 7);
+    ASSERT_TRUE(loop_.pump_until([&done] { return !std::empty(done); }));
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats); // the pref's reply landed before this one
+    EXPECT_TRUE(session_.has_network_error());
+    EXPECT_TRUE(std::empty(set_failures));
+    EXPECT_TRUE(std::empty(edit_failures));
+}
+
 // A toolkit's event queue outlives the Session, so a torrent_get reply may be delivered after it is gone.
 TEST_F(AppSessionRpcTest, aTorrentReplyToADestroyedSessionDoesNothing)
 {

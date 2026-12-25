@@ -486,6 +486,14 @@ public:
 
     sigslot::signal<Tag, SetResult const&> torrent_set_done;
 
+    // Once no `set_torrents()` awaits its answer, if the session refused one: the first refusal,
+    // so a burst makes one report. A network error isn't one. Leaves out a set of the tracker list,
+    // which `TrackerEditor` reports.
+    sigslot::signal<RequestError const&> torrent_edit_failed;
+
+    // as `torrent_edit_failed`, for the prefs sent to the session
+    sigslot::signal<RequestError const&> session_set_failed;
+
     void refresh_session_stats();
 
     // Zeroes this run's and every run's stats, then refreshes them; a failure, e.g. from a session that
@@ -836,6 +844,25 @@ private:
     bool config_dir_contended_ = false; // by the last start
     bool settings_are_elsewhere_ = false; // see `shut_down()`'s save
     bool last_location_move_ = true;
+
+    // edits that overlap in flight, for one report of the first that the session refuses
+    class EditBurst
+    {
+    public:
+        constexpr void on_sent() noexcept
+        {
+            ++n_in_flight_;
+        }
+
+        // the refusal to report, once the last edit is answered
+        [[nodiscard]] std::optional<RequestError> on_reply(RpcResponse const& response);
+
+    private:
+        size_t n_in_flight_ = 0U;
+        std::optional<RequestError> refusal_;
+    };
+    EditBurst torrent_edits_;
+    EditBurst session_edits_;
 
     // the core prefs with a `session_set` in flight, one entry per request
     std::vector<tr_quark> session_sets_in_flight_;
