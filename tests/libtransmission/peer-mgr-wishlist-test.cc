@@ -37,6 +37,14 @@ protected:
 
         MockMediator() = default;
 
+        // Adds a piece that we want and a peer has.
+        void addPiece(tr_piece_index_t const piece, tr_block_span_t const span)
+        {
+            block_span_[piece] = span;
+            piece_replication_[piece] = 1U;
+            client_wants_piece_.insert(piece);
+        }
+
         [[nodiscard]] bool client_has_block(tr_block_index_t block) const override
         {
             return client_has_block_.contains(block);
@@ -668,6 +676,37 @@ TEST_F(PeerMgrWishlistTest, gotBadPieceResetsPiece)
         EXPECT_EQ(101U, requested.count());
         EXPECT_EQ(1U, requested.count(bad_piece * size_t{ 100U }, (bad_piece + 1U) * size_t{ 100U }));
     }
+}
+
+TEST_F(PeerMgrWishlistTest, badPieceThatIsNoLongerWantedIsNotRequested)
+{
+    // two pieces that share block 2
+    auto mediator = MockMediator{};
+    mediator.addPiece(0, { .begin = 0, .end = 3 });
+    mediator.addPiece(1, { .begin = 2, .end = 5 });
+
+    // piece 0 is done, and piece 1 is deselected while it is hashed
+    auto wishlist = Wishlist{ mediator };
+    wishlist.on_sent_request({ .begin = 0, .end = 5 });
+    for (auto block = tr_block_index_t{}; block < 5U; ++block) {
+        mediator.client_has_block_.insert(block);
+        wishlist.on_got_block(block);
+    }
+    mediator.client_has_piece_.insert(0);
+    wishlist.on_piece_completed(0);
+    mediator.client_wants_piece_.erase(1);
+    wishlist.on_files_wanted_changed();
+
+    // the failed hash takes back every block of piece 1, one of them from piece 0
+    mediator.client_has_block_ = { 0, 1 };
+    mediator.client_has_piece_.clear();
+    wishlist.on_got_bad_piece(1);
+
+    // only the shared block is still needed
+    auto const spans = wishlist.next(5, PeerHasAllPieces);
+    ASSERT_EQ(1U, std::size(spans));
+    EXPECT_EQ(2U, spans.front().begin);
+    EXPECT_EQ(3U, spans.front().end);
 }
 
 TEST_F(PeerMgrWishlistTest, gotBitfieldIncrementsReplication)
