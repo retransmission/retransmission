@@ -84,31 +84,84 @@ tr_bandwidth::tr_bandwidth(tr_bandwidth* parent, bool is_group)
 
 // ---
 
-namespace
+void tr_bandwidth::refill_direction(tr_direction const dir, uint64_t const period_msec, uint64_t const root_gen) const noexcept
 {
-namespace deparent_helpers
+    auto& band = band_[static_cast<uint8_t>(dir)];
+    if (band.is_limited_) {
+        band.bytes_left_ = budget_for_period(band.desired_speed_, period_msec);
+    }
+    band.allocate_gen_ = root_gen;
+}
+
+void tr_bandwidth::sync_direction_from_root(tr_direction const dir) const noexcept
 {
-void remove_child(std::vector<tr_bandwidth*>& v, tr_bandwidth* remove_me) noexcept
-{
-    // the list isn't sorted -- so instead of erase()ing `it`,
-    // do the cheaper option of overwriting it with the final item
-    if (auto const it = std::ranges::find(v, remove_me); it != std::ranges::end(v)) {
-        std::swap(*it, v.back());
-        v.pop_back();
+    auto const* const root = root_bandwidth();
+    if (root == this || root->period_msec_ == 0U) {
+        return;
+    }
+
+    if (auto const& band = band_[static_cast<uint8_t>(dir)]; band.allocate_gen_ != root->root_allocate_gen_) {
+        refill_direction(dir, root->period_msec_, root->root_allocate_gen_);
     }
 }
-} // namespace deparent_helpers
-} // namespace
+
+void tr_bandwidth::sync_subtree_from_root() noexcept
+{
+    for (auto const dir : { tr_direction::Up, tr_direction::Down }) {
+        sync_direction_from_root(dir);
+    }
+
+    for (auto* const child : children_) {
+        child->sync_subtree_from_root();
+    }
+}
+
+void tr_bandwidth::link_to_parent()
+{
+    if (is_linked() || !should_link_to_parent()) {
+        return;
+    }
+
+    tr::indexed_list_add(parent_->children_, *this, &tr_bandwidth::parent_list_index_);
+    parent_->link_to_parent();
+    sync_subtree_from_root();
+}
+
+void tr_bandwidth::unlink_from_parent() noexcept
+{
+    if (!is_linked()) {
+        return;
+    }
+
+    TR_ASSERT(parent_ != nullptr);
+    tr::indexed_list_remove(parent_->children_, *this, &tr_bandwidth::parent_list_index_);
+
+    if (!parent_->should_link_to_parent()) {
+        parent_->unlink_from_parent();
+    }
+}
+
+void tr_bandwidth::set_active(bool const active)
+{
+    if (is_active_ == active) {
+        return;
+    }
+
+    is_active_ = active;
+    if (should_link_to_parent()) {
+        link_to_parent();
+    } else {
+        unlink_from_parent();
+    }
+}
 
 void tr_bandwidth::deparent() noexcept
 {
-    using namespace deparent_helpers;
-
     if (parent_ == nullptr) {
         return;
     }
 
-    remove_child(parent_->children_, this);
+    unlink_from_parent();
     parent_ = nullptr;
 }
 
@@ -116,35 +169,32 @@ void tr_bandwidth::set_parent(tr_bandwidth* new_parent)
 {
     TR_ASSERT(this != new_parent);
 
+    if (parent_ == new_parent) {
+        return;
+    }
+
     deparent();
 
     if (new_parent != nullptr) {
-#ifdef TR_ENABLE_ASSERTS
         TR_ASSERT(new_parent->parent_ != this);
-        auto& children = new_parent->children_;
-        TR_ASSERT(std::ranges::find(children, this) == std::ranges::end(children)); // not already there
-#endif
-
-        new_parent->children_.push_back(this);
         parent_ = new_parent;
+        link_to_parent();
     }
 }
 
 // ---
 
 void tr_bandwidth::allocate_bandwidth(
-    tr_priority_t parent_priority,
-    uint64_t period_msec,
+    tr_priority_t const parent_priority,
+    uint64_t const period_msec,
+    uint64_t const allocate_gen,
     std::vector<std::shared_ptr<tr_peerIo>>& peer_pool)
 {
     auto const priority = std::min(parent_priority, priority_);
 
     // set the available bandwidth
     for (auto const dir : { tr_direction::Up, tr_direction::Down }) {
-        if (auto& bandwidth = band_[static_cast<uint8_t>(dir)]; bandwidth.is_limited_) {
-            auto const next_pulse_speed = bandwidth.desired_speed_;
-            bandwidth.bytes_left_ = next_pulse_speed.base_quantity() * period_msec / 1000U;
-        }
+        refill_direction(dir, period_msec, allocate_gen);
     }
 
     // add this bandwidth's peer, if any, to the peer pool
@@ -156,7 +206,7 @@ void tr_bandwidth::allocate_bandwidth(
 
     // traverse & repeat for the subtree
     for (auto* child : children_) {
-        child->allocate_bandwidth(priority, period_msec, peer_pool);
+        child->allocate_bandwidth(priority, period_msec, allocate_gen, peer_pool);
     }
 }
 
@@ -207,7 +257,9 @@ void tr_bandwidth::allocate(uint64_t period_msec)
     // allocateBandwidth () is a helper function with two purposes:
     // 1. allocate bandwidth to b and its subtree
     // 2. accumulate an array of all the peerIos from b and its subtree.
-    allocate_bandwidth(std::numeric_limits<tr_priority_t>::max(), period_msec, refs);
+    ++root_allocate_gen_;
+    period_msec_ = period_msec;
+    allocate_bandwidth(std::numeric_limits<tr_priority_t>::max(), period_msec, root_allocate_gen_, refs);
 
     for (auto const& io : refs) {
         io->flush_outgoing_protocol_msgs();
@@ -256,8 +308,11 @@ size_t tr_bandwidth::clamp(tr_direction const dir, size_t byte_count) const noex
 {
     auto const idx = static_cast<uint8_t>(dir);
 
-    if (band_[idx].is_limited_) {
-        byte_count = std::min(byte_count, band_[idx].bytes_left_);
+    if (auto const& band = band_[idx]; band.is_limited_) {
+        if (!is_linked()) {
+            sync_direction_from_root(dir);
+        }
+        byte_count = std::min(byte_count, band.bytes_left_);
     }
 
     if (parent_ != nullptr && band_[idx].honor_parent_limits_ && byte_count > 0U) {
@@ -277,6 +332,9 @@ void tr_bandwidth::notify_bandwidth_consumed(tr_direction dir, size_t byte_count
         notify_bandwidth_consumed_bytes(now, band.raw_, byte_count);
 
         if (band.is_limited_) {
+            if (!is_linked()) {
+                sync_direction_from_root(dir);
+            }
             band.bytes_left_ -= std::min(band.bytes_left_, byte_count);
         }
     }
@@ -304,4 +362,16 @@ void tr_bandwidth::set_limits(tr_bandwidth_limits const& limits)
     set_desired_speed(tr_direction::Down, limits.down_limit);
     set_limited(tr_direction::Up, limits.up_limited);
     set_limited(tr_direction::Down, limits.down_limited);
+}
+
+// ---
+
+bool tr::detail::tr_bandwidthIsLinked(tr_bandwidth const& bandwidth) noexcept
+{
+    return bandwidth.is_linked();
+}
+
+size_t tr::detail::tr_bandwidthLinkedChildCount(tr_bandwidth const& bandwidth) noexcept
+{
+    return std::size(bandwidth.children_);
 }

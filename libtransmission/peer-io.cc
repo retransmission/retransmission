@@ -203,6 +203,7 @@ tr_peerIo::~tr_peerIo()
 
     clear_callbacks();
     close();
+    bandwidth_.set_parent(nullptr); // leave the parent's list while the session is locked
 }
 
 // ---
