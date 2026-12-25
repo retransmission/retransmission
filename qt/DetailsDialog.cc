@@ -311,17 +311,19 @@ public:
         }
 
         auto const& peer = item_.peer();
-        setIcon(col(PeerColumn::Encrypted), peer.is_encrypted ? encrypted_icon : QIcon{});
-        setToolTip(col(PeerColumn::Encrypted), peer.is_encrypted ? DetailsDialog::tr("Encrypted connection") : QString{});
+        setEncrypted(peer.is_encrypted, encrypted_icon);
         setText(col(PeerColumn::Address), Utils::qstringFromUtf8(peer.address));
-        setText(col(PeerColumn::Client), Utils::qstringFromUtf8(peer.client_name.sv()));
         setToolTip(col(PeerColumn::Flags), peerFlagsTooltip(peer.flags));
         refreshCells();
     }
 
     // `item` has this row's key
-    void refresh(PeerListItem item)
+    void refresh(PeerListItem item, QIcon const& encrypted_icon)
     {
+        if (item.peer().is_encrypted != item_.peer().is_encrypted) {
+            setEncrypted(item.peer().is_encrypted, encrypted_icon);
+        }
+
         if (item.peer().flags != item_.peer().flags) {
             setToolTip(col(PeerColumn::Flags), peerFlagsTooltip(item.peer().flags));
         }
@@ -342,6 +344,12 @@ public:
     }
 
 private:
+    void setEncrypted(bool const encrypted, QIcon const& icon)
+    {
+        setIcon(col(PeerColumn::Encrypted), encrypted ? icon : QIcon{});
+        setToolTip(col(PeerColumn::Encrypted), encrypted ? DetailsDialog::tr("Encrypted connection") : QString{});
+    }
+
     void refreshCells()
     {
         auto const cells = item_.cells();
@@ -358,6 +366,8 @@ private:
         setText(col(PeerColumn::DownloadRequests), count_text(cells.download_requests));
         setText(col(PeerColumn::Progress), cells.progress ? Formatter::percentToString(*cells.progress) : QString{});
         setText(col(PeerColumn::Flags), Utils::qstringFromUtf8(item_.peer().flags));
+        // a guess from the peer id until the peer's extended handshake names it
+        setText(col(PeerColumn::Client), Utils::qstringFromUtf8(item_.peer().client_name.sv()));
     }
 };
 
@@ -636,7 +646,7 @@ void DetailsDialog::refreshPeers(std::vector<Torrent const*> const& torrents)
             new_items << row;
             return row;
         },
-        [](PeerItem* const row, PeerListItem item) { row->refresh(std::move(item)); },
+        [this](PeerItem* const row, PeerListItem item) { row->refresh(std::move(item), icon_encrypted_); },
         [](PeerItem* const row) { delete row; }); // ~QTreeWidgetItem removes it from the view
     ui_.peersView->addTopLevelItems(new_items);
 }

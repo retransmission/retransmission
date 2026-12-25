@@ -877,6 +877,29 @@ TEST_F(NetTest, isIPv6And6to4)
     }
 }
 
+TEST_F(NetTest, isIPv6UniqueLocal)
+{
+    static auto constexpr Tests = std::to_array<std::pair<std::string_view, bool>>({
+        { "0.0.0.0"sv, false },
+        { "10.0.0.1"sv, false },
+        { "::"sv, false },
+        { "::ffff:10.0.0.1"sv, false },
+        { "2001:0:0eab:dead::a0:abcd:4e"sv, false },
+        { "fbff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"sv, false },
+        { "fc00::"sv, true },
+        { "fd12:3456:789a::1"sv, true },
+        { "fdff:ffff:ffff:ffff:ffff:ffff:ffff:ffff"sv, true },
+        { "fe00::"sv, false },
+        { "fe80::"sv, false },
+    });
+
+    for (auto const& [presentation, expected] : Tests) {
+        auto const address = tr_address::from_string(presentation);
+        ASSERT_TRUE(address.has_value());
+        EXPECT_EQ(expected, address->is_ipv6_unique_local()) << presentation;
+    }
+}
+
 TEST_F(NetTest, isIPv6LinkLocal)
 {
     static auto constexpr Tests = std::to_array<std::pair<std::string_view, bool>>({

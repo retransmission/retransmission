@@ -1125,22 +1125,22 @@ public:
         return TR_RPC_OK;
     }
 
-    [[nodiscard]] constexpr auto get_anti_brute_force_limit() const noexcept
+    [[nodiscard]] auto get_anti_brute_force_limit() const
     {
         return rpc_server_->get_anti_brute_force_limit();
     }
 
-    constexpr void set_anti_brute_force_limit(size_t const limit) noexcept
+    void set_anti_brute_force_limit(size_t const limit)
     {
         rpc_server_->set_anti_brute_force_limit(limit);
     }
 
-    [[nodiscard]] constexpr auto is_anti_brute_force_enabled() const noexcept
+    [[nodiscard]] auto is_anti_brute_force_enabled() const
     {
         return rpc_server_->is_anti_brute_force_enabled();
     }
 
-    void set_anti_brute_force_enabled(bool const enabled) noexcept
+    void set_anti_brute_force_enabled(bool const enabled)
     {
         rpc_server_->set_anti_brute_force_enabled(enabled);
     }

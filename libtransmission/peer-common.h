@@ -60,6 +60,7 @@ public:
         ClientGotHaveNone,
         ClientGotInterested,
         ClientGotNotInterested,
+        ClientGotUploadOnly,
         ClientSentCancel,
         ClientSentPieceData,
         ClientSentRequest,
@@ -170,6 +171,13 @@ public:
         auto event = tr_peer_event{};
         event.type = Type::ClientGotSuggest;
         event.pieceIndex = piece;
+        return event;
+    }
+
+    [[nodiscard]] constexpr static auto GotUploadOnly() noexcept
+    {
+        auto event = tr_peer_event{};
+        event.type = Type::ClientGotUploadOnly;
         return event;
     }
 

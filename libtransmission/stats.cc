@@ -3,7 +3,9 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <mutex>
 #include <optional>
+#include <utility>
 
 #include <fmt/format.h>
 
@@ -53,24 +55,25 @@ tr_session_stats tr_stats::load_old_stats(std::string_view const config_dir)
     return ret;
 }
 
-void tr_stats::save() const
+void tr_stats::save(std::unique_lock<std::recursive_mutex> lock) const
 {
     if (!persist_) {
         return;
     }
 
-    tr::settings::save(get_stats_json_filename(config_dir_), serializer::save(cumulative(), Fields));
+    auto const settings = serializer::save(cumulative(), Fields);
+    lock = {};
+    tr::settings::save(get_stats_json_filename(config_dir_), settings);
 }
 
-void tr_stats::save_if_dirty()
+void tr_stats::save_if_dirty(std::unique_lock<std::recursive_mutex> lock)
 {
     if (!is_dirty_) {
         return;
     }
 
-    save();
-
-    is_dirty_ = false;
+    is_dirty_ = false; // while `lock` is held, so that a later change isn't missed
+    save(std::move(lock));
 }
 
 void tr_stats::clear()

@@ -5,6 +5,8 @@
 
 #include "IconCache.h"
 
+#include <libtransmission/utils.h>
+
 #include <libtransmission-app/torrent-icon.h>
 
 #ifdef _WIN32
@@ -23,6 +25,8 @@
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QFileIconProvider>
+
+#include "Utils.h"
 
 #ifdef _WIN32
 #include <QtGui/QPixmapCache>
@@ -78,8 +82,11 @@ QIcon IconCache::getMimeTypeIcon(QString const& mime_type_name, bool const is_fo
     if (!is_folder) {
         static auto const MimeDb = QMimeDatabase{};
         auto const type = MimeDb.mimeTypeForName(mime_type_name);
-        auto const filename = QStringLiteral("filename.%1").arg(type.preferredSuffix());
-        icon = guessMimeIcon(filename);
+        // Qt maps its own suffix for a type back to that type, but not always libtransmission's:
+        // `ts` is `video/mp2t` to libtransmission and a Qt Linguist translation to Qt
+        auto const suffix = type.isValid() ? type.preferredSuffix() :
+                                             Utils::qstringFromUtf8(tr_get_suffix_for_mime_type(mime_type_name.toStdString()));
+        icon = guessMimeIcon(QStringLiteral("filename.") + suffix);
         return icon;
     }
 

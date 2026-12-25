@@ -1105,6 +1105,7 @@ struct tr_torrent {
     sigslot::signal<tr_torrent*> started_;
     sigslot::signal<tr_torrent*> stopped_;
     sigslot::signal<tr_torrent*> swarm_is_all_upload_only_;
+    sigslot::signal<tr_torrent*> undone_; // is_done() became false
     sigslot::signal<tr_torrent*, std::span<tr_file_index_t const>, bool> files_wanted_changed_;
     sigslot::signal<tr_torrent*, std::span<tr_file_index_t const>, tr_priority_t> priority_changed_;
     sigslot::signal<tr_torrent*, bool> sequential_download_changed_;

@@ -12,7 +12,7 @@
 [submodule "third-party/libutp"]
 	path = third-party/libutp
 	url = https://github.com/retransmission/libutp.git
-	branch = post-3.4-transmission
+	branch = main
 [submodule "third-party/miniupnp"]
 	path = third-party/miniupnp
 	# synced with https://github.com/miniupnp/miniupnp.git

@@ -144,14 +144,17 @@ namespace
     return {};
 }
 
-// a row's line: its parts' texts, separated by " - "
-[[nodiscard]] Glib::ustring get_line_text(tr::app::RowParts const& parts, Shared const& tor)
+// a row's line: its parts' texts, joined by `separator`
+[[nodiscard]] Glib::ustring get_line_text(
+    tr::app::RowParts const& parts,
+    Shared const& tor,
+    Glib::ustring const& separator = " - ")
 {
     auto text = Glib::ustring{};
 
     for (auto const part : parts) {
         if (!text.empty()) {
-            text += " - ";
+            text += separator;
         }
 
         text += get_part_text(part, tor);
@@ -308,7 +311,7 @@ Glib::RefPtr<TorrentIconType> Torrent::Impl::get_icon() const
 
 Glib::ustring Torrent::Impl::get_short_status_text() const
 {
-    return get_line_text(tr::app::compact_line(shared()), shared());
+    return get_line_text(tr::app::compact_line(shared()), shared(), std::string{ tr::app::CompactLineSeparator });
 }
 
 Glib::ustring Torrent::Impl::get_long_progress_text() const

@@ -38,6 +38,9 @@ std::optional<std::locale> tr_locale_set_global(std::locale const& locale) noexc
 
 [[nodiscard]] std::string_view tr_get_mime_type_for_filename(std::string_view filename);
 
+// the usual suffix of a file whose tr_get_mime_type_for_filename() is `mime_type`, or empty if no suffix maps to it
+[[nodiscard]] std::string_view tr_get_suffix_for_mime_type(std::string_view mime_type) noexcept;
+
 /** @brief return the current date in milliseconds */
 [[nodiscard]] uint64_t tr_time_msec();
 

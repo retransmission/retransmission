@@ -178,6 +178,10 @@ enum LtepMessageIds : uint8_t {
     // https://www.bittorrent.org/beps/bep_0009.html
     // see also MetadataMsgType below
     UT_METADATA_ID = 3,
+
+    // we support upload_only updates: a one-byte payload, 0 or 1.
+    // Not in a BEP, but libtorrent and BiglyBT send them.
+    UPLOAD_ONLY_ID = 4,
 };
 
 // https://www.bittorrent.org/beps/bep_0009.html
@@ -536,6 +540,14 @@ public:
         protocol_send_have(piece);
     }
 
+    void send_upload_only() override
+    {
+        if (auto const upload_only = tor_.is_done(); upload_only_id_ != 0U && client_sent_upload_only_ != upload_only) {
+            client_sent_upload_only_ = upload_only;
+            protocol_send_message(BtPeerMsgs::Ltep, upload_only_id_, static_cast<uint8_t>(upload_only));
+        }
+    }
+
     void set_interested(bool interested) override
     {
         if (client_is_interested() != interested) {
@@ -628,6 +640,11 @@ public:
         auto payload = tr::StackBuffer<bep55::PayloadFullIPv6>{};
         if (can_ut_holepunch() && bep55::encode(payload, msg_type, addr, err_code)) {
             protocol_send_message(BtPeerMsgs::Ltep, ut_holepunch_id_, payload);
+            if (msg_type == bep55::MsgRendezvous) {
+                auto const now = tr_time();
+                prune_rendezvous_sent(now);
+                rendezvous_sent_.push_back({ .target = addr, .sent_at = now });
+            }
         }
     }
 
@@ -777,7 +794,16 @@ private:
     void parse_ut_metadata(MessageReader& payload_in);
     void parse_ut_pex(MessageReader& payload);
     void parse_ut_holepunch(MessageReader& payload);
+    void parse_upload_only(MessageReader& payload);
     void parse_ltep(MessageReader& payload);
+
+    void prune_rendezvous_sent(time_t now) noexcept;
+
+    // BEP 55: whether a connect to `target` answers a rendezvous we sent this peer, which it uses up
+    [[nodiscard]] bool take_rendezvous_answer(tr_socket_address const& target, time_t now) noexcept;
+
+    // BEP 55: whether this peer may have us dial one more endpoint of its choosing
+    [[nodiscard]] bool take_holepunch_connect(time_t now) noexcept;
 
     void send_ut_pex();
 
@@ -852,6 +878,15 @@ private:
         }
     }
 
+    void set_peer_upload_only(bool const upload_only)
+    {
+        auto const was_upload_only = peer_info->is_upload_only();
+        peer_info->set_upload_only(upload_only);
+        if (peer_info->is_upload_only() != was_upload_only) {
+            publish(tr_peer_event::GotUploadOnly());
+        }
+    }
+
     // Call before changing `have_`: the handler reads has().
     void publish_stale_bitfield()
     {
@@ -871,12 +906,28 @@ private:
     // ---
 
     bool client_sent_ltep_handshake_ = false;
+    bool peer_sent_ltep_handshake_ = false;
+
+    // what we last told the peer about being upload-only
+    bool client_sent_upload_only_ = false;
 
     size_t desired_request_count_ = 0;
 
     uint8_t ut_pex_id_ = 0;
     uint8_t ut_metadata_id_ = 0;
     uint8_t ut_holepunch_id_ = 0;
+    uint8_t upload_only_id_ = 0;
+
+    // BEP 55: the rendezvous we sent this peer
+    struct SentRendezvous {
+        tr_socket_address target;
+        time_t sent_at;
+    };
+    std::vector<SentRendezvous> rendezvous_sent_;
+
+    // BEP 55: the unsolicited connects this peer sent since `holepunch_connects_since_`
+    time_t holepunch_connects_since_ = 0;
+    uint8_t n_holepunch_connects_ = 0U;
 
     tr_torrent& tor_;
 
@@ -939,6 +990,13 @@ private:
 
     // how many seconds we expect the next piece block to arrive
     static auto constexpr RequestTimeoutSecs = time_t{ 25 };
+
+    // BEP 55: how long a relay has to answer our rendezvous with a connect
+    static auto constexpr RendezvousAnswerSecs = time_t{ 30 };
+
+    // BEP 55: how many endpoints of its choosing a peer can have us dial per period
+    static auto constexpr MaxHolepunchConnectsPerPeriod = uint8_t{ 4U };
+    static auto constexpr HolepunchConnectsPeriodSecs = time_t{ 60 };
 };
 
 // ---
@@ -1170,6 +1228,9 @@ void tr_peerMsgsImpl::parse_ltep(MessageReader& payload)
         // in the reserved bytes of the BT handshake.
         send_ltep_handshake();
 
+        // our state may have changed since our handshake
+        send_upload_only();
+
         if (can_ut_pex()) {
             pex_timer_ = session->timerMaker().create([this] { send_ut_pex(); });
             pex_timer_->start_repeating(SendPexInterval);
@@ -1181,6 +1242,8 @@ void tr_peerMsgsImpl::parse_ltep(MessageReader& payload)
         parse_ut_metadata(payload);
     } else if (ltep_msgid == UT_HOLEPUNCH_ID) {
         parse_ut_holepunch(payload);
+    } else if (ltep_msgid == UPLOAD_ONLY_ID) {
+        parse_upload_only(payload);
     } else {
         logtrace(this, fmt::format("skipping unknown ltep message ({:d})", static_cast<int>(ltep_msgid)));
     }
@@ -1240,6 +1303,49 @@ void tr_peerMsgsImpl::parse_ut_pex(MessageReader& payload)
     }
 }
 
+// is_global_unicast() counts unique local IPv6 addresses as global
+[[nodiscard]] bool is_public(tr_address const& address) noexcept
+{
+    return address.is_global_unicast() && !address.is_ipv6_unique_local();
+}
+
+void tr_peerMsgsImpl::prune_rendezvous_sent(time_t const now) noexcept
+{
+    // a clock that went back expires them too
+    std::erase_if(rendezvous_sent_, [now](SentRendezvous const& sent) {
+        return now < sent.sent_at || now - sent.sent_at >= RendezvousAnswerSecs;
+    });
+}
+
+bool tr_peerMsgsImpl::take_rendezvous_answer(tr_socket_address const& target, time_t const now) noexcept
+{
+    prune_rendezvous_sent(now);
+
+    auto const iter = std::ranges::find(rendezvous_sent_, target, &SentRendezvous::target);
+    if (iter == std::end(rendezvous_sent_)) {
+        return false;
+    }
+
+    rendezvous_sent_.erase(iter);
+    return true;
+}
+
+bool tr_peerMsgsImpl::take_holepunch_connect(time_t const now) noexcept
+{
+    // a clock that went back starts a new period too
+    if (now < holepunch_connects_since_ || now - holepunch_connects_since_ >= HolepunchConnectsPeriodSecs) {
+        holepunch_connects_since_ = now;
+        n_holepunch_connects_ = 0U;
+    }
+
+    if (n_holepunch_connects_ >= MaxHolepunchConnectsPerPeriod) {
+        return false;
+    }
+
+    ++n_holepunch_connects_;
+    return true;
+}
+
 void tr_peerMsgsImpl::parse_ut_holepunch(MessageReader& payload)
 {
     if (!can_ut_holepunch()) {
@@ -1261,11 +1367,26 @@ void tr_peerMsgsImpl::parse_ut_holepunch(MessageReader& payload)
         break;
 
     case bep55::MsgConnect:
-        logdbg(
-            this,
-            fmt::format("got ut_holepunch connect from {} -> {}", io_->display_name(), msg->socket_address.display_name()));
-        tr_peerMgrConnectHolepunch(&tor_, msg->socket_address);
-        break;
+        {
+            auto const& target = msg->socket_address;
+            logdbg(this, fmt::format("got ut_holepunch connect from {} -> {}", io_->display_name(), target.display_name()));
+
+            // a peer on our network would reach a public relay from our public address
+            if (is_public(io_->address()) && !is_public(target.address())) {
+                logdbg(this, "ignoring ut_holepunch connect to a non-public address from a public peer");
+                break;
+            }
+
+            auto const now = tr_time();
+            auto const unsolicited = !take_rendezvous_answer(target, now);
+            if (unsolicited && !take_holepunch_connect(now)) {
+                logdbg(this, "too many ut_holepunch connects from this peer, ignoring");
+                break;
+            }
+
+            tr_peerMgrConnectHolepunch(&tor_, target, unsolicited);
+            break;
+        }
 
     case bep55::MsgError:
         // Intentionally dropping MsgError instead of failing the peer to prevent
@@ -1284,6 +1405,16 @@ void tr_peerMsgsImpl::parse_ut_holepunch(MessageReader& payload)
         logdbg(this, fmt::format("got unknown ut_holepunch message type {:d}", static_cast<int>(msg->msg_type)));
         break;
     }
+}
+
+void tr_peerMsgsImpl::parse_upload_only(MessageReader& payload)
+{
+    if (auto const n_bytes = std::size(payload); n_bytes != sizeof(uint8_t)) {
+        logdbg(this, fmt::format("got upload_only message with {:d} bytes, ignoring", n_bytes));
+        return;
+    }
+
+    set_peer_upload_only(payload.to_uint8() != 0U);
 }
 
 void tr_peerMsgsImpl::send_ut_pex()
@@ -1455,25 +1586,25 @@ void tr_peerMsgsImpl::send_ltep_handshake()
     // the extension handshake 'upload_only'. Setting the value of this
     // key to 1 indicates that this peer is not interested in downloading
     // anything.
-    val.try_emplace(TR_KEY_upload_only, tor_.is_done());
+    client_sent_upload_only_ = tor_.is_done();
+    val.try_emplace(TR_KEY_upload_only, client_sent_upload_only_);
 
-    if (allow_metadata_xfer || allow_pex || allow_holepunch) {
-        auto m = tr_variant::Map{ 3U };
+    auto m = tr_variant::Map{ 4U };
+    m.try_emplace(TR_KEY_upload_only, UPLOAD_ONLY_ID);
 
-        if (allow_metadata_xfer) {
-            m.try_emplace(TR_KEY_ut_metadata, UT_METADATA_ID);
-        }
-
-        if (allow_pex) {
-            m.try_emplace(TR_KEY_ut_pex, UT_PEX_ID);
-        }
-
-        if (allow_holepunch) {
-            m.try_emplace(TR_KEY_ut_holepunch, UT_HOLEPUNCH_ID);
-        }
-
-        val.try_emplace(TR_KEY_m, std::move(m));
+    if (allow_metadata_xfer) {
+        m.try_emplace(TR_KEY_ut_metadata, UT_METADATA_ID);
     }
+
+    if (allow_pex) {
+        m.try_emplace(TR_KEY_ut_pex, UT_PEX_ID);
+    }
+
+    if (allow_holepunch) {
+        m.try_emplace(TR_KEY_ut_holepunch, UT_HOLEPUNCH_ID);
+    }
+
+    val.try_emplace(TR_KEY_m, std::move(m));
 
     protocol_send_message(BtPeerMsgs::Ltep, LtepMessages::Handshake, tr_variant_serde::benc().to_string(std::move(val)));
 }
@@ -1521,6 +1652,10 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
             ut_holepunch_id_ = *ut_holepunch;
             holepunch_supported = *ut_holepunch != 0;
         }
+
+        if (auto const upload_only = sub->value_if<uint8_t>(TR_KEY_upload_only)) {
+            upload_only_id_ = *upload_only;
+        }
     }
 
     if (holepunch_supported) {
@@ -1541,8 +1676,11 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
     }
 
     // look for upload_only (BEP 21)
-    if (auto const upload_only = map->value_if<int64_t>(TR_KEY_upload_only)) {
-        peer_info->set_upload_only(*upload_only != 0);
+    // Some peers send it only when it's true. After the first handshake,
+    // a missing key means no change.
+    auto const is_first_handshake = !std::exchange(peer_sent_ltep_handshake_, true);
+    if (auto const upload_only = map->value_if<int64_t>(TR_KEY_upload_only); upload_only || is_first_handshake) {
+        set_peer_upload_only(upload_only.value_or(0) != 0);
     }
 
     // https://www.bittorrent.org/beps/bep_0010.html

@@ -164,6 +164,10 @@ using RowParts = small::max_size_vector<RowPart, 3>;
 // the transfer indicator unless `None`, the compact status, then the time left if shown
 [[nodiscard]] RowParts compact_line(Torrent const& tor);
 
+// Goes between a compact line's parts. Spaces, because the full rows' " - " reads there
+// as part of the text after it: "- 7 hours left".
+inline constexpr auto CompactLineSeparator = std::string_view{ "    " };
+
 struct RowLook {
     // the progress bar's colour
     enum class Tone : uint8_t {

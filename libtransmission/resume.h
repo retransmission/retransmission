@@ -10,6 +10,7 @@
 #endif
 
 #include <cstdint> // uint64_t
+#include <mutex>
 
 #include "libtransmission/torrent.h"
 
@@ -50,6 +51,7 @@ auto inline constexpr All = ~fields_t{ 0 };
 
 fields_t load(tr_torrent* tor, tr_torrent::ResumeHelper& helper, fields_t fields_to_load);
 
-void save(tr_torrent* tor, tr_torrent::ResumeHelper const& helper);
+// Takes the session lock from its caller, and releases it before it writes the file.
+void save(tr_torrent* tor, tr_torrent::ResumeHelper const& helper, std::unique_lock<std::recursive_mutex> lock);
 
 } // namespace tr_resume

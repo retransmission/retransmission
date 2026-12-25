@@ -18,13 +18,14 @@
 
 #include <libtransmission-app/app.h>
 #include <libtransmission-app/interop.h>
+#include <libtransmission-app/option-ranges.h>
 #include <libtransmission-app/prefs-form.h>
 #include <libtransmission-app/prefs.h>
+#include <libtransmission-app/session-source.h>
 #include <libtransmission-app/startup-coordinator.h>
 
 #include "Application.h"
 #include "Utils.h"
-#include "VariantHelpers.h"
 
 using namespace std::string_view_literals;
 
@@ -126,6 +127,27 @@ namespace
     }
 
     return args;
+}
+
+[[nodiscard]] std::string describeProblem(tr::app::SessionSource::Problem const problem, tr::app::SessionSource const& source)
+{
+    using Problem = tr::app::SessionSource::Problem;
+
+    switch (problem) {
+    case Problem::NoHost:
+        return "The remote session needs a hostname";
+    case Problem::BadHost:
+        return fmt::format("'{:s}' is not a hostname or an IP address", source.host);
+    case Problem::BadPort:
+        return fmt::format(
+            "The port must be a number from {:d} to {:d}",
+            tr::app::RemoteSessionPortRange.min,
+            tr::app::RemoteSessionPortRange.max);
+    case Problem::NoUsername:
+        return "The password needs a username";
+    }
+
+    return {};
 }
 } // namespace
 
@@ -229,24 +251,34 @@ int tr_main(int argc, char** argv)
 
     auto prefs = tr::app::Prefs{ config_dir.toStdString() };
 
-    if (!host.isNull()) {
-        prefs.set(TR_KEY_remote_session_host, host);
-    }
+    if (standalone) {
+        auto source = tr::app::SessionSource::from_prefs(prefs);
+        source.remote = true;
 
-    if (!port.isNull()) {
-        prefs.set(TR_KEY_remote_session_port, port.toUInt());
-    }
+        if (!host.isNull()) {
+            source.host = host.toStdString();
+        }
 
-    if (!username.isNull()) {
-        prefs.set(TR_KEY_remote_session_username, username);
-    }
+        if (!port.isNull()) {
+            source.port = port.toInt(); // 0, a bad port, if it isn't a number
+        }
 
-    if (!password.isNull()) {
-        prefs.set(TR_KEY_remote_session_password, password);
-    }
+        if (!username.isNull()) {
+            source.username = username.toStdString();
+            source.requires_authentication = true;
+        }
 
-    if (!host.isNull() || !port.isNull() || !username.isNull() || !password.isNull()) {
-        prefs.set(TR_KEY_remote_session_enabled, true);
+        if (!password.isNull()) {
+            source.password = password.toStdString();
+            source.requires_authentication = true;
+        }
+
+        if (auto const problem = source.problem()) {
+            fmt::print(stderr, "{:s}\n", describeProblem(*problem, source));
+            return 1;
+        }
+
+        source.save(prefs);
     }
 
     minimized = tr::app::starts_minimized(prefs, minimized);

@@ -14,6 +14,7 @@
 #include <iterator> // for std::back_inserter
 #include <limits> // std::numeric_limits
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -137,7 +138,11 @@ void bandwidthGroupRead(tr_session* session, std::string_view const config_dir)
     }
 }
 
-void bandwidthGroupWrite(tr_session const* session, std::string_view const config_dir)
+// Releases the session lock before it writes the file.
+void bandwidthGroupWrite(
+    tr_session const* session,
+    std::string_view const config_dir,
+    std::unique_lock<std::recursive_mutex> lock)
 {
     auto const& groups = session->bandwidthGroups();
     auto groups_map = tr::Settings{ std::size(groups) };
@@ -153,6 +158,7 @@ void bandwidthGroupWrite(tr_session const* session, std::string_view const confi
         groups_map.try_emplace(name, std::move(group_map));
     }
 
+    lock.unlock();
     tr::settings::save(get_bandwidth_filename(config_dir), groups_map);
 }
 } // namespace bandwidth_group_helpers
@@ -642,6 +648,9 @@ void tr_session::on_queue_timer()
 {
     using namespace queue_helpers;
 
+    // clients start torrents and change their wanted files on other threads
+    auto const lock = unique_lock();
+
     for (auto const dir : { tr_direction::Up, tr_direction::Down }) {
         if (!queueEnabled(dir)) {
             continue;
@@ -668,19 +677,27 @@ void tr_session::on_save_timer()
         return;
     }
 
-    for (auto* const tor : torrents()) {
+    // Clients add and change torrents on other threads. Each step locks only
+    // to copy what it saves, so that no client waits for a file to be written.
+    // Torrents are freed on this thread, so the pointers outlast the lock.
+    auto const torrents = [this] {
+        auto const lock = unique_lock();
+        return torrents_.get_all();
+    }();
+    for (auto* const tor : torrents) {
         tor->save_resume_file();
     }
 
-    stats().save_if_dirty();
-    torrent_queue().to_file();
+    stats().save_if_dirty(unique_lock());
+    torrent_queue().to_file(unique_lock());
     save_bandwidth_groups_if_dirty();
 }
 
 void tr_session::save_bandwidth_groups_if_dirty()
 {
+    auto lock = unique_lock();
     if (std::exchange(bandwidth_groups_dirty_, false)) {
-        bandwidth_group_helpers::bandwidthGroupWrite(this, configDir());
+        bandwidth_group_helpers::bandwidthGroupWrite(this, configDir(), std::move(lock));
     }
 }
 
@@ -1385,7 +1402,7 @@ void tr_session::closeImplPart1(std::promise<void>* const closed_promise, std::c
     bound_ipv4_.reset();
 
     if (mayWriteConfigDir()) {
-        torrent_queue().to_file();
+        torrent_queue().to_file(unique_lock());
         save_bandwidth_groups_if_dirty();
     }
 
@@ -2279,6 +2296,7 @@ tr_session_stats tr_sessionGetCumulativeStats(tr_session const* session)
 
 void tr_sessionClearStats(tr_session* session)
 {
+    auto const lock = session->unique_lock();
     session->stats().clear();
 }
 
