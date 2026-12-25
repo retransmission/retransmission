@@ -20,7 +20,7 @@
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent.h"
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 #include "torrent-get-helpers.h"
 
 namespace

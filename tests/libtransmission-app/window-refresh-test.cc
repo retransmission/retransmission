@@ -31,7 +31,7 @@
 
 #include "../libtransmission/fake-timer.h"
 #include "mock-rpc-server.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 #include "torrent-get-helpers.h"
 
 using namespace std::literals;
