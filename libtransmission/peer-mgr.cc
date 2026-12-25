@@ -229,14 +229,7 @@ void tr_peer_info::merge(tr_peer_info& that) noexcept
     }
     /* is_connected_ should already be set */
     /* keep is_seed_ as-is */
-    /* the connected peer's upload_only_ replaces any older guess, unknown included */
-    if (that.is_connected()) {
-        if (that.is_seed()) {
-            set_upload_only();
-        } else {
-            is_upload_only_ = that.is_upload_only_;
-        }
-    }
+    /* keep is_upload_only_ as-is: only the caller knows which answer is newer */
 
     if (that.outgoing_handshake_) {
         if (is_in_use()) {
@@ -507,6 +500,7 @@ public:
               tor_in->started_.connect_scoped([this](tr_torrent*) { on_torrent_started(); }),
               tor_in->stopped_.connect_scoped([this](tr_torrent*) { on_torrent_stopped(); }),
               tor_in->swarm_is_all_upload_only_.connect_scoped([this](tr_torrent* /*tor*/) { on_swarm_is_all_upload_only(); }),
+              tor_in->undone_.connect_scoped([this](tr_torrent*) { send_upload_only(); }),
           } }
     {
         rebuild_webseeds();
@@ -658,7 +652,7 @@ public:
     // than the optimistic one.
     [[nodiscard]] bool has_free_upload_slot() const;
 
-    // Unchokes a peer that just became interested if the swarm has a free upload slot.
+    // Unchokes a peer that just began to want data if the swarm has a free upload slot.
     // The unchoke locks the peer's choke for MinChokePeriodSec, and rechokeUploads()
     // lets a locked peer keep its slot until then.
     void unchoke_if_slot_free(tr_peerMsgs* msgs) const;
@@ -724,6 +718,13 @@ public:
 
         case tr_peer_event::Type::ClientGotNotInterested:
             s->unchoke_waiting_peer();
+            break;
+
+        case tr_peer_event::Type::ClientGotUploadOnly:
+            s->mark_all_upload_only_flag_dirty();
+            if (msgs->peer_is_interested()) {
+                s->unchoke_if_slot_free(msgs);
+            }
             break;
 
         case tr_peer_event::Type::ClientStaleBitfield:
@@ -873,7 +874,13 @@ private:
     void on_torrent_done()
     {
         std::ranges::for_each(peers, [](auto const& peer) { peer->set_interested(false); });
+        send_upload_only();
         wishlist_controller.reset(); // the next request builds another
+    }
+
+    void send_upload_only() const
+    {
+        std::ranges::for_each(peers, [](auto const& peer) { peer->send_upload_only(); });
     }
 
     void on_swarm_is_all_upload_only()
@@ -881,7 +888,7 @@ private:
         auto const lock = unique_lock();
 
         for (auto const& [socket_address, peer_info] : connectable_pool) {
-            peer_info->set_upload_only();
+            peer_info->hint_upload_only();
         }
 
         mark_all_upload_only_flag_dirty();
@@ -1064,6 +1071,8 @@ EXIT:
         }
 
         info_that->merge(*info_this);
+        // the peer has just told us this, on the connection that we drop
+        info_that->set_upload_only(info_this->upload_only_hint().value_or(false));
         msgs->disconnect_soon();
         stats.known_peer_from_count[info_this->from_first()] -= connectable_pool.erase(info_this->listen_socket_address());
 
@@ -1075,7 +1084,7 @@ EXIT:
     // number of bad pieces a peer is allowed to send before we ban them
     static auto constexpr MaxBadPiecesPerPeer = 5U;
 
-    std::array<sigslot::scoped_connection, 8> const tags_;
+    std::array<sigslot::scoped_connection, 9> const tags_;
 
     mutable std::optional<bool> pool_is_all_upload_only_;
 
@@ -1153,6 +1162,8 @@ public:
     {
         bandwidth_timer_->stop();
     }
+
+    void rechoke_pulse() const;
 
     // The peers and webseeds sending to us over all torrents, and how fast they deliver. Peer
     // rates are averaged over seconds, so the count is kept for a quarter second instead of
@@ -1251,7 +1262,6 @@ private:
     void bandwidth_pulse();
     void make_new_peer_connections();
     void peer_info_pulse();
-    void rechoke_pulse() const;
     void reconnect_pulse();
 
     void on_blocklists_changed() const
@@ -2417,6 +2427,9 @@ void rechokeUploads(tr_swarm* s, uint64_t const now)
         if (peer->peer_info->is_upload_only()) {
             /* choke seeds and partial seeds */
             peer->set_choke(true);
+            if (peer.get() == s->optimistic) {
+                s->optimistic = nullptr;
+            }
         } else if (choke_all) {
             /* choke everyone if we're not uploading */
             peer->set_choke(true);
@@ -2883,6 +2896,11 @@ void tr_peerMgrRefillRequests(tr_peerMgr* const manager, std::span<tr_torrent_id
 void tr::detail::tr_peerMgrStopBandwidthTimer(tr_peerMgr* const manager)
 {
     manager->stop_bandwidth_timer();
+}
+
+void tr::detail::tr_peerMgrRechoke(tr_peerMgr* const manager)
+{
+    manager->rechoke_pulse();
 }
 
 size_t tr_peerMgrRequestShareBlocks(uint64_t const requestable, tr_peerMgrSenders const& senders, uint64_t const rate_byps)

@@ -177,9 +177,19 @@ public:
         return is_seed_;
     }
 
+    // The peer's own word. It outranks hints until the peer disconnects.
     constexpr void set_upload_only(bool value = true) noexcept
     {
         is_upload_only_ = value;
+        peer_said_upload_only_ = is_connected_;
+    }
+
+    // someone else's word that the peer is upload-only
+    constexpr void hint_upload_only() noexcept
+    {
+        if (!peer_said_upload_only_) {
+            is_upload_only_ = true;
+        }
     }
 
     [[nodiscard]] constexpr auto is_upload_only() const noexcept
@@ -264,6 +274,7 @@ public:
         connection_changed_at_ = now;
 
         is_connected_ = is_connected;
+        peer_said_upload_only_ = false;
 
         if (is_connected_) {
             piece_data_at_ = {};
@@ -437,7 +448,7 @@ public:
         }
 
         if ((pex_flags & ADDED_F_UPLOAD_ONLY_FLAG) != 0U) {
-            set_upload_only();
+            hint_upload_only();
         }
     }
 
@@ -635,6 +646,7 @@ private:
 
     bool is_banned_ = false;
     bool is_connected_ = false;
+    bool peer_said_upload_only_ = false; // whether is_upload_only_ is the connected peer's own word
 
     std::unique_ptr<tr_handshake> outgoing_handshake_;
 
@@ -759,6 +771,9 @@ namespace tr::detail
 // For tests. Without the periodic peer pulse, only a request refill
 // sends new requests.
 void tr_peerMgrStopBandwidthTimer(tr_peerMgr* manager);
+
+// For tests. Does now what the periodic rechoke does.
+void tr_peerMgrRechoke(tr_peerMgr* manager);
 
 // For tests. Counts the senders now, instead of within the last quarter second, and keeps the
 // count for the requests that follow.

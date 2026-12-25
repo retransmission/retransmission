@@ -131,6 +131,9 @@ public:
 
     virtual void on_piece_completed(tr_piece_index_t) = 0;
 
+    // Tells the peer whether we're upload-only (BEP 21), unless it already knows.
+    virtual void send_upload_only() = 0;
+
     [[nodiscard]] virtual bool can_ut_pex() const noexcept = 0;
     [[nodiscard]] virtual bool can_ut_holepunch() const noexcept = 0;
     virtual void send_ut_holepunch(

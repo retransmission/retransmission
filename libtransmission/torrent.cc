@@ -2146,6 +2146,8 @@ void tr_torrent::VerifyMediator::on_verify_done(bool const aborted)
 
 void tr_torrent::save_resume_file()
 {
+    auto lock = unique_lock();
+
     // Resume files belong to the session that holds the config dir.
     if (!is_dirty() || !session->mayWriteConfigDir()) {
         return;
@@ -2153,7 +2155,7 @@ void tr_torrent::save_resume_file()
 
     set_dirty(false);
     auto helper = ResumeHelper{ *this };
-    tr_resume::save(this, helper);
+    tr_resume::save(this, helper, std::move(lock));
 }
 
 // --- Completeness
@@ -2215,6 +2217,13 @@ void tr_torrent::recheck_completeness()
             session->onTorrentCompletenessChanged(id(), completeness_, was_running);
             set_dirty();
             mark_changed();
+
+            // Clients call this on their own threads too, but
+            // peers must be written to from the session thread.
+            run_in_session_thread_by_id(*this, [](tr_torrent* const tor) {
+                auto const lock = tor->unique_lock();
+                tor->undone_(tor);
+            });
             return;
         }
 
