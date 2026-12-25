@@ -508,7 +508,7 @@ protected:
     }
 
     // Answers announce `index` with an empty peer list. Session thread only.
-    void answerWithSuccess(size_t const index)
+    void answerWithSuccess(size_t const index, std::string_view const warning = {})
     {
         auto const& [request, on_response] = tracker_.announces.at(index);
         auto response = tr_announce_response{};
@@ -516,6 +516,7 @@ protected:
         response.did_connect = true;
         response.interval = 1800;
         response.tracker_id = "id-to-send-back";
+        response.warning = warning;
         // a full set of counts means no separate scrape is due
         response.seeders = 1;
         response.leechers = 1;
@@ -765,5 +766,41 @@ TEST_F(AnnouncerTierTest, trackerEditKeepsAnnounceInFlight)
         auto const kept = tr_announcerTracker(tor, 0U);
         EXPECT_EQ(TR_TRACKER_WAITING, kept.announceState);
         EXPECT_TRUE(kept.lastAnnounceSucceeded);
+    });
+}
+
+// A tracker's replies leave a local error in place until the torrent starts again.
+TEST_F(AnnouncerTierTest, repliesKeepALocalError)
+{
+    static auto constexpr LocalError = "No space left on device"sv;
+
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    auto const expect_local_error = [tor] {
+        EXPECT_EQ(tr_stat::Error::LocalError, tr_torrentStat(tor).error);
+        EXPECT_EQ(LocalError, tr_torrentStat(tor).error_string);
+    };
+
+    blockingRunInSessionThread([&] {
+        tor->error().set_local_error(LocalError);
+        answerWithSuccess(0U, "Please update your client"sv);
+        expect_local_error();
+    });
+
+    tr_torrentStop(tor);
+    ASSERT_TRUE(waitForAnnounceCount(2U));
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STOPPED, tracker_.announces[1].request.event);
+        answerWithError(1U, "Torrent not registered"sv);
+        expect_local_error();
+    });
+
+    tr_torrentStartNow(tor);
+    ASSERT_TRUE(waitForAnnounceCount(3U));
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STARTED, tracker_.announces[2].request.event);
+        answerWithError(2U, "Torrent not registered"sv);
+        EXPECT_EQ(tr_stat::Error::TrackerError, tr_torrentStat(tor).error);
     });
 }
