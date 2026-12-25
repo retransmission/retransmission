@@ -92,7 +92,6 @@ target_sources(${TR_NAME}
         handshake.cc
         handshake.h
         history.h
-        indexed-list.h
         inout.cc
         inout.h
         ip-cache.cc

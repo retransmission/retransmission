@@ -23,7 +23,6 @@
 #include <libtransmission/file-utils.h>
 #include <libtransmission/file.h>
 #include <libtransmission/log.h>
-#include <libtransmission/peer-mgr.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/rpcimpl.h>
 #include <libtransmission/torrent.h>
@@ -451,46 +450,4 @@ TEST_F(TorrentTest, peersAsyncCallsBackOnTheSessionThread)
     });
     ASSERT_EQ(std::future_status::ready, future.wait_for(5s));
     EXPECT_TRUE(future.get());
-}
-
-TEST_F(TorrentTest, idleWorkListDeduplicatesStopsAndSkipsRemovedTorrents)
-{
-    blockingRunInSessionThread([this] { tr::detail::tr_peerMgrStopBandwidthTimer(peerManager()); });
-
-    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
-    ASSERT_NE(nullptr, tor);
-    tr_torrentStartNow(tor);
-    ASSERT_TRUE(waitForStart(tor));
-
-    blockingRunInSessionThread([&] {
-        // Drain any initial completeness check scheduled on add.
-        session_->do_idle_work();
-        EXPECT_EQ(0U, idleWorkPendingCount());
-
-        // Repeated stop_soon() calls enqueue the torrent once.
-        tor->stop_soon();
-        tor->stop_soon();
-        EXPECT_EQ(1U, idleWorkPendingCount());
-
-        session_->do_idle_work();
-        EXPECT_EQ(0U, idleWorkPendingCount());
-        EXPECT_FALSE(tor->is_running());
-        EXPECT_FALSE(tor->is_stopping());
-    });
-
-    // Queue idle work and remove the torrent before the next pulse drains it.
-    tr_torrentStartNow(tor);
-    ASSERT_TRUE(waitForStart(tor));
-    auto const tor_id = tor->id();
-    blockingRunInSessionThread([&] {
-        tor->stop_soon();
-        EXPECT_EQ(1U, idleWorkPendingCount());
-    });
-    tr_torrentRemove(tor, false);
-    ASSERT_TRUE(waitForInSessionThread([&] { return session_->torrents().get(tor_id) == nullptr; }, 5000));
-
-    blockingRunInSessionThread([&] {
-        session_->do_idle_work();
-        EXPECT_EQ(0U, idleWorkPendingCount());
-    });
 }
