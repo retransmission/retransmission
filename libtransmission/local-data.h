@@ -380,7 +380,7 @@ private:
     // About 10 ms of reading from a USB 2 drive
     static auto constexpr SessionThreadHashSpanBytes = size_t{ 256U * 1024U };
 
-    static auto constexpr MaxRetainedBytes = size_t{ 32U * 1024U * 1024U };
+    static auto constexpr MaxRetainedBytes = size_t{ 8U * 1024U * 1024U };
 
     // The backends write it, and any thread reads it, so it outlives them.
     std::unique_ptr<DiskActivityBoard> board_;
