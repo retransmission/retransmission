@@ -33,6 +33,8 @@ Or:
 $ pkill -HUP transmission-daemon
 ```
 
+If the file is missing, or can't be read or parsed, e.g. because of a typo, the daemon logs an error and keeps its current settings.
+
 ### Formatting
 Here is a sample of the three basic types: respectively Boolean, Number and String:
 

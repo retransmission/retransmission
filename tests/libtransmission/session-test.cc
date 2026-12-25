@@ -30,6 +30,7 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/time.h> // timeval
+#include <unistd.h> // symlink()
 #endif
 
 #ifdef __linux__
@@ -427,6 +428,67 @@ TEST_F(SessionTest, keepsACopyOfASettingsFileItCanNotParse)
     tr_sessionSaveSettings(session_, sandboxDir(), {});
     EXPECT_EQ(Edited, contents_of(fmt::format("{:s}.bad", tr_sessionGetSettingsFilename(sandboxDir()))));
     EXPECT_NE(Edited, contents_of(tr_sessionGetSettingsFilename(sandboxDir())));
+}
+
+TEST_F(SessionTest, reloadKeepsSettingsIfTheFileCanNotBeLoaded)
+{
+    auto const filename = tr_sessionGetSettingsFilename(sandboxDir());
+    auto const app_defaults = tr_sessionGetSettings(session_);
+    auto const reload = [this, &app_defaults] {
+        tr_sessionReloadSettings(session_, app_defaults);
+        return tr_sessionGetPeerLimitPerTorrent(session_);
+    };
+    auto const n_logged = [&filename](auto const& func) {
+        tr_logClearQueue();
+        tr_logSetQueueEnabled(true);
+        func();
+        tr_logSetQueueEnabled(false);
+        return std::ranges::count_if(tr_logGetQueue(), [&filename](auto const& msg) {
+            return msg.message.find(filename) != std::string::npos;
+        });
+    };
+
+    // control case
+    createFileWithContents(filename, "{ \"peer_limit_per_torrent\": 11 }\n"sv);
+    EXPECT_EQ(11U, reload());
+
+    // empty, truncated, then closed too early
+    for (auto const contents : { ""sv, R"({ "peer_limit_per_torrent": 22, )"sv, R"({ }, "peer_limit_per_torrent": 22 })"sv }) {
+        createFileWithContents(filename, contents);
+        EXPECT_EQ(11U, reload()) << contents;
+    }
+
+    // missing, which is a failure only on a reload
+    EXPECT_TRUE(tr_sys_path_remove(filename));
+    EXPECT_EQ(1, n_logged([&reload] { EXPECT_EQ(11U, reload()); }));
+    EXPECT_EQ(0, n_logged([this] { EXPECT_FALSE(std::empty(tr_sessionLoadSettings(sandboxDir()))); }));
+
+    // can't be read
+    EXPECT_TRUE(tr_sys_dir_create(filename, 0, 0777));
+    EXPECT_EQ(1, n_logged([&reload] { EXPECT_EQ(11U, reload()); }));
+    EXPECT_TRUE(tr_sys_path_remove(filename));
+
+#ifndef _WIN32
+    // can't be looked up: a symlink to itself
+    EXPECT_EQ(0, symlink(filename.c_str(), filename.c_str()));
+    EXPECT_EQ(1, n_logged([&reload] { EXPECT_EQ(11U, reload()); }));
+    EXPECT_EQ(1, n_logged([this] { EXPECT_FALSE(std::empty(tr_sessionLoadSettings(sandboxDir()))); }));
+    EXPECT_TRUE(tr_sys_path_remove(filename));
+#endif
+
+    createFileWithContents(filename, R"({ "peer_limit_per_torrent": 22 })"sv);
+    EXPECT_EQ(22U, reload());
+}
+
+TEST_F(SessionTest, loadsSettingsUpToAStrayBrace)
+{
+    auto const config_dir = fmt::format("{:s}/stray-brace", sandboxDir());
+    createFileWithContents(
+        tr_sessionGetSettingsFilename(config_dir),
+        R"({ "peer_limit_per_torrent": 22 }, "peer_limit_global": 33 })"sv);
+    auto const settings = tr_sessionLoadSettings(config_dir);
+    EXPECT_EQ(22, settings.value_if<int64_t>(TR_KEY_peer_limit_per_torrent));
+    EXPECT_NE(33, settings.value_if<int64_t>(TR_KEY_peer_limit_global));
 }
 
 TEST_F(SessionTest, honorsSettings)

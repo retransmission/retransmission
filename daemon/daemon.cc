@@ -573,11 +573,6 @@ void pump_log_messages(FILE* log_stream)
     return defaults;
 }
 
-[[nodiscard]] auto load_settings(std::string_view const config_dir)
-{
-    return tr_sessionLoadSettings(config_dir, get_default_settings());
-}
-
 } // namespace
 
 bool tr_daemon::reopen_log_file(char const* filename)
@@ -947,7 +942,7 @@ void tr_daemon::reconfigure()
         auto const config_dir = tr_sessionGetConfigDir(my_session_);
         tr_logAddInfo(fmt::format("Reloading settings from '{path}'", fmt::arg("path", config_dir)));
 
-        tr_sessionSet(my_session_, load_settings(config_dir));
+        tr_sessionReloadSettings(my_session_, get_default_settings());
         tr_sessionReloadBlocklists(my_session_);
 
         sd_notify(0, "STATUS=Reload complete.\nREADY=1\n");
@@ -1165,7 +1160,7 @@ bool tr_daemon::init(int argc, char const* const* argv, bool* foreground, int* r
     config_dir_ = get_config_dir(argc, argv);
 
     /* load settings from defaults + config file */
-    settings_ = load_settings(config_dir_);
+    settings_ = tr_sessionLoadSettings(config_dir_, get_default_settings());
 
     bool dump_settings = false;
 

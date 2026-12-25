@@ -377,23 +377,40 @@ bool tr_variant_serde::to_file(tr_variant const& var, std::string_view filename)
 namespace tr::settings
 {
 
-Settings load(std::string_view const filename, tr_error* const error)
+Settings parse(std::string_view const json, tr_error& error)
 {
     auto serde = tr_variant_serde::json();
-    if (auto var = serde.parse_file_optional(filename)) {
-        if (auto* settings = var->get_if<tr_variant::Map>()) {
-            tr::api_compat::convert_incoming_data(*settings);
-            return std::move(*settings);
-        }
-
-        serde.error_.set(EILSEQ, "Not a JSON object");
+    auto var = serde.parse(json);
+    if (!var) {
+        error = std::move(serde.error_);
+        return {};
     }
 
-    if (error != nullptr) {
-        *error = std::move(serde.error_);
+    auto* const settings = var->get_if<tr_variant::Map>();
+    if (settings == nullptr) {
+        error.set(EILSEQ, "Not a JSON object");
+        return {};
     }
 
-    return {};
+    // e.g. a stray '}' ended the object early
+    auto const end = static_cast<size_t>(serde.end() - std::data(json));
+    if (auto const pos = json.find_first_not_of(" \t\r\n", end); pos != std::string_view::npos) {
+        error.set(EILSEQ, fmt::format("Unexpected text at position {:d}", pos));
+    }
+
+    tr::api_compat::convert_incoming_data(*settings);
+    return std::move(*settings);
+}
+
+Settings load(std::string_view const filename)
+{
+    auto contents = std::vector<char>{};
+    if (!tr_file_read_optional(filename, contents)) {
+        return {};
+    }
+
+    auto error = tr_error{};
+    return parse({ std::data(contents), std::size(contents) }, error);
 }
 
 bool save(std::string_view filename, Settings const& settings)

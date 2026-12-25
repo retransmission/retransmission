@@ -36,6 +36,7 @@
 #include "libtransmission/blocklist.h"
 #include "libtransmission/constants.h"
 #include "libtransmission/crypto-utils.h"
+#include "libtransmission/error.h"
 #include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
 #include "libtransmission/ip-cache.h"
@@ -489,46 +490,85 @@ std::string tr_sessionGetSettingsFilename(std::string_view const config_dir)
 
 namespace
 {
-// What the settings file holds. A later save replaces a file that can't be parsed,
-// e.g. after a typo in a hand edit, so this keeps a copy of it.
-[[nodiscard]] tr::Settings load_settings_file(std::string_view const config_dir)
+// What the settings file holds.
+// Logs why and sets `error` if the file can't be read, or can't be parsed to the end.
+// If `error` is null, a missing file isn't a failure: it holds no settings.
+// A later save replaces a file that can't be parsed, e.g. after a typo in a hand edit,
+// so this keeps a copy of it.
+[[nodiscard]] tr::Settings load_settings_file(std::string_view const config_dir, tr_error* const error = nullptr)
 {
     auto const filename = tr_sessionGetSettingsFilename(config_dir);
-    auto error = tr_error{};
-    auto settings = tr::settings::load(filename, &error);
-
-    if (auto contents = std::vector<char>{}; error && tr_file_read(filename, contents)) {
-        auto const copy = fmt::format("{:s}.bad", filename);
-        tr_logAddError(
-            fmt::format(
-                "Couldn't parse '{path}': {error} ({error_code})",
-                fmt::arg("path", filename),
-                fmt::arg("error", error.message()),
-                fmt::arg("error_code", error.code())));
-
-        error = {};
-        if (tr_file_save(copy, contents, &error, 0600U)) { // may hold a plaintext RPC password
-            tr_logAddWarn(fmt::format("Copied '{path}' to '{copy}'", fmt::arg("path", filename), fmt::arg("copy", copy)));
-        } else {
-            tr_logAddError(
-                fmt::format(
-                    "Couldn't save '{path}': {error} ({error_code})",
-                    fmt::arg("path", copy),
-                    fmt::arg("error", error.message()),
-                    fmt::arg("error_code", error.code())));
+    if (error == nullptr) {
+        // tr_file_read_optional() would also skip a file whose folder can't be searched
+        if (auto info_error = tr_error{}; !tr_sys_path_get_info(filename, 0, &info_error) && info_error.is_enoent()) {
+            return {};
         }
     }
 
+    auto contents = std::vector<char>{};
+    if (!tr_file_read(filename, contents, error)) { // logs why
+        return {};
+    }
+
+    auto parse_error = tr_error{};
+    auto settings = tr::settings::parse({ std::data(contents), std::size(contents) }, parse_error);
+    if (!parse_error) {
+        return settings;
+    }
+
+    tr_logAddError(
+        fmt::format(
+            "Couldn't parse '{path}': {error} ({error_code})",
+            fmt::arg("path", filename),
+            fmt::arg("error", parse_error.message()),
+            fmt::arg("error_code", parse_error.code())));
+
+    auto const copy = fmt::format("{:s}.bad", filename);
+    if (auto save_error = tr_error{}; tr_file_save(copy, contents, &save_error, 0600U)) { // may hold a plaintext RPC password
+        tr_logAddWarn(fmt::format("Copied '{path}' to '{copy}'", fmt::arg("path", filename), fmt::arg("copy", copy)));
+    } else {
+        tr_logAddError(
+            fmt::format(
+                "Couldn't save '{path}': {error} ({error_code})",
+                fmt::arg("path", copy),
+                fmt::arg("error", save_error.message()),
+                fmt::arg("error_code", save_error.code())));
+    }
+
+    if (error != nullptr) {
+        *error = std::move(parse_error);
+    }
+
+    return settings;
+}
+
+[[nodiscard]] tr::Settings load_settings(
+    std::string_view const config_dir,
+    tr::Settings const& app_defaults,
+    tr_error* const error = nullptr)
+{
+    auto settings = load_settings_file(config_dir, error); // file vals
+    settings.merge(app_defaults); // fallbacks from app defaults
+    settings.merge(tr_sessionGetDefaultSettings()); // fallbacks from defaults
     return settings;
 }
 } // namespace
 
 tr::Settings tr_sessionLoadSettings(std::string_view const config_dir, tr::Settings const& app_defaults)
 {
-    auto settings = load_settings_file(config_dir); // file vals
-    settings.merge(app_defaults); // fallbacks from app defaults
-    settings.merge(tr_sessionGetDefaultSettings()); // fallbacks from defaults
-    return settings;
+    return load_settings(config_dir, app_defaults);
+}
+
+void tr_sessionReloadSettings(tr_session* const session, tr::Settings const& app_defaults)
+{
+    auto error = tr_error{};
+    auto const settings = load_settings(session->configDir(), app_defaults, &error);
+    if (error) { // already logged
+        tr_logAddError("Couldn't reload settings. Keeping the current ones.");
+        return;
+    }
+
+    tr_sessionSet(session, settings);
 }
 
 void tr_sessionSaveSettings(tr_session* session, std::string_view const config_dir, tr::Settings const& app_settings)
