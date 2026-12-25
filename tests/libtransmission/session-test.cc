@@ -1579,4 +1579,72 @@ TEST_F(SessionTest, utpWindowsFollowSmallUdpBuffers)
 }
 #endif
 
+TEST_F(SessionTest, tracksQueuedAndRunningPublicTorrents)
+{
+    using Ids = std::vector<tr_torrent_id_t>;
+
+    auto const make_torrent = [this](std::string_view const name, bool const is_private) {
+        auto info = tr_variant::Map{};
+        info.try_emplace(TR_KEY_name, name);
+        info.try_emplace(TR_KEY_length, TrBlockSize);
+        info.try_emplace(TR_KEY_piece_length, TrBlockSize);
+        auto const hash = tr_sha1::digest(std::string(TrBlockSize, '\0'));
+        info.try_emplace(TR_KEY_pieces, std::string_view{ reinterpret_cast<char const*>(hash.data()), hash.size() });
+        info.try_emplace(TR_KEY_private, is_private);
+        auto metainfo = tr_variant::Map{};
+        metainfo.try_emplace(TR_KEY_info, std::move(info));
+
+        auto builder = tr_torrent_builder{ session_ };
+        EXPECT_TRUE(builder.set_metainfo(tr_variant_serde::benc().to_string(std::move(metainfo))));
+        builder.set_paused(true);
+        return createTorrentAndWaitForVerifyDone(&builder);
+    };
+
+    auto* const pub_a = make_torrent("pub-a", false);
+    auto* const pub_b = make_torrent("pub-b", false);
+    auto* const priv = make_torrent("priv", true);
+    ASSERT_NE(nullptr, pub_a);
+    ASSERT_NE(nullptr, pub_b);
+    ASSERT_NE(nullptr, priv);
+
+    // Stopped torrents aren't listed.
+    EXPECT_EQ(Ids{}, runningPublicTorrents());
+    EXPECT_EQ(0U, queuedTorrentCount());
+
+    // Nor is a running private one.
+    tr_torrentStartNow(priv);
+    ASSERT_TRUE(waitForStart(priv));
+    EXPECT_EQ(Ids{}, runningPublicTorrents());
+
+    tr_torrentStartNow(pub_a);
+    tr_torrentStartNow(pub_b);
+    ASSERT_TRUE(waitForStart(pub_a));
+    ASSERT_TRUE(waitForStart(pub_b));
+    EXPECT_EQ((Ids{ pub_a->id(), pub_b->id() }), runningPublicTorrents());
+
+    tr_torrentStop(pub_a);
+    ASSERT_TRUE(waitForInSessionThread([pub_a] { return !pub_a->is_running(); }, 5000));
+    EXPECT_EQ(Ids{ pub_b->id() }, runningPublicTorrents());
+
+    // With one download slot, which priv and pub_b more than fill, pub_a queues.
+    tr_sessionSetQueueEnabled(session_, tr_direction::Down, true);
+    tr_sessionSetQueueSize(session_, tr_direction::Down, 1);
+    tr_torrentStart(pub_a);
+    EXPECT_TRUE(pub_a->is_queued(tr_direction::Down));
+    EXPECT_EQ(1U, queuedTorrentCount());
+    EXPECT_EQ(Ids{ pub_b->id() }, runningPublicTorrents());
+
+    // Removing a queued torrent takes it off the list.
+    auto const pub_a_id = pub_a->id();
+    tr_torrentRemove(pub_a, false);
+    ASSERT_TRUE(waitForInSessionThread([&] { return session_->torrents().get(pub_a_id) == nullptr; }, 5000));
+    EXPECT_EQ(0U, queuedTorrentCount());
+
+    // Removing a running public one takes it off too.
+    auto const pub_b_id = pub_b->id();
+    tr_torrentRemove(pub_b, false);
+    ASSERT_TRUE(waitForInSessionThread([&] { return session_->torrents().get(pub_b_id) == nullptr; }, 5000));
+    EXPECT_EQ(Ids{}, runningPublicTorrents());
+}
+
 } // namespace tr::test

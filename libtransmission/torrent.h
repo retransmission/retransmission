@@ -38,6 +38,7 @@
 #include "libtransmission/completion.h"
 #include "libtransmission/crypto-utils.h" // tr_rand_obj(), tr_sha1
 #include "libtransmission/file-piece-map.h"
+#include "libtransmission/indexed-list.h"
 #include "libtransmission/local-data.h"
 #include "libtransmission/log.h"
 #include "libtransmission/session.h"
@@ -699,15 +700,23 @@ struct tr_torrent {
         return is_done() ? tr_direction::Up : tr_direction::Down;
     }
 
+    [[nodiscard]] constexpr auto is_queued() const noexcept
+    {
+        return is_queued_;
+    }
+
     [[nodiscard]] constexpr auto is_queued(tr_direction const dir) const noexcept
     {
         return is_queued_ && dir == queue_direction();
     }
 
-    void set_is_queued(bool queued = true) noexcept
+    void set_is_queued(bool const queued = true)
     {
         if (is_queued_ != queued) {
             is_queued_ = queued;
+            if (session != nullptr) {
+                session->sync_queued_torrent(*this);
+            }
             mark_changed();
             set_dirty();
         }
@@ -1141,6 +1150,7 @@ private:
     friend class tr::test::TorrentDiskIoTest_aTrackerEditDuringAPieceCheckKeepsThePiece_Test;
     friend class tr::test::TorrentDiskIoWorkersTest_cancelledVerificationRestoresDeferredPieceHashes_Test;
     friend class tr::test::UploadTest;
+    friend struct tr_session; // keeps the list indexes
     friend bool tr_torrentSetMetainfoFromFile(tr_torrent* tor, tr_torrent_metainfo const* metainfo, char const* filename);
     friend tr_torrent* tr_torrentNew(tr_torrent_builder* builder, tr_torrent** setme_duplicate_of);
     friend void tr_torrentFreeInSessionThread(tr_torrent* tor);
@@ -1456,6 +1466,7 @@ private:
         time_t date_started = {};
     };
 
+    void set_is_running(bool running);
     void start_in_session_thread(std::optional<bool> has_any_local_data, StartUndo undo);
     void maybe_finish_stop_close();
 
@@ -1591,6 +1602,10 @@ private:
     tr_completeness completeness_ = TR_LEECH;
     // Changes with completeness_, so a deferred done step can tell it's stale.
     uint64_t completeness_token_ = 0U;
+
+    // Where this is in tr_session's lists of queued torrents and of running public ones.
+    size_t queued_list_index_ = tr::NoListIndex;
+    size_t running_public_list_index_ = tr::NoListIndex;
 
     uint16_t idle_limit_minutes_ = 0;
 
