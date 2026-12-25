@@ -853,6 +853,14 @@ protected:
         receive(peer, message);
     }
 
+    // A tr_peer_callback_webseed that counts the webseed's rejected blocks in the size_t at `count`.
+    static void countRejections(tr_peer* const /*peer*/, tr_peer_event const& event, void* const count)
+    {
+        if (event.type == tr_peer_event::Type::ClientGotRej) {
+            ++*static_cast<size_t*>(count);
+        }
+    }
+
     // Skips the only file of `tor`, which finishes it, and waits until the torrent is done.
     [[nodiscard]] bool skipTheOnlyFile(tr_torrent* const tor)
     {
@@ -3508,17 +3516,12 @@ TEST_F(RequestBudgetTest, aWebseedBlockTheTorrentTurnsDownIsRejected)
 
     // counted on the session thread, where the webseed reports
     auto n_rejected = size_t{};
-    static auto constexpr CountRejections = [](tr_peer* /*peer*/, tr_peer_event const& event, void* const count) {
-        if (event.type == tr_peer_event::Type::ClientGotRej) {
-            ++*static_cast<size_t*>(count);
-        }
-    };
 
     // the move waits for a worker
     tr::detail::set_workers_paused(session_->local_data, true);
     auto& state = newLocationState();
     blockingRunInSessionThread([&] {
-        webseed_ = tr_webseed::create(*tor, server->url(), CountRejections, &n_rejected);
+        webseed_ = tr_webseed::create(*tor, server->url(), countRejections, &n_rejected);
         auto const span = tr_block_span_t{ .begin = 0U, .end = 1U };
         webseed_->request_blocks(&span, 1U);
         tr_torrentSetLocation(tor, tr_pathbuf{ session_->configDir(), "/target"sv }, true, &state);
@@ -3535,6 +3538,26 @@ TEST_F(RequestBudgetTest, aWebseedBlockTheTorrentTurnsDownIsRejected)
 
     tr::detail::set_workers_paused(session_->local_data, false);
     EXPECT_TRUE(waitFor([&state] { return state == TR_LOC_DONE; }, MaxWaitMsec));
+}
+
+// A banned webseed's tasks never finish, so its blocks are reported as rejected
+// for others to request.
+TEST_F(RequestBudgetTest, aBannedWebseedRejectsItsRequests)
+{
+    auto* const tor = startBudgetTorrent("banned.bin");
+    blockingRunInSessionThread([this, tor] {
+        auto n_rejected = size_t{};
+        // nothing listens there
+        webseed_ = tr_webseed::create(*tor, "http://127.0.0.1:1/", countRejections, &n_rejected);
+        auto const span = tr_block_span_t{ .begin = 1U, .end = 4U };
+        webseed_->request_blocks(&span, 1U);
+        EXPECT_EQ(3U, webseed_->active_requests().count());
+
+        webseed_->ban();
+        EXPECT_EQ(3U, n_rejected);
+        EXPECT_EQ(0U, webseed_->active_requests().count());
+        webseed_.reset();
+    });
 }
 
 // A peer's block that the torrent turns down while a move is pending frees its

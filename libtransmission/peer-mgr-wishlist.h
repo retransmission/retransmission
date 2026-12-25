@@ -173,7 +173,7 @@ public:
         inc_replication();
     }
 
-    constexpr void on_got_reject(tr_block_index_t const block)
+    void on_got_reject(tr_block_index_t const block)
     {
         reset_block(block);
     }
@@ -191,7 +191,7 @@ public:
 
     void on_priority_changed();
 
-    constexpr void on_sent_cancel(tr_block_index_t const block)
+    void on_sent_cancel(tr_block_index_t const block)
     {
         reset_block(block);
     }
@@ -294,8 +294,13 @@ private:
         }
     }
 
-    constexpr void reset_block(tr_block_index_t block)
+    // Offers a released block again unless we have it.
+    void reset_block(tr_block_index_t const block)
     {
+        if (mediator_.client_has_block(block)) {
+            return;
+        }
+
         if (auto const it_p = find_by_block(block); it_p != std::end(candidates_)) {
             it_p->unrequested.insert(block);
             resort_piece(it_p);
