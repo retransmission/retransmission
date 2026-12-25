@@ -948,7 +948,11 @@ public:
 
     [[nodiscard]] std::optional<tr_address> source_address(tr_address_type type) const noexcept;
 
-    [[nodiscard]] bool has_source_address(tr_address_type type) const noexcept;
+    // For per-packet checks: a caller that includes ip-cache.h can inline them.
+    [[nodiscard]] tr_ip_cache const& ip_cache() const noexcept
+    {
+        return *ip_cache_;
+    }
 
     [[nodiscard]] auto speed_limit(tr_direction const dir) const noexcept
     {

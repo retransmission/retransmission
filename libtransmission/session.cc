@@ -697,13 +697,11 @@ tr_session::BoundSocket::~BoundSocket()
 
 bool tr_session::has_ip_protocol(tr_address_type const type) const noexcept
 {
-    TR_ASSERT(tr_address::is_valid(type));
     return ip_cache_->has_ip_protocol(type);
 }
 
 std::optional<tr_address> tr_session::global_address(tr_address_type const type) const noexcept
 {
-    TR_ASSERT(tr_address::is_valid(type));
     return ip_cache_->global_addr(type);
 }
 
@@ -714,14 +712,7 @@ bool tr_session::set_global_address(tr_address const& addr) noexcept
 
 std::optional<tr_address> tr_session::source_address(tr_address_type const type) const noexcept
 {
-    TR_ASSERT(tr_address::is_valid(type));
     return ip_cache_->source_addr(type);
-}
-
-bool tr_session::has_source_address(tr_address_type const type) const noexcept
-{
-    TR_ASSERT(tr_address::is_valid(type));
-    return ip_cache_->has_source_addr(type);
 }
 
 // NOLINTNEXTLINE(readability-make-member-function-const)
