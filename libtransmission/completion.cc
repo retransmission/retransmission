@@ -77,6 +77,40 @@ uint64_t tr_completion::size_when_done() const
     return *size_when_done_;
 }
 
+size_t tr_completion::compute_missing_wanted_blocks() const
+{
+    if (has_all()) {
+        return 0U;
+    }
+
+    // A block two pieces share is in both pieces' spans; count it once.
+    auto n_missing = size_t{};
+    auto counted_end = tr_block_index_t{};
+    for (tr_piece_index_t piece = 0, n_pieces = block_info_->piece_count(); piece < n_pieces; ++piece) {
+        if (!piece_is_wanted_(piece)) {
+            continue;
+        }
+
+        auto const [span_begin, end] = block_info_->block_span_for_piece(piece);
+        auto const begin = std::max(span_begin, counted_end);
+        if (begin < end) {
+            n_missing += (end - begin) - blocks_.count(begin, end);
+        }
+        counted_end = std::max(counted_end, end);
+    }
+
+    return n_missing;
+}
+
+size_t tr_completion::count_missing_wanted_blocks() const
+{
+    if (!missing_wanted_blocks_) {
+        missing_wanted_blocks_ = compute_missing_wanted_blocks();
+    }
+
+    return *missing_wanted_blocks_;
+}
+
 void tr_completion::amount_done(std::span<float> const tab) const
 {
     if (tab.empty()) {
@@ -141,6 +175,13 @@ void tr_completion::add_block(tr_block_index_t block)
         size_when_done_.reset();
     }
     has_valid_.reset();
+
+    if (missing_wanted_blocks_ && is_block_wanted(block)) {
+        TR_ASSERT(*missing_wanted_blocks_ > 0U);
+        if (*missing_wanted_blocks_ > 0U) {
+            --*missing_wanted_blocks_;
+        }
+    }
 }
 
 void tr_completion::set_blocks(tr_bitfield blocks)
@@ -151,6 +192,7 @@ void tr_completion::set_blocks(tr_bitfield blocks)
     size_now_ = count_has_bytes_in_span({ .begin = 0, .end = block_info_->total_size() });
     size_when_done_.reset();
     has_valid_.reset();
+    missing_wanted_blocks_.reset();
 }
 
 void tr_completion::set_has_all() noexcept
@@ -161,6 +203,7 @@ void tr_completion::set_has_all() noexcept
     size_now_ = total_size;
     size_when_done_ = total_size;
     has_valid_ = total_size;
+    missing_wanted_blocks_ = 0U;
 }
 
 void tr_completion::add_piece(tr_piece_index_t piece)
@@ -185,6 +228,10 @@ void tr_completion::remove_block(tr_block_index_t block)
         size_when_done_.reset();
     }
     has_valid_.reset();
+
+    if (missing_wanted_blocks_ && is_block_wanted(block)) {
+        ++*missing_wanted_blocks_;
+    }
 }
 
 void tr_completion::remove_piece(tr_piece_index_t piece)

@@ -11,7 +11,8 @@
 
 #include <bit>
 #include <cstddef> // size_t
-#include <cstdint> // uint8_t
+#include <cstdint> // uint8_t, uint64_t
+#include <cstring> // std::memcpy
 #include <span>
 #include <vector> // std::vector
 
@@ -99,6 +100,55 @@ public:
     [[nodiscard]] constexpr size_t size() const noexcept
     {
         return bit_count_;
+    }
+
+    // Calls `func(bit)` for each set bit, in ascending order. Skips 64 unset
+    // bits at a time and stops after the last set bit, so a sparse bitfield
+    // costs about size() / 64 word loads instead of size() bit tests.
+    template<typename Func>
+    void for_each_set_bit(Func const& func) const
+    {
+        if (has_all()) {
+            for (size_t bit = 0U; bit < bit_count_; ++bit) {
+                func(bit);
+            }
+            return;
+        }
+
+        if (has_none()) {
+            return;
+        }
+
+        auto n_left = true_count_;
+        auto const n_bytes = std::size(flags_);
+        for (size_t byte = 0U; n_left > 0U && byte < n_bytes; byte += sizeof(uint64_t)) {
+            // Bytes are MSB-first, so a big-endian load puts bit `byte * 8`
+            // in the word's high bit. A short final word is zero-padded.
+            auto word = uint64_t{};
+            // The fixed-size copy compiles to a single load.
+            if (auto const n_bytes_left = n_bytes - byte; n_bytes_left >= sizeof(word)) {
+                std::memcpy(&word, &flags_[byte], sizeof(word));
+            } else {
+                std::memcpy(&word, &flags_[byte], n_bytes_left);
+            }
+            if constexpr (std::endian::native == std::endian::little) {
+                word = std::byteswap(word);
+            }
+
+            while (word != 0U) {
+                auto const offset = static_cast<size_t>(std::countl_zero(word));
+                auto const bit = (byte * 8U) + offset;
+                if (bit >= bit_count_) {
+                    return;
+                }
+
+                func(bit);
+                if (--n_left == 0U) {
+                    return;
+                }
+                word &= ~(uint64_t{ 0x8000000000000000U } >> offset);
+            }
+        }
     }
 
     [[nodiscard]] constexpr bool is_size_known() const noexcept

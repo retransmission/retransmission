@@ -25,6 +25,7 @@
  * @{
  */
 
+class BlockRequesterCounts;
 class tr_swarm;
 struct tr_peer;
 struct tr_session;
@@ -263,6 +264,21 @@ struct tr_peer {
     {
     }
 
+    // A block this peer should not be offered right now even though its own
+    // active_requests bit for it is already clear, e.g. a block it just
+    // rejected, before that rejection has propagated to the wishlist.
+    [[nodiscard]] virtual bool is_refill_excluded(tr_block_index_t /*block*/) const noexcept
+    {
+        return false;
+    }
+
+    // Whether a request sent to this peer can be cancelled again. Endgame
+    // duplicates rely on cancelling the losing copy, so only such peers get them.
+    [[nodiscard]] virtual bool can_cancel_requests() const noexcept
+    {
+        return true;
+    }
+
     virtual void ban() = 0;
 
     tr_session* const session;
@@ -274,13 +290,14 @@ struct tr_peer {
         return active_requests_;
     }
 
-    void set_active_requests(tr_block_span_t span, bool requested = true);
+    void set_active_requests(tr_block_span_t span);
+    void unset_active_request(tr_block_index_t block);
     void clear_active_requests() noexcept;
 
-    void unset_active_request(tr_block_index_t const block)
-    {
-        set_active_requests({ .begin = block, .end = block + 1U }, false);
-    }
+    // Count this peer's active requests in `counts` from now on, or stop
+    // counting them with nullptr. The swarm owns `counts` and must clear it
+    // here before the peer leaves the swarm.
+    void set_requester_counts(BlockRequesterCounts* counts);
 
     /// The following fields are only to be used in peer-mgr.cc.
     /// TODO(ckerr): refactor them out of `tr_peer`
@@ -301,6 +318,8 @@ struct tr_peer {
 
 private:
     tr_bitfield active_requests_;
+
+    BlockRequesterCounts* requester_counts_ = nullptr;
 };
 
 // ---

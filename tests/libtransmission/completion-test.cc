@@ -28,8 +28,16 @@ struct TestTorrent {
 
     [[nodiscard]] tr_completion makeCompletion(tr_block_info const& block_info) const
     {
-        return { [this](tr_piece_index_t const piece) { return !dnd_pieces.contains(piece); }, &block_info };
+        return { [this](tr_piece_index_t const piece) {
+                    ++n_wanted_calls;
+                    return !dnd_pieces.contains(piece);
+                },
+                 &block_info };
     }
+
+    // How often the completion asked whether a piece is wanted: once per
+    // piece for a pass over them all.
+    mutable size_t n_wanted_calls = 0U;
 };
 
 // Convenience to avoid clang-tidy warnings such as `bugprone-implicit-widening-of-multiplication-result`
@@ -533,4 +541,105 @@ TEST_F(CompletionTest, wantNone)
     EXPECT_EQ(completion.size_when_done(), 2 * TrBlockSize);
     EXPECT_LE(completion.left_until_done(), completion.size_when_done());
     EXPECT_EQ(completion.left_until_done(), 0);
+}
+
+TEST_F(CompletionTest, missingWantedBlocksFollowSelectionAndBlocks)
+{
+    // 24 KiB pieces, so every other block straddles two of them
+    auto torrent = TestTorrent{};
+    auto constexpr PieceSize = BlockSizeU64 * 3U / 2U;
+    auto constexpr PieceCount = tr_piece_index_t{ 16U };
+    auto const block_info = tr_block_info{ PieceSize * PieceCount, PieceSize };
+    auto completion = torrent.makeCompletion(block_info);
+
+    auto const expected = [&] {
+        auto n_missing = size_t{};
+        for (auto block = tr_block_index_t{}; block < block_info.block_count(); ++block) {
+            auto const first = block_info.block_loc(block).piece;
+            auto const last = block_info.block_last_loc(block).piece;
+            if (!completion.has_block(block) && (!torrent.dnd_pieces.contains(first) || !torrent.dnd_pieces.contains(last))) {
+                ++n_missing;
+            }
+        }
+        return n_missing;
+    };
+
+    EXPECT_EQ(block_info.block_count(), completion.count_missing_wanted_blocks());
+
+    // a block in a wanted piece
+    completion.add_block(0U);
+    EXPECT_EQ(expected(), completion.count_missing_wanted_blocks());
+
+    // deselecting piece 1 leaves block 1 wanted, since piece 0 shares it
+    torrent.dnd_pieces.insert(1U);
+    completion.invalidate_size_when_done();
+    EXPECT_EQ(expected(), completion.count_missing_wanted_blocks());
+    torrent.dnd_pieces.insert(0U);
+    completion.invalidate_size_when_done();
+    EXPECT_EQ(expected(), completion.count_missing_wanted_blocks());
+
+    // a block in deselected pieces only leaves the count alone
+    auto const before = completion.count_missing_wanted_blocks();
+    completion.add_block(1U);
+    EXPECT_EQ(before, completion.count_missing_wanted_blocks());
+
+    // reselected, the blocks still missing there count again
+    torrent.dnd_pieces.clear();
+    completion.invalidate_size_when_done();
+    EXPECT_EQ(expected(), completion.count_missing_wanted_blocks());
+
+    // random blocks, failed pieces and selection changes
+    for (auto iteration = size_t{}; iteration < 2000U; ++iteration) {
+        auto const roll = tr_rand_int(10U);
+        if (roll == 0U) {
+            auto const piece = static_cast<tr_piece_index_t>(tr_rand_int(PieceCount));
+            if (torrent.dnd_pieces.erase(piece) == 0U) {
+                torrent.dnd_pieces.insert(piece);
+            }
+            completion.invalidate_size_when_done();
+        } else if (roll == 1U) {
+            completion.remove_piece(static_cast<tr_piece_index_t>(tr_rand_int(PieceCount)));
+        } else {
+            completion.add_block(static_cast<tr_block_index_t>(tr_rand_int(block_info.block_count())));
+        }
+
+        ASSERT_EQ(expected(), completion.count_missing_wanted_blocks()) << iteration;
+        ASSERT_EQ(completion.count_missing_wanted_blocks() == 0U, completion.left_until_done() == 0U) << iteration;
+    }
+
+    completion.set_has_all();
+    EXPECT_EQ(0U, completion.count_missing_wanted_blocks());
+}
+
+TEST_F(CompletionTest, missingWantedBlocksDoNotRescanPiecesPerBlock)
+{
+    // far from endgame: nearly every block of many pieces is missing
+    auto torrent = TestTorrent{};
+    auto constexpr PieceSize = BlockSizeU64 * 4U;
+    auto constexpr PieceCount = tr_piece_index_t{ 100000U };
+    auto const block_info = tr_block_info{ PieceSize * PieceCount, PieceSize };
+    auto completion = torrent.makeCompletion(block_info);
+    torrent.dnd_pieces.insert(PieceCount - 1U);
+    completion.invalidate_size_when_done();
+
+    // the first call counts in one pass over the pieces
+    auto const n_missing = completion.count_missing_wanted_blocks();
+    EXPECT_EQ(block_info.block_count() - 4U, n_missing);
+    EXPECT_EQ(size_t{ PieceCount }, torrent.n_wanted_calls);
+
+    // Each block received drops left_until_done()'s cached size. This
+    // count follows it at the cost of a lookup or two, not another pass.
+    torrent.n_wanted_calls = 0U;
+    static auto constexpr Received = tr_block_index_t{ 100U };
+    for (auto block = tr_block_index_t{}; block < Received; ++block) {
+        completion.add_block(block);
+        EXPECT_EQ(n_missing - block - 1U, completion.count_missing_wanted_blocks());
+    }
+    EXPECT_LE(torrent.n_wanted_calls, size_t{ Received } * 2U);
+
+    // a block of the deselected piece changes nothing
+    torrent.n_wanted_calls = 0U;
+    completion.add_block(block_info.block_count() - 1U);
+    EXPECT_EQ(n_missing - Received, completion.count_missing_wanted_blocks());
+    EXPECT_LE(torrent.n_wanted_calls, 2U);
 }

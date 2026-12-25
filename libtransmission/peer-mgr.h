@@ -787,6 +787,13 @@ void tr_peerMgrRechoke(tr_peerMgr* manager);
 
 // For tests. Whether `tor` holds a wishlist, which its first block request builds.
 [[nodiscard]] bool tr_peerMgrHasWishlist(tr_torrent const* tor);
+
+// For tests. Whether the swarm's per-block requester counts match its peers' and webseeds'
+// requests. A full scan.
+[[nodiscard]] bool tr_peerMgrRequesterCountsMatch(tr_torrent const* tor);
+
+// For tests. Whether `tor`'s swarm counts as in endgame.
+[[nodiscard]] bool tr_peerMgrIsEndgame(tr_torrent const* tor);
 } // namespace tr::detail
 
 void tr_peerMgrAddIncoming(tr_peerMgr* manager, std::shared_ptr<tr_peer_socket> socket);

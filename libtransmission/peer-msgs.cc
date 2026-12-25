@@ -480,6 +480,11 @@ public:
         protocol_send_cancel(peer_request::from_block(tor_, block));
     }
 
+    [[nodiscard]] bool is_refill_excluded(tr_block_index_t block) const noexcept override
+    {
+        return refill_exclude_block_ == block;
+    }
+
     void maybe_cancel_block_request(tr_block_index_t block) override
     {
         if (active_requests().test(block)) {
@@ -693,7 +698,7 @@ private:
         desired_request_count_ = max_available_reqs();
     }
 
-    void maybe_send_block_requests();
+    void maybe_send_block_requests(std::optional<tr_block_index_t> ignore_block = std::nullopt);
 
     void check_request_timeout(time_t now);
 
@@ -893,6 +898,10 @@ private:
     bool client_sent_upload_only_ = false;
 
     size_t desired_request_count_ = 0;
+
+    // See is_refill_excluded(); only set for the duration of a
+    // maybe_send_block_requests() call.
+    std::optional<tr_block_index_t> refill_exclude_block_;
 
     uint8_t ut_pex_id_ = 0;
     uint8_t ut_metadata_id_ = 0;
@@ -1948,9 +1957,9 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t const id, MessageReader
             if (auto const block = tor_.piece_loc(req.index, req.offset).block; active_requests().test(block)) {
                 unset_active_request(block);
 
-                // Make sure maybe_send_block_requests() is called before removing the request
-                // from the wishlist, so that it will choose a block other than the rejected block.
-                maybe_send_block_requests();
+                // Refill with this block explicitly excluded so the peer is not re-offered
+                // its own rejected block before the rejection has been published to wishlist.
+                maybe_send_block_requests(block);
 
                 publish(tr_peer_event::GotRejected(tor_.block_info(), block));
             }
@@ -2007,16 +2016,23 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload, std::unique_
         return { ReadState::Err, len };
     }
 
+    // A late copy of a block we already have, e.g. the losing endgame
+    // duplicate, or one of a piece deselected while it was in flight, is
+    // dropped but is no error. ReadState::Err would stop reading the
+    // messages already buffered behind it until this peer sends more,
+    // and a peer we have stopped asking may never send more.
     if (tor_.has_block_or_pending(block)) {
         logtrace(this, fmt::format("got completed block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
-        return { ReadState::Err, len };
+        return { ReadState::Now, len };
     }
 
     if (auto const block_loc = tor_.block_loc(block); !tor_.piece_is_wanted(block_loc.piece)) {
         if (auto const block_last_loc = tor_.block_last_loc(block);
             block_loc.piece == block_last_loc.piece || !tor_.piece_is_wanted(block_last_loc.piece)) {
             logwarn(this, fmt::format("got unwanted block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
-            return { ReadState::Err, len };
+            // answered, so if the piece is wanted again, the block can be requested again
+            unset_active_request(block);
+            return { ReadState::Now, len };
         }
     }
 
@@ -2335,7 +2351,7 @@ void tr_peerMsgsImpl::maybe_send_metadata_requests(time_t const now)
     }
 }
 
-void tr_peerMsgsImpl::maybe_send_block_requests()
+void tr_peerMsgsImpl::maybe_send_block_requests(std::optional<tr_block_index_t> const ignore_block)
 {
     if (!tor_.client_can_download() || !client_is_interested() || client_is_choked()) {
         return;
@@ -2347,7 +2363,10 @@ void tr_peerMsgsImpl::maybe_send_block_requests()
     }
 
     auto const n_wanted = desired_request_count_ - n_active;
-    if (auto const requests = tr_peerMgrGetNextRequests(&tor_, this, n_wanted); !std::empty(requests)) {
+    refill_exclude_block_ = ignore_block;
+    auto const requests = tr_peerMgrGetNextRequests(&tor_, this, n_wanted);
+    refill_exclude_block_.reset();
+    if (!std::empty(requests)) {
         request_blocks(std::data(requests), std::size(requests));
     }
 }
