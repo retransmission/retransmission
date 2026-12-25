@@ -16,21 +16,10 @@
 #include <utility> // for std::move()
 #include <vector>
 
-#include "libtransmission/indexed-list.h"
 #include "libtransmission/types.h"
 #include "libtransmission/values.h"
 
 class tr_peerIo;
-struct tr_bandwidth;
-
-namespace tr::detail
-{
-// For tests. Whether `bandwidth` is in its parent's allocation list.
-[[nodiscard]] bool tr_bandwidthIsLinked(tr_bandwidth const& bandwidth) noexcept;
-
-// For tests. How many children are in `bandwidth`'s allocation list.
-[[nodiscard]] size_t tr_bandwidthLinkedChildCount(tr_bandwidth const& bandwidth) noexcept;
-} // namespace tr::detail
 
 /**
  * @addtogroup networked_io Networked IO
@@ -112,17 +101,14 @@ public:
     /**
      * @brief Sets the peer. nullptr is allowed.
      */
-    void set_peer(std::weak_ptr<tr_peerIo> peer)
+    void set_peer(std::weak_ptr<tr_peerIo> peer) noexcept
     {
         peer_ = std::move(peer);
-        set_active(!peer_.expired());
     }
 
     /**
-     * @brief Marks whether this node directly needs periodic allocation
-     * (e.g. an active webseed or a node attached to a peer-io).
-     * Nodes with no active state and no linked children stay out of their
-     * parent's allocation list while keeping their parent pointer intact.
+     * @brief Sets whether the parent's `allocate()` visits this node and its children.
+     * An inactive node, such as an idle torrent's, costs `allocate()` nothing.
      */
     void set_active(bool active);
 
@@ -171,14 +157,11 @@ public:
      * @see `tr_bandwidth::allocate`
      * @see `tr_bandwidth::getDesiredSpeed`
      */
-    constexpr bool set_desired_speed(tr_direction const dir, Speed const desired_speed) noexcept
+    constexpr bool set_desired_speed(tr_direction dir, Speed desired_speed) noexcept
     {
-        auto& band = band_[static_cast<uint8_t>(dir)];
-        auto const did_change = desired_speed != band.desired_speed_;
-        band.desired_speed_ = desired_speed;
-        if (did_change && !is_linked()) {
-            band.allocate_gen_ = 0U;
-        }
+        auto& value = band_[static_cast<uint8_t>(dir)].desired_speed_;
+        auto const did_change = desired_speed != value;
+        value = desired_speed;
         return did_change;
     }
 
@@ -205,14 +188,11 @@ public:
     /**
      * @brief Set whether or not this bandwidth should throttle its peer-io's speeds
      */
-    constexpr bool set_limited(tr_direction const dir, bool const is_limited) noexcept
+    constexpr bool set_limited(tr_direction dir, bool is_limited) noexcept
     {
-        auto& band = band_[static_cast<uint8_t>(dir)];
-        auto const did_change = is_limited != band.is_limited_;
-        band.is_limited_ = is_limited;
-        if (did_change && !is_linked()) {
-            band.allocate_gen_ = 0U;
-        }
+        auto& value = band_[static_cast<uint8_t>(dir)].is_limited_;
+        auto const did_change = is_limited != value;
+        value = is_limited;
         return did_change;
     }
 
@@ -248,9 +228,6 @@ public:
     void set_limits(tr_bandwidth_limits const& limits);
 
 private:
-    friend bool tr::detail::tr_bandwidthIsLinked(tr_bandwidth const& bandwidth) noexcept;
-    friend size_t tr::detail::tr_bandwidthLinkedChildCount(tr_bandwidth const& bandwidth) noexcept;
-
     struct RateControl {
         std::array<uint64_t, HistorySize> date_;
         std::array<size_t, HistorySize> size_;
@@ -263,7 +240,6 @@ private:
         RateControl raw_;
         RateControl piece_;
         size_t bytes_left_;
-        uint64_t allocate_gen_ = 0U;
         Speed desired_speed_;
         bool is_limited_ = false;
         bool honor_parent_limits_ = true;
@@ -276,40 +252,6 @@ private:
         return parent_;
     }
 
-    [[nodiscard]] constexpr bool is_linked() const noexcept
-    {
-        return parent_list_index_ != tr::NoListIndex;
-    }
-
-    [[nodiscard]] constexpr bool should_link_to_parent() const noexcept
-    {
-        return parent_ != nullptr && (is_active_ || !std::empty(children_));
-    }
-
-    [[nodiscard]] constexpr tr_bandwidth const* root_bandwidth() const noexcept
-    {
-        auto const* root = this;
-        while (root->parent_ != nullptr) {
-            root = root->parent_;
-        }
-        return root;
-    }
-
-    [[nodiscard]] static constexpr size_t budget_for_period(Speed const desired_speed, uint64_t const period_msec) noexcept
-    {
-        return desired_speed.base_quantity() * period_msec / 1000U;
-    }
-
-    void refill_direction(tr_direction dir, uint64_t period_msec, uint64_t root_gen) const noexcept;
-
-    void sync_direction_from_root(tr_direction dir) const noexcept;
-
-    void sync_subtree_from_root() noexcept;
-
-    void link_to_parent();
-
-    void unlink_from_parent() noexcept;
-
     void deparent() noexcept;
 
     static void notify_bandwidth_consumed_bytes(uint64_t now, RateControl& r, size_t size) noexcept;
@@ -319,20 +261,14 @@ private:
     void allocate_bandwidth(
         tr_priority_t parent_priority,
         uint64_t period_msec,
-        uint64_t allocate_gen,
         std::vector<std::shared_ptr<tr_peerIo>>& peer_pool);
 
     mutable std::array<Band, 2> band_ = {};
-    // The children that allocate() visits, and where this is in the parent's.
-    std::vector<tr_bandwidth*> children_;
-    size_t parent_list_index_ = tr::NoListIndex;
-
+    std::vector<tr_bandwidth*> children_; // the active ones
     tr_bandwidth* parent_ = nullptr;
     std::weak_ptr<tr_peerIo> peer_;
-    uint64_t root_allocate_gen_ = 0U;
-    uint64_t period_msec_ = 0U;
     tr_priority_t priority_;
-    bool is_active_ = false;
+    bool is_active_ = true;
 };
 
 /* @} */

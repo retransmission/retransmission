@@ -770,9 +770,6 @@ void tr_peerMgrRechoke(tr_peerMgr* manager);
 // For tests. Whether `tor` holds a wishlist, which its first block request builds.
 [[nodiscard]] bool tr_peerMgrHasWishlist(tr_torrent const* tor);
 
-// For tests. How many swarms have at least one connected peer.
-[[nodiscard]] size_t tr_peerMgrSwarmsWithPeersCount(tr_peerMgr const* manager);
-
 // For tests. Runs one bandwidth pulse immediately.
 void tr_peerMgrBandwidthPulse(tr_peerMgr* manager);
 
