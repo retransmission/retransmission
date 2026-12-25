@@ -1028,6 +1028,11 @@ public:
 
     void do_idle_work();
 
+    // Keep queued_torrents_ and running_public_torrents_ in step with `tor`.
+    void sync_queued_torrent(tr_torrent& tor);
+    void sync_running_public_torrent(tr_torrent& tor);
+    void remove_tracked_torrent(tr_torrent& tor);
+
     void maybe_add_dht_node(tr_address const& addr, tr_port port);
 
     [[nodiscard]] constexpr auto unused_cache_size_mbytes() const
@@ -1394,6 +1399,11 @@ private:
 
     // Deduplicated IDs of torrents that need do_idle_work() on the next pulse.
     std::vector<tr_torrent_id_t> idle_work_torrents_;
+
+    // The queued torrents, and the running public ones, in no order:
+    // what the queue timer and the DHT walk, so that other torrents cost them nothing.
+    std::vector<tr_torrent*> queued_torrents_;
+    std::vector<tr_torrent*> running_public_torrents_;
 
     // The budget while disk_write_budget_mib is zero.
     uint64_t const automatic_write_budget_;
