@@ -13,12 +13,10 @@
 #include <string_view>
 #include <vector>
 
+#include "libtransmission/parsed-url.h"
 #include "libtransmission/shared-string.h"
 #include "libtransmission/types.h"
 #include "libtransmission/variant.h"
-#include "libtransmission/web-utils.h"
-
-struct tr_url_parsed_t;
 
 class tr_announce_list
 {
