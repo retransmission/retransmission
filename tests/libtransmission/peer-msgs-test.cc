@@ -44,7 +44,7 @@
 #include <libtransmission/tr-buffer.h>
 #include <libtransmission/utils.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using namespace std::literals;
 

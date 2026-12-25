@@ -14,7 +14,7 @@
 #include <libtransmission/session.h> // tr_session.addressIsBlocked()
 #include <libtransmission/tr-strbuf.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 namespace tr::test
 {

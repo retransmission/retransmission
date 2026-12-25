@@ -49,6 +49,7 @@
 #include <libtransmission/types.h>
 #include <libtransmission/utils-ev.h>
 
+#include "local-data-test-utils.h"
 #include "test-fixtures.h"
 
 using namespace std::literals;

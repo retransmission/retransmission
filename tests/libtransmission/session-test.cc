@@ -65,7 +65,7 @@
 #include <libtransmission/variant.h>
 #include <libtransmission/version.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using namespace std::literals;
 using namespace tr::Values;

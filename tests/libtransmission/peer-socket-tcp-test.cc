@@ -29,7 +29,7 @@
 #include <libtransmission/peer-socket-tcp.h>
 #include <libtransmission/session.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using namespace std::literals;
 

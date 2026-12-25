@@ -45,7 +45,7 @@
 #include <libtransmission/utils.h> // tr_time()
 #include <libtransmission/variant.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using namespace std::literals;
 

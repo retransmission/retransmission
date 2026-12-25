@@ -65,8 +65,9 @@
 #include <libtransmission/variant.h>
 #include <libtransmission/webseed.h>
 
+#include "local-data-test-utils.h"
 #include "loopback-server.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 namespace tr::test
 {
