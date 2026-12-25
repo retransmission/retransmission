@@ -2696,6 +2696,7 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     , session_thread_{ tr_session_thread::create() }
     , timer_maker_{ std::make_unique<tr::EvTimerMaker>(event_base()) }
     , settings_{ settings }
+    , close_phase_{ tr_close_phase::None }
     , session_id_{ tr_time }
     , open_files_{ std::make_unique<tr_open_files>() }
     , port_forwarding_mediator_{ std::make_unique<PortForwardingMediator>(*this) }
@@ -2735,6 +2736,11 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
                 "overwrite each other's settings, resume files and stats.",
                 fmt::arg("path", config_dir_)));
     }
+}
+
+bool tr_session::isClosing() const noexcept
+{
+    return close_phase_ != tr_close_phase::None;
 }
 
 void tr_session::setTorrentsLoadedTime() noexcept

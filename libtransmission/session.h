@@ -15,6 +15,7 @@
 #include <cstddef> // size_t
 #include <cstdint> // uintX_t
 #include <ctime> // time_t
+#include <functional>
 #include <future>
 #include <limits>
 #include <memory>
@@ -46,6 +47,7 @@
 #include "libtransmission/quark.h"
 #include "libtransmission/session-alt-speeds.h"
 #include "libtransmission/session-id.h"
+#include "libtransmission/session-settings.h"
 #include "libtransmission/session-thread.h"
 #include "libtransmission/stats.h"
 #include "libtransmission/timer.h"
@@ -54,13 +56,16 @@
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
 #include "libtransmission/utils-ev.h"
+#include "libtransmission/variant.h"
 #include "libtransmission/web.h"
 
 [[nodiscard]] tr_peer_id_t tr_peerIdInit();
 
 class tr_announcer;
 class tr_announcer_udp;
+enum class tr_close_phase : uint8_t;
 class tr_dht;
+struct tr_disk_activity;
 class tr_ip_cache;
 class tr_lpd;
 class tr_open_files;
@@ -70,7 +75,6 @@ class tr_port_forwarding;
 class tr_rpc_server;
 struct tr_torrent;
 struct struct_utp_context;
-struct tr_variant;
 class tr_verifier;
 
 namespace tr::blocklist
@@ -806,10 +810,7 @@ public:
     }
 
     // Callable from any thread.
-    [[nodiscard]] bool isClosing() const noexcept
-    {
-        return close_phase_ != tr_close_phase::None;
-    }
+    [[nodiscard]] bool isClosing() const noexcept;
 
     // See tr_sessionGetDiskActivity(). Callable from any thread.
     [[nodiscard]] tr_disk_activity disk_activity() const;
@@ -1239,7 +1240,7 @@ private:
     tr_port advertised_peer_port_;
 
     // how far a close has got, for isClosing() and disk_activity()
-    std::atomic<tr_close_phase> close_phase_ = tr_close_phase::None;
+    std::atomic<tr_close_phase> close_phase_;
     std::atomic<size_t> close_stops_sent_ = 0U;
     std::atomic<size_t> close_stops_answered_ = 0U;
     std::atomic<std::chrono::steady_clock::time_point> close_tracker_deadline_;
