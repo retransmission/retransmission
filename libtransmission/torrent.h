@@ -38,7 +38,6 @@
 #include "libtransmission/completion.h"
 #include "libtransmission/crypto-utils.h" // tr_rand_obj(), tr_sha1
 #include "libtransmission/file-piece-map.h"
-#include "libtransmission/indexed-list.h"
 #include "libtransmission/local-data.h"
 #include "libtransmission/log.h"
 #include "libtransmission/session.h"
@@ -700,23 +699,16 @@ struct tr_torrent {
         return is_done() ? tr_direction::Up : tr_direction::Down;
     }
 
-    [[nodiscard]] constexpr auto is_queued() const noexcept
-    {
-        return is_queued_;
-    }
-
     [[nodiscard]] constexpr auto is_queued(tr_direction const dir) const noexcept
     {
         return is_queued_ && dir == queue_direction();
     }
 
-    void set_is_queued(bool const queued = true)
+    void set_is_queued(bool const queued = true) noexcept
     {
         if (is_queued_ != queued) {
             is_queued_ = queued;
-            if (session != nullptr) {
-                session->sync_queued_torrent(*this);
-            }
+            session->set_torrent_queued(queued);
             mark_changed();
             set_dirty();
         }
@@ -1017,19 +1009,16 @@ struct tr_torrent {
 
     // ---
 
-    void queue_idle_work()
+    // Has the session's next pulse call do_idle_work(). A torrent that is not in the session yet has no id.
+    void queue_idle_work() const
     {
-        if (!idle_work_queued_ && (needs_completeness_check_ || is_stopping_) && session != nullptr &&
-            unique_id_ != tr_torrent_id_t{}) {
+        if (unique_id_ != tr_torrent_id_t{}) {
             session->schedule_idle_work(unique_id_);
-            idle_work_queued_ = true;
         }
     }
 
     void do_idle_work()
     {
-        idle_work_queued_ = false;
-
         if (needs_completeness_check_) {
             needs_completeness_check_ = false;
             recheck_completeness();
@@ -1150,7 +1139,6 @@ private:
     friend class tr::test::TorrentDiskIoTest_aTrackerEditDuringAPieceCheckKeepsThePiece_Test;
     friend class tr::test::TorrentDiskIoWorkersTest_cancelledVerificationRestoresDeferredPieceHashes_Test;
     friend class tr::test::UploadTest;
-    friend struct tr_session; // keeps the list indexes
     friend bool tr_torrentSetMetainfoFromFile(tr_torrent* tor, tr_torrent_metainfo const* metainfo, char const* filename);
     friend tr_torrent* tr_torrentNew(tr_torrent_builder* builder, tr_torrent** setme_duplicate_of);
     friend void tr_torrentFreeInSessionThread(tr_torrent* tor);
@@ -1466,7 +1454,6 @@ private:
         time_t date_started = {};
     };
 
-    void set_is_running(bool running);
     void start_in_session_thread(std::optional<bool> has_any_local_data, StartUndo undo);
     void maybe_finish_stop_close();
 
@@ -1603,10 +1590,6 @@ private:
     // Changes with completeness_, so a deferred done step can tell it's stale.
     uint64_t completeness_token_ = 0U;
 
-    // Where this is in tr_session's lists of queued torrents and of running public ones.
-    size_t queued_list_index_ = tr::NoListIndex;
-    size_t running_public_list_index_ = tr::NoListIndex;
-
     uint16_t idle_limit_minutes_ = 0;
 
     uint16_t max_connected_peers_ = TrDefaultPeerLimitTorrent;
@@ -1629,7 +1612,6 @@ private:
     bool finished_seeding_by_idle_ = false;
 
     bool needs_completeness_check_ = true;
-    bool idle_work_queued_ = false;
 
     bool sequential_download_ = false;
 

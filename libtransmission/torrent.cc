@@ -594,8 +594,6 @@ void freeTorrent(tr_torrent* tor)
 
     session->announcer_->removeTorrent(tor);
 
-    session->remove_tracked_torrent(*tor);
-
     session->torrents().remove(tor);
 
     if (!session->isClosing()) {
@@ -662,31 +660,16 @@ void tr_torrent::start(bool bypass_queue, std::optional<bool> has_any_local_data
     }
 
     TR_ASSERT(!is_running_); // every running activity() returns early above, keeping add_started_torrent() balanced
-    set_is_running(true);
+    is_running_ = true;
     // Running and idle times count from here, as is_running_ does, though
     // start_in_session_thread() may look for the files before it goes on.
     date_started_ = tr_time();
     ++start_token_;
+    session->add_started_torrent();
     set_dirty();
     run_in_session_thread_by_id(*this, [has_any_local_data, undo](tr_torrent* const tor) {
         tor->start_in_session_thread(has_any_local_data, undo);
     });
-}
-
-void tr_torrent::set_is_running(bool const running)
-{
-    // stop_now() is also called on torrents that are not running
-    if (is_running_ == running) {
-        return;
-    }
-
-    is_running_ = running;
-    if (running) {
-        session->add_started_torrent();
-    } else {
-        session->remove_started_torrent();
-    }
-    session->sync_running_public_torrent(*this);
 }
 
 void tr_torrent::start_in_session_thread(std::optional<bool> const has_any_local_data, StartUndo const undo)
@@ -718,7 +701,8 @@ void tr_torrent::start_in_session_thread(std::optional<bool> const has_any_local
 
     // Undo start(), which would have refused, had it known.
     if (set_local_error_if_files_disappeared(this, has_any_local_data)) {
-        set_is_running(false);
+        is_running_ = false;
+        session->remove_started_torrent();
         if (undo.ratio_mode) {
             set_seed_ratio_mode(*undo.ratio_mode);
         }
@@ -762,7 +746,12 @@ void tr_torrent::stop_now()
     seconds_downloading_before_current_start_ = seconds_downloading(now);
     seconds_seeding_before_current_start_ = seconds_seeding(now);
 
-    set_is_running(false);
+    // guarded: stop_now() is also called on torrents that are not running
+    if (is_running_) {
+        session->remove_started_torrent();
+    }
+
+    is_running_ = false;
     is_stopping_ = false;
     mark_changed();
 
@@ -1168,7 +1157,6 @@ void tr_torrent::set_metainfo(tr_torrent_metainfo tm)
 {
     TR_ASSERT(!has_metainfo());
     metainfo_ = std::move(tm);
-    session->sync_running_public_torrent(*this);
     has_torrent_file_ = session->mayWriteConfigDir(); // callers that may write it saved it
     on_metainfo_updated();
 
