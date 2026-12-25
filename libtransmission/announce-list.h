@@ -18,6 +18,21 @@
 #include "libtransmission/types.h"
 #include "libtransmission/variant.h"
 
+// The first line of a text that `tr_announce_list::parse()` can't take.
+struct tr_announce_parse_error {
+    enum class Kind : uint8_t {
+        NotATracker, // not a URL that a tracker announces on
+        Duplicate, // the same tracker as an earlier line
+    };
+
+    size_t line = 0U; // counted from 1
+    Kind kind = Kind::NotATracker;
+    std::string url; // the line, without its surrounding whitespace
+    size_t offset = 0U; // where `url` starts in the parsed text, in bytes
+
+    [[nodiscard]] constexpr bool operator==(tr_announce_parse_error const&) const noexcept = default;
+};
+
 class tr_announce_list
 {
 public:
@@ -97,20 +112,7 @@ public:
         trackers_.clear();
     }
 
-    // The first line of a text that `parse()` can't take.
-    struct ParseError {
-        enum class Kind : uint8_t {
-            NotATracker, // not a URL that a tracker announces on
-            Duplicate, // the same tracker as an earlier line
-        };
-
-        size_t line = 0U; // counted from 1
-        Kind kind = Kind::NotATracker;
-        std::string url; // the line, without its surrounding whitespace
-        size_t offset = 0U; // where `url` starts in the parsed text, in bytes
-
-        [[nodiscard]] constexpr bool operator==(ParseError const&) const noexcept = default;
-    };
+    using ParseError = tr_announce_parse_error;
 
     /**
      * Populate the announce list from a text string.

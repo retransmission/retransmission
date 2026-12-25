@@ -12,8 +12,6 @@
 #include <QtCore/QPointer>
 #include <QtCore/QString>
 
-#include <libtransmission/announce-list.h>
-
 #include <libtransmission-app/option-ranges.h>
 
 class QAbstractItemView;
@@ -25,6 +23,8 @@ class QPlainTextEdit;
 class QRect;
 class QSpinBox;
 class QWidget;
+
+struct tr_announce_parse_error;
 
 class Utils
 {
@@ -65,7 +65,7 @@ public:
 
     // Selects the URL in `edit` that `error` names, ready to fix, and says what is wrong with it.
     // `error` is from parsing `edit->toPlainText()`.
-    static void showTrackerTextError(QPlainTextEdit* edit, tr_announce_list::ParseError const& error);
+    static void showTrackerTextError(QPlainTextEdit* edit, tr_announce_parse_error const& error);
 
     // a window-modal warning on `parent`; `detail` may be empty
     static void showError(QWidget* parent, QString const& text, QString const& detail = {});
