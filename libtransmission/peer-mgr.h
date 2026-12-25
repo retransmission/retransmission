@@ -758,9 +758,6 @@ void tr_peerMgrRechoke(tr_peerMgr* manager);
 // For tests. Whether `tor` holds a wishlist, which its first block request builds.
 [[nodiscard]] bool tr_peerMgrHasWishlist(tr_torrent const* tor);
 
-// For tests. How many swarms have at least one connected peer.
-[[nodiscard]] size_t tr_peerMgrSwarmsWithPeersCount(tr_peerMgr const* manager);
-
 // For tests. How many times make_new_peer_connections() has built the candidate list.
 [[nodiscard]] size_t tr_peerMgrOutboundCandidateBuildCount(tr_peerMgr const* manager);
 } // namespace tr::detail
