@@ -6,6 +6,7 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
+#include <cerrno> // ECANCELED
 #include <cstddef>
 #include <cstdint> // uint8_t, uint32_t, int64_t
 #include <cstring> // std::memcpy
@@ -26,6 +27,7 @@
 
 #include <fmt/format.h>
 
+#include <small/set.hpp>
 #include <small/vector.hpp>
 
 #include "libtransmission/bep55-holepunch.h"
@@ -182,6 +184,10 @@ enum LtepMessageIds : uint8_t {
     // we support upload_only updates: a one-byte payload, 0 or 1.
     // Not in a BEP, but libtorrent and BiglyBT send them.
     UPLOAD_ONLY_ID = 4,
+
+    // we support being told that a peer lost a piece (bep 54)
+    // https://www.bittorrent.org/beps/bep_0054.html
+    LT_DONTHAVE_ID = 5,
 };
 
 // https://www.bittorrent.org/beps/bep_0009.html
@@ -522,7 +528,15 @@ public:
 
     void on_piece_completed(tr_piece_index_t piece) override
     {
+        client_lost_pieces_.erase(piece);
         protocol_send_have(piece);
+    }
+
+    void on_piece_lost(tr_piece_index_t const piece) override
+    {
+        if (client_lost_pieces_.insert(piece).second) {
+            protocol_send_dont_have(piece);
+        }
     }
 
     void send_upload_only() override
@@ -637,6 +651,12 @@ private:
     // ---
 
     [[nodiscard]] bool is_valid_request(peer_request const& req) const;
+
+    // Whether we have the piece and the peer hasn't been told otherwise.
+    [[nodiscard]] bool can_upload_piece(tr_piece_index_t const piece) const
+    {
+        return tor_.has_piece(piece) && !client_lost_pieces_.contains(piece);
+    }
 
     void reject_all_requests()
     {
@@ -776,6 +796,7 @@ private:
     void parse_ut_pex(MessageReader& payload);
     void parse_ut_holepunch(MessageReader& payload);
     void parse_upload_only(MessageReader& payload);
+    void parse_lt_donthave(MessageReader& payload);
     void parse_ltep(MessageReader& payload);
 
     void prune_rendezvous_sent(time_t now) noexcept;
@@ -838,6 +859,13 @@ private:
         return protocol_send_message(BtPeerMsgs::Have, index);
     }
 
+    void protocol_send_dont_have(tr_piece_index_t const index) const
+    {
+        if (lt_donthave_id_ != 0U) {
+            protocol_send_message(BtPeerMsgs::Ltep, lt_donthave_id_, index);
+        }
+    }
+
     size_t protocol_send_choke(bool const choke) const // NOLINT(modernize-use-nodiscard)
     {
         return protocol_send_message(choke ? BtPeerMsgs::Choke : BtPeerMsgs::Unchoke);
@@ -898,6 +926,7 @@ private:
     uint8_t ut_metadata_id_ = 0;
     uint8_t ut_holepunch_id_ = 0;
     uint8_t upload_only_id_ = 0;
+    uint8_t lt_donthave_id_ = 0;
 
     // BEP 55: the rendezvous we sent this peer
     struct SentRendezvous {
@@ -959,6 +988,10 @@ private:
     std::unique_ptr<tr::Timer> pex_timer_;
 
     tr_bitfield have_;
+
+    // Pieces that we lost, or couldn't read for this peer, since we last announced them to it.
+    // The torrent may still have those that couldn't be read.
+    small::set<tr_piece_index_t> client_lost_pieces_;
 
     tr_peer_callback_bt const callback_;
     void* const callback_data_;
@@ -1198,6 +1231,7 @@ void tr_peerMsgsImpl::parse_ltep(MessageReader& payload)
     auto const ltep_msgid = payload.to_uint8();
 
     if (ltep_msgid == LtepMessages::Handshake) {
+        auto const is_first_handshake = !peer_sent_ltep_handshake_;
         parse_ltep_handshake(payload);
 
         // The peer most likely supports LTEP, so send our LTEP handshake in
@@ -1208,6 +1242,9 @@ void tr_peerMsgsImpl::parse_ltep(MessageReader& payload)
 
         // our state may have changed since our handshake
         send_upload_only();
+        if (is_first_handshake) {
+            std::ranges::for_each(client_lost_pieces_, [this](auto const piece) { protocol_send_dont_have(piece); });
+        }
 
         if (can_ut_pex()) {
             pex_timer_ = session->timerMaker().create([this] { send_ut_pex(); });
@@ -1222,6 +1259,8 @@ void tr_peerMsgsImpl::parse_ltep(MessageReader& payload)
         parse_ut_holepunch(payload);
     } else if (ltep_msgid == UPLOAD_ONLY_ID) {
         parse_upload_only(payload);
+    } else if (ltep_msgid == LT_DONTHAVE_ID) {
+        parse_lt_donthave(payload);
     } else {
         logtrace(this, fmt::format("skipping unknown ltep message ({:d})", static_cast<int>(ltep_msgid)));
     }
@@ -1393,6 +1432,45 @@ void tr_peerMsgsImpl::parse_upload_only(MessageReader& payload)
     }
 
     set_peer_upload_only(payload.to_uint8() != 0U);
+}
+
+void tr_peerMsgsImpl::parse_lt_donthave(MessageReader& payload)
+{
+    if (auto const n_bytes = std::size(payload); n_bytes != sizeof(uint32_t)) {
+        logdbg(this, fmt::format("got lt_donthave message with {:d} bytes, ignoring", n_bytes));
+        return;
+    }
+
+    auto const piece = payload.to_uint32();
+    logtrace(this, fmt::format("got lt_donthave: {:d}", piece));
+
+    // False if the piece doesn't exist or the peer already lacked it.
+    // A "have all" from before the metainfo can't lose a piece, but we drop
+    // that peer when the metainfo arrives, since the torrent stops to verify.
+    if (!have_.set(piece, false)) {
+        logdbg(this, fmt::format("ignoring lt_donthave: {:d}", piece));
+        return;
+    }
+
+    peer_info->set_seed(false);
+
+    // https://www.bittorrent.org/beps/bep_0054.html
+    // A peer with BEP 6 support rejects each of our requests for the piece.
+    // One without it drops them silently, as when it chokes us.
+    if (!io_->supports_fext()) {
+        for (auto [block, end] = tor_.block_span_for_piece(piece); block < end; ++block) {
+            if (active_requests().test(block)) {
+                unset_active_request(block);
+                publish(tr_peer_event::GotRejected(tor_.block_info(), block));
+            }
+        }
+    }
+
+    publish(tr_peer_event::GotDontHave(piece));
+
+    // make sure this is after publishing event, so that the wishlist
+    // will have the latest info when choosing blocks to request
+    maybe_send_block_requests();
 }
 
 void tr_peerMsgsImpl::send_ut_pex()
@@ -1567,8 +1645,9 @@ void tr_peerMsgsImpl::send_ltep_handshake()
     client_sent_upload_only_ = tor_.is_done();
     val.try_emplace(TR_KEY_upload_only, client_sent_upload_only_);
 
-    auto m = tr_variant::Map{ 4U };
+    auto m = tr_variant::Map{ 5U };
     m.try_emplace(TR_KEY_upload_only, UPLOAD_ONLY_ID);
+    m.try_emplace(TR_KEY_lt_donthave, LT_DONTHAVE_ID);
 
     if (allow_metadata_xfer) {
         m.try_emplace(TR_KEY_ut_metadata, UT_METADATA_ID);
@@ -1633,6 +1712,10 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
 
         if (auto const upload_only = sub->value_if<uint8_t>(TR_KEY_upload_only)) {
             upload_only_id_ = *upload_only;
+        }
+
+        if (auto const lt_donthave = sub->value_if<uint8_t>(TR_KEY_lt_donthave)) {
+            lt_donthave_id_ = *lt_donthave;
         }
     }
 
@@ -2453,7 +2536,7 @@ void tr_peerMsgsImpl::check_request_timeout(time_t const now)
     auto const req = peer_requested_.front();
     peer_requested_.pop_front();
 
-    if (!is_valid_request(req) || !tor_.has_piece(req.index)) {
+    if (!is_valid_request(req) || !can_upload_piece(req.index)) {
         if (io_->supports_fext()) {
             protocol_send_reject(req);
         }
@@ -2491,10 +2574,18 @@ void tr_peerMsgsImpl::on_upload_read(peer_request const& req, tr_error const& er
     if (auto const iter = std::ranges::find(reading_, req); iter != std::ranges::end(reading_)) {
         reading_.erase(iter);
 
+        // Another read may fail too, so have the peer look elsewhere if it takes lt_donthave.
+        // Say so before the reject, or it may ask us for the block again.
+        // A canceled read says nothing about the piece, which we may still have.
+        auto const failed = error || std::size(data) < req.length;
+        if (failed && error.code() != ECANCELED && lt_donthave_id_ != 0U) {
+            on_piece_lost(req.index);
+        }
+
         // We may have lost the piece while the read was in flight. A piece
         // loses the block it shares with a neighbor that fails its hash,
         // and that block is then written again, maybe under this read.
-        if (error || std::size(data) < req.length || !tor_.has_piece(req.index)) {
+        if (failed || !can_upload_piece(req.index)) {
             if (io_->supports_fext()) {
                 protocol_send_reject(req);
             }
@@ -2548,7 +2639,7 @@ bool tr_peerMsgsImpl::is_valid_request(peer_request const& req) const
         return false;
     }
 
-    if (!tor_.has_piece(req.index)) {
+    if (!can_upload_piece(req.index)) {
         logtrace(this, "rejecting request for a piece we don't have.");
         return false;
     }

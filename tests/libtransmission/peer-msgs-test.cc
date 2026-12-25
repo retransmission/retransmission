@@ -52,14 +52,20 @@ namespace tr::test
 {
 namespace
 {
+// a number as peer messages hold it
+[[nodiscard]] std::string makeUint32(uint32_t const value)
+{
+    auto bytes = std::string{};
+    for (auto const shift : { 24U, 16U, 8U, 0U }) {
+        bytes.push_back(static_cast<char>(value >> shift));
+    }
+    return bytes;
+}
+
 // a length-prefixed peer message
 [[nodiscard]] std::string makeMessage(uint8_t const id, std::string_view const payload)
 {
-    auto message = std::string{};
-    auto const length = static_cast<uint32_t>(std::size(payload) + 1U);
-    for (auto const shift : { 24U, 16U, 8U, 0U }) {
-        message.push_back(static_cast<char>(length >> shift));
-    }
+    auto message = makeUint32(static_cast<uint32_t>(std::size(payload) + 1U));
     message.push_back(static_cast<char>(id));
     message.append(payload);
     return message;
@@ -71,11 +77,19 @@ auto constexpr UtMetadataId = uint8_t{ 3U };
 // our upload_only id
 auto constexpr UploadOnlyId = uint8_t{ 4U };
 
+// our lt_donthave id
+auto constexpr DontHaveId = uint8_t{ 5U };
+
 [[nodiscard]] std::string makeLtepMessage(uint8_t const ltep_id, std::string_view const payload)
 {
     auto body = std::string(1U, static_cast<char>(ltep_id));
     body.append(payload);
     return makeMessage(20U, body);
+}
+
+[[nodiscard]] std::string makeDontHave(tr_piece_index_t const piece)
+{
+    return makeLtepMessage(DontHaveId, makeUint32(piece));
 }
 
 [[nodiscard]] std::string makeLtepHandshake(size_t const metadata_size)
@@ -138,6 +152,10 @@ auto constexpr PeerUtHolepunchId = uint8_t{ 4U };
 {
     return makeHolepunchPayload(bep55::MsgError, *tr_socket_address::from_string("192.0.2.1:6881"sv), bep55::ErrNotConnected);
 }
+
+// message ids
+auto constexpr BtHave = uint8_t{ 4U };
+auto constexpr BtHaveAll = uint8_t{ 14U };
 
 auto constexpr MetadataRequest0 = "d8:msg_typei0e5:piecei0ee"sv;
 auto constexpr MetadataRequest1 = "d8:msg_typei0e5:piecei1ee"sv;
@@ -211,18 +229,27 @@ protected:
     }
 
     // A peer of `tor`, and the socket that the test talks to it through.
+    // The peer supports BEP 6. `lost_pieces` gets the piece of each GotDontHave event.
     [[nodiscard]] std::pair<std::shared_ptr<tr_peerMsgs>, tr_socket_t> makePeer(
         tr_torrent& tor,
-        std::string_view const peer_address = "127.0.0.1"sv)
+        std::string_view const peer_address = "127.0.0.1"sv,
+        std::vector<tr_piece_index_t>* const lost_pieces = nullptr)
     {
+        static auto constexpr OnEvent = [](tr_peerMsgs*, tr_peer_event const& event, void* const vpieces) {
+            if (vpieces != nullptr && event.type == tr_peer_event::Type::ClientGotDontHave) {
+                static_cast<std::vector<tr_piece_index_t>*>(vpieces)->push_back(event.pieceIndex);
+            }
+        };
+
         auto io = makeIo(peer_address);
-        auto msgs = blockingRunInSessionThread([&tor, &io, peer_address] {
+        auto msgs = blockingRunInSessionThread([&tor, &io, peer_address, lost_pieces] {
+            io->set_supports_fext(true);
             auto info = std::make_shared<tr_peer_info>(
                 *tr_address::from_string(peer_address),
                 uint8_t{},
                 TR_PEER_FROM_INCOMING,
                 [] { return tr_port{}; });
-            auto peer = tr_peerMsgs::create(tor, std::move(info), io, tr_peer_id_t{}, [](auto...) {}, nullptr);
+            auto peer = tr_peerMsgs::create(tor, std::move(info), io, tr_peer_id_t{}, OnEvent, lost_pieces);
             // outside the bandwidth tree, nothing else enables reading
             io->set_enabled(tr_direction::Down, true);
             return peer;
@@ -941,6 +968,50 @@ TEST_F(PeerMsgsTest, uploadOnlyMessageUpdatesThePeer)
 
     sendAll(sock, makeLtepMessage(UploadOnlyId, "\0"sv));
     EXPECT_TRUE(waitForInSessionThread([&] { return !is_upload_only(); }, 5000));
+
+    blockingRunInSessionThread([&] { msgs.reset(); });
+}
+
+TEST_F(PeerMsgsTest, dontHaveClearsAPieceOnce)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
+    ASSERT_NE(nullptr, tor);
+    auto const n_pieces = tor->piece_count();
+    auto lost_pieces = std::vector<tr_piece_index_t>{};
+    auto [msgs, sock] = makePeer(*tor, "127.0.0.1"sv, &lost_pieces);
+
+    sendAll(sock, makeMessage(BtHaveAll, {}));
+    ASSERT_TRUE(waitForInSessionThread([&] { return msgs->is_seed() && msgs->peer_info->is_seed(); }, 5000));
+
+    // Messages of the wrong size, or about a piece that doesn't exist, are ignored.
+    // The new client name shows that they were read.
+    sendAll(
+        sock,
+        makeLtepMessage(DontHaveId, ""sv) + makeLtepMessage(DontHaveId, "\0\0\1"sv) +
+            makeLtepMessage(DontHaveId, "\0\0\0\0\1"sv) + makeDontHave(n_pieces) + makeDontHave(~tr_piece_index_t{}) +
+            makeLtepMessage(0U, "d1:v4:TESTe"sv));
+    ASSERT_TRUE(waitForInSessionThread([&] { return msgs->user_agent() == "TEST"sv; }, 5000));
+    blockingRunInSessionThread([&] {
+        EXPECT_TRUE(msgs->is_seed());
+        EXPECT_FALSE(msgs->is_disconnecting());
+        EXPECT_TRUE(std::empty(lost_pieces));
+    });
+
+    // the second message about a piece says nothing new
+    sendAll(sock, makeDontHave(3U) + makeDontHave(3U) + makeLtepMessage(0U, "d1:v4:DONEe"sv));
+    ASSERT_TRUE(waitForInSessionThread([&] { return msgs->user_agent() == "DONE"sv; }, 5000));
+    blockingRunInSessionThread([&] {
+        EXPECT_FALSE(msgs->has_piece(3U));
+        EXPECT_EQ(n_pieces - 1U, msgs->has().count());
+        EXPECT_FALSE(msgs->is_seed());
+        EXPECT_FALSE(msgs->peer_info->is_seed());
+        EXPECT_FALSE(msgs->is_disconnecting());
+        EXPECT_EQ(std::vector<tr_piece_index_t>{ 3U }, lost_pieces);
+    });
+
+    // the peer gets the piece again
+    sendAll(sock, makeMessage(BtHave, "\0\0\0\3"sv));
+    EXPECT_TRUE(waitForInSessionThread([&] { return msgs->is_seed() && msgs->peer_info->is_seed(); }, 5000));
 
     blockingRunInSessionThread([&] { msgs.reset(); });
 }

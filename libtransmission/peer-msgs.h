@@ -131,6 +131,9 @@ public:
 
     virtual void on_piece_completed(tr_piece_index_t) = 0;
 
+    // Tells the peer that we lost a piece we had announced (BEP 54), unless it already knows.
+    virtual void on_piece_lost(tr_piece_index_t piece) = 0;
+
     // Tells the peer whether we're upload-only (BEP 21), unless it already knows.
     virtual void send_upload_only() = 0;
 
