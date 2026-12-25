@@ -1496,6 +1496,25 @@ TEST_F(TorrentDiskIoTest, failedWriteStopsTorrent)
     });
 }
 
+TEST_F(TorrentDiskIoTest, failedWriteStopsATorrentThatHasAnEarlierError)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    startTorrent(tor);
+    ASSERT_TRUE(waitForStart(tor));
+
+    blockingRunInSessionThread([tor] {
+        tor->error().set_local_error("earlier");
+        ASSERT_TRUE(tor->is_running());
+
+        auto const error = tr_error::from_errno(ENOSPC);
+        tor->on_block_written(0U, error);
+
+        // the error shown is the one that stopped it
+        EXPECT_FALSE(tor->is_running());
+        EXPECT_EQ(error.message(), tor->error().errmsg());
+    });
+}
+
 TEST_F(TorrentDiskIoTest, writtenPieceIsNotAdvertisedUntilItsHashCompletes)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
