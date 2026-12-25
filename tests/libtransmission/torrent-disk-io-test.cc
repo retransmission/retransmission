@@ -850,8 +850,28 @@ protected:
         return requested;
     }
 
+    // Starts a torrent that needs only its first two blocks, and connects a peer that both are requested from.
+    [[nodiscard]] std::pair<tr_torrent*, ConnectedPeer&> startTorrentInEndgame(std::string_view const name)
+    {
+        static auto constexpr LastBlocks = tr_block_index_t{ 2U };
+
+        auto* const tor = startBudgetTorrent(name);
+        blockingRunInSessionThread([tor] {
+            for (auto block = LastBlocks; block < tor->block_count(); ++block) {
+                tor->save_block(block, zeroBlock(tor, block));
+            }
+        });
+        EXPECT_TRUE(waitForInSessionThread(
+            [tor] { return tor->left_until_done() == uint64_t{ LastBlocks } * TrBlockSize; },
+            MaxWaitMsec));
+
+        auto& peer = addSendingPeer(*tor);
+        EXPECT_TRUE(waitFor([this] { return requestCount() == LastBlocks; }, 15000));
+        return { tor, peer };
+    }
+
     // Every byte of a budget torrent is zero, so a block of any other `fill` fails its piece's hash.
-    static void receiveBlock(ConnectedPeer const& peer, Request const& request, uint8_t const fill = 0U)
+    [[nodiscard]] static std::vector<uint8_t> blockMessage(Request const& request, uint8_t const fill = 0U)
     {
         auto message = std::vector<uint8_t>{};
         appendUint32(message, 9U + request.length);
@@ -859,7 +879,12 @@ protected:
         appendUint32(message, request.piece);
         appendUint32(message, request.offset);
         message.resize(message.size() + request.length, fill);
-        receive(peer, message);
+        return message;
+    }
+
+    static void receiveBlock(ConnectedPeer const& peer, Request const& request, uint8_t const fill = 0U)
+    {
+        receive(peer, blockMessage(request, fill));
     }
 
     // A tr_peer_callback_webseed that counts the webseed's rejected blocks in the size_t at `count`.
@@ -3595,6 +3620,22 @@ TEST_F(RequestBudgetTest, aBannedWebseedRejectsItsRequests)
         EXPECT_EQ(0U, webseed_->active_requests().count());
         webseed_.reset();
     });
+}
+
+// A late copy, as when a cancel crosses the block on the wire, is no reason to
+// stop reading: a peer with nothing left to send may never wake the reader again.
+TEST_F(RequestBudgetTest, aMessageBehindALateCopyIsRead)
+{
+    auto& peer = startTorrentInEndgame("late.bin").second;
+    auto const block = blockMessage(peer.requests.front());
+    receive(peer, block);
+    ASSERT_TRUE(waitFor([this] { return spareBlocks() == BudgetBlocks - 1U; }, MaxWaitMsec));
+    EXPECT_EQ(1U, senderCount());
+
+    // the late copy's last byte arrives in the same read as a choke
+    receive(peer, { block.begin(), block.end() - 1 });
+    receive(peer, { block.back(), 0U, 0U, 0U, 1U, 0U });
+    EXPECT_TRUE(waitFor([this] { return senderCount() == 0U; }, MaxWaitMsec));
 }
 
 // A peer's block that the torrent turns down while a move is pending frees its

@@ -2122,16 +2122,19 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload, std::unique_
         return { ReadState::Err, len };
     }
 
+    // Drop a late copy, but keep reading.
+    // ReadState::Err would leave the messages buffered behind it unread until
+    // this peer sends more, which one we have stopped asking may never do.
     if (tor_.has_block_or_pending(block)) {
         logtrace(this, fmt::format("got completed block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
-        return { ReadState::Err, len };
+        return { ReadState::Now, len };
     }
 
     if (auto const block_loc = tor_.block_loc(block); !tor_.piece_is_wanted(block_loc.piece)) {
         if (auto const block_last_loc = tor_.block_last_loc(block);
             block_loc.piece == block_last_loc.piece || !tor_.piece_is_wanted(block_last_loc.piece)) {
             logwarn(this, fmt::format("got unwanted block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
-            return { ReadState::Err, len };
+            return { ReadState::Now, len };
         }
     }
 
