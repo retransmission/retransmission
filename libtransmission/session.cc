@@ -39,6 +39,7 @@
 #include "libtransmission/error.h"
 #include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
+#include "libtransmission/indexed-list.h"
 #include "libtransmission/ip-cache.h"
 #include "libtransmission/log.h"
 #include "libtransmission/macros.h"
@@ -213,16 +214,19 @@ tr_peer_id_t tr_peerIdInit()
 
 std::vector<tr_torrent_id_t> tr_session::DhtMediator::torrents_allowing_dht() const
 {
-    auto ids = std::vector<tr_torrent_id_t>{};
-    auto const& torrents = session_.torrents();
+    // clients start torrents on other threads
+    auto const lock = session_.unique_lock();
 
-    ids.reserve(std::size(torrents));
-    for (auto const* const tor : torrents) {
-        if (tor->is_running() && tor->allows_dht()) {
-            ids.push_back(tor->id());
-        }
+    if (!session_.allowsDHT()) {
+        return {};
     }
 
+    auto const& torrents = session_.running_public_torrents_;
+    auto ids = std::vector<tr_torrent_id_t>{};
+    ids.reserve(std::size(torrents));
+    for (auto const* const tor : torrents) {
+        ids.push_back(tor->id());
+    }
     return ids;
 }
 
@@ -661,32 +665,6 @@ void tr_session::collect_files_created() noexcept
     }
 }
 
-namespace
-{
-namespace queue_helpers
-{
-[[nodiscard]] std::vector<tr_torrent*> get_next_queued_torrents(
-    tr_torrents const& torrents,
-    tr_direction dir,
-    size_t num_wanted)
-{
-    auto candidates = torrents.get_matching([dir](auto const* const tor) { return tor->is_queued(dir); });
-
-    // find the best n candidates
-    num_wanted = std::min(num_wanted, std::size(candidates));
-    if (num_wanted < candidates.size()) {
-        std::ranges::partial_sort(
-            candidates,
-            std::begin(candidates) + static_cast<decltype(candidates)::difference_type>(num_wanted),
-            tr_torrent::CompareQueuePosition);
-        candidates.resize(num_wanted);
-    }
-
-    return candidates;
-}
-} // namespace queue_helpers
-} // namespace
-
 size_t tr_session::count_queue_free_slots(tr_direction dir) const noexcept
 {
     if (!queueEnabled(dir)) {
@@ -735,8 +713,6 @@ bool tr_sessionIsBusy(tr_session const* session)
 
 void tr_session::on_queue_timer()
 {
-    using namespace queue_helpers;
-
     // clients start torrents and change their wanted files on other threads
     auto const lock = unique_lock();
 
@@ -745,9 +721,23 @@ void tr_session::on_queue_timer()
             continue;
         }
 
-        auto const n_wanted = count_queue_free_slots(dir);
+        auto candidates = std::vector<tr_torrent*>{};
+        std::ranges::copy_if(queued_torrents_, std::back_inserter(candidates), [dir](auto const* const tor) {
+            return tor->is_queued(dir);
+        });
+        if (std::empty(candidates)) {
+            continue; // before count_queue_free_slots(), which visits every torrent
+        }
 
-        for (auto* tor : get_next_queued_torrents(torrents(), dir, n_wanted)) {
+        // start the first n_wanted, in queue order
+        auto const n_wanted = std::min(count_queue_free_slots(dir), std::size(candidates));
+        std::ranges::partial_sort(
+            candidates,
+            std::begin(candidates) + static_cast<decltype(candidates)::difference_type>(n_wanted),
+            tr_torrent::CompareQueuePosition);
+        candidates.resize(n_wanted);
+
+        for (auto* const tor : candidates) {
             tr_torrentStartNow(tor);
 
             if (queue_start_callback_) {
@@ -2505,6 +2495,26 @@ void tr_session::do_idle_work()
             tor->do_idle_work();
         }
     }
+}
+
+void tr_session::sync_queued_torrent(tr_torrent& tor)
+{
+    auto const lock = unique_lock();
+    tr::indexed_list_set(queued_torrents_, tor, &tr_torrent::queued_list_index_, tor.is_queued());
+}
+
+void tr_session::sync_running_public_torrent(tr_torrent& tor)
+{
+    auto const lock = unique_lock();
+    auto const want = tor.id() != tr_torrent_id_t{} && tor.is_running() && tor.is_public();
+    tr::indexed_list_set(running_public_torrents_, tor, &tr_torrent::running_public_list_index_, want);
+}
+
+void tr_session::remove_tracked_torrent(tr_torrent& tor)
+{
+    auto const lock = unique_lock();
+    tr::indexed_list_remove(queued_torrents_, tor, &tr_torrent::queued_list_index_);
+    tr::indexed_list_remove(running_public_torrents_, tor, &tr_torrent::running_public_list_index_);
 }
 
 namespace

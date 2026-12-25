@@ -444,6 +444,24 @@ protected:
         return std::size(session_->idle_work_torrents_);
     }
 
+    [[nodiscard]] size_t queuedTorrentCount() const
+    {
+        auto const lock = session_->unique_lock();
+        return std::size(session_->queued_torrents_);
+    }
+
+    // The session's list of running public torrents, sorted by id.
+    [[nodiscard]] std::vector<tr_torrent_id_t> runningPublicTorrents() const
+    {
+        auto const lock = session_->unique_lock();
+        auto ids = std::vector<tr_torrent_id_t>{};
+        for (auto const* const tor : session_->running_public_torrents_) {
+            ids.push_back(tor->id());
+        }
+        std::ranges::sort(ids);
+        return ids;
+    }
+
     // What a finished disk write does. Session thread only.
     void resumeDeferredRequests()
     {
