@@ -918,6 +918,12 @@ public:
         n_started_torrents_.fetch_sub(1U, std::memory_order_relaxed);
     }
 
+    // Counts the queued torrents: with none, the queue timer has nothing to do.
+    void set_torrent_queued(bool const queued) noexcept
+    {
+        n_queued_torrents_ += queued ? 1 : -1;
+    }
+
     void add_verify_job() noexcept
     {
         n_verify_jobs_.fetch_add(1U, std::memory_order_relaxed);
@@ -1261,11 +1267,6 @@ public:
     }
 
     void do_idle_work();
-
-    // Keep queued_torrents_ and running_public_torrents_ in step with `tor`.
-    void sync_queued_torrent(tr_torrent& tor);
-    void sync_running_public_torrent(tr_torrent& tor);
-    void remove_tracked_torrent(tr_torrent& tor);
 
     // NOLINTNEXTLINE(readability-make-member-function-const)
     void maybe_add_dht_node(tr_address const& addr, tr_port port)
@@ -1627,6 +1628,7 @@ private:
     // busy_window_ mirrors the queue-stalled settings and is refreshed
     // once per second in on_now_timer().
     std::atomic<size_t> n_started_torrents_;
+    std::atomic<int> n_queued_torrents_;
     std::atomic<size_t> n_verify_jobs_;
     std::atomic<time_t> date_active_{ 0 };
     std::atomic<time_t> busy_window_{ 0 };
@@ -1637,13 +1639,8 @@ private:
     // visits only these, so it costs the same however many torrents seed.
     std::vector<tr_torrent_id_t> deferred_request_torrents_;
 
-    // Deduplicated IDs of torrents that need do_idle_work() on the next pulse.
+    // The torrents that need do_idle_work() on the next pulse. One may be listed twice.
     std::vector<tr_torrent_id_t> idle_work_torrents_;
-
-    // The queued torrents, and the running public ones, in no order:
-    // what the queue timer and the DHT walk, so that other torrents cost them nothing.
-    std::vector<tr_torrent*> queued_torrents_;
-    std::vector<tr_torrent*> running_public_torrents_;
 
     // The budget while disk_write_budget_mib is zero.
     uint64_t const automatic_write_budget_;
