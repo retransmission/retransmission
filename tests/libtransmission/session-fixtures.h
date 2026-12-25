@@ -209,6 +209,10 @@ protected:
 
                 tr_sys_file_close(fd);
                 sync();
+
+                // Of a new torrent whose files all predate it, only the first piece is checked.
+                // Dated ahead, they are verified in full however long the steps above take.
+                setMtime(filename, 1h);
             }
         }
 
