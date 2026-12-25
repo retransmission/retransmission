@@ -437,6 +437,13 @@ protected:
         session_->deferred_request_torrents_.clear();
     }
 
+    // How many torrents are waiting for tr_session::do_idle_work().
+    [[nodiscard]] size_t idleWorkPendingCount() const
+    {
+        auto const lock = session_->unique_lock();
+        return std::size(session_->idle_work_torrents_);
+    }
+
     // What a finished disk write does. Session thread only.
     void resumeDeferredRequests()
     {

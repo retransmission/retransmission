@@ -3047,9 +3047,7 @@ void tr_peerMgr::bandwidth_pulse()
     session->top_bandwidth_.allocate(Msec);
 
     // torrent upkeep
-    for (auto* const tor : torrents_) {
-        tor->do_idle_work();
-    }
+    session->do_idle_work();
 
     reconnect_pulse();
 }
