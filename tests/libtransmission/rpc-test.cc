@@ -1177,7 +1177,7 @@ TEST_F(RpcTest, torrentGetKnownPeersListsConnectedFirst)
 
     // a connected peer: an incoming handshake over a socket pair
     tr_torrentStart(tor);
-    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, 2000));
+    ASSERT_TRUE(waitForStart(tor));
     auto sockets = std::array<evutil_socket_t, 2>{};
     ASSERT_EQ(0, evutil_socketpair(TR_IF_WIN32(AF_INET, AF_UNIX), SOCK_STREAM, 0, std::data(sockets)));
     ASSERT_EQ(0, evutil_make_socket_nonblocking(sockets[0]));

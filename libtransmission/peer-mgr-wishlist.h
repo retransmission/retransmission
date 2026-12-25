@@ -152,6 +152,14 @@ public:
         reset_blocks_bitfield(requests);
     }
 
+    constexpr void on_got_dont_have(tr_piece_index_t const piece)
+    {
+        if (auto const iter = find_by_piece(piece); iter != std::end(candidates_)) {
+            --iter->replication;
+            resort_piece(iter);
+        }
+    }
+
     constexpr void on_got_have(tr_piece_index_t const piece)
     {
         if (auto const iter = find_by_piece(piece); iter != std::end(candidates_)) {

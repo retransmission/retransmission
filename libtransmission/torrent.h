@@ -1100,6 +1100,7 @@ struct tr_torrent {
     sigslot::signal<tr_torrent*, bool /*because_downloaded_last_piece*/> done_;
     sigslot::signal<tr_torrent*, tr_piece_index_t> got_bad_piece_;
     sigslot::signal<tr_torrent*, tr_piece_index_t> piece_completed_;
+    sigslot::signal<tr_torrent*, tr_piece_index_t> piece_lost_; // a completed piece is about to lose a block to a bad neighbor
     sigslot::signal<tr_torrent*> doomed_;
     sigslot::signal<tr_torrent*> got_metainfo_;
     sigslot::signal<tr_torrent*> started_;
@@ -1396,7 +1397,8 @@ private:
     void on_piece_completed(tr_piece_index_t piece);
     void on_piece_failed(tr_piece_index_t piece);
 
-    using OnPieceChecked = std::function<void(bool ok)>;
+    // The error is EIO if the piece is corrupt or unreadable, or ECANCELED if the check doesn't say.
+    using OnPieceChecked = std::function<void(tr_error const& error)>;
 
     struct PieceCheckWaiters {
         uint64_t token = 0U;

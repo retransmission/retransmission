@@ -388,6 +388,8 @@ public:
                       [this](tr_torrent*, tr_block_index_t block) { wishlist_.on_got_block(block); }),
                   swarm_.got_choke.connect_scoped(
                       [this](tr_torrent*, tr_bitfield const& bitfield) { wishlist_.on_got_choke(bitfield); }),
+                  swarm_.got_dont_have.connect_scoped(
+                      [this](tr_torrent*, tr_piece_index_t piece) { wishlist_.on_got_dont_have(piece); }),
                   swarm_.got_have.connect_scoped([this](tr_torrent*, tr_piece_index_t piece) { wishlist_.on_got_have(piece); }),
                   swarm_.got_have_all.connect_scoped([this](tr_torrent*) { wishlist_.on_got_have_all(); }),
                   swarm_.got_reject.connect_scoped(
@@ -487,7 +489,7 @@ public:
         tr_torrent& tor_;
         tr_swarm& swarm_;
         Wishlist wishlist_;
-        std::array<sigslot::scoped_connection, 16U> signal_tags_; // depends-on: wishlist_
+        std::array<sigslot::scoped_connection, 17U> signal_tags_; // depends-on: wishlist_
     };
 
     [[nodiscard]] auto unique_lock() const
@@ -504,6 +506,7 @@ public:
               tor_in->got_bad_piece_.connect_scoped([this](tr_torrent*, tr_piece_index_t p) { on_got_bad_piece(p); }),
               tor_in->got_metainfo_.connect_scoped([this](tr_torrent*) { on_got_metainfo(); }),
               tor_in->piece_completed_.connect_scoped([this](tr_torrent*, tr_piece_index_t p) { on_piece_completed(p); }),
+              tor_in->piece_lost_.connect_scoped([this](tr_torrent*, tr_piece_index_t p) { on_piece_lost(p); }),
               tor_in->started_.connect_scoped([this](tr_torrent*) { on_torrent_started(); }),
               tor_in->stopped_.connect_scoped([this](tr_torrent*) { on_torrent_stopped(); }),
               tor_in->swarm_is_all_upload_only_.connect_scoped([this](tr_torrent* /*tor*/) { on_swarm_is_all_upload_only(); }),
@@ -629,6 +632,13 @@ public:
         return peer_info;
     }
 
+    // Whether we want the piece and don't have it.
+    // The piece_count() check covers magnets: until the metainfo arrives, a peer can name any index.
+    [[nodiscard]] bool needs_piece(tr_piece_index_t const piece) const
+    {
+        return piece < tor->piece_count() && tor->piece_is_wanted(piece) && !tor->has_piece(piece);
+    }
+
     // Decides interest as soon as the peer says what it has, so a new peer
     // is not left waiting for the periodic rechoke.
     void update_peer_interest(tr_peerMsgs* const msgs) const
@@ -638,7 +648,7 @@ public:
         }
 
         auto const is_useful = [this, msgs](tr_piece_index_t const piece) {
-            return tor->piece_is_wanted(piece) && !tor->has_piece(piece) && msgs->has_piece(piece);
+            return msgs->has_piece(piece) && needs_piece(piece);
         };
         auto const pieces = std::views::iota(tr_piece_index_t{}, tor->piece_count());
         msgs->set_interested(msgs->is_seed() || std::ranges::any_of(pieces, is_useful));
@@ -646,18 +656,19 @@ public:
 
     // Shows interest as soon as the peer announces a piece we want.
     // A Have only adds to what the peer offers, so the new piece is the only one to check.
-    // The piece_count() check covers magnets: until the metainfo arrives, the Have handler accepts any index.
     void update_peer_interest(tr_peerMsgs* const msgs, tr_piece_index_t const piece) const
     {
-        if (!msgs->client_is_interested() && piece < tor->piece_count() && !tor->is_done() && tor->client_can_download() &&
-            tor->piece_is_wanted(piece) && !tor->has_piece(piece)) {
+        if (!msgs->client_is_interested() && !tor->is_done() && tor->client_can_download() && needs_piece(piece)) {
             msgs->set_interested(true);
         }
     }
 
-    // A slot counts as rechokeUploads() counts it: an interested, unchoked peer other
-    // than the optimistic one and those that want nothing.
+    // A slot counts as rechokeUploads() counts it: a peer other than the optimistic one
+    // that holds_upload_slot().
     [[nodiscard]] bool has_free_upload_slot() const;
+
+    // Unchokes a peer that just connected if the swarm has a free upload slot and a piece to offer.
+    void unchoke_new_peer(tr_peerMsgs* msgs) const;
 
     // Unchokes a peer that just began to want data if the swarm has a free upload slot.
     // The unchoke locks the peer's choke for MinChokePeriodSec, and rechokeUploads()
@@ -667,6 +678,14 @@ public:
     // Gives a free upload slot to the choked, interested peer that rechokeUploads()
     // would rank first, so a slot its holder gave up is not idle until the periodic rechoke.
     void unchoke_waiting_peer() const;
+
+    // An upload-only peer holds no slot, so another peer can have the one it held.
+    void pass_on_slot_if_upload_only(tr_peerMsgs const* const msgs) const
+    {
+        if (msgs->peer_info->is_upload_only()) {
+            unchoke_waiting_peer();
+        }
+    }
 
     static void peer_callback_bt(tr_peerMsgs* const msgs, tr_peer_event const& event, void* const vs)
     {
@@ -701,12 +720,23 @@ public:
             s->got_have(s->tor, event.pieceIndex);
             s->mark_all_upload_only_flag_dirty();
             s->update_peer_interest(msgs, event.pieceIndex);
+            s->pass_on_slot_if_upload_only(msgs);
+            break;
+
+        case tr_peer_event::Type::ClientGotDontHave:
+            s->got_dont_have(s->tor, event.pieceIndex);
+            s->mark_all_upload_only_flag_dirty();
+            // Only losing a piece that we need can end our interest, so skip the walk over every piece for others.
+            if (msgs->client_is_interested() && s->needs_piece(event.pieceIndex)) {
+                s->update_peer_interest(msgs);
+            }
             break;
 
         case tr_peer_event::Type::ClientGotHaveAll:
             s->got_have_all(s->tor);
             s->mark_all_upload_only_flag_dirty();
             s->update_peer_interest(msgs);
+            s->pass_on_slot_if_upload_only(msgs);
             break;
 
         case tr_peer_event::Type::ClientGotHaveNone:
@@ -717,6 +747,7 @@ public:
             s->got_bitfield(s->tor, msgs->has());
             s->mark_all_upload_only_flag_dirty();
             s->update_peer_interest(msgs);
+            s->pass_on_slot_if_upload_only(msgs);
             break;
 
         case tr_peer_event::Type::ClientGotInterested:
@@ -729,6 +760,7 @@ public:
 
         case tr_peer_event::Type::ClientGotUploadOnly:
             s->mark_all_upload_only_flag_dirty();
+            s->pass_on_slot_if_upload_only(msgs);
             if (msgs->peer_is_interested()) {
                 s->unchoke_if_slot_free(msgs);
             }
@@ -778,6 +810,7 @@ public:
     sigslot::signal<tr_torrent*, tr_bitfield const&> got_bitfield;
     sigslot::signal<tr_torrent*, tr_block_index_t> got_block;
     sigslot::signal<tr_torrent*, tr_bitfield const&> got_choke;
+    sigslot::signal<tr_torrent*, tr_piece_index_t> got_dont_have;
     sigslot::signal<tr_torrent*, tr_piece_index_t> got_have;
     sigslot::signal<tr_torrent*> got_have_all;
     sigslot::signal<tr_torrent*, tr_peer*, tr_block_index_t> got_reject;
@@ -918,6 +951,11 @@ private:
         {
             tr_announcerAddBytes(tor, TR_ANN_DOWN, tor->piece_size(piece));
         }
+    }
+
+    void on_piece_lost(tr_piece_index_t const piece) const
+    {
+        std::ranges::for_each(peers, [piece](auto const& peer) { peer->on_piece_lost(piece); });
     }
 
     void on_got_bad_piece(tr_piece_index_t piece)
@@ -1091,7 +1129,7 @@ EXIT:
     // number of bad pieces a peer is allowed to send before we ban them
     static auto constexpr MaxBadPiecesPerPeer = 5U;
 
-    std::array<sigslot::scoped_connection, 9> const tags_;
+    std::array<sigslot::scoped_connection, 10> const tags_;
 
     mutable std::optional<bool> pool_is_all_upload_only_;
 
@@ -1680,6 +1718,9 @@ void create_bit_torrent_peer(
 
     TR_ASSERT(swarm->stats.peer_count == swarm->peerCount());
     TR_ASSERT(swarm->stats.peer_from_count[msgs->peer_info->from_first()] <= swarm->stats.peer_count);
+
+    // create() sent our bitfield, which has to come before the unchoke
+    swarm->unchoke_new_peer(msgs.get());
 }
 
 [[nodiscard]] bool is_local_peer_endpoint(tr_session const& session, tr_socket_address const& endpoint)
@@ -2039,10 +2080,22 @@ bool tr_swarm::has_free_upload_slot() const
         return false;
     }
 
-    auto const holds_slot = [this, now = tr_time()](auto const& peer) {
-        return peer.get() != optimistic && peer->peer_is_interested() && !peer->peer_is_choked() && !peer->wants_nothing(now);
+    auto const holds_slot = [this](auto const& peer) {
+        return peer.get() != optimistic && peer->holds_upload_slot();
     };
     return std::cmp_less(std::ranges::count_if(peers, holds_slot), manager->session->uploadSlotsPerTorrent());
+}
+
+void tr_swarm::unchoke_new_peer(tr_peerMsgs* const msgs) const
+{
+    if (msgs->peer_info->is_upload_only() || !has_free_upload_slot()) {
+        return;
+    }
+
+    auto const pieces = std::views::iota(tr_piece_index_t{}, tor->piece_count());
+    if (!tor->has_none() && std::ranges::any_of(pieces, [this](auto const piece) { return tor->has_piece(piece); })) {
+        msgs->unchoke_early();
+    }
 }
 
 void tr_swarm::unchoke_if_slot_free(tr_peerMsgs* const msgs) const
@@ -2476,7 +2529,7 @@ void rechokeUploads(tr_swarm* s, uint64_t const now)
      */
     // A locked peer that stays unchoked holds its slot whatever its rank.
     auto unchoked_interested = static_cast<size_t>(std::ranges::count_if(choked, [](ChokeData const& item) {
-        return item.is_locked_ && !item.is_choked_ && item.is_interested_;
+        return item.is_locked_ && item.msgs_->holds_upload_slot();
     }));
 
     auto checked_choke_count = size_t{ 0U };

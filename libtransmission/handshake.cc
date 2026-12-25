@@ -918,4 +918,8 @@ tr_handshake::tr_handshake(Mediator* mediator, std::shared_ptr<tr_peerIo> peer_i
             timeout_timer_->start_single_shot(std::chrono::milliseconds{ 0 });
         }
     }
+
+    // Don't leave the peer unread until the next bandwidth pulse.
+    // This only starts polling: can_read() runs later, from the event loop.
+    peer_io_->update_read_enabled();
 }

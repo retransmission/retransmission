@@ -14,7 +14,6 @@
 #include <string>
 #include <tuple>
 #include <utility>
-#include <vector>
 
 #include <QtCore/QMimeData>
 #include <QtCore/QProcess> // openSelect() on Windows and macOS
@@ -1052,7 +1051,7 @@ void MainWindow::addTorrents(QStringList const& filenames)
 
     auto const prompt = show_options ? tr::app::Session::AddPrompt::Always : tr::app::Session::AddPrompt::Never;
     for (QString const& filename : filenames) {
-        session_.request_add(tr::app::AddData{ filename.toStdString() }, prompt);
+        session_.request_add_key(filename.toStdString(), prompt);
     }
 
     if (!show_options && !filenames.isEmpty()) {
@@ -1215,18 +1214,18 @@ void MainWindow::dragEnterEvent(QDragEnterEvent* event)
 
 void MainWindow::dropEvent(QDropEvent* event)
 {
-    auto adds = std::vector<tr::app::AddData>{};
-
-    if (auto const* const mime = event->mimeData(); mime->hasText()) {
-        adds = tr::app::AddData::from_text(mime->text().toStdString());
-    } else if (mime->hasUrls()) {
+    // URLs first, since `hasText()` is true for them too
+    if (auto const* const mime = event->mimeData(); mime->hasUrls()) {
         for (QUrl const& url : mime->urls()) {
-            adds.emplace_back(url.toLocalFile().toStdString());
+            auto const key = url.isLocalFile() ? url.toLocalFile().toUtf8() : url.toEncoded();
+            if (session_.request_add_key(key.toStdString())) {
+                QApplication::alert(this);
+            }
         }
-    }
-
-    for (auto& add : adds) {
-        trApp->addTorrent(std::move(add));
+    } else if (mime->hasText()) {
+        for (auto& add : tr::app::AddData::from_text(mime->text().toStdString())) {
+            trApp->addTorrent(std::move(add));
+        }
     }
 }
 

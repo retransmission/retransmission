@@ -5,7 +5,7 @@
 
 #include <algorithm>
 #include <array>
-#include <cerrno> // EINVAL
+#include <cerrno> // ECANCELED, EINVAL, EIO
 #include <cstddef> // size_t
 #include <ctime>
 #include <functional>
@@ -2717,7 +2717,7 @@ void tr_torrent::set_has_piece(tr_piece_index_t const piece, bool const has)
         count_written_blocks(block_span_for_piece(affected));
     }
     for (auto const& waiter : canceled_waiters) {
-        waiter(false);
+        waiter(tr_error::from_errno(ECANCELED));
     }
     if (!std::empty(invalidated)) {
         maybe_finish_stop_close();
@@ -2731,6 +2731,16 @@ void tr_torrent::on_piece_failed(tr_piece_index_t const piece)
     auto const n = piece_size(piece);
     bytes_corrupt_ += n;
     bytes_downloaded_.reduce(n);
+
+    // Neighbors lose the blocks they share with this piece.
+    // Say so first, since set_has_piece() can reject requests for them.
+    auto const [begin, end] = block_span_for_piece(piece);
+    for (auto i = block_loc(begin).piece, last = block_last_loc(end - 1U).piece; i <= last; ++i) {
+        if (has_piece(i)) {
+            piece_lost_(this, i);
+        }
+    }
+
     // download every block again, held back or not
     set_has_piece(piece, false);
     set_dirty(); // the resume file lists this piece's blocks
@@ -3285,11 +3295,11 @@ void tr_torrent::read_piece_data(
 
     check_piece_lazily(
         piece,
-        [session = this->session, tor_id = id(), span, on_read = std::move(on_read)](bool const ok) mutable {
-            if (ok) {
-                session->local_data.read(tor_id, span, std::move(on_read));
+        [session = this->session, tor_id = id(), span, on_read = std::move(on_read)](tr_error const& error) mutable {
+            if (error) {
+                std::move(on_read)(tor_id, span, error, {});
             } else {
-                std::move(on_read)(tor_id, span, tr_error::from_errno(EIO), {});
+                session->local_data.read(tor_id, span, std::move(on_read));
             }
         });
 }
@@ -3298,7 +3308,7 @@ void tr_torrent::cancel_piece_checks()
 {
     for (auto const& [piece, entry] : std::exchange(piece_check_waiters_, {})) {
         for (auto const& waiter : entry.waiters) {
-            waiter(false);
+            waiter(tr_error::from_errno(ECANCELED));
         }
     }
 }
@@ -3365,8 +3375,14 @@ void tr_torrent::on_piece_checked(
         maybe_drop_piece_hashes();
     }
 
+    auto result = tr_error{};
+    if (!recorded) {
+        result.set_from_errno(ECANCELED);
+    } else if (!ok) {
+        result.set_from_errno(EIO);
+    }
     for (auto const& waiter : waiters) {
-        waiter(recorded && ok);
+        waiter(result);
     }
 }
 

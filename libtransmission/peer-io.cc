@@ -262,7 +262,6 @@ bool tr_peerIo::reconnect(bool const keep_transport)
 {
     TR_ASSERT(!is_incoming());
 
-    auto const was_read_enabled = socket_ ? socket_->is_read_enabled() : false;
     auto const was_write_enabled = socket_ ? socket_->is_write_enabled() : false;
 
     close();
@@ -275,7 +274,8 @@ bool tr_peerIo::reconnect(bool const keep_transport)
         if (auto sock = socket_factories_.back()(*session_, socket_address(), client_is_seed())) {
             set_socket(std::move(sock));
 
-            socket_->set_read_enabled(was_read_enabled);
+            // The old socket's read setting can't be reused: a read error turns it off.
+            update_read_enabled();
             socket_->set_write_enabled(was_write_enabled);
 
             return true;

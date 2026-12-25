@@ -247,6 +247,31 @@ TEST_F(AppAddPromptTest, aUrlShowsAtOnceAndAgainOnceFetched)
     EXPECT_FALSE(std::empty(prompt.add().files()));
 }
 
+TEST_F(AppAddPromptTest, aDroppedSourceClearsTheFieldUnlessTheUserIsTyping)
+{
+    add_and_list(Arch);
+
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    server.serve_on_get(asset_contents(Arch));
+    auto const url = fmt::format("http://127.0.0.1:{:d}/x.torrent", server.port());
+
+    for (auto const typing : { false, true }) {
+        auto prompt = AddPrompt{ session_, AddData{} };
+        auto const watcher = Watcher{ prompt };
+        prompt.set_source(url);
+        EXPECT_FALSE(prompt.should_clear_source_field());
+
+        if (typing) {
+            prompt.edit_source("magnet:"sv);
+        }
+
+        ASSERT_TRUE(loop_.pump_until([&watcher] { return std::size(watcher.types) == 2U; }));
+        EXPECT_EQ(Type::None, watcher.types.back());
+        EXPECT_EQ(!typing, prompt.should_clear_source_field());
+        EXPECT_EQ(typing, prompt.can_accept());
+    }
+}
+
 TEST_F(AppAddPromptTest, acceptSendsTheAddWithTheUsersChoices)
 {
     auto const source = copy_asset(Arch);
