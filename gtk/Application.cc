@@ -988,7 +988,7 @@ void Application::Impl::run_torrent_action(TorrentAction const action)
         }
     };
 
-    tr::app::run_torrent_action(*core_, action, wind_->get_selected_torrent_ids(), time(nullptr), run_in_client);
+    tr::app::run_torrent_action(*core_, action, wind_->get_selected_torrent_ids(), run_in_client);
 }
 
 void Application::Impl::copy_magnet_link_to_clipboard(tr_torrent_id_t const id) const

@@ -7,7 +7,6 @@
 
 #include <chrono>
 #include <cstddef> // size_t
-#include <ctime> // std::time()
 #include <utility> // std::exchange, std::move
 
 #include <sigslot/signal.hpp>
@@ -37,8 +36,7 @@ WindowRefresh::WindowRefresh(Session& session, Prefs const& prefs, tr::TimerMake
     };
     on(session.source_changed, { Connection });
     on(session.stopped, { Connection });
-    // `stats_updated` fires on every poll tick, which also picks up time-dependent actions such as Reannounce
-    on(session.stats_updated, { Status, Actions });
+    on(session.stats_updated, { Status });
     on(session.type_changed, { Actions }); // e.g. Open Folder needs a local filesystem
 
     connections_.push_back(session.connection_status_changed.connect_scoped([this] {
@@ -100,7 +98,7 @@ void WindowRefresh::flush()
 
     if (parts.contains(WindowPart::Actions)) {
         selection_ = selected_();
-        actions_ = torrent_actions(session_, selection_, std::time(nullptr));
+        actions_ = torrent_actions(session_, selection_);
     }
 
     if (parts.contains(WindowPart::Status)) {

@@ -63,28 +63,22 @@ struct RequestError {
 };
 
 struct RpcResponse {
-    std::shared_ptr<tr_variant> args;
-    std::optional<RequestError> error; // set when the request failed
-    long http_status = 0; // HTTP status, or 0 for no response, or 200 for embedded
+    std::shared_ptr<tr_variant> args; // set when the request succeeded
+    std::optional<RequestError> error; // set when it failed
 
     [[nodiscard]] constexpr bool success() const noexcept
     {
         return !error;
     }
 
-    [[nodiscard]] tr_variant::Map const* args_map() const noexcept
+    [[nodiscard]] tr_variant::Map const* result_map() const noexcept
     {
         return args ? args->get_if<tr_variant::Map>() : nullptr;
     }
-
-    // `args` as a map if the request succeeded. An error reply can carry `args` too, its `data.result`.
-    [[nodiscard]] tr_variant::Map const* result_map() const noexcept
-    {
-        return success() ? args_map() : nullptr;
-    }
 };
 
-// Every response callback and signal runs on the UI thread, via the injected `run_on_ui_thread`.
+// Every response callback and signal runs on the UI thread, via the injected `run_on_ui_thread`,
+// except `data_send_progress`, which fires as each request is sent.
 class RpcClient
 {
 public:
@@ -124,7 +118,8 @@ public:
         return url_;
     }
 
-    // of the newest remote request answered; not the ones `exec()` and `stop()` answer with; empty after `stop()`
+    // The error, if any, of the newest remote request that got an answer. Empty after `stop()`.
+    // Omits the errors that `exec()` and `stop()` answer with themselves.
     [[nodiscard]] constexpr std::optional<RequestError> const& network_error() const noexcept
     {
         return network_error_;
@@ -139,7 +134,6 @@ public:
     // One no session can answer, e.g. after stop(), reaches `on_done` as a network error,
     // without firing signals or changing client state.
     void exec(tr_quark method, tr_variant::Map args, ResponseFunc on_done);
-    void exec(tr_quark method, tr_variant* args, ResponseFunc on_done);
 
     // through an embedded session, for the user's proxy, bind address and cookies; else directly.
     // `on_done` runs on the UI thread, unless `stop()` comes first.
@@ -155,7 +149,7 @@ private:
     struct UiGate;
 
     void send_embedded_request(tr_variant&& req, int64_t id);
-    void send_remote_request(std::string body, int64_t id);
+    void send_remote_request(std::shared_ptr<tr_variant const> req, int64_t id, bool is_resend = false);
 
     void answer(int64_t id, RpcResponse response);
 
@@ -194,7 +188,7 @@ private:
 
     std::shared_ptr<UiGate> const ui_gate_;
 
-    // last, so destroyed first: the curl thread must stop before the signals it may fire
+    // last, so destroyed first: its worker thread reads this client's members
     tr_web::Mediator web_mediator_;
     std::unique_ptr<tr_web> web_;
 };

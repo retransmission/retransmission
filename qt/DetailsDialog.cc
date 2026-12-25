@@ -471,7 +471,6 @@ void DetailsDialog::resetUI()
     ui_debounce_timer_.stop();
     pending_parts_ = {};
 
-    refreshLabels();
     comment_text_.reset();
 
     refreshUI(tr::app::AllDetailsParts, /*reset=*/true);
@@ -532,14 +531,16 @@ void DetailsDialog::scheduleRefreshUI(tr::app::DetailsParts const& parts)
 void DetailsDialog::commitLabels()
 {
     details_.set_labels(labels_field_, ui_.labelsLineEdit->text().toStdString());
+    refreshLabels(); // the typed text may have held back a redraw
 }
 
-// Filled when the torrents are first shown, so no poll overwrites what the user types.
 void DetailsDialog::refreshLabels()
 {
-    auto const mixed = tr("Mixed");
+    if (!details_.show_labels(labels_field_, ui_.labelsLineEdit->text().toStdString())) {
+        return;
+    }
 
-    labels_field_.show(details_.labels());
+    auto const mixed = tr("Mixed");
     ui_.labelsLineEdit->setText(Utils::qstringFromUtf8(labels_field_.text()));
     ui_.labelsLineEdit->setPlaceholderText(labels_field_.mixed() ? mixed : tr("None"));
     ui_.labelsLineEdit->setAccessibleDescription(labels_field_.mixed() ? mixed : QString{});
@@ -555,6 +556,10 @@ void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts, bool const res
 
     if (parts.contains(DetailsPart::Title)) {
         refreshTitle(torrents);
+    }
+
+    if (parts.contains(DetailsPart::Labels)) {
+        refreshLabels();
     }
 
     if (parts.contains(DetailsPart::Info)) {

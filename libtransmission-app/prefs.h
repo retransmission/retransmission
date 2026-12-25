@@ -33,11 +33,11 @@
 
 namespace tr::app
 {
+
+using tr::serializer::Field;
+
 // this client's own prefs, meaningful whether the session is embedded or remote
 struct AppPrefs {
-    template<auto MemberPtr>
-    using Field = tr::serializer::Field<MemberPtr>;
-
     // sorted in descending-alignment order to minimize struct padding.
     std::string dir_watch_ = tr::platform::get_download_dir();
     std::string filter_text_;
@@ -123,11 +123,8 @@ struct AppPrefs {
         Field<&AppPrefs::toolbar_>{ TR_KEY_show_toolbar });
 };
 
-// mirrors of the session's settings, held here while connected to a remote session
+// mirrors of the session's settings, embedded or remote
 struct SessionPrefs {
-    template<auto MemberPtr>
-    using Field = tr::serializer::Field<MemberPtr>;
-
     SessionPrefs();
 
     // empty defaults for the linter; the ctor sets the real ones, from libtransmission's
@@ -267,14 +264,7 @@ public:
     template<typename T>
     bool set(tr_quark const key, T const& val)
     {
-        warn_if_unregistered(key);
-
-        auto const changed = tr::serializer::set(key, val, app_prefs_, session_prefs_);
-        if (changed) {
-            changed_(key);
-        }
-
-        return changed;
+        return set(key, tr::serializer::to_variant(val));
     }
 
     template<typename T>

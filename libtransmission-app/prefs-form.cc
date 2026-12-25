@@ -260,7 +260,7 @@ PrefsForm::PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker
         }
 
         for (auto const key : settled) {
-            commit(key);
+            finish(key);
         }
     });
 
@@ -358,7 +358,7 @@ void PrefsForm::stage(tr_quark const key, std::function<void()> commit_edit)
 
     switch (control(key).commit) {
     case PrefCommit::Now:
-        commit(key);
+        finish(key);
         break;
 
     case PrefCommit::Settled:
@@ -373,21 +373,16 @@ void PrefsForm::stage(tr_quark const key, std::function<void()> commit_edit)
     }
 }
 
-void PrefsForm::finish(tr_quark const key)
-{
-    commit(key);
-}
-
 void PrefsForm::commit_all()
 {
     settle_timer_->stop();
 
     while (!std::empty(pending_)) {
-        commit(std::begin(pending_)->first);
+        finish(std::begin(pending_)->first);
     }
 }
 
-void PrefsForm::commit(tr_quark const key)
+void PrefsForm::finish(tr_quark const key)
 {
     if (auto node = pending_.extract(key); !node.empty()) {
         node.mapped()();

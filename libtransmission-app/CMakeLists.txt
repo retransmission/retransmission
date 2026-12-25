@@ -1,6 +1,3 @@
-include(CheckLibraryExists)
-include(CheckSymbolExists)
-
 set(LIBNAME ${TR_NAME}-app)
 
 add_library(${LIBNAME} STATIC)
@@ -65,7 +62,6 @@ target_sources(${LIBNAME}
         session.h
         startup-coordinator.cc
         startup-coordinator.h
-        sum.h
         toolkit.h
         torrent-actions.cc
         torrent-actions.h

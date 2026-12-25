@@ -34,7 +34,7 @@ public:
     StartupCoordinator& operator=(StartupCoordinator const&) = delete;
     ~StartupCoordinator();
 
-    // an exit code when another instance took the launch or startup timed out; nullopt to keep starting
+    // an exit code when this launch must end, e.g. once another instance took it; nullopt to keep starting
     [[nodiscard]] std::optional<int> delegate(
         Intent intent,
         MetainfoProvider const& metainfos,
@@ -54,7 +54,7 @@ private:
     std::unique_ptr<Impl> const impl_;
 };
 
-// for a launch that has started, then finds the dir held by a process it can't delegate to
+// Tells the user that a process this launch can't delegate to holds the dir. Returns the exit code.
 [[nodiscard]] int report_config_dir_busy(std::string_view config_dir);
 
 } // namespace tr::interop

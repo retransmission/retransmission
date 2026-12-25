@@ -239,13 +239,14 @@ std::optional<bool> FileTree::wanted_of(std::span<Id const> const rows) const
     return uniform_value(nodes_of(nodes_, rows), &Node::wanted).value_or(std::nullopt);
 }
 
-FileTree::Edit FileTree::set_wanted(std::span<tr_file_index_t const> const files, bool const wanted)
+template<typename Val>
+FileTree::Edit FileTree::set(std::span<tr_file_index_t const> const files, Val TorrentFile::* const member, Val const val)
 {
     auto edit = Edit{};
 
     for (auto const file : files) {
-        if (file < std::size(files_) && files_[file].wanted != wanted) {
-            files_[file].wanted = wanted;
+        if (file < std::size(files_) && files_[file].*member != val) {
+            files_[file].*member = val;
             edit.files.push_back(file);
         }
     }
@@ -257,22 +258,14 @@ FileTree::Edit FileTree::set_wanted(std::span<tr_file_index_t const> const files
     return edit;
 }
 
+FileTree::Edit FileTree::set_wanted(std::span<tr_file_index_t const> const files, bool const wanted)
+{
+    return set(files, &TorrentFile::wanted, wanted);
+}
+
 FileTree::Edit FileTree::set_priority(std::span<tr_file_index_t const> const files, tr_priority_t const priority)
 {
-    auto edit = Edit{};
-
-    for (auto const file : files) {
-        if (file < std::size(files_) && files_[file].priority != priority) {
-            files_[file].priority = priority;
-            edit.files.push_back(file);
-        }
-    }
-
-    if (!std::empty(edit.files)) {
-        edit.rows = roll_up();
-    }
-
-    return edit;
+    return set(files, &TorrentFile::priority, priority);
 }
 
 FileTree::Click FileTree::click(Id const row, std::span<Id const> const selection) const

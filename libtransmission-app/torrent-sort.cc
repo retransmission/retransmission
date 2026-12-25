@@ -40,32 +40,19 @@ namespace
 // progress toward the seed ratio; a torrent without a ratio to reach sorts after one still working on it
 [[nodiscard]] std::partial_ordering compare_seed_progress(Torrent const& a, Torrent const& b)
 {
-    auto const a_limit = a.effective_seed_ratio();
-    auto const b_limit = b.effective_seed_ratio();
-    auto const a_ratio = ratio_sort_key(a.upload_ratio());
-    auto const b_ratio = ratio_sort_key(b.upload_ratio());
-
-    if (!a_limit && !b_limit) {
-        return a_ratio <=> b_ratio;
-    }
-
-    if (!a_limit) {
-        return b_ratio < *b_limit ? std::partial_ordering::greater : std::partial_ordering::less;
-    }
-
-    if (!b_limit) {
-        return a_ratio < *a_limit ? std::partial_ordering::less : std::partial_ordering::greater;
-    }
-
-    // a limit that isn't positive sorts after one that is
-    auto const a_positive = *a_limit > 0;
-    auto const b_positive = *b_limit > 0;
-
-    if (a_positive != b_positive) {
-        return a_positive ? std::partial_ordering::less : std::partial_ordering::greater;
-    }
-
-    return a_positive ? a_ratio / *a_limit <=> b_ratio / *b_limit : a_ratio <=> b_ratio;
+    // working toward its limit, no limit, limit met, a limit that isn't positive
+    auto const key = [](Torrent const& tor) {
+        auto const limit = tor.effective_seed_ratio();
+        auto const ratio = ratio_sort_key(tor.upload_ratio());
+        if (!limit) {
+            return std::pair{ 1, ratio };
+        }
+        if (!(*limit > 0)) {
+            return std::pair{ 3, ratio };
+        }
+        return std::pair{ ratio < *limit ? 0 : 2, ratio / *limit };
+    };
+    return key(a) <=> key(b);
 }
 
 // swapped operands: the head of the queue compares greatest

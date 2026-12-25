@@ -365,6 +365,22 @@ TEST_F(FaviconCacheTest, anIconOnDiskIsDecodedWhenFirstFound)
     EXPECT_EQ(1, decodes);
 }
 
+TEST_F(FaviconCacheTest, anIconFileThatIsGoneIsReadOnce)
+{
+    auto const icons_dir = fmt::format("{:s}/{:s}/favicons", g_cache_dir, TR_PROJ_APPNAME);
+    auto const filename = fmt::format("{:s}/example", icons_dir);
+    ASSERT_TRUE(tr_sys_dir_create(icons_dir, TR_SYS_DIR_CREATE_PARENTS, 0700));
+    ASSERT_TRUE(tr_file_save(filename, IconData));
+    auto const cache = TestFaviconCache{ torrents_ };
+
+    ASSERT_TRUE(tr_sys_path_remove(filename));
+    EXPECT_FALSE(cache.find("example"));
+
+    // back again, but not read again
+    ASSERT_TRUE(tr_file_save(filename, IconData));
+    EXPECT_FALSE(cache.find("example"));
+}
+
 TEST_F(FaviconCacheTest, destroyWhileFetching)
 {
     auto cache = std::make_unique<TestFaviconCache>(torrents_);

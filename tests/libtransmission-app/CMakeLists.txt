@@ -33,7 +33,6 @@ target_sources(libtransmission-app-test
 		session-poller-test.cc
 		session-source-test.cc
 		session-test.cc
-		sum-test.cc
 		test-fixtures.h
 		torrent-actions-test.cc
 		torrent-creator-test.cc

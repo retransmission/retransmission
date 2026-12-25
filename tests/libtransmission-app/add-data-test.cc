@@ -17,6 +17,7 @@
 #include <libtransmission/digest.h>
 #include <libtransmission/file-utils.h> // tr_file_save()
 #include <libtransmission/quark.h>
+#include <libtransmission/string-utils.h> // tr_strv_to_utf8_string()
 #include <libtransmission/torrent-metainfo.h>
 #include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
 
@@ -200,6 +201,11 @@ TEST_F(AddDataTest, fromClipboardPrefersTheSelectionIfItNamesAnAdd)
 
     EXPECT_EQ(Type::None, AddData::from_clipboard("some selected words"sv, "hello"sv).type);
     EXPECT_EQ(Type::None, AddData::from_clipboard({}, {}).type);
+
+    // a path that isn't a torrent's
+    EXPECT_EQ(Type::Url, AddData::from_clipboard(sandbox_dir(), copied).type);
+    EXPECT_EQ(Type::None, AddData::from_clipboard({}, sandbox_dir()).type);
+    EXPECT_EQ(Type::File, AddData::from_clipboard(save("ok.torrent"sv, minimal_torrent()), copied).type);
 }
 
 TEST_F(AddDataTest, openDialogStartsWhereItWasLastUsedIfThatStillExists)
@@ -234,6 +240,12 @@ TEST_F(AddDataTest, namesAUrl)
     auto const add = AddData{ Url };
     EXPECT_EQ(Url, add.readable_name());
     EXPECT_EQ("x y.torrent"sv, add.readable_short_name());
+
+    auto constexpr NoLastSegment = "https://example.com/download/123/"sv;
+    EXPECT_EQ(NoLastSegment, AddData{ NoLastSegment }.readable_short_name());
+
+    // not UTF-8 once decoded: macOS guesses its encoding, and other platforms replace the bad byte
+    EXPECT_EQ(tr_strv_to_utf8_string("\xff.torrent"sv), AddData{ "https://example.com/%FF.torrent"sv }.readable_short_name());
 }
 
 TEST_F(AddDataTest, namesAMagnetByItsNameOrElseItsHash)

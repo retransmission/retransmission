@@ -86,19 +86,18 @@ protected:
 TEST_F(AppSessionPollerTest, aStoppedSessionPausesTheTimerUntilANewSource)
 {
     auto poller = SessionPoller{ session_, timer_maker_, { .tick = 3s, .full_list = 60s } };
-    connect();
-    poller.start();
     auto const& timer = *timer_maker_.timers().front();
-    ASSERT_TRUE(timer.isRunning());
 
-    session_.stop();
-    EXPECT_FALSE(timer.isRunning());
+    for (int i = 0; i < 2; ++i) {
+        connect();
+        session_.source_changed();
+        EXPECT_TRUE(timer.isRunning());
+        // both `session_`'s own poller and `poller` answer `source_changed()`
+        std::ignore = take_bodies(6U);
 
-    connect();
-    session_.source_changed();
-    EXPECT_TRUE(timer.isRunning());
-    // both `session_`'s own poller and `poller` answer `source_changed()`
-    std::ignore = take_bodies(6U);
+        session_.stop();
+        EXPECT_FALSE(timer.isRunning());
+    }
 }
 
 TEST_F(AppSessionPollerTest, aNewSourceFetchesEverything)
@@ -117,70 +116,22 @@ TEST_F(AppSessionPollerTest, aRenumberingFetchesEverything)
     expect_a_full_fetch_on(session_.renumbered);
 }
 
-TEST_F(AppSessionPollerTest, startAndStopDriveOneRepeatingTimer)
-{
-    auto poller = SessionPoller{ session_, timer_maker_, { .tick = 3s, .full_list = 60s } };
-    ASSERT_EQ(1U, std::size(timer_maker_.timers()));
-    auto const& timer = *timer_maker_.timers().front();
-    EXPECT_FALSE(timer.isRunning());
-
-    poller.start();
-    EXPECT_TRUE(timer.isRunning());
-    EXPECT_TRUE(timer.is_repeating());
-    EXPECT_EQ(3s, timer.interval());
-
-    poller.start();
-    EXPECT_EQ(1, timer.startCount());
-
-    poller.stop();
-    EXPECT_FALSE(timer.isRunning());
-}
-
-TEST_F(AppSessionPollerTest, theFirstTickIsAFullPoll)
-{
-    connect();
-
-    // `full_list` longer than any host's uptime: only the first tick can be full
-    auto poller = SessionPoller{ session_, timer_maker_, { .tick = 3s, .full_list = 1h } };
-    poller.start();
-    auto const& timer = *timer_maker_.timers().front();
-
-    timer.fire();
-    auto bodies = take_bodies(3U);
-    EXPECT_EQ(3U, std::size(bodies));
-    auto const torrent_get = the_request(bodies, "torrent_get");
-    EXPECT_FALSE(has_key(torrent_get, "ids")) << torrent_get;
-    EXPECT_TRUE(has_every_key(torrent_get, TorrentKeySet::MainStats)) << torrent_get;
-    EXPECT_FALSE(has_key(torrent_get, "name")) << torrent_get; // not a MainStats key
-    EXPECT_FALSE(std::empty(the_request(bodies, "session_stats")));
-    auto const session_get = the_request(bodies, "session_get");
-    EXPECT_FALSE(std::empty(session_get));
-    EXPECT_FALSE(has_key(session_get, "fields")) << session_get;
-
-    timer.fire();
-    bodies = take_bodies(3U);
-    EXPECT_EQ(3U, std::size(bodies));
-    auto const active_get = the_request(bodies, "torrent_get");
-    EXPECT_TRUE(active_get.contains(R"("ids":"recently_active")")) << active_get;
-    EXPECT_TRUE(has_every_key(active_get, TorrentKeySet::MainStats)) << active_get;
-    EXPECT_FALSE(std::empty(the_request(bodies, "session_stats")));
-    EXPECT_FALSE(std::empty(the_request(bodies, "session_get")));
-}
-
 TEST_F(AppSessionPollerTest, aZeroFullListMakesEveryTickFull)
 {
     connect();
 
     auto poller = SessionPoller{ session_, timer_maker_, { .tick = 3s, .full_list = 0ms } };
-    poller.start();
     auto const& timer = *timer_maker_.timers().front();
+    poller.refresh_now();
+    std::ignore = take_bodies(3U);
 
     for (int i = 0; i < 3; ++i) {
         timer.fire();
         auto const bodies = take_bodies(3U);
         EXPECT_EQ(3U, std::size(bodies));
         auto const torrent_get = the_request(bodies, "torrent_get");
-        EXPECT_FALSE(std::empty(torrent_get));
+        EXPECT_TRUE(has_every_key(torrent_get, TorrentKeySet::MainStats)) << torrent_get;
+        EXPECT_FALSE(has_key(torrent_get, "name")) << torrent_get; // not a MainStats key
         EXPECT_FALSE(has_key(torrent_get, "ids")) << torrent_get;
     }
 }
@@ -190,8 +141,12 @@ TEST_F(AppSessionPollerTest, refreshNowFetchesEverythingAndRestartsTheTick)
     connect();
 
     auto poller = SessionPoller{ session_, timer_maker_, { .tick = 3s, .full_list = 1h } };
-    poller.start();
     auto const& timer = *timer_maker_.timers().front();
+    poller.refresh_now();
+    EXPECT_TRUE(timer.isRunning());
+    EXPECT_TRUE(timer.is_repeating());
+    EXPECT_EQ(3s, timer.interval());
+    std::ignore = take_bodies(3U);
     auto const starts = timer.startCount();
     auto const stops = timer.stopCount();
 
@@ -214,37 +169,11 @@ TEST_F(AppSessionPollerTest, refreshNowFetchesEverythingAndRestartsTheTick)
     bodies = take_bodies(3U);
     auto const active_get = the_request(bodies, "torrent_get");
     EXPECT_TRUE(active_get.contains(R"("ids":"recently_active")")) << active_get;
-}
-
-TEST_F(AppSessionPollerTest, refreshNowWhileStoppedLeavesTheTimerAlone)
-{
-    connect();
-
-    auto poller = SessionPoller{ session_, timer_maker_ };
-    auto const& timer = *timer_maker_.timers().front();
-
-    poller.refresh_now();
-    EXPECT_EQ(3U, std::size(take_bodies(3U)));
-    EXPECT_EQ(0, timer.startCount());
-    EXPECT_EQ(0, timer.stopCount());
-    EXPECT_FALSE(timer.isRunning());
-}
-
-TEST_F(AppSessionPollerTest, ticksBeforeTheClientStartsSendNothing)
-{
-    auto poller = SessionPoller{ session_, timer_maker_ };
-    poller.start();
-    auto updates = 0;
-    auto const stats_connection = session_.stats_updated.connect_scoped([&updates] { ++updates; });
-
-    // the client answers each request with a network error, which ends its chain
-    timer_maker_.timers().front()->fire();
-    loop_.drain();
-
-    EXPECT_TRUE(std::empty(server_.request_bodies()));
-    EXPECT_EQ(0U, std::size(session_.torrents()));
-    EXPECT_TRUE(std::empty(session_.session_version()));
-    EXPECT_EQ(0, updates);
+    EXPECT_TRUE(has_every_key(active_get, TorrentKeySet::MainStats)) << active_get;
+    EXPECT_FALSE(std::empty(the_request(bodies, "session_stats")));
+    auto const session_get = the_request(bodies, "session_get");
+    EXPECT_FALSE(std::empty(session_get));
+    EXPECT_FALSE(has_key(session_get, "fields")) << session_get;
 }
 
 } // namespace

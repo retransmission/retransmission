@@ -15,6 +15,7 @@
 #include <variant>
 #include <vector>
 
+#include <libtransmission/quark.h>
 #include <libtransmission/transmission.h> // tr_file_index_t
 #include <libtransmission/types.h> // tr_priority_t
 
@@ -26,6 +27,24 @@
 
 namespace tr::app
 {
+
+namespace
+{
+
+// the `torrent_set` key for the files to give `priority`
+[[nodiscard]] constexpr tr_quark priority_key(tr_priority_t const priority) noexcept
+{
+    switch (priority) {
+    case TR_PRI_LOW:
+        return TR_KEY_priority_low;
+    case TR_PRI_HIGH:
+        return TR_KEY_priority_high;
+    default:
+        return TR_KEY_priority_normal;
+    }
+}
+
+} // namespace
 
 FileTreeController::FileTreeController(Session& session, TorrentDetails& details) noexcept
     : session_{ &session }
@@ -151,27 +170,23 @@ void FileTreeController::want_only(std::span<Id const> const rows)
 
 void FileTreeController::edit_wanted(std::vector<tr_file_index_t> const& files, bool const wanted)
 {
-    auto edit = tree_.set_wanted(files, wanted);
-    if (std::empty(edit.files)) {
-        return;
-    }
-
-    if (details_ != nullptr) {
-        details_->set_files_wanted(edit.files, wanted);
-    }
-
-    changed(FileTree::Changes{ .names = {}, .values = std::move(edit.rows) });
+    send(tree_.set_wanted(files, wanted), wanted ? TR_KEY_files_wanted : TR_KEY_files_unwanted);
 }
 
 void FileTreeController::edit_priority(std::vector<tr_file_index_t> const& files, tr_priority_t const priority)
 {
-    auto edit = tree_.set_priority(files, priority);
+    send(tree_.set_priority(files, priority), priority_key(priority));
+}
+
+void FileTreeController::send(FileTree::Edit edit, tr_quark const key)
+{
+    // the session reads an empty list as every file
     if (std::empty(edit.files)) {
         return;
     }
 
     if (details_ != nullptr) {
-        details_->set_files_priority(edit.files, priority);
+        details_->set_torrents(key, edit.files, DetailsPart::Files);
     }
 
     changed(FileTree::Changes{ .names = {}, .values = std::move(edit.rows) });

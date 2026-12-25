@@ -33,28 +33,12 @@ namespace tr::app
 namespace
 {
 
-// A `MainStats`-only row carries `hash_string` before `MainAll` brings `name` and trackers.
-[[nodiscard]] bool has_trackers_loaded(Torrent const& torrent) noexcept
-{
-    return torrent.has_name() || !std::empty(torrent.tracker_list().sv()) || !std::empty(torrent.tracker_stats());
-}
-
 // `torrent`'s trackers as the session last reported them; nullopt if they can't be edited
 [[nodiscard]] std::optional<tr_announce_list> reported_list(Torrent const& torrent)
 {
-    if (!has_trackers_loaded(torrent)) {
-        return {};
-    }
-
-    // a torrent with no trackers has an empty list, which the session reports or not
-    auto const text = torrent.tracker_list().sv();
-    if (std::empty(text) && !std::empty(torrent.tracker_stats())) {
-        return {};
-    }
-
     // a set would replace the whole list, so one this client can't read can't be edited
     auto list = tr_announce_list{};
-    if (!list.parse(text)) {
+    if (!torrent.has_tracker_list() || !list.parse(torrent.tracker_list().sv())) {
         return {};
     }
 
@@ -205,7 +189,15 @@ TrackerActions tracker_actions(
 
     auto actions = TrackerActions{};
     actions.add = std::ranges::any_of(shown, editable);
-    actions.remove = std::ranges::any_of(selected, [&](TrackerRef const& ref) { return editable(find_shown(ref.torrent_id)); });
+    actions.remove = std::ranges::any_of(selected, [&](TrackerRef const& ref) {
+        // thousands of rows may be selected, so look in `trackers()` before parsing the list
+        auto const* const torrent = find_shown(ref.torrent_id);
+        return torrent != nullptr &&
+            std::ranges::any_of(
+                   torrent->trackers(),
+                   [&ref](Tracker const& tracker) { return tracker.announce.sv() == ref.announce; }) &&
+            can_edit_trackers(*torrent);
+    });
 
     if (std::size(shown) == 1U && editable(shown.front())) {
         actions.edit = shown.front();
@@ -276,26 +268,10 @@ TrackerTextForm::TrackerTextForm(Session& session, Mode const mode, std::span<To
 std::variant<TrackerTextForm::Submitted, tr_announce_list::ParseError> TrackerTextForm::submit(std::string_view const text)
 {
     auto const& list = session_.torrents();
-    auto torrents = std::vector<Torrent const*>{};
-    for (auto const& hash : hashes_) {
-        if (hash == tr_sha1_digest_t{}) {
-            continue;
-        }
+    auto const torrents = list.find(list.ids_of(hashes_));
 
-        auto const* const torrent = list.find(hash);
-        if (torrent == nullptr) {
-            continue;
-        }
-
-        // `plan_tracker_*` or `continue` would silently skip this torrent (or report `NothingNew`/`Unchanged`) instead of waiting.
-        if (!has_trackers_loaded(*torrent)) {
-            return Submitted::NotListed;
-        }
-
-        torrents.push_back(torrent);
-    }
-
-    if (std::empty(torrents)) {
+    // `plan_tracker_*` would silently skip a torrent whose trackers aren't known yet
+    if (std::empty(torrents) || !std::ranges::all_of(torrents, &Torrent::has_tracker_list)) {
         return Submitted::NotListed;
     }
 
@@ -363,7 +339,7 @@ TrackerActions TrackerRows::actions(std::span<size_t const> const selected) cons
 
 bool TrackerRows::remove(std::span<size_t const> const selected)
 {
-    return actions(selected).remove && editor_.send(plan_tracker_remove(session_.torrents(), refs(selected)));
+    return !editor_.pending() && editor_.send(plan_tracker_remove(session_.torrents(), refs(selected)));
 }
 
 std::vector<TrackerRef> TrackerRows::refs(std::span<size_t const> const selected) const

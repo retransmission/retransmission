@@ -91,7 +91,6 @@ TEST_F(AppRpcClientTest, firstPostUsesDefaultStyleTr4)
     client.start(server.url());
 
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
-    EXPECT_EQ(200, response.http_status);
     EXPECT_FALSE(response.error);
 
     auto const bodies = server.request_bodies();
@@ -113,8 +112,7 @@ TEST_F(AppRpcClientTest, firstPostUsesDefaultStyleTr5)
     auto client = RpcClient{ loop.marshaler() };
     client.start(server.url());
 
-    auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
-    EXPECT_EQ(200, response.http_status);
+    EXPECT_TRUE(exec_and_wait(client, loop, TR_KEY_session_get).success());
 
     auto const bodies = server.request_bodies();
     ASSERT_FALSE(std::empty(bodies));
@@ -132,10 +130,10 @@ TEST_F(AppRpcClientTest, switchesToTr5AfterA409ThatAdvertisesTheVersion)
     client.start(server.url());
 
     // first request drives the 409 handshake; the server advertises Tr5 on it.
-    EXPECT_EQ(200, exec_and_wait(client, loop, TR_KEY_session_get).http_status);
+    EXPECT_TRUE(exec_and_wait(client, loop, TR_KEY_session_get).success());
 
     // the subsequent request should now be serialized in Tr5.
-    EXPECT_EQ(200, exec_and_wait(client, loop, TR_KEY_session_get).http_status);
+    EXPECT_TRUE(exec_and_wait(client, loop, TR_KEY_session_get).success());
 
     auto const bodies = server.request_bodies();
     ASSERT_FALSE(std::empty(bodies));
@@ -153,15 +151,48 @@ TEST_F(AppRpcClientTest, staysTr4AfterA409WithoutTheVersionHeader)
     client.start(server.url());
 
     // first request drives the 409 handshake; no version header is advertised.
-    EXPECT_EQ(200, exec_and_wait(client, loop, TR_KEY_session_get).http_status);
+    EXPECT_TRUE(exec_and_wait(client, loop, TR_KEY_session_get).success());
 
     // the subsequent request should still be serialized in Tr4.
-    EXPECT_EQ(200, exec_and_wait(client, loop, TR_KEY_session_get).http_status);
+    EXPECT_TRUE(exec_and_wait(client, loop, TR_KEY_session_get).success());
 
     auto const bodies = server.request_bodies();
     ASSERT_FALSE(std::empty(bodies));
     EXPECT_NE(std::string::npos, bodies.back().find(R"("method":"session-get")")) << bodies.back();
     EXPECT_EQ(std::string::npos, bodies.back().find("jsonrpc")) << bodies.back();
+}
+
+// e.g. a daemon rolled back to a release that predates the version header
+TEST_F(AppRpcClientTest, returnsToTr4AfterA409WithoutTheVersionHeader)
+{
+    api_compat::set_default_style(api_compat::Style::Tr4);
+
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    auto loop = UiLoop{};
+    auto client = RpcClient{ loop.marshaler() };
+    client.start(server.url());
+    EXPECT_TRUE(exec_and_wait(client, loop, TR_KEY_session_get).success());
+
+    server.restart(/*advertise_tr5=*/false);
+    EXPECT_TRUE(exec_and_wait(client, loop, TR_KEY_session_get).success());
+
+    // the older daemon would refuse a resend that kept the Tr5 style
+    auto const bodies = server.request_bodies();
+    ASSERT_FALSE(std::empty(bodies));
+    EXPECT_NE(std::string::npos, bodies.back().find(R"("method":"session-get")")) << bodies.back();
+}
+
+TEST_F(AppRpcClientTest, resendsAfterA409OnlyOnce)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    server.reject_session_ids();
+    auto loop = UiLoop{};
+    auto client = RpcClient{ loop.marshaler() };
+    client.start(server.url());
+
+    auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
+    EXPECT_EQ((RequestError{ .kind = RequestError::Kind::UnexpectedReply, .http_status = 409 }), response.error);
+    EXPECT_EQ(2U, std::size(server.request_bodies()));
 }
 
 TEST_F(AppRpcClientTest, reportsNetworkErrorWhenServerIsUnreachable)
@@ -182,7 +213,6 @@ TEST_F(AppRpcClientTest, reportsNetworkErrorWhenServerIsUnreachable)
 
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
     EXPECT_FALSE(response.success());
-    EXPECT_EQ(0, response.http_status);
     ASSERT_TRUE(response.error);
     EXPECT_EQ(RequestError::Kind::Transport, response.error->kind); // curl's error
     EXPECT_FALSE(std::empty(response.error->message));
@@ -517,7 +547,6 @@ TEST_F(AppRpcClientTest, signalsAuthRequiredOn401)
     auto const tag = client.auth_required.connect_scoped([&auth_signals] { ++auth_signals; });
 
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
-    EXPECT_EQ(401, response.http_status);
     EXPECT_FALSE(response.success());
     EXPECT_EQ((RequestError{ .kind = RequestError::Kind::UnexpectedReply, .http_status = 401 }), response.error);
     EXPECT_EQ(response.error, client.network_error());
@@ -552,7 +581,6 @@ TEST_F(AppRpcClientTest, authenticatesWithSuppliedCredentials)
     client.start(server.url(), "alice", "sekrit");
 
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
-    EXPECT_EQ(200, response.http_status);
     EXPECT_TRUE(response.success());
     EXPECT_TRUE(server.saw_authorization());
 }
@@ -570,7 +598,6 @@ TEST_F(AppRpcClientTest, reportsABodyThatIsNotJsonRpcAsANetworkError)
         client.start(server.url());
 
         auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
-        EXPECT_EQ(200, response.http_status) << body;
         EXPECT_FALSE(response.success()) << body;
         EXPECT_EQ((RequestError{ .kind = RequestError::Kind::UnexpectedReply, .http_status = 200 }), response.error) << body;
         EXPECT_EQ(response.error, client.network_error()) << body;
@@ -596,7 +623,6 @@ TEST_F(AppRpcClientTest, aTooLargeRequestEndsTheNetworkError)
 
     client.start(server->url());
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
-    EXPECT_EQ(413, response.http_status);
     EXPECT_EQ(RequestError{ .kind = RequestError::Kind::RequestTooLarge }, response.error);
     EXPECT_FALSE(client.has_network_error());
     EXPECT_EQ(1, reconnects);
@@ -648,9 +674,8 @@ TEST_F(AppRpcClientSessionTest, execParsesSuccessResponse)
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
     EXPECT_TRUE(response.success());
     EXPECT_FALSE(response.error);
-    EXPECT_EQ(200, response.http_status);
 
-    auto const* const args = response.args_map();
+    auto const* const args = response.result_map();
     ASSERT_NE(nullptr, args);
     EXPECT_TRUE(args->contains(TR_KEY_version));
 }

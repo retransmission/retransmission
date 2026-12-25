@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <array>
-#include <ctime> // time_t
 #include <functional>
 #include <iterator> // std::empty(), std::size()
 #include <span>
@@ -58,7 +57,7 @@ constexpr auto SessionVerbs = std::array{
     SessionVerb{ .action = TorrentAction::PauseAll, .method = TR_KEY_torrent_stop, .all = true },
 };
 
-[[nodiscard]] TorrentActions actions_for(Session const& session, std::span<Torrent const* const> const found, time_t const now)
+[[nodiscard]] TorrentActions actions_for(Session const& session, std::span<Torrent const* const> const found)
 {
     auto const& torrents = session.torrents();
     auto const any = !std::empty(found);
@@ -77,8 +76,7 @@ constexpr auto SessionVerbs = std::array{
         std::ranges::any_of(found, [](Torrent const* const tor) { return tor->is_paused() || tor->is_queued(); }));
     set(TorrentAction::Pause, !std::ranges::all_of(found, &Torrent::is_paused));
     set(TorrentAction::Verify, std::ranges::any_of(found, &Torrent::can_verify));
-    set(TorrentAction::Reannounce,
-        std::ranges::any_of(found, [now](Torrent const* const tor) { return tor->can_manual_announce_at(now); }));
+    set(TorrentAction::Reannounce, std::ranges::any_of(found, &Torrent::is_ready_to_transfer));
     for (
         auto const action : { TorrentAction::QueueMoveTop,
                               TorrentAction::QueueMoveUp,
@@ -103,20 +101,19 @@ constexpr auto SessionVerbs = std::array{
 
 } // namespace
 
-TorrentActions torrent_actions(Session const& session, std::span<tr_torrent_id_t const> const selected, time_t const now)
+TorrentActions torrent_actions(Session const& session, std::span<tr_torrent_id_t const> const selected)
 {
-    return actions_for(session, find_selected(session.torrents(), selected), now);
+    return actions_for(session, find_selected(session.torrents(), selected));
 }
 
 bool run_torrent_action(
     Session& session,
     TorrentAction const action,
     std::span<tr_torrent_id_t const> const selected,
-    time_t const now,
     std::function<void(std::vector<tr_torrent_id_t>)> const& run_in_client)
 {
     auto found = find_selected(session.torrents(), selected);
-    if (!actions_for(session, found, now).contains(action)) {
+    if (!actions_for(session, found).contains(action)) {
         return false;
     }
 

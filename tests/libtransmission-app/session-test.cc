@@ -560,7 +560,7 @@ protected:
         auto promise = std::promise<std::invoke_result_t<Read, tr_variant::Map const*>>{};
         auto future = promise.get_future();
         rpc_.exec(TR_KEY_torrent_get, std::move(params), [&promise, &read](RpcResponse const& response) {
-            auto const* const args = response.args_map();
+            auto const* const args = response.result_map();
             auto const* const torrents = args != nullptr ? args->find_if<tr_variant::Vector>(TR_KEY_torrents) : nullptr;
             auto const* const row = torrents != nullptr && !std::empty(*torrents) ?
                 torrents->front().get_if<tr_variant::Map>() :
@@ -619,6 +619,13 @@ protected:
     std::shared_ptr<int const> wanted_ = std::make_shared<int const>();
     std::optional<std::optional<AddData>> resolved_;
 };
+
+TEST_F(AppSessionRpcTest, aTorrentNamedLikeAnRpcKeyKeepsItsName)
+{
+    session_.add_torrent(AddData{ "magnet:?xt=urn:btih:0000000000000000000000000000000000000001&dn=peer-limit" });
+    ASSERT_TRUE(loop_.pump_until([this] { return !session_.torrents().empty() && session_.torrents()[0].has_name(); }));
+    EXPECT_EQ("peer-limit", session_.torrents()[0].name());
+}
 
 TEST_F(AppSessionRpcTest, syncsCorePrefsToTheSessionOverRpc)
 {
@@ -721,36 +728,6 @@ TEST_F(AppSessionRpcTest, embeddedSettingsRequireAnEmbeddedSession)
     EXPECT_TRUE(settings->contains(TR_KEY_download_dir));
 }
 
-TEST_F(AppSessionRpcTest, importingSettingsReadsRpcServerSettingsWhenEmbedded)
-{
-    session_.set_embedded_session(core_);
-
-    tr_sessionSetRPCUsername(core_, "alice");
-    ASSERT_TRUE(loop_.pump_until([this]() { return tr_sessionGetRPCUsername(core_) == "alice"; }));
-
-    auto const rpc_port = uint16_t{ 54321 };
-    tr_sessionSetRPCPort(core_, rpc_port);
-    ASSERT_TRUE(loop_.pump_until([this]() { return tr_sessionGetRPCPort(core_) == rpc_port; }));
-
-    // session_get responses omit the RPC server's settings,
-    // so import must read them from the session directly
-    session_.import_session_settings(tr_variant::Map{});
-    EXPECT_EQ("alice", prefs_.get<std::string>(TR_KEY_rpc_username));
-    EXPECT_EQ(rpc_port, prefs_.get<uint16_t>(TR_KEY_rpc_port));
-}
-
-// e.g. what the user typed into an open Preferences dialog, which would otherwise show the salted text
-TEST_F(AppSessionRpcTest, importingSettingsKeepsAPlaintextPasswordTheSessionHoldsSalted)
-{
-    session_.set_embedded_session(core_);
-
-    prefs_.set(TR_KEY_rpc_password, "secret"s);
-    ASSERT_TRUE(loop_.pump_until([this] { return tr_ssha1_matches(tr_sessionGetRPCPassword(core_), "secret"); }));
-
-    session_.import_session_settings(tr_variant::Map{});
-    EXPECT_EQ("secret", prefs_.get<std::string>(TR_KEY_rpc_password));
-}
-
 TEST_F(AppSessionRpcTest, fetchesAMagnetLinkFromTheSession)
 {
     auto const id = add_torrent(Debian);
@@ -782,6 +759,22 @@ TEST_F(AppSessionRpcTest, importSkipsAKeyWithASessionSetInFlight)
     ASSERT_TRUE(loop_.pump_until([this] { return session_.pending_session_sets(TR_KEY_peer_limit_global) == 0U; }));
     session_.import_session_settings(stale);
     EXPECT_EQ(50U, prefs_.get<size_t>(TR_KEY_peer_limit_global));
+}
+
+// e.g. a text field commits its text when the imported value disables it
+TEST_F(AppSessionRpcTest, anEditMadeDuringAnImportReachesTheSession)
+{
+    auto const tag = prefs_.observe_changes([this](tr_quark const key) {
+        if (key == TR_KEY_speed_limit_up_enabled) {
+            prefs_.set(TR_KEY_peer_limit_global, size_t{ 111 });
+        }
+    });
+
+    auto settings = tr_variant::Map{ 1U };
+    settings.insert_or_assign(TR_KEY_speed_limit_up_enabled, !prefs_.get<bool>(TR_KEY_speed_limit_up_enabled));
+    session_.import_session_settings(settings);
+    EXPECT_EQ(0U, session_.pending_session_sets(TR_KEY_speed_limit_up_enabled));
+    EXPECT_EQ(1U, session_.pending_session_sets(TR_KEY_peer_limit_global));
 }
 
 // A spin box stepped twice has two sets in flight; the key stays guarded until both are answered.
@@ -2630,25 +2623,6 @@ TEST_F(AppSessionLifecycleTest, addTorrentSendsLinksByNameAndFilesByContents)
     EXPECT_FALSE(file_body.contains(R"("filename")")) << file_body;
 }
 
-TEST_F(AppSessionLifecycleTest, addTorrentDefaultsPausedFromThePrefUnlessTold)
-{
-    auto server = MockRpcServer{ /*advertise_tr5=*/true };
-    start_negotiated(server);
-
-    prefs_.set(TR_KEY_start_added_torrents, false);
-    session_.add_torrent(AddData{ MagnetLink });
-    EXPECT_TRUE(next_add_body(server).contains(R"("paused":true)"));
-
-    prefs_.set(TR_KEY_start_added_torrents, true);
-    session_.add_torrent(AddData{ MagnetLink });
-    EXPECT_TRUE(next_add_body(server).contains(R"("paused":false)"));
-
-    auto options = AddOptions{};
-    options.paused = true;
-    session_.add_torrent(AddData{ MagnetLink }, std::move(options));
-    EXPECT_TRUE(next_add_body(server).contains(R"("paused":true)"));
-}
-
 TEST_F(AppSessionLifecycleTest, addTorrentSendsOnlyTheOptionsThatAreSet)
 {
     auto server = MockRpcServer{ /*advertise_tr5=*/true };
@@ -2656,12 +2630,15 @@ TEST_F(AppSessionLifecycleTest, addTorrentSendsOnlyTheOptionsThatAreSet)
 
     session_.add_torrent(AddData{ MagnetLink });
     auto const bare = next_add_body(server);
-    for (auto const* const key : { "download_dir", "bandwidth_priority", "files_unwanted", "priority_low", "priority_high" }) {
+    for (
+        auto const* const key :
+        { "download_dir", "paused", "bandwidth_priority", "files_unwanted", "priority_low", "priority_high" }) {
         EXPECT_FALSE(bare.contains(key)) << key;
     }
 
     auto options = AddOptions{};
     options.download_dir = "/some/dir";
+    options.paused = false;
     options.bandwidth_priority = TR_PRI_HIGH;
     options.files_unwanted = { 1, 2 };
     options.priority_low = { 3 };
@@ -2669,6 +2646,7 @@ TEST_F(AppSessionLifecycleTest, addTorrentSendsOnlyTheOptionsThatAreSet)
     session_.add_torrent(AddData{ MagnetLink }, std::move(options));
     auto const full = next_add_body(server);
     EXPECT_TRUE(full.contains(R"("download_dir":"/some/dir")")) << full;
+    EXPECT_TRUE(full.contains(R"("paused":false)")) << full;
     EXPECT_TRUE(full.contains(R"("bandwidth_priority":1)")) << full;
     EXPECT_TRUE(full.contains(R"("files_unwanted":[1,2])")) << full;
     EXPECT_TRUE(full.contains(R"("priority_low":[3])")) << full;
