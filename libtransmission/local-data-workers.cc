@@ -42,6 +42,7 @@
 #include "libtransmission/error.h"
 #include "libtransmission/inout.h"
 #include "libtransmission/open-files.h"
+#include "libtransmission/platform.h"
 #include "libtransmission/profile.h"
 #include "libtransmission/retained-blocks.h"
 #include "libtransmission/storage-descriptor.h"
@@ -958,6 +959,11 @@ public:
         if (has_held_writes()) {
             flush_staged(false);
         }
+    }
+
+    void release_unused_memory() override
+    {
+        post_admin(short_lane_, &tr::platform::release_unused_memory);
     }
 
     [[nodiscard]] bool has_held_writes() const override
@@ -2586,8 +2592,9 @@ private:
     AdminLane long_lane_;
     // The short lane does everything else: moves that only rename,
     // renames, removals, clearing a move's old location, closing files,
-    // creating empty ones, and looking for a torrent's files. On the long
-    // lane each of those would wait behind other torrents' whole copies.
+    // creating empty ones, looking for a torrent's files, and releasing
+    // unused memory. On the long lane each of those would wait behind
+    // other torrents' whole copies.
     AdminLane short_lane_;
     // admin jobs posted and not yet finished, on both lanes
     size_t n_admin_jobs_ = 0U;
