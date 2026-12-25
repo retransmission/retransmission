@@ -1254,6 +1254,14 @@ public:
 
     void addTorrent(tr_torrent* tor);
 
+    void schedule_idle_work(tr_torrent_id_t const tor_id)
+    {
+        auto const lock = unique_lock();
+        idle_work_torrents_.push_back(tor_id);
+    }
+
+    void do_idle_work();
+
     // NOLINTNEXTLINE(readability-make-member-function-const)
     void maybe_add_dht_node(tr_address const& addr, tr_port port)
     {
@@ -1623,6 +1631,9 @@ private:
     // The torrents whose requesters wait for a refill, sorted. A refill
     // visits only these, so it costs the same however many torrents seed.
     std::vector<tr_torrent_id_t> deferred_request_torrents_;
+
+    // Deduplicated IDs of torrents that need do_idle_work() on the next pulse.
+    std::vector<tr_torrent_id_t> idle_work_torrents_;
 
     // The budget while disk_write_budget_mib is zero.
     uint64_t const automatic_write_budget_;

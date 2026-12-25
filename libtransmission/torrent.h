@@ -868,9 +868,10 @@ struct tr_torrent {
         return is_deleting_.load();
     }
 
-    constexpr void stop_soon() noexcept
+    void stop_soon()
     {
         is_stopping_ = true;
+        queue_idle_work();
     }
 
     void start(bool bypass_queue, std::optional<bool> has_any_local_data);
@@ -1007,8 +1008,19 @@ struct tr_torrent {
 
     // ---
 
+    void queue_idle_work()
+    {
+        if (!idle_work_queued_ && (needs_completeness_check_ || is_stopping_) && session != nullptr &&
+            unique_id_ != tr_torrent_id_t{}) {
+            session->schedule_idle_work(unique_id_);
+            idle_work_queued_ = true;
+        }
+    }
+
     void do_idle_work()
     {
+        idle_work_queued_ = false;
+
         if (needs_completeness_check_) {
             needs_completeness_check_ = false;
             recheck_completeness();
@@ -1319,9 +1331,10 @@ private:
         return true;
     }
 
-    constexpr void set_needs_completeness_check() noexcept
+    void set_needs_completeness_check()
     {
         needs_completeness_check_ = true;
+        queue_idle_work();
     }
 
     void set_files_wanted(std::span<tr_file_index_t const> files, bool wanted, bool is_bootstrapping);
@@ -1601,6 +1614,7 @@ private:
     bool finished_seeding_by_idle_ = false;
 
     bool needs_completeness_check_ = true;
+    bool idle_work_queued_ = false;
 
     bool sequential_download_ = false;
 
