@@ -541,9 +541,7 @@ void Application::Impl::open_files(std::vector<Glib::RefPtr<Gio::File>> const& f
     }
 
     for (auto const& file : files) {
-        if (!core_->request_add(tr::app::AddData{ gtr_add_key(file) }, tr::app::Session::AddPrompt::FromPrefs, options)) {
-            gtr_warning(fmt::format("Couldn't add torrent file '{path}'", fmt::arg("path", file->get_parse_name())));
-        }
+        core_->request_add_key(gtr_add_key(file), tr::app::Session::AddPrompt::FromPrefs, options);
     }
 }
 

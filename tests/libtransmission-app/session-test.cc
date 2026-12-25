@@ -2766,6 +2766,25 @@ TEST_F(AppSessionLifecycleTest, requestAddOnlyPromptsForNothingWhenAskedTo)
     EXPECT_EQ(1U, std::size(prompts));
 }
 
+TEST_F(AppSessionLifecycleTest, requestAddKeyReportsWhatItCannotAdd)
+{
+    auto prompts = Emissions{ session_.torrent_add_prompt };
+    auto reports = Emissions<Session::AddReport const&>{ session_.torrent_add_report };
+
+    EXPECT_FALSE(session_.request_add_key("/no/such/file.torrent"sv));
+    EXPECT_FALSE(session_.request_add_key("/nor/this.torrent"sv, Session::AddPrompt::Always));
+
+    ASSERT_TRUE(loop_.pump_until([&reports] { return !std::empty(reports); }));
+    auto const& failed = reports.front().failed;
+    ASSERT_EQ(2U, std::size(failed));
+    EXPECT_EQ("/no/such/file.torrent"sv, failed[0].name);
+    EXPECT_EQ("/nor/this.torrent"sv, failed[1].name);
+    EXPECT_TRUE(std::empty(prompts));
+
+    EXPECT_TRUE(session_.request_add_key(MagnetLink, Session::AddPrompt::Always));
+    EXPECT_EQ(1U, std::size(prompts));
+}
+
 TEST_F(AppSessionLifecycleTest, aPromptedUrlBringsItsMetainfo)
 {
     auto server = MockRpcServer{ /*advertise_tr5=*/true };
@@ -3273,6 +3292,7 @@ TEST_F(AppSessionLifecycleTest, nothingFailsAfterAShutDown)
     bad_file.source = "/bad.torrent";
     bad_file.metainfo = "not bencode";
     EXPECT_FALSE(session_.request_add(bad_file, Session::AddPrompt::Always));
+    EXPECT_FALSE(session_.request_add_key("/no/such/file.torrent"sv));
     auto const wanted = std::make_shared<int>(0);
     session_.resolve_add(bad_file, wanted, [&failures](std::optional<AddData> const& /*resolved*/) { ++failures; });
     session_.add_torrent(AddData{ "http://127.0.0.1:1/a.torrent" });

@@ -386,6 +386,10 @@ public:
     // Returns false if it ignored the request: shutting down, or `Type::None` without `AddPrompt::Always`.
     bool request_add(AddData add, AddPrompt prompt = AddPrompt::FromPrefs, AddOptions options = {});
 
+    // `request_add()` for one thing the user chose, e.g. a launch argument or a dropped file.
+    // If `AddData` can't add `key`, reports that instead of prompting, and returns false.
+    bool request_add_key(std::string_view key, AddPrompt prompt = AddPrompt::FromPrefs, AddOptions options = {});
+
     // the request's options, with `download_dir` and `paused` filled in from the prefs if it left them unset
     sigslot::signal<AddData const&, AddOptions const&> torrent_add_prompt;
 
@@ -401,7 +405,7 @@ public:
     // does nothing with `add`.
     void resolve_add(AddData add, std::weak_ptr<void const> wanted, std::function<void(std::optional<AddData>)> on_resolved);
 
-    // a prompt's source that `AddData` can't add: a failed add in the next `torrent_add_report`
+    // text that `AddData` can't add: a failed add in the next `torrent_add_report`
     void report_unrecognized_add(std::string_view text);
 
     // e.g. for a busy cursor; includes the session's fetch of a URL that `add_torrent()` sent
