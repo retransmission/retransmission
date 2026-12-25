@@ -60,8 +60,7 @@ inline constexpr std::string_view ComConfigMonikerPrefix = "Transmission.ConfigD
 // Names and signatures (see DBusIntrospectionXml) are both part of the contract.
 // - AddMetainfo: a URL or magnet link as itself, or a torrent file's contents base64'd
 // - PresentWindow: third-party scripts call it, so its name can't change
-// - PresentWindowWithToken: the caller's activation token; a caller with one tries this first,
-//   falling back to PresentWindow only when this goes unanswered
+// - PresentWindowWithToken: the caller's activation token; for a caller that has one
 // - ConfigDir: the canonical config dir, defined below
 inline constexpr std::string_view MethodAddMetainfo = TR_INTEROP_METHOD_ADD_METAINFO;
 inline constexpr std::string_view MethodPresentWindow = TR_INTEROP_METHOD_PRESENT_WINDOW;

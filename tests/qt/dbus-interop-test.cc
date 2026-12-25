@@ -90,8 +90,7 @@ private:
     QStringList received_;
 };
 
-// A client from a release that had no ConfigDir(),
-// so it cannot say which config dir it is on.
+// A client with no ConfigDir(), so it cannot say which config dir it is on.
 class UnplaceableFakeClient : public FakeClientBase
 {
     Q_OBJECT
@@ -534,20 +533,6 @@ private slots:
         QCOMPARE(client.received(), QStringList{ QStringLiteral("PresentWindowWithToken launch-token") });
     }
 
-    // A release predating PresentWindowWithToken still presents; the token is what a
-    // caller gives up, not the presenting.
-    static void falls_back_to_plain_present_for_a_client_without_the_token_method()
-    {
-        auto const dir = QTemporaryDir{};
-        auto client = UnplaceableFakeClient{};
-        auto const thread = ClientThread{ QStringLiteral("token-less"), &client, true };
-
-        auto const instance = tr::interop::make_transport(dir.path().toStdString())->find_other_instance();
-        QVERIFY(instance != nullptr);
-        QVERIFY(instance->present_window("launch-token") == tr::interop::Reply::Yes);
-        QCOMPARE(client.received(), QStringList{ QStringLiteral("PresentWindow") });
-    }
-
     // The peer's death has to be told apart from its silence. A launch mid-handoff
     // starts over a dead peer, but must not start over one that merely stopped
     // answering, whose session still holds the config dir.
@@ -655,16 +640,15 @@ private slots:
         QVERIFY(elsewhere.received().isEmpty());
     }
 
-    // A client that predates ConfigDir() cannot say which dir it serves, and here it is the
-    // only one a caller can reach. Delegating to it keeps an upgrade from opening a second
-    // window on the config dir that client is most likely already using.
-    static void delegates_to_a_client_too_old_to_place_itself()
+    // It may be serving another config dir, whose session would then get the torrents.
+    static void ignores_a_client_that_cannot_place_itself()
     {
         auto const dir = QTemporaryDir{};
         auto client = UnplaceableFakeClient{};
-        auto const thread = ClientThread{ QStringLiteral("old"), &client, true };
+        auto const thread = ClientThread{ QStringLiteral("unplaceable"), &client, true };
 
-        expectDelegated(dir.path(), client, QStringLiteral("magnet:?xt=3"));
+        expectNotDelegatedWithin(dir.path(), QStringLiteral("magnet:?xt=3"), tr::interop::DBusPeerProbeTimeoutMsec);
+        QVERIFY(client.received().isEmpty());
     }
 
     // find_other_instance() must never return this process, even when this process owns

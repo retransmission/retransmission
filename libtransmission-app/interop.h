@@ -63,8 +63,7 @@ public:
     [[nodiscard]] virtual Reply present_window(std::string_view activation_token) = 0;
     [[nodiscard]] virtual Reply add_metainfo(std::string_view metainfo) = 0;
 
-    // canonical as interop-names.h defines it; empty when the instance didn't say, e.g. a release
-    // older than ConfigDir()
+    // canonical as interop-names.h defines it; empty when the instance didn't say
     // A client attached to a remote session answers with the config dir it was launched on;
     // torrents handed to it land in the session its window shows.
     [[nodiscard]] virtual std::string config_dir() = 0;
@@ -113,14 +112,10 @@ private:
 class RemoteInstance : public Instance
 {
 public:
-    // With a token, tries PresentWindowWithToken first; only silence falls back to PresentWindow,
-    // for a client older than the token method. A wedged client then costs one extra timeout.
     [[nodiscard]] Reply present_window(std::string_view activation_token) override;
 
     [[nodiscard]] Reply add_metainfo(std::string_view metainfo) override;
 
-    // Empty when unanswered, which StartupCoordinator treats as a match:
-    // a peer that has gone answers the intent call Gone.
     [[nodiscard]] std::string config_dir() override;
 
 private:
