@@ -18,6 +18,7 @@
 #include <memory> // std::unique_ptr
 #include <optional>
 #include <queue>
+#include <ranges>
 #include <ratio>
 #include <span>
 #include <string>
@@ -2130,12 +2131,10 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload, std::unique_
         return { ReadState::Now, len };
     }
 
-    if (auto const block_loc = tor_.block_loc(block); !tor_.piece_is_wanted(block_loc.piece)) {
-        if (auto const block_last_loc = tor_.block_last_loc(block);
-            block_loc.piece == block_last_loc.piece || !tor_.piece_is_wanted(block_last_loc.piece)) {
-            logwarn(this, fmt::format("got unwanted block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
-            return { ReadState::Now, len };
-        }
+    if (auto const pieces = std::views::iota(tor_.block_loc(block).piece, tor_.block_last_loc(block).piece + 1U);
+        std::ranges::none_of(pieces, [this](tr_piece_index_t const p) { return tor_.piece_is_wanted(p); })) {
+        logwarn(this, fmt::format("got unwanted block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
+        return { ReadState::Now, len };
     }
 
     // The disk write budget counts our requests, so a block we didn't
