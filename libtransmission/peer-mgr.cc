@@ -2424,15 +2424,12 @@ void rechokeUploads(tr_swarm* s, uint64_t const now)
     /* sort the peers by preference and rate */
     auto salter = tr_salt_shaker{};
     for (auto const& peer : peers) {
-        if (peer->peer_info->is_upload_only()) {
-            /* choke seeds and partial seeds */
+        if (choke_all || peer->peer_info->is_upload_only()) {
+            /* choke seeds and partial seeds, or everyone if we're not uploading */
             peer->set_choke(true);
             if (peer.get() == s->optimistic) {
                 s->optimistic = nullptr;
             }
-        } else if (choke_all) {
-            /* choke everyone if we're not uploading */
-            peer->set_choke(true);
         } else if (peer.get() != s->optimistic) {
             choked.emplace_back(
                 peer.get(),

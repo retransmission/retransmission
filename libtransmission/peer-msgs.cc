@@ -1829,6 +1829,12 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t const id, MessageReader
         if (!peer_is_interested()) {
             set_peer_interested(true);
             update_active(tr_direction::ClientToPeer);
+            if (peer_info->is_seed() && !is_seed()) {
+                // It isn't the seed that it was in an earlier connection.
+                // A peer that has no pieces may skip its bitfield.
+                peer_info->set_seed(false);
+                publish(tr_peer_event::GotUploadOnly());
+            }
             publish(tr_peer_event::GotInterested());
         }
         break;
