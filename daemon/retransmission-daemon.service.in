@@ -2,12 +2,12 @@
 Description=@TR_PROJ_APPNAME_TITLECASE@ BitTorrent Daemon
 Wants=network-online.target
 After=network-online.target
-Documentation=man:@TR_NAME@-daemon(1)
+Documentation=man:@TR_PROJ_APPNAME@-daemon(1)
 
 [Service]
-User=transmission
+User=retransmission
 Type=notify-reload
-ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/@TR_NAME@-daemon -f --log-level=error
+ExecStart=@CMAKE_INSTALL_FULL_BINDIR@/@TR_PROJ_APPNAME@-daemon -f --log-level=error
 
 # Hardening
 CapabilityBoundingSet=

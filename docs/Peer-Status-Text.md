@@ -1,4 +1,4 @@
-The cryptic "peer status" is shown in transmission-remote's `--peers` argument and in the peers tab of the GTK+ client's details dialog. It is explained in a tooltip if you have GTK+ 2.12 or higher, and here if you do not:
+The cryptic "peer status" is shown in retransmission-remote's `--peers` argument and in the peers tab of the GTK+ client's details dialog. It is explained in a tooltip if you have GTK+ 2.12 or higher, and here if you do not:
 
 <table>
 <tr><td><tt>O</tt></td><td>Optimistic unchoke</td></tr>

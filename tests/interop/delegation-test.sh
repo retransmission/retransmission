@@ -39,7 +39,7 @@
 #                        over without a call and find the client on the
 #                        shared name.
 #
-# Usage: delegation-test.sh <transmission-qt|-> <transmission-gtk|-> <mock-instance.py>
+# Usage: delegation-test.sh <retransmission-qt|-> <retransmission-gtk|-> <mock-instance.py>
 # Pass "-" for a client that is not built. Exits 77 (ctest SKIP) when the
 # environment cannot run the test at all.
 

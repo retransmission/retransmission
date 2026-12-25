@@ -6,16 +6,16 @@
   <Fragment>
     <DirectoryRef Id="INSTALLDIR" FileSource="$(var.SrcDir)\bin">
       <Component Id="exe.transmission.remote">
-        <File DiskId="1" KeyPath="yes" Name="transmission-remote.exe" />
+        <File DiskId="1" KeyPath="yes" Name="retransmission-remote.exe" />
       </Component>
       <Component Id="exe.transmission.create">
-        <File DiskId="1" KeyPath="yes" Name="transmission-create.exe" />
+        <File DiskId="1" KeyPath="yes" Name="retransmission-create.exe" />
       </Component>
       <Component Id="exe.transmission.edit">
-        <File DiskId="1" KeyPath="yes" Name="transmission-edit.exe" />
+        <File DiskId="1" KeyPath="yes" Name="retransmission-edit.exe" />
       </Component>
       <Component Id="exe.transmission.show">
-        <File DiskId="1" KeyPath="yes" Name="transmission-show.exe" />
+        <File DiskId="1" KeyPath="yes" Name="retransmission-show.exe" />
       </Component>
     </DirectoryRef>
   </Fragment>

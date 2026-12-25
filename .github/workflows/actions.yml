@@ -1205,7 +1205,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: source-tarball
-          path: obj/transmission*.tar.*
+          path: obj/retransmission*.tar.*
 
   macos-cmake-arm64-tar-26:
     env:
@@ -1257,7 +1257,7 @@ jobs:
         with:
           name: source-tarball
       - name: Extract Source
-        run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+        run: mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
       - name: Configure
@@ -1371,7 +1371,7 @@ jobs:
         with:
           name: source-tarball
       - name: Extract Source
-        run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+        run: mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
       - name: Configure
         run: |
           cmake \
@@ -1447,7 +1447,7 @@ jobs:
         with:
           name: source-tarball
       - name: Extract Source
-        run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+        run: mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
       - name: Install cross-compilation dependencies
         run: |
           set -euxo pipefail
@@ -1650,7 +1650,7 @@ jobs:
         with:
           name: source-tarball
       - name: Extract Source
-        run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+        run: mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
       - name: Configure
         run: |
           cmake \
@@ -1738,7 +1738,7 @@ jobs:
         with:
           name: source-tarball
       - name: Extract Source
-        run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+        run: mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
       - name: Configure
@@ -1899,7 +1899,7 @@ jobs:
         with:
           name: source-tarball
       - name: Extract Source
-        run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+        run: mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
       - name: Configure
@@ -2000,7 +2000,7 @@ jobs:
               yyjson
           run: |
             set -ex
-            mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+            mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
             cmake \
               -S src \
               -B obj \
@@ -2079,7 +2079,7 @@ jobs:
         with:
           name: source-tarball
       - name: Extract Source
-        run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+        run: mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
         with:
@@ -2181,7 +2181,7 @@ jobs:
               yyjson
           run: |
             set -ex
-            mkdir src && gtar xf transmission*.tar.* -C src --strip-components 1
+            mkdir src && gtar xf retransmission*.tar.* -C src --strip-components 1
             cmake \
               -S src \
               -B obj \
@@ -2270,7 +2270,7 @@ jobs:
           run: |
             set -ex
             export PATH="/usr/pkg/bin:/usr/pkg/sbin${PATH:+:${PATH}}"
-            mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+            mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
             cmake \
               -S src \
               -B obj \

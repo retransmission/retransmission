@@ -101,7 +101,7 @@ private slots:
         verifyClickChangesPref(check, client.prefs, TR_KEY_blocklist_updates_enabled);
     }
 
-    // e.g. set by `transmission-remote --alt-speed-days 2,4`
+    // e.g. set by `retransmission-remote --alt-speed-days 2,4`
     void days_that_the_menu_does_not_list_select_nothing()
     {
         auto client = TestClient{ sandboxDir() };

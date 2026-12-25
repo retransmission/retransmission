@@ -60,14 +60,14 @@ set(INTEROP_NAME_ENV
 # The tests run the real launcher binaries, so `all-tests` must build them.
 set(QT_LAUNCHER -)
 if(ENABLE_QT AND ENABLE_QT_DBUS_INTEROP)
-    set(QT_LAUNCHER $<TARGET_FILE:${TR_NAME}-qt>)
-    add_dependencies(all-tests ${TR_NAME}-qt)
+    set(QT_LAUNCHER $<TARGET_FILE:${TR_PROJ_APPNAME}-qt>)
+    add_dependencies(all-tests ${TR_PROJ_APPNAME}-qt)
 endif()
 
 set(GTK_LAUNCHER -)
 if(ENABLE_GTK)
-    set(GTK_LAUNCHER $<TARGET_FILE:${TR_NAME}-gtk>)
-    add_dependencies(all-tests ${TR_NAME}-gtk)
+    set(GTK_LAUNCHER $<TARGET_FILE:${TR_PROJ_APPNAME}-gtk>)
+    add_dependencies(all-tests ${TR_PROJ_APPNAME}-gtk)
 endif()
 
 add_test(
@@ -95,10 +95,10 @@ if(ENABLE_DAEMON AND ENABLE_QT AND ENABLE_QT_DBUS_INTEROP)
         NAME interop-busy
         COMMAND
             bash ${CMAKE_CURRENT_SOURCE_DIR}/busy-test.sh
-            $<TARGET_FILE:${TR_NAME}-daemon>
+            $<TARGET_FILE:${TR_PROJ_APPNAME}-daemon>
             ${QT_LAUNCHER}
             ${CMAKE_CURRENT_SOURCE_DIR}/mock-instance.py)
-    add_dependencies(all-tests ${TR_NAME}-daemon)
+    add_dependencies(all-tests ${TR_PROJ_APPNAME}-daemon)
 
     # Three launches, each allowed 60 s before the script counts it as hung, and the
     # daemon's start. The script has to get to report a hang before ctest cuts it off.

@@ -8,7 +8,7 @@ import { Prefs } from './prefs.js';
 import { Transmission } from './transmission.js';
 import { debounce } from './utils.js';
 
-import '../assets/css/transmission-app.css';
+import '../assets/css/app.css';
 
 function main() {
   const action_manager = new ActionManager();

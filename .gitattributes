@@ -2,5 +2,5 @@
 libtransmission/mime-types.h linguist-generated=true
 
 # web
-web/public_html/transmission-app.* linguist-generated=true
-web/public_html/transmission-app.js -diff -merge
+web/public_html/app.* linguist-generated=true
+web/public_html/app.js -diff -merge

@@ -350,23 +350,24 @@ function(tr_allow_compile_if)
     tr_disable_source_files_compile(${FILES_DISALLOWED})
 endfunction()
 
-function(tr_win32_app_info TGT DESCR INTNAME ORIGFNAME)
+# Embeds version info in a Windows program. TGT is both its target's name and its file name.
+function(tr_win32_app_info TGT DESCR)
     if(NOT WIN32)
         return()
     endif()
 
     set(TR_FILE_DESCRIPTION "${DESCR}")
-    set(TR_INTERNAL_NAME "${INTNAME}")
-    set(TR_ORIGINAL_FILENAME "${ORIGFNAME}")
+    set(TR_INTERNAL_NAME "${TGT}")
+    set(TR_ORIGINAL_FILENAME "${TGT}.exe")
     if(ARGN)
         set(TR_MAIN_ICON "${ARGN}")
     endif()
 
-    configure_file("${PROJECT_SOURCE_DIR}/cmake/app-info.rc.in" "${INTNAME}-app-info.rc")
+    configure_file("${PROJECT_SOURCE_DIR}/cmake/app-info.rc.in" "${TGT}-app-info.rc")
 
     target_sources(${TGT}
         PRIVATE
-            "${CMAKE_CURRENT_BINARY_DIR}/${INTNAME}-app-info.rc")
+            "${CMAKE_CURRENT_BINARY_DIR}/${TGT}-app-info.rc")
 endfunction()
 
 function(tr_select_library LIBNAMES FUNCNAME DIRS OVAR)

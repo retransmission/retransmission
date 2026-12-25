@@ -27,7 +27,7 @@
 
 #include "../libtransmission/loopback-server.h"
 
-// A minimal in-process stand-in for transmission-daemon's RPC endpoint. It does
+// A minimal in-process stand-in for retransmission-daemon's RPC endpoint. It does
 // just enough to exercise an RPC client's remote transport end to end: the
 // CSRF handshake (reply 409 with an TR_PROJ_SHARED_RPC_SESSION_ID_HEADER that the
 // client must echo back), optionally advertising the Tr5 RPC version, followed

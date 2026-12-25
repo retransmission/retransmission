@@ -203,61 +203,51 @@ set_target_properties(
         AUTORCC ON
         AUTOUIC ON)
 
-add_executable(${TR_NAME}-qt WIN32)
+add_executable(${TR_PROJ_APPNAME}-qt WIN32)
 
-target_sources(${TR_NAME}-qt
+target_sources(${TR_PROJ_APPNAME}-qt
     PRIVATE
         main.cc
         application.qrc)
 
-target_link_libraries(${TR_NAME}-qt
+target_link_libraries(${TR_PROJ_APPNAME}-qt
     PRIVATE
         ${TR_NAME}-qt-lib)
 
 set_target_properties(
-    ${TR_NAME}-qt
+    ${TR_PROJ_APPNAME}-qt
     PROPERTIES
         AUTOMOC ON
         AUTORCC ON
         AUTOUIC ON)
 
 if(MSVC)
-    tr_append_target_property(${TR_NAME}-qt LINK_FLAGS "/ENTRY:mainCRTStartup")
+    tr_append_target_property(${TR_PROJ_APPNAME}-qt LINK_FLAGS "/ENTRY:mainCRTStartup")
 endif()
 
 if(ENABLE_QT_COM_INTEROP)
     # The type library rides in as a resource, and a resource in a static
     # library does not reach the executable that links it. A caller whose
     # QAxBase finds no interface information cannot resolve a method by name.
-    tr_target_idl_files(${TR_NAME}-qt
+    tr_target_idl_files(${TR_PROJ_APPNAME}-qt
         transmission-qt.idl)
 endif()
 
-tr_win32_app_info(${TR_NAME}-qt
+tr_win32_app_info(${TR_PROJ_APPNAME}-qt
     "Qt Client"
-    "${TR_NAME}-qt"
-    "${TR_NAME}-qt.exe"
     "${SOURCE_ICONS_DIR}/${TR_NAME}.ico")
 
-install(
-    TARGETS ${TR_NAME}-qt
-    DESTINATION ${CMAKE_INSTALL_BINDIR})
+tr_install_program(${TR_PROJ_APPNAME}-qt)
 
 tr_install_app_icons(${TR_QT_ICON_NAME})
 
-if(INSTALL_DOC)
-    install(
-        FILES ${TR_NAME}-qt.1
-        DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
-endif()
-
 configure_file(
     "${CMAKE_CURRENT_SOURCE_DIR}/retransmission-qt.desktop.in"
-    "${CMAKE_CURRENT_BINARY_DIR}/${TR_NAME}-qt.desktop"
+    "${CMAKE_CURRENT_BINARY_DIR}/${TR_PROJ_APPNAME}-qt.desktop"
     @ONLY)
 
 install(
-    FILES ${CMAKE_CURRENT_BINARY_DIR}/${TR_NAME}-qt.desktop
+    FILES ${CMAKE_CURRENT_BINARY_DIR}/${TR_PROJ_APPNAME}-qt.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 
 if(ENABLE_NLS)

@@ -6,7 +6,7 @@
   <Fragment>
     <DirectoryRef Id="INSTALLDIR" FileSource="$(var.SrcDir)\bin">
       <Component Id="exe.transmission.daemon">
-        <File DiskId="1" KeyPath="yes" Name="transmission-daemon.exe" />
+        <File DiskId="1" KeyPath="yes" Name="retransmission-daemon.exe" />
         <ServiceInstall Id="exe.transmission.daemon.service" Name="$(var.TrAppName)" Type="ownProcess" Account="NT AUTHORITY\LocalService" Start="auto" ErrorControl="normal"
             DisplayName="$(var.TrAppName) Daemon" Description="Background BitTorrent service accessible with Qt client, web UI, or remote CLI tool.">
           <util:ServiceConfig FirstFailureActionType="restart" SecondFailureActionType="restart" ThirdFailureActionType="none" ResetPeriodInDays="1"

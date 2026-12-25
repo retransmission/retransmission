@@ -1,8 +1,8 @@
 set(MAC_QL_BUNDLE_NAME QuickLookExtension)
 
-add_library(${TR_NAME}-mac-qlappex MODULE)
+add_library(${TR_PROJ_APPNAME}-mac-qlappex MODULE)
 
-target_sources(${TR_NAME}-mac-qlappex
+target_sources(${TR_PROJ_APPNAME}-mac-qlappex
     PRIVATE
         PreviewProvider.mm)
 
@@ -67,12 +67,12 @@ foreach(LANG ${ENABLED_LINGUAS})
         FILES ${${LANG}_STRINGS_FILES})
 endforeach()
 
-target_sources(${TR_NAME}-mac-qlappex
+target_sources(${TR_PROJ_APPNAME}-mac-qlappex
     PRIVATE
         ${RESOURCES})
 
 set_target_properties(
-    ${TR_NAME}-mac-qlappex
+    ${TR_PROJ_APPNAME}-mac-qlappex
     PROPERTIES
         BUNDLE ON
         BUNDLE_EXTENSION appex
@@ -83,21 +83,21 @@ set_target_properties(
         OUTPUT_NAME ${MAC_QL_BUNDLE_NAME})
 
 target_compile_options(
-    ${TR_NAME}-mac-qlappex
+    ${TR_PROJ_APPNAME}-mac-qlappex
     PUBLIC
         "-mmacosx-version-min=12.0")
 
 target_link_options(
-    ${TR_NAME}-mac-qlappex
+    ${TR_PROJ_APPNAME}-mac-qlappex
     PUBLIC
         "-mmacosx-version-min=12.0")
 
-target_link_libraries(${TR_NAME}-mac-qlappex
+target_link_libraries(${TR_PROJ_APPNAME}-mac-qlappex
     PRIVATE
         ${TR_NAME})
 
 install(
-    TARGETS ${TR_NAME}-mac-qlappex
+    TARGETS ${TR_PROJ_APPNAME}-mac-qlappex
     DESTINATION Applications/${MAC_BUNDLE_NAME}.app/Contents/PlugIns)
 
 install(CODE

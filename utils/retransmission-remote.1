@@ -1,12 +1,11 @@
 .Dd July 21, 2008
-.Dt TRANSMISSION-REMOTE 1
+.Dt RETRANSMISSION-REMOTE 1
 .Os
 .Sh NAME
-.Nm transmission-remote
+.Nm retransmission-remote
 .Nd a remote control utility for
-.Xr transmission-daemon 1
-and
-.Xr transmission 1
+.Xr retransmission-daemon 1
+and the Retransmission GUI clients
 .Sh SYNOPSIS
 .Bk -words
 .Nm
@@ -80,9 +79,8 @@ and
 .Sh DESCRIPTION
 .Nm
 is a remote control utility for
-.Xr transmission 1
-and
-.Xr transmission-daemon 1 .
+.Xr retransmission-daemon 1
+and the Retransmission GUI clients.
 .Pp
 By default,
 .Nm
@@ -369,80 +367,80 @@ key.
 .Sh EXAMPLES
 List all torrents:
 .Bd -literal -offset indent
-$ transmission-remote \-l
+$ retransmission-remote \-l
 .Ed
 List all active torrents:
 .Bd -literal -offset indent
-$ transmission-remote \-tactive \-l
+$ retransmission-remote \-tactive \-l
 .Ed
 List all torrents with label "abc":
 .Bd -literal -offset indent
-$ transmission-remote \-F l:abc \-l
+$ retransmission-remote \-F l:abc \-l
 .Ed
 List all torrents with name containing "def" or with label "abc":
 .Bd -literal -offset indent
-$ transmission-remote -t $(\ transmission-remote \-F n:def \-ids )$(\ transmission-remote \-F l:abc \-ids ) \-l
+$ retransmission-remote -t $(\ retransmission-remote \-F n:def \-ids )$(\ retransmission-remote \-F l:abc \-ids ) \-l
 .Ed
 Rename torrent root folder from "test1/examplefile.txt" to "test2/examplefile.txt"
 .Bd -literal -offset indent
-$ transmission-remote -t1 --path test1 --rename test2
+$ retransmission-remote -t1 --path test1 --rename test2
 .Ed
 Set download and upload limits to 400 kB/s and 60 kB/s:
 .Bd -literal -offset indent
-$ transmission-remote \-d400 \-u60
-$ transmission-remote \-\-downlimit=400 \-\-uplimit=60
+$ retransmission-remote \-d400 \-u60
+$ retransmission-remote \-\-downlimit=400 \-\-uplimit=60
 .Ed
 Set alternate download and upload limits to 100 kB/s and 20 kB/s:
 .Bd -literal -offset indent
-$ transmission-remote \-asd100 \-asu20
-$ transmission-remote \-\-alt-speed-downlimit=100 \-\-alt-speed-uplimit=20
+$ retransmission-remote \-asd100 \-asu20
+$ retransmission-remote \-\-alt-speed-downlimit=100 \-\-alt-speed-uplimit=20
 .Ed
 Set the scheduler to use the alternate speed limits on weekdays between 10AM and 11PM
 .Bd -literal -offset indent
-$ transmission-remote \-\-alt-speed-time-begin=1000
-$ transmission-remote \-\-alt-speed-time-end=2300
-$ transmission-remote \-\-alt-speed-days=1-5
-$ transmission-remote \-\-alt-speed-scheduler
+$ retransmission-remote \-\-alt-speed-time-begin=1000
+$ retransmission-remote \-\-alt-speed-time-end=2300
+$ retransmission-remote \-\-alt-speed-days=1-5
+$ retransmission-remote \-\-alt-speed-scheduler
 .Ed
 List all torrents' IDs and states:
 .Bd -literal -offset indent
-$ transmission-remote \-l
+$ retransmission-remote \-l
 .Ed
 List all torrents from a remote session that requires authentication:
 .Bd -literal -offset indent
-$ transmission-remote host:9091 \-\-auth=username:password \-l
+$ retransmission-remote host:9091 \-\-auth=username:password \-l
 .Ed
 Start all torrents:
 .Bd -literal -offset indent
-$ transmission-remote \-tall \-\-start
+$ retransmission-remote \-tall \-\-start
 .Ed
 Add two torrents:
 .Bd -literal -offset indent
-$ transmission-remote \-a one.torrent two.torrent
+$ retransmission-remote \-a one.torrent two.torrent
 .Ed
 Add all torrents in ~/Desktop:
 .Bd -literal -offset indent
-$ transmission-remote \-a ~/Desktop/*torrent
+$ retransmission-remote \-a ~/Desktop/*torrent
 .Ed
 Get detailed information on the torrent whose ID is '1':
 .Bd -literal -offset indent
-$ transmission-remote \-t1 \-i
+$ retransmission-remote \-t1 \-i
 .Ed
 Get a list of a torrent's files:
 .Bd -literal -offset indent
-$ transmission-remote \-t1 \-f
+$ retransmission-remote \-t1 \-f
 .Ed
 Download only its second and fourth files:
 .Bd -literal -offset indent
-$ transmission-remote \-t1 \-Gall \-g2,4
+$ retransmission-remote \-t1 \-Gall \-g2,4
 .Ed
 Set all torrents' first two files' priorities to high:
 .Bd -literal -offset indent
-$ transmission-remote \-tall \-ph1,2
+$ retransmission-remote \-tall \-ph1,2
 .Ed
 Set all torrents' files' priorities to normal:
 .Bd -literal -offset indent
-$ transmission-remote \-tall \-pnall
+$ retransmission-remote \-tall \-pnall
 .Ed
 .Sh ENVIRONMENT
 .Bl -tag -width Fl
@@ -458,12 +456,12 @@ Sets the proxy to use for http tracker announces.
 and
 .An Mike Gelfand .
 .Sh SEE ALSO
-.Xr transmission-create 1 ,
-.Xr transmission-daemon 1 ,
-.Xr transmission-edit 1 ,
-.Xr transmission-gtk 1 ,
-.Xr transmission-qt 1 ,
-.Xr transmission-remote 1 ,
-.Xr transmission-show 1
+.Xr retransmission-create 1 ,
+.Xr retransmission-daemon 1 ,
+.Xr retransmission-edit 1 ,
+.Xr retransmission-gtk 1 ,
+.Xr retransmission-qt 1 ,
+.Xr retransmission-remote 1 ,
+.Xr retransmission-show 1
 .Pp
 https://retransmission.org/

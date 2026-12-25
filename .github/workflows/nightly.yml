@@ -115,14 +115,14 @@ jobs:
           # Source tarball: keep the semver name, add a -nightly.<date> pre-release tag
           unzip -q in/source-tarball.zip -d work/src
           tarballs=()
-          mapfile -t tarballs < <(find work/src -name 'transmission*.tar.*' -type f)
+          mapfile -t tarballs < <(find work/src -name 'retransmission*.tar.*' -type f)
           if [ "${#tarballs[@]}" -ne 1 ]; then
             echo "::error::expected one source tarball; found ${#tarballs[@]}"
             exit 1
           fi
           tb=${tarballs[0]}
-          base=$(basename "$tb")   # e.g. transmission-4.2.0.tar.xz
-          stem=${base%.tar.*}      # transmission-4.2.0
+          base=$(basename "$tb")   # e.g. retransmission-4.2.0.tar.xz
+          stem=${base%.tar.*}      # retransmission-4.2.0
           ext=${base#"$stem"}      # .tar.xz
           cp "$tb" "dist/${stem}-nightly.$(date -u +%Y%m%d)${ext}"
           assets=()
@@ -151,7 +151,7 @@ jobs:
           fi
           gh release upload nightly dist/* --repo "$repo" --clobber
           # Keep one dated source asset so the release page has one current tarball.
-          source_asset=$(find dist -maxdepth 1 -type f -name 'transmission*-nightly.*.tar.*' -printf '%f\n')
+          source_asset=$(find dist -maxdepth 1 -type f -name 'retransmission*-nightly.*.tar.*' -printf '%f\n')
           release_id=$(gh release view nightly --repo "$repo" --json databaseId --jq .databaseId)
           old_source_ids=()
           mapfile -t old_source_ids < <(
@@ -159,7 +159,7 @@ jobs:
               jq -r --arg keep "$source_asset" '
                 .[][]
                 | select(.name != $keep)
-                | select(.name | test("^transmission.*-nightly\\.[0-9]{8}\\.tar\\."))
+                | select(.name | test("-nightly\\.[0-9]{8}\\.tar\\."))
                 | .id'
           )
           for asset_id in "${old_source_ids[@]}"; do
