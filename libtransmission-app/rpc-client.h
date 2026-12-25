@@ -20,9 +20,10 @@
 #include <libtransmission/api-compat.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/variant.h>
-#include <libtransmission/web.h>
 
+class tr_web;
 struct tr_session;
+struct tr_web_fetch_response;
 
 namespace tr::app
 {
@@ -143,7 +144,7 @@ public:
 
     // through an embedded session, for the user's proxy, bind address and cookies; else directly.
     // `on_done` runs on the UI thread, unless `stop()` comes first.
-    void fetch(std::string url, std::chrono::seconds timeout, std::function<void(tr_web::FetchResponse const&)> on_done);
+    void fetch(std::string url, std::chrono::seconds timeout, std::function<void(tr_web_fetch_response const&)> on_done);
 
     sigslot::signal<> network_response; // after each remote reply, which may set or clear `network_error()`
     sigslot::signal<> reconnected; // after `network_response` and the reply's callback, when a reply ends a network error
@@ -195,7 +196,6 @@ private:
     std::shared_ptr<UiGate> const ui_gate_;
 
     // last, so destroyed first: the curl thread must stop before the signals it may fire
-    tr_web::Mediator web_mediator_;
     std::unique_ptr<tr_web> web_;
 };
 
@@ -203,7 +203,7 @@ namespace detail
 {
 
 // public for tests; clients get it from `RpcClient`
-[[nodiscard]] std::optional<RequestError> transport_error(tr_web::FetchResponse const& response);
+[[nodiscard]] std::optional<RequestError> transport_error(tr_web_fetch_response const& response);
 
 } // namespace detail
 
