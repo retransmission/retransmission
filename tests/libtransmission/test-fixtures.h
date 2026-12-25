@@ -316,6 +316,13 @@ protected:
         EXPECT_FALSE(ec) << path << ": " << ec.message();
     }
 
+    // Dates a file `from_now`, which is negative for a time in the past.
+    static void setMtime(std::string_view const path, std::chrono::seconds const from_now)
+    {
+        auto const fs_path = std::filesystem::path{ std::u8string{ std::begin(path), std::end(path) } };
+        std::filesystem::last_write_time(fs_path, std::filesystem::file_time_type::clock::now() + from_now);
+    }
+
     static void createFileWithContents(std::string_view path, void const* payload, size_t n)
     {
         auto const tmperr = errno;
@@ -518,6 +525,10 @@ protected:
 
                 tr_sys_file_close(fd);
                 sync();
+
+                // Of a new torrent whose files all predate it, only the first piece is checked.
+                // Dated ahead, they are verified in full however long the steps above take.
+                setMtime(filename, 1h);
             }
         }
 

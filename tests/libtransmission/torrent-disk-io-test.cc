@@ -357,8 +357,7 @@ protected:
 
     static void setMtimeAnHourAgo(std::string_view const path)
     {
-        auto const fs_path = std::filesystem::path{ std::u8string{ std::begin(path), std::end(path) } };
-        std::filesystem::last_write_time(fs_path, std::filesystem::file_time_type::clock::now() - std::chrono::hours{ 1 });
+        setMtime(path, -1h);
     }
 
     // The file mtimes in `tor`'s resume file, which a restart compares
@@ -2335,6 +2334,7 @@ TEST_F(SynchronousDiskIoTest, aVerifyWithoutTheTorrentFileKeepsThePieces)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
     ASSERT_NE(nullptr, tor);
+    ASSERT_EQ(nullptr, tor->metainfo().piece_hashes());
     auto const torrent_file = tor->torrent_file();
     auto const resume_file = tor->resume_file();
 
