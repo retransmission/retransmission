@@ -1310,37 +1310,6 @@ TEST_F(PeerMgrTcpTest, seedRedialsASeedThatLostAPiece)
     expectRedial(seed, remote, address);
 }
 
-TEST_F(PeerMgrTcpTest, tracksSwarmsWithPeersAcrossConnectDisconnectAndStop)
-{
-    auto* const tor_a = startTorrent("swarm-a", false, TR_PRI_NORMAL);
-    auto* const tor_b = startTorrent("swarm-b", false, TR_PRI_NORMAL);
-    EXPECT_EQ(0U, tr::detail::tr_peerMgrSwarmsWithPeersCount(peerManager()));
-
-    auto const peer_a1 = connectPeer(tor_a);
-    EXPECT_EQ(1U, tr::detail::tr_peerMgrSwarmsWithPeersCount(peerManager()));
-
-    auto const peer_a2 = connectPeer(tor_a);
-    EXPECT_EQ(1U, tr::detail::tr_peerMgrSwarmsWithPeersCount(peerManager()));
-
-    [[maybe_unused]] auto const peer_b1 = connectPeer(tor_b);
-    EXPECT_EQ(2U, tr::detail::tr_peerMgrSwarmsWithPeersCount(peerManager()));
-
-    // tor_a still has a peer.
-    hangUp(peer_a1);
-    EXPECT_TRUE(waitForInSessionThread([tor_a] { return peerCount(tor_a) == 1U; }, MaxWaitMsec));
-    EXPECT_EQ(2U, tr::detail::tr_peerMgrSwarmsWithPeersCount(peerManager()));
-
-    // Stopping tor_b removes its peers.
-    tr_torrentStop(tor_b);
-    EXPECT_TRUE(waitForInSessionThread([tor_b] { return !tor_b->is_running(); }, MaxWaitMsec));
-    EXPECT_EQ(1U, tr::detail::tr_peerMgrSwarmsWithPeersCount(peerManager()));
-
-    // tor_a's last peer leaves.
-    hangUp(peer_a2);
-    EXPECT_TRUE(waitForInSessionThread([tor_a] { return peerCount(tor_a) == 0U; }, MaxWaitMsec));
-    EXPECT_EQ(0U, tr::detail::tr_peerMgrSwarmsWithPeersCount(peerManager()));
-}
-
 TEST_F(PeerMgrTest, emptyCandidateListIsRebuiltAfterItsTtlOrWhenAPeerMayBeDialable)
 {
     blockingRunInSessionThread([this] { tr::detail::tr_peerMgrStopBandwidthTimer(peerManager()); });

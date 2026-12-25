@@ -234,19 +234,7 @@ public:
         // flag all the pending tasks as dead
         std::ranges::for_each(tasks, [](auto* const task) { task->dead = true; });
         tasks.clear();
-        update_bandwidth_active();
         clear_active_requests();
-    }
-
-    void update_bandwidth_active()
-    {
-        bandwidth_.set_active(!std::empty(tasks));
-    }
-
-    void remove_task(tr_webseed_task* const task)
-    {
-        tasks.erase(task);
-        update_bandwidth_active();
     }
 
     void ban() override
@@ -284,7 +272,6 @@ public:
         for (auto const *span = block_spans, *end = span + n_spans; span != end; ++span) {
             auto* const task = new tr_webseed_task{ tor, this, *span };
             tasks.insert(task);
-            update_bandwidth_active();
             task->request_next_chunk();
 
             set_active_requests(*span);
@@ -445,7 +432,7 @@ void tr_webseed_task::on_partial_data_fetched(tr_web::FetchResponse const& web_r
 
     if (!success) {
         webseed->on_rejection({ .begin = task->loc_.block, .end = task->blocks.end });
-        webseed->remove_task(task.get());
+        webseed->tasks.erase(task.get());
         return;
     }
 
@@ -469,10 +456,7 @@ void tr_webseed_task::on_partial_data_fetched(tr_web::FetchResponse const& web_r
     webseed->tasks.erase(task.get());
     task.reset();
 
-    // Let on_idle() queue the next chunk before deactivating so consecutive
-    // chunks keep the bandwidth chain linked.
     webseed->on_idle();
-    webseed->update_bandwidth_active();
 }
 
 [[nodiscard]] std::string makeUrl(tr_webseed_impl const* const webseed, std::string_view name)
