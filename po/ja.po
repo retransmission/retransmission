@@ -408,7 +408,7 @@ msgstr[0] "プロパティ― - {torrent_count:L} トレント"
 
 #: ../gtk/Dialogs.cc:57
 msgid "Remove torrent?"
-msgstr "{count:L} 個のトレントを削除しますか？"
+msgstr "トレントを削除しますか？"
 
 #: ../gtk/Dialogs.cc:57
 msgid "Remove {count:L} torrent?"
@@ -417,7 +417,7 @@ msgstr[0] "{count:L} 個のトレントを削除しますか？"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this torrent's downloaded files?"
-msgstr "これら{count:L}個のトレントのダウンロード済みファイルを削除します？"
+msgstr "このトレントのダウンロード済みファイルを削除しますか？"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"

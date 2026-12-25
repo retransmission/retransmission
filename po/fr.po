@@ -427,7 +427,7 @@ msgstr[2] "Propriétés – {torrent_count:L} torrents"
 
 #: ../gtk/Dialogs.cc:57
 msgid "Remove torrent?"
-msgstr "Supprimer {count:L} torrent ?"
+msgstr "Supprimer le torrent ?"
 
 #: ../gtk/Dialogs.cc:57
 msgid "Remove {count:L} torrent?"
