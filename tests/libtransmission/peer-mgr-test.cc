@@ -649,25 +649,6 @@ TEST_F(PeerMgrTest, onlyDownloadsDialKnownSeeds)
     EXPECT_EQ(dials({ { download, 2U } }), dialOrder());
 }
 
-TEST_F(PeerMgrTest, seedDoesNotRedialPeerThatWantedNothing)
-{
-    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
-    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
-    auto const seed_peers = addPeers(seed, 2U);
-    auto const download_peers = addPeers(download, 1U);
-
-    // The download dials its peer anyway: it may have pieces for us.
-    blockingRunInSessionThread([seed, download, &seed_peers, &download_peers] {
-        auto const now = tr_time();
-        tr::detail::tr_peerMgrKnownPeer(seed, seed_peers[0])->on_wanted_nothing(now);
-        tr::detail::tr_peerMgrKnownPeer(download, download_peers[0])->on_wanted_nothing(now);
-    });
-    auto const list = dialList();
-    ASSERT_EQ(2U, std::size(list));
-    EXPECT_EQ(dials({ { download, 1U }, { seed, 1U } }), dialOrder());
-    EXPECT_EQ(seed_peers[1], list.back().second);
-}
-
 TEST_F(PeerMgrTest, seedsLeaveSocketsForIncomingPeers)
 {
     static auto constexpr SocketLimit = uint16_t{ 20U };

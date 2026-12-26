@@ -142,14 +142,8 @@ void tr_peer_info::merge(tr_peer_info& that) noexcept
 
     connection_attempted_at_ = std::max(connection_attempted_at_, that.connection_attempted_at_);
     connection_changed_at_ = std::max(connection_changed_at_, that.connection_changed_at_);
-
-    // whichever saw the peer last knows whether it still wants nothing
-    if (std::max(that.wanted_nothing_at_, that.piece_data_at_) > std::max(wanted_nothing_at_, piece_data_at_)) {
-        wanted_nothing_at_ = that.wanted_nothing_at_;
-        num_consecutive_wanted_nothing_ = that.num_consecutive_wanted_nothing_;
-    }
-
     piece_data_at_ = std::max(piece_data_at_, that.piece_data_at_);
+    turn_away_secs_ = std::max(turn_away_secs_, that.turn_away_secs_);
 
     /* no need to merge blocklist since it gets updated elsewhere */
 
@@ -1075,6 +1069,12 @@ private:
 
             // if there is an existing connection to this peer, keep the better one
             if (info_that->is_connected() && on_got_port_duplicate_connection(msgs, info_that)) {
+                goto EXIT; // NOLINT cppcoreguidelines-avoid-goto
+            }
+
+            if (tor->is_done() && info_that->is_turned_away(tr_time())) {
+                tr_logAddTraceSwarm(this, fmt::format("turning away {}, which wanted nothing", info_that->display_name()));
+                msgs->disconnect_soon();
                 goto EXIT; // NOLINT cppcoreguidelines-avoid-goto
             }
 
@@ -2652,12 +2652,6 @@ auto constexpr MaxUploadIdleSecs = time_t{ 60 * 5 };
         return !tor->allows_pex() || peer->idle_secs(now) >= 30;
     }
 
-    // the same peer, back before its wait is over
-    if (tor->is_done() && info->wanted_nothing_recently(now)) {
-        tr_logAddTraceSwarm(s, fmt::format("purging peer {} because it wanted nothing a while ago", peer->display_name()));
-        return true;
-    }
-
     /* disconnect if it's been too long since piece data has been transferred.
      * this is on a sliding scale based on number of available peers... */
     {
@@ -3366,8 +3360,8 @@ void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
         return false;
     }
 
-    if (peer_info && peer_info->is_banned()) {
-        tr_logAddDebugTor(tor, fmt::format("BEP 55: peer {} is banned, skipping holepunch connect", endpoint.display_name()));
+    if (peer_info && (peer_info->is_banned() || (tor->is_done() && peer_info->is_turned_away(tr_time())))) {
+        tr_logAddDebugTor(tor, fmt::format("BEP 55: {} is unwelcome, skipping holepunch connect", endpoint.display_name()));
         return false;
     }
 

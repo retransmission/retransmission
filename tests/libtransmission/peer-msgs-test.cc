@@ -901,6 +901,7 @@ TEST_F(PeerMsgsTest, peerThatStopsRequestingHoldsNoUploadSlot)
 
     // A request restarts the clock, which runs again once the peer has the block.
     received.clear();
+    blockingRunInSessionThread([&msgs] { msgs->peer_info->on_wanted_nothing(); });
     sendAll(sock, makeRequest(0U, 0U, BlockSize));
     ASSERT_TRUE(waitForInSessionThread(
         [sock, &received] {
@@ -911,7 +912,12 @@ TEST_F(PeerMsgsTest, peerThatStopsRequestingHoldsNoUploadSlot)
     EXPECT_TRUE(holds_slot_at(50s));
     EXPECT_FALSE(holds_slot_at(100s));
 
-    blockingRunInSessionThread([&msgs] { msgs.reset(); });
+    // It also ends an earlier turning away.
+    blockingRunInSessionThread([&msgs] {
+        auto const info = msgs->peer_info;
+        msgs.reset();
+        EXPECT_FALSE(info->is_turned_away(tr_time()));
+    });
 }
 
 TEST_F(PeerMsgsTest, seedClosesUnchokedPeerThatRequestsNothing)
@@ -942,10 +948,13 @@ TEST_F(PeerMsgsTest, seedClosesUnchokedPeerThatRequestsNothing)
         }
         EXPECT_TRUE(msgs->is_disconnecting());
         EXPECT_LE(msgs->idle_secs(tr_time()), 61) << "the idle purge would have come first";
-        EXPECT_TRUE(msgs->peer_info->wanted_nothing_recently(tr_time()));
     });
 
-    blockingRunInSessionThread([&msgs] { msgs.reset(); });
+    blockingRunInSessionThread([&msgs] {
+        auto const info = msgs->peer_info;
+        msgs.reset();
+        EXPECT_TRUE(info->is_turned_away(tr_time()));
+    });
 }
 
 TEST_F(PeerMsgsTest, seedTurnsAwayReturningPeerThatWantedNothing)
@@ -963,7 +972,7 @@ TEST_F(PeerMsgsTest, seedTurnsAwayReturningPeerThatWantedNothing)
         [tor, &listen_address] {
             auto const info = tr::detail::tr_peerMgrKnownPeer(tor, listen_address);
             if (info) {
-                info->on_wanted_nothing(tr_time());
+                info->on_wanted_nothing();
             }
             return static_cast<bool>(info);
         },

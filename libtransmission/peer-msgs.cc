@@ -2467,7 +2467,7 @@ void tr_peerMsgsImpl::pulse()
 
     // A seed has no use for the peer. It remembers why, to turn the peer away if it comes back soon.
     if (tor_.is_done() && wants_nothing(now_sec)) {
-        peer_info->on_wanted_nothing(now_sec);
+        peer_info->on_wanted_nothing();
         disconnect_soon();
     }
 }
