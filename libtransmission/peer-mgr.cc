@@ -564,8 +564,6 @@ public:
         auto const lock = unique_lock();
         TR_ASSERT(!is_running);
         TR_ASSERT(std::empty(peers));
-        webseeds.clear();
-        update_is_active(); // it isn't: no peers, no webseeds
     }
 
     [[nodiscard]] uint16_t count_active_webseeds(uint64_t now) const noexcept
