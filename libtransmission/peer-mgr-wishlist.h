@@ -147,11 +147,6 @@ public:
         }
     }
 
-    constexpr void on_got_choke(tr_bitfield const& requests)
-    {
-        reset_blocks_bitfield(requests);
-    }
-
     constexpr void on_got_dont_have(tr_piece_index_t const piece)
     {
         if (auto const iter = find_by_piece(piece); iter != std::end(candidates_)) {
@@ -190,11 +185,6 @@ public:
     }
 
     void on_priority_changed();
-
-    void on_sent_cancel(tr_block_index_t const block)
-    {
-        reset_block(block);
-    }
 
     constexpr void on_sent_request(tr_block_span_t const block_span)
     {
