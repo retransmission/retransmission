@@ -13,7 +13,7 @@
 
 /* Inspector -> selected torrents
    stats total */
-"%@ total" = "%@ całkowicie";
+"%@ total" = "łącznie %@";
 
 /* Inspector -> Activity tab -> have */
 "%@ verified" = "%@ zweryfikowano";
@@ -59,7 +59,7 @@
 "%lu Known:" = "%lu znanych:";
 
 /* Inspector -> Peers tab -> peers */
-"%lu local discovery" = "%lu wykrywanie lokalnych";
+"%lu local discovery" = "%lu przez wykrywanie lokalne";
 
 /* Inspector -> Peers tab -> peers */
 "%lu LTEP" = " %lu przez LTEP";
@@ -80,7 +80,7 @@
 "%lu Torrents Selected" = "%lu wybrane(-ych) torrenty(-ów)";
 
 /* Inspector -> Peers tab -> peers */
-"%lu tracker" = "%lu. serwer śledzący";
+"%lu tracker" = "%lu przez serwer śledzący";
 
 /* quicklook tracker header */
 "%lu Trackers" = "%lu serwery(-ów) śledzące(-ych)";
@@ -97,7 +97,7 @@
 "%lu Web Seeds" = "%lu wysyłające(-ych) w sieci";
 
 /* Create torrent -> info */
-"%u pieces, %@ each" = "%1$u fragmenty(-ów), %2$@ każdy";
+"%u pieces, %@ each" = "%1$u części, %2$@ każda";
 
 /* Inspector -> Peers tab -> peers */
 "1 Connected" = "1 połączony";
@@ -147,7 +147,7 @@
 "A torrent file cannot be created for files with no size." = "Nie można utworzyć pliku torrent dla plików o zerowym rozmiarze.";
 
 /* Create torrent -> file already exists warning -> title */
-"A torrent file with this name and directory cannot be created." = "Plik torrent o tej nazwie i katalog nie mogą zostać utworzone.";
+"A torrent file with this name and directory cannot be created." = "Nie można utworzyć pliku torrent o tej nazwie w tym katalogu.";
 
 /* Create torrent -> blank address -> message */
 "A transfer marked as private with no tracker addresses will be unable to connect to peers. The torrent file will only be useful if you plan to upload the file to a tracker website that will add the addresses for you." = "Przesyłanie oznaczone jako prywatne bez adresów serwerów śledzących nie będzie mogło połączyć się z partnerami. Plik torrent będzie przydatny tylko, jeśli planowane jest wysłanie go do witryny serwera śledzącego, która doda te adresy.";
@@ -260,7 +260,7 @@
 "Change transfer settings" = "Zmień ustawienia przesyłania";
 
 /* File Outline -> Menu */
-"Check Selected" = "Sprawdź zaznaczone";
+"Check Selected" = "Zaznacz wybrane";
 
 /* Torrent -> status string */
 "Checking existing data" = "Sprawdzanie pobranych danych";
@@ -511,7 +511,7 @@
 "Last updated" = "Ostatnia aktualizacja";
 
 /* tracker peer stat */
-"Leechers" = "Niewysyłający";
+"Leechers" = "Pobierający";
 
 /* About window -> license button */
 "License" = "Licencja";
@@ -930,7 +930,7 @@
 "The chosen torrent file location does not exist." = "Wybrane położenie pliku torrent nie istnieje.";
 
 /* Add torrent -> same name -> title */
-"The destination directory and root data directory have the same name." = "Katalog docelowy i główny katalog danych mają tą samą nazwę.";
+"The destination directory and root data directory have the same name." = "Katalog docelowy i główny katalog danych mają tę samą nazwę.";
 
 /* Create torrent -> directory doesn't exist warning -> warning */
 "The directory \"%@\" does not currently exist. Create this directory or choose a different one to create the torrent file." = "Katalog „%@” obecnie nie istnieje. Proszę utworzyć ten katalog lub wybrać inny, aby utworzyć plik torrent.";
@@ -940,7 +940,7 @@
 
 /* Move error alert -> message
    Move inside itself alert -> message */
-"The move operation of \"%@\" cannot be done." = "Nie można cofnąć przeniesienia „%@”.";
+"The move operation of \"%@\" cannot be done." = "Nie można wykonać przeniesienia „%@”.";
 
 /* blocklist fail message */
 "The specified blocklist file did not contain any valid rules." = "Podany plik listy blokowania nie zawiera żadnych prawidłowych reguł.";
@@ -1037,13 +1037,13 @@
 "torrent metadata needed" = "wymagane są metadane torrenta";
 
 /* stats total */
-"Total N/A" = "Całkowicie nie dotyczy";
+"Total N/A" = "Łącznie: nie dotyczy";
 
 /* Status Bar -> status menu */
 "Total Ratio" = "Udział całkowity";
 
 /* Status Bar -> status menu */
-"Total Transfer" = "Przesłano całkowicie";
+"Total Transfer" = "Przesłano łącznie";
 
 /* Message window -> level */
 "Trace" = "Śledzenie";

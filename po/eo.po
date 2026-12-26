@@ -168,7 +168,7 @@ msgstr "Neniu torento elektita"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "Privata por ĉi tiu ŝanĝospurilo -- DHT kaj PEX malŝaltitaj"
+msgstr "Privata por ĉi tiu spurilo -- DHT kaj PEX malŝaltitaj"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"
@@ -269,7 +269,7 @@ msgstr "Ĉifrita konekto"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
-msgstr "Samtavolano estis trovita per kolektado de kunhavigantoj"
+msgstr "Samtavolano estis trovita per interŝanĝo de samtavolanoj (PEX)"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
@@ -330,7 +330,7 @@ msgstr "Kliento"
 
 #: ../gtk/DetailsDialog.cc:1658
 msgid "Flags"
-msgstr "Etikedoj"
+msgstr "Flagoj"
 
 #: ../gtk/DetailsDialog.cc:1706
 msgid "Web Seeds"
@@ -362,7 +362,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
-msgstr "Enviciĝita por peti por pli da samtavolanoj"
+msgstr "Envicigita por peti pli da samtavolanoj"
 
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
@@ -396,7 +396,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1893
 msgid "Queued to ask for peer counts"
-msgstr "Enviciĝita por peti pri nombro da samtavolanoj"
+msgstr "Envicigita por peti pri nombro da samtavolanoj"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
@@ -420,7 +420,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:2414 ../gtk/ui/gtk3/DetailsDialog.ui:796 ../gtk/ui/gtk4/DetailsDialog.ui:597
 msgid "Trackers"
-msgstr "Ŝanĝospuriloj"
+msgstr "Spuriloj"
 
 #: ../gtk/DetailsDialog.cc:2593
 msgid "{torrent_name} Properties"
@@ -464,7 +464,7 @@ msgstr "Ĉi tiu torento ne finis elŝuti."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
-msgstr "Ĉi tiuj torentoj ne fine elŝutis"
+msgstr "Ĉi tiuj torentoj ne finis elŝuti."
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
@@ -597,7 +597,7 @@ msgstr "Limigi alŝutan rapidecon"
 
 #: ../gtk/MainWindow.cc:545
 msgid "Stop Seeding at Ratio"
-msgstr "Ĉesi fontsendado je proporcio"
+msgstr "Ĉesi fontsendadon je proporcio"
 
 #: ../gtk/MainWindow.cc:585
 msgid "Stop at Ratio ({ratio})"
@@ -605,11 +605,11 @@ msgstr ""
 
 #: ../gtk/MainWindow.cc:599
 msgid "Total Ratio"
-msgstr "Totala Rilatumo"
+msgstr "Totala Proporcio"
 
 #: ../gtk/MainWindow.cc:600
 msgid "Session Ratio"
-msgstr "Seanca Rilatumo"
+msgstr "Seanca Proporcio"
 
 #: ../gtk/MainWindow.cc:601
 msgid "Total Transfer"
@@ -752,7 +752,7 @@ msgstr "Preferi ĉifradon"
 
 #: ../gtk/PrefsDialog.cc:316
 msgid "Require encryption"
-msgstr "Bezoni ĉifradon"
+msgstr "Postuli ĉifradon"
 
 #: ../gtk/PrefsDialog.cc:382
 msgid "Every Day"
@@ -760,7 +760,7 @@ msgstr "Ĉiutage"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "Semajntagoj"
+msgstr "Labortagoj"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"
@@ -782,7 +782,7 @@ msgstr ""
 
 #: ../gtk/PrefsDialog.cc:595
 msgid "Getting new blocklist…"
-msgstr "Alportas nova ŝtoplisto…"
+msgstr "Elŝutas novan blokliston…"
 
 #: ../gtk/PrefsDialog.cc:954
 msgctxt "Port test status"
@@ -1077,11 +1077,11 @@ msgstr "Starti minimumigite en sciiga zono"
 
 #: ../gtk/main.cc:82
 msgid "Show version number and exit"
-msgstr "Montri versian nomon kaj eliri"
+msgstr "Montri versian numeron kaj eliri"
 
 #: ../gtk/main.cc:90
 msgid "[torrent files or urls]"
-msgstr "[torentdosieroj aŭ URL-j]"
+msgstr "[torentdosieroj aŭ URL-oj]"
 
 #: ../gtk/main.cc:106
 msgid "Run '{program} --help' to see a full list of available command line options.\n"
@@ -1242,7 +1242,7 @@ msgstr "Komenci torenton nun"
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "Peti por pli da sa_mtavolanoj al la ŝanĝospurilo"
+msgstr "Peti pli da sa_mtavolanoj de la spurilo"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
@@ -1378,7 +1378,7 @@ msgstr "_Aldoni"
 
 #: ../gtk/ui/gtk3/AddTrackerDialog.ui:68 ../gtk/ui/gtk4/AddTrackerDialog.ui:20
 msgid "Tracker"
-msgstr "Ŝanĝospurilo"
+msgstr "Spurilo"
 
 #: ../gtk/ui/gtk3/AddTrackerDialog.ui:84 ../gtk/ui/gtk4/AddTrackerDialog.ui:32
 msgid "_Announce URL:"
@@ -1474,7 +1474,7 @@ msgstr "R_edakti"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:773 ../gtk/ui/gtk4/DetailsDialog.ui:587
 msgid "Show _backup trackers"
-msgstr "Montri ŝanĝospurilojn kun sekurkopioj"
+msgstr "Montri rezervajn spurilojn"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:834 ../gtk/ui/gtk4/DetailsDialog.ui:627
 msgid "File listing not available for combined torrent properties"
@@ -1530,7 +1530,7 @@ msgstr "Opcioj"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:20
 msgid "Tracker Announce URLs"
-msgstr "Anonc-URL de ŝanĝospurilo"
+msgstr "Anonc-URL-oj de spuriloj"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:83 ../gtk/ui/gtk3/MakeDialog.ui:294 ../gtk/ui/gtk4/EditTrackersDialog.ui:32 ../gtk/ui/gtk4/MakeDialog.ui:193
 msgid ""
@@ -1560,7 +1560,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:85 ../gtk/ui/gtk4/MakeDialog.ui:32
 msgid "Sa_ve to:"
-msgstr "Konservi kiel:"
+msgstr "Konservi en:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:110 ../gtk/ui/gtk4/MakeDialog.ui:54
 msgid "Source F_older:"
@@ -1576,11 +1576,11 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:231 ../gtk/ui/gtk4/MakeDialog.ui:146
 msgid "Properties"
-msgstr "Agordoj"
+msgstr "Ecoj"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:249 ../gtk/ui/gtk4/MakeDialog.ui:159
 msgid "_Trackers:"
-msgstr "Ŝ_anĝospuriloj:"
+msgstr "_Spuriloj:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:312 ../gtk/ui/gtk4/MakeDialog.ui:206
 msgid "Co_mment:"
@@ -1697,7 +1697,7 @@ msgstr "_La tagoj:"
 #. Label goes between two time selectors, e.g. "limit speeds from [time] to [time]"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:317 ../gtk/ui/gtk4/PrefsDialog.ui:210
 msgid "_to"
-msgstr "_al"
+msgstr "ĝ_is"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:395 ../gtk/ui/gtk4/PrefsDialog.ui:262
 msgctxt "Gerund"
@@ -1852,7 +1852,7 @@ msgstr "Uzi _DHT por serĉi pli da samtavolanoj"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1382 ../gtk/ui/gtk4/PrefsDialog.ui:1017
 msgid "DHT is a tool for finding peers without a tracker."
-msgstr "DHT estas ilo por serĉi kundividantojn sen ŝanĝospurilo"
+msgstr "DHT estas ilo por trovi samtavolanojn sen spurilo."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"
@@ -1896,15 +1896,15 @@ msgstr "Sciigo"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1586 ../gtk/ui/gtk4/PrefsDialog.ui:1170
 msgid "Show a notification when torrents are a_dded"
-msgstr "Montri avizon kiam torentoj al_donas"
+msgstr "Montri avizon kiam torentoj al_doniĝas"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1603 ../gtk/ui/gtk4/PrefsDialog.ui:1184
 msgid "Show a notification when torrents _finish"
-msgstr "Montri avizon kiam torentoj _finas"
+msgstr "Montri avizon kiam torentoj _finiĝas"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1620 ../gtk/ui/gtk4/PrefsDialog.ui:1198
 msgid "Play a _sound when torrents finish"
-msgstr "Ludi sonon kiam torentoj finas"
+msgstr "Ludi sonon kiam torentoj finiĝas"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1675 ../gtk/ui/gtk4/PrefsDialog.ui:1235
 msgid "Remote Control"
@@ -1912,7 +1912,7 @@ msgstr "Malproksima aliro"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1695 ../gtk/ui/gtk4/PrefsDialog.ui:1252
 msgid "Allow _remote access"
-msgstr "Permesi _malproksima aliro"
+msgstr "Permesi _malproksiman aliron"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1711 ../gtk/ui/gtk4/PrefsDialog.ui:1261
 msgid "_Open web client"
@@ -1924,7 +1924,7 @@ msgstr "HTTP _pordo:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1749 ../gtk/ui/gtk4/PrefsDialog.ui:1290
 msgid "Use _authentication"
-msgstr "Uzi _\taŭtentokontrolon"
+msgstr "Uzi aŭtentokontrolon"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1769 ../gtk/ui/gtk4/PrefsDialog.ui:1304
 msgid "_Username:"
@@ -2012,7 +2012,7 @@ msgstr ""
 
 #: ../libtransmission/announcer.cc:1046 ../libtransmission/announcer.cc:1368
 msgid "Could not connect to tracker"
-msgstr "Ne povis konekti kun la ŝanĝospurilo"
+msgstr "Ne eblis konektiĝi al la spurilo"
 
 #: ../libtransmission/announcer.cc:1050 ../libtransmission/announcer.cc:1372
 msgid "Tracker did not respond"

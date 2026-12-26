@@ -95,7 +95,7 @@
     <message>
         <location line="+109"/>
         <source>{downloaded_size} (+{discarded_size} discarded after failed checksum)</source>
-        <translation>{downloaded_size} (+{discarded_size} afskaffet efter mislykkede tjeksum)</translation>
+        <translation>{downloaded_size} (+{discarded_size} kasseret efter mislykket tjeksum)</translation>
     </message>
     <message>
         <location line="+130"/>
@@ -306,7 +306,7 @@
     <message>
         <location line="+1"/>
         <source>Stop seeding if idle for:</source>
-        <translation>Stop med at seede efter:</translation>
+        <translation>Stop med at seede efter inaktivitet i:</translation>
     </message>
     <message>
         <location line="+73"/>
@@ -381,7 +381,7 @@
     <message>
         <location line="+32"/>
         <source>Running time:</source>
-        <translation>Igangværende tid:</translation>
+        <translation>Køretid:</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -1359,7 +1359,7 @@
     <message>
         <location line="+4"/>
         <source>{host} last responded {time_span} ago</source>
-        <translation>{host} svarede sidst {time_span} siden</translation>
+        <translation>{host} svarede sidst for {time_span} siden</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -1627,7 +1627,7 @@ For at tilføje en anden primær-URL, skal du tilføje den efter en tom linje.</
     <message>
         <location line="+1"/>
         <source>Weekdays</source>
-        <translation>Ugedage</translation>
+        <translation>Hverdage</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -2015,7 +2015,7 @@ For at tilføje en ny primær-URL, skal du tilføje den efter en tom linje.</tra
     <message>
         <location filename="../PrefsDialog.cc" line="+67"/>
         <source>Select Incomplete Directory</source>
-        <translation>Vælg ufuldstændig mappe</translation>
+        <translation>Vælg mappe til ufuldstændige filer</translation>
     </message>
     <message>
         <location line="-2"/>
@@ -2122,7 +2122,7 @@ For at tilføje en ny primær-URL, skal du tilføje den efter en tom linje.</tra
     <message>
         <location line="+20"/>
         <source>Stop seedi&amp;ng if idle for:</source>
-        <translation>Stop med at &amp;seede efter:</translation>
+        <translation>Stop med at &amp;seede efter inaktivitet i:</translation>
     </message>
     <message>
         <location line="-467"/>
@@ -2275,7 +2275,7 @@ For at tilføje en ny primær-URL, skal du tilføje den efter en tom linje.</tra
     </message>
     <message>
         <source>Unable to rename &quot;{old_path}&quot; as &quot;{path}&quot;: {error}.</source>
-        <translation>Kunne ikke omdøbe &quot;{old_path}&quot; som &quot;{path}&quot;: {error}.</translation>
+        <translation>Kunne ikke omdøbe &quot;{old_path}&quot; til &quot;{path}&quot;: {error}.</translation>
     </message>
     <message>
         <location line="+565"/>
@@ -2662,7 +2662,7 @@ For at tilføje en ny primær-URL, skal du tilføje den efter en tom linje.</tra
         <location line="+8"/>
         <source>Tracker had {markup_begin}no information{markup_end} on peer counts {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>Tracker havde {markup_begin}ingen information{markup_end} på modpartsantal {time_span} siden</translation>
+        <translation>Tracker havde {markup_begin}ingen information{markup_end} om modpartsantal for {time_span} siden</translation>
     </message>
     <message>
         <location line="-24"/>
@@ -2685,7 +2685,7 @@ For at tilføje en ny primær-URL, skal du tilføje den efter en tom linje.</tra
     <message>
         <location line="+5"/>
         <source>Queued to ask for peer counts</source>
-        <translation>Sat i kø til spørge om modpartsantal</translation>
+        <translation>Sat i kø til at spørge om modpartsantal</translation>
     </message>
 </context>
 <context>

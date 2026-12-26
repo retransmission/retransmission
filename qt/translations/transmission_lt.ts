@@ -713,7 +713,7 @@
         <location line="+10"/>
         <location line="+19"/>
         <source>None</source>
-        <translation>laisvas</translation>
+        <translation>nėra</translation>
     </message>
     <message numerus="yes">
         <location line="+30"/>
@@ -1140,7 +1140,7 @@
     <message>
         <location line="+11"/>
         <source>Move to &amp;Top</source>
-        <translation>Perkelti &amp;aukštyn</translation>
+        <translation>Perkelti į p&amp;atį viršų</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -1155,7 +1155,7 @@
     <message>
         <location line="+8"/>
         <source>Move to &amp;Bottom</source>
-        <translation>Perkelti &amp;žemyn</translation>
+        <translation>Perkelti &amp;į pačią apačią</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1285,8 +1285,8 @@
         <location line="-584"/>
         <source>Showing {visible_count:L} of {count:L} torrent(s)</source>
         <translation>
-            <numerusform>Rodomas {visible_count:L} iš {count:L} torentų</numerusform>
-            <numerusform>Rodomi {visible_count:L} iš {count:L} torentų</numerusform>
+            <numerusform>Rodoma {visible_count:L} iš {count:L} torento</numerusform>
+            <numerusform>Rodoma {visible_count:L} iš {count:L} torentų</numerusform>
             <numerusform>Rodoma {visible_count:L} iš {count:L} torentų</numerusform>
         </translation>
     </message>
@@ -1712,7 +1712,7 @@ Papildomą pirminį URL adresą galite įvesti, palikę prieš jį tuščią eil
     <message>
         <location line="+44"/>
         <source>Use UPnP or NAT-PMP port &amp;forwarding from my router</source>
-        <translation>Naudototi &amp;UPnP arba NAT-PMP prievadų persiuntimą maršrutizatoriuje</translation>
+        <translation>Naudoti &amp;UPnP arba NAT-PMP prievadų persiuntimą maršrutizatoriuje</translation>
     </message>
     <message>
         <location line="+65"/>
@@ -2618,7 +2618,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>Prieš {markup_end} {time_span} baigėsi siuntėjų sąrašo užklausos {markup_begin} laukimo laikas; bus bandoma dar kartą</translation>
+        <translation>Siuntėjų sąrašo užklausos {markup_begin}laukimo laikas baigėsi{markup_end} prieš {time_span}; bus bandoma dar kartą</translation>
     </message>
     <message>
         <location line="+8"/>

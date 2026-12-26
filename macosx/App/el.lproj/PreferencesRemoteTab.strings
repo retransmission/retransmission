@@ -2,7 +2,7 @@
 "Allow remote access" = "Ενεργοποίηση πρόσβασης εξ αποστάσεως";
 "Use authentication" = "Απαίτηση πιστοποίησης";
 "Address" = "Διεύθυνση IP";
-"IP addresses may use wildcards, such as 192.168.*.*" = "Οι διευθύνσεις IP μπορούν να περιέχουν το regex σύμβολο *";
+"IP addresses may use wildcards, such as 192.168.*.*" = "Οι διευθύνσεις IP μπορούν να περιέχουν χαρακτήρες μπαλαντέρ, όπως 192.168.*.*";
 "Password:" = "Κωδικός:";
 "Username:" = "Όνομα χρήστη:";
 "This enables the web interface and allows remote requests" = "Αυτό ενεργοποιεί τη διεπαφή ιστού και επιτρέπει αιτήματα εξ αποστάσεως";

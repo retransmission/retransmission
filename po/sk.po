@@ -63,8 +63,8 @@ msgstr[3] "Nepodarilo sa pridať poškodené torrenty"
 #: ../gtk/Application.cc:1071
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
-msgstr[0] "Nepodarilo sa pridať rovnaké torrenty"
-msgstr[1] "Nepodarilo sa pridať rovnaký torrent"
+msgstr[0] "Nepodarilo sa pridať rovnaký torrent"
+msgstr[1] "Nepodarilo sa pridať rovnaké torrenty"
 msgstr[2] "Nepodarilo sa pridať rovnaké torrenty"
 msgstr[3] "Nepodarilo sa pridať rovnaké torrenty"
 
@@ -103,15 +103,15 @@ msgstr "Použiť globálne nastavenia"
 
 #: ../gtk/DetailsDialog.cc:477
 msgid "Seed regardless of ratio"
-msgstr "Zdielať bez ohľadu na pomer"
+msgstr "Zdieľať bez ohľadu na pomer"
 
 #: ../gtk/DetailsDialog.cc:478
 msgid "Stop seeding at ratio:"
-msgstr "Ukončiť zcieľanie pri pomere:"
+msgstr "Ukončiť zdieľanie pri pomere:"
 
 #: ../gtk/DetailsDialog.cc:495
 msgid "Seed regardless of activity"
-msgstr "Zdielať bez ohľadu na činnosť"
+msgstr "Zdieľať bez ohľadu na činnosť"
 
 #: ../gtk/DetailsDialog.cc:496
 msgid "Stop seeding if idle for N minutes:"
@@ -295,11 +295,11 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Požiadaviek"
+msgstr "Požiadavky na sťahovanie"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
-msgstr "Požiadaviek"
+msgstr "Požiadavky na odosielanie"
 
 #: ../gtk/DetailsDialog.cc:1608
 msgid "Dn Blocks"
@@ -319,11 +319,11 @@ msgstr "Oni zrušili"
 
 #: ../gtk/DetailsDialog.cc:1637 ../gtk/DetailsDialog.cc:1715
 msgid "Down"
-msgstr "Stiahnutých"
+msgstr "Sťahovanie"
 
 #: ../gtk/DetailsDialog.cc:1645
 msgid "Up"
-msgstr "Odoslaných"
+msgstr "Odosielanie"
 
 #: ../gtk/DetailsDialog.cc:1652
 msgid "Client"
@@ -475,7 +475,7 @@ msgstr[3] "Po ich odstránení budú potrebné na pokračovanie prenosov súbory
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "Tieto torrenty sa ešte nestiahli."
+msgstr "Tento torrent sa ešte nestiahol."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
@@ -483,7 +483,7 @@ msgstr "Tieto torrenty sa ešte nestiahli."
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "Tieto torrenty sú pripojené k ďalším partnerom."
+msgstr "Tento torrent je pripojený k ďalším partnerom."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
@@ -491,7 +491,7 @@ msgstr "Tieto torrenty sú pripojené k ďalším partnerom."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "Niektoré z týchto torrentov sú pripojené k ďalším klientom."
+msgstr "Jeden z týchto torrentov je pripojený k ďalším partnerom."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -499,7 +499,7 @@ msgstr "Niektoré z týchto torrentov sú pripojené k ďalším partnerom."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "Niektoré z týchto torrentov sa ešte nestiahli."
+msgstr "Jeden z týchto torrentov sa ešte nestiahol."
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."
@@ -515,7 +515,7 @@ msgstr ""
 
 #: ../gtk/Dialogs.cc:121 ../gtk/ui/gtk3/DetailsDialog.ui:729 ../gtk/ui/gtk3/PrefsDialog.ui:1897 ../gtk/ui/gtk4/DetailsDialog.ui:567 ../gtk/ui/gtk4/PrefsDialog.ui:1411
 msgid "_Remove"
-msgstr "_Zmazať"
+msgstr "Odstr_ániť"
 
 #: ../gtk/FileList.cc:643 ../gtk/Utils.cc:741
 msgid "High"
@@ -600,7 +600,7 @@ msgstr "Neobmedzene"
 
 #: ../gtk/MainWindow.cc:501
 msgid "Seed Forever"
-msgstr "Zdielať stále"
+msgstr "Zdieľať stále"
 
 #: ../gtk/MainWindow.cc:540
 msgid "Limit Download Speed"
@@ -612,7 +612,7 @@ msgstr "Obmedziť rýchlosť odosielania"
 
 #: ../gtk/MainWindow.cc:545
 msgid "Stop Seeding at Ratio"
-msgstr "Zastaviť zdielanie pri pomere"
+msgstr "Zastaviť zdieľanie pri pomere"
 
 #: ../gtk/MainWindow.cc:585
 msgid "Stop at Ratio ({ratio})"
@@ -775,7 +775,7 @@ msgstr "Každý deň"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "Dni v týždni"
+msgstr "Pracovné dni"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"
@@ -878,7 +878,7 @@ msgstr "_Vynulovať"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "Tieto štatistiky sú len pre vašu informáciu. Ich znulovanie nemá vplyv na štatistiky zaznamenávanými BitTorrent trackermi."
+msgstr "Tieto štatistiky sú len pre vašu informáciu. Ich vynulovanie nemá vplyv na štatistiky zaznamenávané BitTorrent trackermi."
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format
@@ -911,7 +911,7 @@ msgstr "Zostávajúci čas je neznámy"
 
 #: ../gtk/Torrent.cc:634
 msgid "Stalled"
-msgstr "Preťažený"
+msgstr "Uviaznutý"
 
 #: ../gtk/Torrent.cc:645
 msgid "Tracker warning: '{warning}'"
@@ -1142,7 +1142,7 @@ msgstr "Zobraziť číslo verzie a skončiť"
 
 #: ../gtk/main.cc:90
 msgid "[torrent files or urls]"
-msgstr "[súbory s torentami alebo URL adresy]"
+msgstr "[súbory s torrentmi alebo URL adresy]"
 
 #: ../gtk/main.cc:106
 msgid "Run '{program} --help' to see a full list of available command line options.\n"
@@ -1347,7 +1347,7 @@ msgstr "Zmazať torrent"
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
-msgstr "_Zmazať a odstrániť súbory"
+msgstr "_Zmazať súbory a odstrániť"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
@@ -1567,7 +1567,7 @@ msgstr "P_riorita torrentu:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:997 ../gtk/ui/gtk4/DetailsDialog.ui:749
 msgid "Seeding Limits"
-msgstr "Obmedzania zdieľania"
+msgstr "Obmedzenia zdieľania"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1013 ../gtk/ui/gtk4/DetailsDialog.ui:761
 msgid "_Ratio:"
@@ -1731,7 +1731,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:159 ../gtk/ui/gtk4/PrefsDialog.ui:93
 msgid "Alternative Speed Limits"
-msgstr "Altrnatívne obmedzenia rýchlosti"
+msgstr "Alternatívne obmedzenia rýchlosti"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
@@ -1833,7 +1833,7 @@ msgstr ""
 #: ../gtk/ui/gtk3/PrefsDialog.ui:874 ../gtk/ui/gtk4/PrefsDialog.ui:631
 msgctxt "Gerund"
 msgid "Seeding"
-msgstr "Zdielanie"
+msgstr "Zdieľanie"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:896 ../gtk/ui/gtk3/PrefsDialog.ui:1083 ../gtk/ui/gtk4/PrefsDialog.ui:648 ../gtk/ui/gtk4/PrefsDialog.ui:783
 msgid "Privacy"
@@ -1957,15 +1957,15 @@ msgstr "Upozornenie"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1586 ../gtk/ui/gtk4/PrefsDialog.ui:1170
 msgid "Show a notification when torrents are a_dded"
-msgstr "Zobraziť upozornenie, keď sú torenty pri_dané"
+msgstr "Zobraziť upozornenie, keď sú torrenty pri_dané"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1603 ../gtk/ui/gtk4/PrefsDialog.ui:1184
 msgid "Show a notification when torrents _finish"
-msgstr "Zobraziť upozornenie, keď sú torenty do_končené"
+msgstr "Zobraziť upozornenie, keď sú torrenty do_končené"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1620 ../gtk/ui/gtk4/PrefsDialog.ui:1198
 msgid "Play a _sound when torrents finish"
-msgstr "Prehrať _zvuk, keď sú torenty dokončené"
+msgstr "Prehrať _zvuk, keď sú torrenty dokončené"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1675 ../gtk/ui/gtk4/PrefsDialog.ui:1235
 msgid "Remote Control"
@@ -2013,7 +2013,7 @@ msgstr "Vzdialený prístup"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:7 ../gtk/ui/gtk4/RelocateDialog.ui:5
 msgid "Set Torrent Location"
-msgstr "Nastaviť umiestnenie torentu"
+msgstr "Nastaviť umiestnenie torrentu"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:35 ../gtk/ui/gtk4/RelocateDialog.ui:101
 msgid "_Apply"
@@ -2057,7 +2057,7 @@ msgstr "Otvorenie URL"
 
 #: ../gtk/ui/gtk3/TorrentUrlChooserDialog.ui:68 ../gtk/ui/gtk4/TorrentUrlChooserDialog.ui:20
 msgid "Open torrent from URL"
-msgstr "Otvoriť torrent z URL adrsy"
+msgstr "Otvoriť torrent z URL adresy"
 
 #: ../gtk/ui/gtk3/TorrentUrlChooserDialog.ui:84 ../gtk/ui/gtk4/TorrentUrlChooserDialog.ui:32
 msgid "_URL"

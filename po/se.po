@@ -115,7 +115,7 @@ msgstr ""
 #: ../gtk/DetailsDialog.cc:536 ../gtk/FilterBar.cc:477
 msgctxt "Verb"
 msgid "Downloading"
-msgstr "Viežžamat"
+msgstr "Viežžamin"
 
 #: ../gtk/DetailsDialog.cc:539 ../gtk/Torrent.cc:437
 msgid "Queued for seeding"
@@ -1402,7 +1402,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:58 ../gtk/ui/gtk4/DetailsDialog.ui:26
 msgid "Activity"
-msgstr "Aktiivvalaččat"
+msgstr "Aktiivvalašvuohta"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:74 ../gtk/ui/gtk4/DetailsDialog.ui:38
 msgid "Torrent size:"
@@ -1422,7 +1422,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:122 ../gtk/ui/gtk4/DetailsDialog.ui:78
 msgid "State:"
-msgstr "Guovlu:"
+msgstr "Dilli:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:134 ../gtk/ui/gtk4/DetailsDialog.ui:88
 msgid "Running time:"
@@ -1972,7 +1972,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:69 ../gtk/ui/gtk4/RelocateDialog.ui:20
 msgid "Location"
-msgstr "Čujuhus"
+msgstr "Báiki"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:86 ../gtk/ui/gtk4/RelocateDialog.ui:33
 msgid "Torrent _location:"

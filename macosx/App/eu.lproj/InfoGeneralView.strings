@@ -1,6 +1,6 @@
 "Pieces:" = "Zatiak:";
 "N/A" = "E/E";
-"Privacy:" = "Segurua:";
+"Privacy:" = "Pribatutasuna:";
 "Location:" = "Datu-fitxategia:";
 "Location" = "Non";
 "Creator:" = "Sortzailea:";
@@ -8,4 +8,4 @@
 "Comment:" = "Iruzkina:";
 "Hash:" = "Hash-a:";
 "Details" = "Torrent-aren Informazioa";
-"Was:" = "Was:";
+"Was:" = "Lehen:";

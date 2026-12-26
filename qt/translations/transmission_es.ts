@@ -54,7 +54,7 @@
         <location filename="../Application.cc" line="+313"/>
         <source>Torrent(s) Completed</source>
         <translation>
-            <numerusform>Torrents completado</numerusform>
+            <numerusform>Torrent completado</numerusform>
             <numerusform>Torrents completados</numerusform>
         </translation>
     </message>
@@ -95,7 +95,7 @@
     <message>
         <location line="+109"/>
         <source>{downloaded_size} (+{discarded_size} discarded after failed checksum)</source>
-        <translation>{downloaded_size}$s (+ {discarded_size}$s descartado después de fallar la comprobación de huella)</translation>
+        <translation>{downloaded_size} (+{discarded_size} descartados después de fallar la comprobación de huella)</translation>
     </message>
     <message>
         <location line="+130"/>
@@ -212,7 +212,7 @@
     <message>
         <location line="+161"/>
         <source>Add tracker announce URLs, one per line:</source>
-        <translation>Añadir URLs de anuncio del tracker, unot por linea:</translation>
+        <translation>Añadir URLs de anuncio del tracker, una por línea:</translation>
     </message>
     <message>
         <location line="+37"/>
@@ -391,7 +391,7 @@
     <message>
         <location line="+32"/>
         <source>Last activity:</source>
-        <translation>Ultima actividad:</translation>
+        <translation>Última actividad:</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -461,7 +461,7 @@
     <message>
         <location line="+7"/>
         <source>Show &amp;backup trackers</source>
-        <translation>Muestrar rastreadores de &amp;respaldo</translation>
+        <translation>Mostrar rastreadores de &amp;respaldo</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -823,7 +823,7 @@
     <message>
         <location line="+11"/>
         <source>Open the torrent&apos;s folder</source>
-        <translation>Abrir el folder del torrent</translation>
+        <translation>Abrir la carpeta del torrent</translation>
     </message>
     <message>
         <location line="-161"/>
@@ -1187,7 +1187,7 @@
     <message>
         <location line="+9"/>
         <source>Stop Seeding at Ratio</source>
-        <translation>Dejar de compartir al llegar la proporción</translation>
+        <translation>Dejar de compartir al llegar a la proporción</translation>
     </message>
     <message>
         <location line="-40"/>
@@ -1209,7 +1209,7 @@
     <message>
         <location line="+16"/>
         <source>Idle</source>
-        <translation>Sin cambio</translation>
+        <translation>Inactivo</translation>
     </message>
     <message>
         <location line="+26"/>
@@ -1276,7 +1276,7 @@
         <location line="-4"/>
         <source>Remove {count:L} torrent(s)?</source>
         <translation>
-            <numerusform>¿Remover {count:L} torrent?</numerusform>
+            <numerusform>¿Borrar {count:L} torrent?</numerusform>
             <numerusform>¿Borrar {count:L} torrents?</numerusform>
         </translation>
     </message>
@@ -1324,7 +1324,7 @@
     <message>
         <location line="+0"/>
         <source>These torrents are connected to peers.</source>
-        <translation>Estos torrent están conectados a pares.</translation>
+        <translation>Estos torrents están conectados a pares.</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1368,7 +1368,7 @@
     </message>
     <message>
         <source>Show options dialog</source>
-        <translation>Mostrar opciones de diálogo</translation>
+        <translation>Mostrar diálogo de opciones</translation>
     </message>
 </context>
 <context>
@@ -1690,7 +1690,7 @@ Para añadir otra URL primaria, añádela después de una línea en blanco.</tra
     <message>
         <location line="+16"/>
         <source>Select &quot;Torrent Done Downloading&quot; Script</source>
-        <translation>Seleccionar script para torrent completa la descarga</translation>
+        <translation>Seleccionar el script para cuando termine la descarga del torrent</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.ui" line="+447"/>
@@ -1715,7 +1715,7 @@ Para añadir otra URL primaria, añádela después de una línea en blanco.</tra
     <message>
         <location filename="../PrefsDialog.cc" line="-35"/>
         <source>Select &quot;Torrent Done Seeding&quot; Script</source>
-        <translation>Seleccionar script para torrent completa la siembra</translation>
+        <translation>Seleccionar el script para cuando termine la siembra del torrent</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.ui" line="-520"/>
@@ -1725,7 +1725,7 @@ Para añadir otra URL primaria, añádela después de una línea en blanco.</tra
     <message>
         <location line="+22"/>
         <source>Show the Torrent Options &amp;dialog</source>
-        <translation>Mostrar el &amp;dialogo de opciones del Torrent</translation>
+        <translation>Mostrar el &amp;diálogo de opciones del torrent</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -1897,7 +1897,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+23"/>
         <source>Alternative Speed Limits</source>
-        <translation>Limites de velocidad alternativos</translation>
+        <translation>Límites de velocidad alternativos</translation>
     </message>
     <message>
         <location line="+24"/>
@@ -1972,7 +1972,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-195"/>
         <source>Peer Limits</source>
-        <translation>Limite de pares</translation>
+        <translation>Límite de pares</translation>
     </message>
     <message>
         <location line="+74"/>
@@ -2017,7 +2017,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-2"/>
         <source>Select Watch Directory</source>
-        <translation>Seleccionar directorio de guardia</translation>
+        <translation>Seleccionar directorio vigilado</translation>
     </message>
     <message>
         <location line="-210"/>
@@ -2089,7 +2089,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>La &amp;Descarga esta inactiva si se compartió por ultima vez:</translation>
+        <translation>La &amp;descarga está inactiva si se compartió por última vez:</translation>
     </message>
     <message>
         <location line="-123"/>
@@ -2124,7 +2124,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-467"/>
         <source>{appname} Preferences</source>
-        <translation>Preferencias del programa</translation>
+        <translation>Preferencias de {appname}</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -2642,8 +2642,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Tracker had{markup_begin} {seeder_count:L} seeder(s){markup_end}</source>
         <extracomment>First part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup</extracomment>
         <translation>
-            <numerusform>El seguidor tenía{markup_begin} {seeder_count:L} compartiendo{markup_end}</numerusform>
-            <numerusform>El seguidor tenía{markup_begin} {seeder_count:L} compartiendos{markup_end}</numerusform>
+            <numerusform>El rastreador tenía{markup_begin} {seeder_count:L} sembrador{markup_end}</numerusform>
+            <numerusform>El rastreador tenía{markup_begin} {seeder_count:L} sembradores{markup_end}</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2651,21 +2651,21 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform> y{markup_begin} {leecher_count:L} descargando{markup_end} hace {time_span}</numerusform>
-            <numerusform> y{markup_begin} {leecher_count:L} descargandos{markup_end} hace {time_span}</numerusform>
+            <numerusform> y{markup_begin} {leecher_count:L} par descargando{markup_end} hace {time_span}</numerusform>
+            <numerusform> y{markup_begin} {leecher_count:L} pares descargando{markup_end} hace {time_span}</numerusform>
         </translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Tracker had {markup_begin}no information{markup_end} on peer counts {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>El rastredor tenía {markup_begin}nada{markup_end} del recuento de pares hace {time_span}</translation>
+        <translation>El rastreador {markup_begin}no tenía información{markup_end} sobre el recuento de pares hace {time_span}</translation>
     </message>
     <message>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Obtuvimos un error de barrido&apos; {markup_begin}&quot;{error}&quot;{markup_end} hace {time_span}</translation>
+        <translation>Obtuvimos un error de barrido {markup_begin}&quot;{error}&quot;{markup_end} hace {time_span}</translation>
     </message>
     <message>
         <location line="-20"/>
@@ -2705,7 +2705,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+7"/>
         <source>To add a new primary URL, add it after a blank line.</source>
-        <translation>Para añadir una nueva URL primaria, añádala después de una linea en blanco</translation>
+        <translation>Para añadir una nueva URL primaria, añádala después de una línea en blanco.</translation>
     </message>
     <message>
         <location line="+14"/>

@@ -122,7 +122,7 @@
     <message>
         <location line="+28"/>
         <source>Private to this tracker -- DHT and PEX disabled</source>
-        <translation>Privado para este tracker -- DHT e PEX desativos</translation>
+        <translation>Privado para este tracker -- DHT e PEX desativados</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -287,7 +287,7 @@
     <message>
         <location line="-3"/>
         <source>Seed regardless of ratio</source>
-        <translation>Efetuar seed independentemente da rácio</translation>
+        <translation>Efetuar seed independentemente do rácio</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -307,12 +307,12 @@
     <message>
         <location line="+73"/>
         <source>Up</source>
-        <translation>Cima</translation>
+        <translation>Envio</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Down</source>
-        <translation>Baixo</translation>
+        <translation>Receção</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -512,7 +512,7 @@
     <message>
         <location line="+16"/>
         <source>Seeding Limits</source>
-        <translation>Limites de carregamento</translation>
+        <translation>Limites de seed</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -587,7 +587,7 @@
     <message>
         <location line="+3"/>
         <source>Size</source>
-        <translation>Tamanh</translation>
+        <translation>Tamanho</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -659,7 +659,7 @@
     <message>
         <location line="-1"/>
         <source>Seeding</source>
-        <translation>Carregamentos</translation>
+        <translation>A efetuar seed</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -981,7 +981,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by A&amp;ge</source>
-        <translation>Ordenar por &amp;Período</translation>
+        <translation>Ordenar &amp;por Idade</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1071,7 +1071,7 @@
     <message>
         <location line="+8"/>
         <source>Total Transfer</source>
-        <translation>Total de Transferências</translation>
+        <translation>Transferência Total</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1127,7 +1127,7 @@
     <message>
         <location line="+3"/>
         <source>Bypass the queue and start now</source>
-        <translation>Ultrapassar a fila e íniciar agora</translation>
+        <translation>Ultrapassar a fila e iniciar agora</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -1351,7 +1351,7 @@
     <message>
         <location line="+4"/>
         <source>{host} last responded {time_span} ago</source>
-        <translation>{host} respondeu a {time_span} atrás</translation>
+        <translation>{host} respondeu há {time_span}</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -1609,7 +1609,7 @@ Para adicionar outra hiperligação primária, adicione-a após a linha em branc
     <message>
         <location line="+44"/>
         <source>&amp;On days:</source>
-        <translation>&amp;Dias ligados:</translation>
+        <translation>Nos &amp;dias:</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.cc" line="+380"/>
@@ -1697,7 +1697,7 @@ Para adicionar outra hiperligação primária, adicione-a após a linha em branc
     <message>
         <location line="+44"/>
         <source>Use UPnP or NAT-PMP port &amp;forwarding from my router</source>
-        <translation>Usar &amp;encaminhamento de portas UPnP ou NAT-PMP apartir do router</translation>
+        <translation>Usar &amp;encaminhamento de portas UPnP ou NAT-PMP a partir do router</translation>
     </message>
     <message>
         <location line="+65"/>
@@ -1766,7 +1766,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location filename="../PrefsDialog.cc" line="+180"/>
         <source>Blocklist contains {count:L} rule(s)</source>
         <translation>
-            <numerusform>Lista de bloqueio contém regra {count:L}</numerusform>
+            <numerusform>A lista de bloqueio contém {count:L} regra</numerusform>
             <numerusform>A lista de bloqueio contém {count:L} regras</numerusform>
         </translation>
     </message>
@@ -1839,7 +1839,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-192"/>
         <source>Te&amp;st Port</source>
-        <translation>Porta de &amp;Teste</translation>
+        <translation>&amp;Testar Porta</translation>
     </message>
     <message>
         <location line="-86"/>
@@ -1939,7 +1939,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+61"/>
         <source>Start &amp;minimized in notification area</source>
-        <translation>Íniciar &amp;minimizado na área de notificações</translation>
+        <translation>Iniciar &amp;minimizado na área de notificações</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -1974,7 +1974,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>PEX is a tool for exchanging peer lists with the peers you&apos;re connected to.</source>
-        <translation>PEX é uma ferramenta de intercâmbio de listas de peers com os peers que está ligado.</translation>
+        <translation>PEX é uma ferramenta de intercâmbio de listas de peers com os peers a que está ligado.</translation>
     </message>
     <message>
         <location line="+13"/>
@@ -2252,7 +2252,7 @@ To add a new primary URL, add it after a blank line.</source>
     </message>
     <message>
         <source>Please correct the errors and try again.</source>
-        <translation>Por favor corrige os erros e tente novamente.</translation>
+        <translation>Por favor corrija os erros e tente novamente.</translation>
     </message>
     <message>
         <source>Unable to rename &quot;{old_path}&quot; as &quot;{path}&quot;: {error}.</source>
@@ -2300,7 +2300,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Start &amp;Local Session</source>
-        <translation>Íniciar Sessão &amp;Local</translation>
+        <translation>Iniciar Sessão &amp;Local</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2392,8 +2392,8 @@ To add a new primary URL, add it after a blank line.</source>
         <location filename="../StatsDialog.cc" line="+63"/>
         <source>Started {count:L} time(s)</source>
         <translation>
-            <numerusform>Íniciado {count:L} vez</numerusform>
-            <numerusform>Íniciado {count:L} vezes</numerusform>
+            <numerusform>Iniciado {count:L} vez</numerusform>
+            <numerusform>Iniciado {count:L} vezes</numerusform>
         </translation>
     </message>
 </context>
@@ -2528,7 +2528,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../Torrent.cc" line="+307"/>
         <source>Verifying local data</source>
-        <translation>Verificar dados locais</translation>
+        <translation>A verificar dados locais</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -2583,8 +2583,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
         <translation>
-            <numerusform>Obteu-se uma lista de{markup_begin} {peer_count:L} peer{markup_end} {time_span} atrás</numerusform>
-            <numerusform>Obteu-se uma lista de{markup_begin} {peer_count:L} peers{markup_end} {time_span} atrás</numerusform>
+            <numerusform>Obteve-se uma lista de{markup_begin} {peer_count:L} peer{markup_end} há {time_span}</numerusform>
+            <numerusform>Obteve-se uma lista de{markup_begin} {peer_count:L} peers{markup_end} há {time_span}</numerusform>
         </translation>
     </message>
     <message>
@@ -2597,7 +2597,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Got an error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Obteu-se um erro {markup_begin}&quot;{error}&quot;{markup_end} {time_span} atrás</translation>
+        <translation>Obteve-se um erro {markup_begin}&quot;{error}&quot;{markup_end} há {time_span}</translation>
     </message>
     <message>
         <location line="+12"/>
@@ -2635,8 +2635,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform>e{markup_begin} {leecher_count:L} leecher{markup_end} {time_span} atrás</numerusform>
-            <numerusform>e{markup_begin} {leecher_count:L} leechers{markup_end} {time_span} atrás</numerusform>
+            <numerusform> e{markup_begin} {leecher_count:L} leecher{markup_end} há {time_span}</numerusform>
+            <numerusform> e{markup_begin} {leecher_count:L} leechers{markup_end} há {time_span}</numerusform>
         </translation>
     </message>
     <message>
@@ -2649,7 +2649,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Obteu-se um erro scrape {markup_begin}&quot;{error}&quot;{markup_end} {time_span} atrás</translation>
+        <translation>Obteve-se um erro de scrape {markup_begin}&quot;{error}&quot;{markup_end} há {time_span}</translation>
     </message>
     <message>
         <location line="-20"/>

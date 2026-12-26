@@ -54,7 +54,7 @@
         <location filename="../Application.cc" line="+313"/>
         <source>Torrent(s) Completed</source>
         <translation>
-            <numerusform>Ολοκληρωμένα Torrent</numerusform>
+            <numerusform>Ολοκληρωμένο Torrent</numerusform>
             <numerusform>Ολοκληρωμένα Torrent</numerusform>
         </translation>
     </message>
@@ -136,7 +136,7 @@
     <message>
         <location line="+102"/>
         <source>Created by {creator}</source>
-        <translation>Δημιουργήθηκε από τον/την {creator}$</translation>
+        <translation>Δημιουργήθηκε από τον/την {creator}</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -146,7 +146,7 @@
     <message>
         <location line="+5"/>
         <source>Created by {creator} on {date}</source>
-        <translation>Δημιουργήθηκε από τον/την {creator}$ την {date}</translation>
+        <translation>Δημιουργήθηκε από τον/την {creator} την {date}</translation>
     </message>
     <message>
         <location line="+207"/>
@@ -157,7 +157,7 @@
     <message>
         <location line="-28"/>
         <source>Optimistic unchoke</source>
-        <translation>Βελτιωτική απόφραξη</translation>
+        <translation>Αισιόδοξη άρση φραγής</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -1039,7 +1039,7 @@
     <message>
         <location line="+5"/>
         <source>&amp;Contents</source>
-        <translation>&amp;Σχόλια</translation>
+        <translation>Πε&amp;ριεχόμενα</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1150,7 +1150,7 @@
     <message>
         <location line="+8"/>
         <source>Move &amp;Down</source>
-        <translation>Μετακίνηση &amp;Kάτω</translation>
+        <translation>&amp;Μετακίνηση Κάτω</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1160,7 +1160,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by &amp;Queue</source>
-        <translation>Ταξινόμηση κατά &amp;Σειρά</translation>
+        <translation>Ταξινόμη&amp;ση κατά Ουρά</translation>
     </message>
     <message>
         <location filename="../MainWindow.cc" line="+385"/>
@@ -1293,7 +1293,7 @@
         <source>Delete these {count:L} torrent(s)&apos; downloaded files?</source>
         <translation>
             <numerusform>Να διαγραφούν τα ληφθέντα αρχεία αυτού του torrent;</numerusform>
-            <numerusform>Να διαγραφούν τα ληφθέντα αρχεία αυτών των torrent;</numerusform>
+            <numerusform>Να διαγραφούν τα ληφθέντα αρχεία αυτών των {count:L} torrent;</numerusform>
         </translation>
     </message>
     <message>
@@ -1834,7 +1834,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-372"/>
         <source>&amp;to</source>
-        <translation>&amp;σε</translation>
+        <translation>έω&amp;ς</translation>
     </message>
     <message>
         <location line="+672"/>
@@ -1995,7 +1995,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>DHT is a tool for finding peers without a tracker.</source>
-        <translation>Το DHT είναι ένα εργαλείο για την εύρεση χρηστών χωρίς τη βοήθεια ανιχνευτή.</translation>
+        <translation>Το DHT είναι ένα εργαλείο για την εύρεση χρηστών χωρίς τη βοήθεια ιχνηλάτη.</translation>
     </message>
     <message>
         <location line="+13"/>
@@ -2076,7 +2076,7 @@ To add a new primary URL, add it after a blank line.</source>
     </message>
     <message>
         <source>Update Blocklist</source>
-        <translation>Ενημέρωση λίστα φραγής</translation>
+        <translation>Ενημέρωση λίστας φραγής</translation>
     </message>
     <message>
         <location line="+85"/>
@@ -2329,7 +2329,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+7"/>
         <source>&amp;Host:</source>
-        <translation>&amp;Οικοδεσπότης:</translation>
+        <translation>Κεντρικός υπ&amp;ολογιστής:</translation>
     </message>
     <message>
         <location line="+13"/>
@@ -2621,7 +2621,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+12"/>
         <source>No updates scheduled</source>
-        <translation>Δεν έχουν προγραμματιστεί ενημέρωσεις</translation>
+        <translation>Δεν έχουν προγραμματιστεί ενημερώσεις</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -2654,8 +2654,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform> και{markup_begin} {leecher_count:L} παράσιτο{markup_end} πριν {time_span}</numerusform>
-            <numerusform> και{markup_begin} {leecher_count:L} &quot;βδέλλες&quot; {markup_end} πριν {time_span}</numerusform>
+            <numerusform> και{markup_begin} {leecher_count:L} λήπτη{markup_end} πριν {time_span}</numerusform>
+            <numerusform> και{markup_begin} {leecher_count:L} λήπτες{markup_end} πριν {time_span}</numerusform>
         </translation>
     </message>
     <message>
@@ -2668,7 +2668,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Παρουσιάστηκε ένα σφάλμα srcape {markup_begin}&quot;{error}&quot;{markup_end} πριν {time_span}</translation>
+        <translation>Παρουσιάστηκε ένα σφάλμα scrape {markup_begin}&quot;{error}&quot;{markup_end} πριν {time_span}</translation>
     </message>
     <message>
         <location line="-20"/>
@@ -2703,7 +2703,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>To add a backup URL, add it on the next line after a primary URL.</source>
-        <translation>Για την χρήση εφεδρικού συνδέσμου, προσθέστε τον στην επόμενη γραμμή έπειτα ενός κύριου συνδέσμου.</translation>
+        <translation>Για τη χρήση εφεδρικού συνδέσμου, προσθέστε τον στην επόμενη γραμμή έπειτα από έναν κύριο σύνδεσμο.</translation>
     </message>
     <message>
         <location line="+7"/>

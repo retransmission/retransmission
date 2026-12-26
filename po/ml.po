@@ -145,7 +145,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:580 ../gtk/FileList.cc:655
 msgid "Mixed"
-msgstr "കൂടിക്കലര്ന്ന"
+msgstr "കൂടിക്കലർന്ന"
 
 #: ../gtk/DetailsDialog.cc:581
 msgid "No Torrents Selected"
@@ -218,7 +218,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
-msgstr "ഇപ്പോള്‍ പ്രവര്ത്തനസജ്ജമാണ്‍"
+msgstr "ഇപ്പോൾ പ്രവർത്തനസജ്ജമാണ്"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
@@ -303,11 +303,11 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1637 ../gtk/DetailsDialog.cc:1715
 msgid "Down"
-msgstr "താഴോട്ട്"
+msgstr "ഡൗണ്‍ലോഡ്"
 
 #: ../gtk/DetailsDialog.cc:1645
 msgid "Up"
-msgstr "മുകളിലോട്ട്"
+msgstr "അപ്‌ലോഡ്"
 
 #: ../gtk/DetailsDialog.cc:1652
 msgid "Client"
@@ -701,7 +701,7 @@ msgstr ""
 
 #: ../gtk/OptionsDialog.cc:231
 msgid "Torrent files"
-msgstr "ടൊറന്റ് രചനകള്‍"
+msgstr "ടൊറന്റ് ഫയലുകൾ"
 
 #: ../gtk/OptionsDialog.cc:236
 msgid "All files"
@@ -1203,7 +1203,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:84 ../gtk/transmission.ui:295 ../gtk/ui/gtk3/MainWindow.ui:92 ../gtk/ui/gtk4/MainWindow.ui:78
 msgid "Torrent properties"
-msgstr "ടൊറന്റിന്റെ പ്രകൃതങ്ങള്‍"
+msgstr "ടൊറന്റിന്റെ സവിശേഷതകള്‍"
 
 #: ../gtk/transmission.ui:89 ../gtk/transmission.ui:300
 msgid "Open Fold_er"
@@ -1247,7 +1247,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:141 ../gtk/transmission.ui:410 ../gtk/ui/gtk3/MainWindow.ui:54 ../gtk/ui/gtk4/MainWindow.ui:54
 msgid "_Pause"
-msgstr "ഇടവേള _P"
+msgstr "താൽക്കാലികമായി നിർത്തുക (_P)"
 
 #: ../gtk/transmission.ui:143 ../gtk/transmission.ui:412 ../gtk/ui/gtk3/MainWindow.ui:52 ../gtk/ui/gtk4/MainWindow.ui:52
 msgid "Pause torrent"
@@ -1271,11 +1271,11 @@ msgstr "ടൊറന്റ് പുറത്താക്കുക"
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
-msgstr "രചനകള്‍ ഇല്ലാതാക്കി പുറത്താക്കുക(_D)"
+msgstr "ഫയലുകൾ ഇല്ലാതാക്കി നീക്കം ചെയ്യുക (_D)"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
-msgstr "ഒതുങിയ കാഴ്ച"
+msgstr "ഒതുങ്ങിയ കാഴ്ച"
 
 #: ../gtk/transmission.ui:189
 msgid "_Toolbar"
@@ -1287,11 +1287,11 @@ msgstr ""
 
 #: ../gtk/transmission.ui:197
 msgid "_Statusbar"
-msgstr "_‌സ്ഥിതിവിവര പട്ട"
+msgstr "സ്ഥിതിവിവരപ്പട്ട (_S)"
 
 #: ../gtk/transmission.ui:203 ../gtk/transmission.ui:310
 msgid "Sort by _Activity"
-msgstr "ക്രമീകരണം- ജോലിയുടെ അടിസ്താനത്തില്‍"
+msgstr "ക്രമീകരണം - പ്രവർത്തനത്തിന്റെ അടിസ്ഥാനത്തിൽ"
 
 #: ../gtk/transmission.ui:208 ../gtk/transmission.ui:315
 msgid "Sort by A_ge"
@@ -1315,15 +1315,15 @@ msgstr "ക്രമീകരണം ആനുപാതികമയി"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"
-msgstr "ക്രമീകരണം‌‌- വലുപ്പതിന്റെ അടിസ്താനത്തില്‍"
+msgstr "ക്രമീകരണം - വലുപ്പത്തിന്റെ അടിസ്ഥാനത്തിൽ"
 
 #: ../gtk/transmission.ui:238 ../gtk/transmission.ui:345
 msgid "Sort by Stat_e"
-msgstr "ക്രമീകരണം‌‌-സ്തിതിയാല്‍"
+msgstr "ക്രമീകരണം - സ്ഥിതിയാൽ"
 
 #: ../gtk/transmission.ui:243 ../gtk/transmission.ui:350
 msgid "Sort by Time _Left"
-msgstr "ക്രമീകരണം‌‌- ബാക്കിയുള്ള സമയതിന്റെ അടിസ്താനത്തില്‍"
+msgstr "ക്രമീകരണം - ബാക്കിയുള്ള സമയത്തിന്റെ അടിസ്ഥാനത്തിൽ"
 
 #: ../gtk/transmission.ui:250 ../gtk/transmission.ui:357
 msgid "Re_verse Sort Order"
@@ -1605,7 +1605,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:7 ../gtk/ui/gtk4/OptionsDialog.ui:5
 msgid "Torrent Options"
-msgstr "ടൊറന്റ്"
+msgstr "ടൊറന്റ് ഐച്ഛികങ്ങൾ"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:65 ../gtk/ui/gtk4/OptionsDialog.ui:19
 msgid "_Torrent file:"
@@ -1613,15 +1613,15 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:80 ../gtk/ui/gtk4/OptionsDialog.ui:32
 msgid "Select Source File"
-msgstr "ഉറവിട രചന തിരഞ്ഞെടുക്കുക"
+msgstr "ഉറവിട ഫയൽ തിരഞ്ഞെടുക്കുക"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:91 ../gtk/ui/gtk4/OptionsDialog.ui:41
 msgid "_Destination folder:"
-msgstr "ലക്ഷ്യ ഫോള്ഡര്‍(_D)"
+msgstr "ലക്ഷ്യ ഫോൾഡർ (_D):"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:107 ../gtk/ui/gtk4/OptionsDialog.ui:55
 msgid "Select Destination Folder"
-msgstr "ലക്ഷ്യ ഫോള്ഡര്‍ തിരഞ്ഞെടുക്കുക"
+msgstr "ലക്ഷ്യ ഫോൾഡർ തിരഞ്ഞെടുക്കുക"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:166 ../gtk/ui/gtk4/OptionsDialog.ui:108
 msgid "_Start when added"
@@ -1641,7 +1641,7 @@ msgstr "സഹായം"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:76 ../gtk/ui/gtk4/PrefsDialog.ui:29
 msgid "Speed Limits"
-msgstr "വേഗ പരിതികള്‍"
+msgstr "വേഗ പരിധികൾ"
 
 #. Checkbox to limit upload speed
 #: ../gtk/ui/gtk3/PrefsDialog.ui:90 ../gtk/ui/gtk4/PrefsDialog.ui:41
@@ -1965,7 +1965,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:144 ../gtk/ui/gtk3/StatsDialog.ui:304 ../gtk/ui/gtk4/StatsDialog.ui:82 ../gtk/ui/gtk4/StatsDialog.ui:214
 msgid "Ratio:"
-msgstr "തുലനം"
+msgstr "അനുപാതം:"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:173 ../gtk/ui/gtk3/StatsDialog.ui:333 ../gtk/ui/gtk4/StatsDialog.ui:107 ../gtk/ui/gtk4/StatsDialog.ui:239
 msgid "Duration:"

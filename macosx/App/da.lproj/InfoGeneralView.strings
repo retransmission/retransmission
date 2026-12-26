@@ -1,9 +1,9 @@
 "Pieces:" = "Stykker:";
 "N/A" = "N/A";
-"Privacy:" = "Sikker:";
+"Privacy:" = "Privatliv:";
 "Location:" = "Datafil:";
 "Location" = "Hvor";
-"Creator:" = "Udgiver:";
+"Creator:" = "Oprettet af:";
 "Created On:" = "Oprettet:";
 "Comment:" = "Kommentar:";
 "Hash:" = "Hash:";

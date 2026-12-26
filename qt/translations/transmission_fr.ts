@@ -258,8 +258,8 @@
         <source>{minutes:L} minute(s)</source>
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes:L}&#xa0;minute</numerusform>
-            <numerusform>{minutes:L} de minutes</numerusform>
+            <numerusform>{minutes:L} minute</numerusform>
+            <numerusform>{minutes:L} minutes</numerusform>
         </translation>
     </message>
     <message>
@@ -938,7 +938,7 @@
     <message>
         <location line="+5"/>
         <source>&amp;Quit</source>
-        <translation>&amp;Fermer</translation>
+        <translation>&amp;Quitter</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -948,7 +948,7 @@
     <message>
         <location line="+8"/>
         <source>&amp;Deselect All</source>
-        <translation>&amp;Tout dessélectionner</translation>
+        <translation>&amp;Tout désélectionner</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1284,7 +1284,7 @@
         <location line="-584"/>
         <source>Showing {visible_count:L} of {count:L} torrent(s)</source>
         <translation>
-            <numerusform>Affichage d’{visible_count:L} sur {count:L} torrent</numerusform>
+            <numerusform>Affichage de {visible_count:L} sur {count:L} torrent</numerusform>
             <numerusform>Affichage de {visible_count:L} sur {count:L} torrents</numerusform>
         </translation>
     </message>
@@ -1329,7 +1329,7 @@
     <message>
         <location line="+6"/>
         <source>One of these torrents is connected to peers.</source>
-        <translation>Un de ces torrent est connecté à des pairs.</translation>
+        <translation>Un de ces torrents est connecté à des pairs.</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -1674,8 +1674,8 @@ Pour ajouter une autre URL primaire, placez-la après une ligne vide.</translati
         <source>{minutes:L} minute(s)</source>
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes:L}&#xa0;minute</numerusform>
-            <numerusform>{minutes:L} de minutes</numerusform>
+            <numerusform>{minutes:L} minute</numerusform>
+            <numerusform>{minutes:L} minutes</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -1683,8 +1683,8 @@ Pour ajouter une autre URL primaire, placez-la après une ligne vide.</translati
         <source>{minutes_ago:L} minute(s) ago</source>
         <extracomment>Spin box format, &quot;Download is inactive if data sharing stopped: [ 5 minutes ago ]&quot;</extracomment>
         <translation>
-            <numerusform>il y a {minutes_ago:L}&#xa0;minute</numerusform>
-            <numerusform>il y a {minutes_ago:L} de minutes</numerusform>
+            <numerusform>il y a {minutes_ago:L} minute</numerusform>
+            <numerusform>il y a {minutes_ago:L} minutes</numerusform>
         </translation>
     </message>
     <message>
@@ -1900,7 +1900,7 @@ Pour ajouter une nouvelle URL primaire, placez-la après une ligne vide.</transl
     <message>
         <location line="+23"/>
         <source>Alternative Speed Limits</source>
-        <translation>Limites de vitesse possibles</translation>
+        <translation>Limites de vitesse alternatives</translation>
     </message>
     <message>
         <location line="+24"/>
@@ -1915,7 +1915,7 @@ Pour ajouter une nouvelle URL primaire, placez-la après une ligne vide.</transl
     <message>
         <location line="+142"/>
         <source>Reads user clipboard content for torrents</source>
-        <translation>Lis le contenu du presse-papiers de l’utilisateur à la recherche de torrents</translation>
+        <translation>Lit le contenu du presse-papiers de l’utilisateur à la recherche de torrents</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -2061,8 +2061,8 @@ Pour ajouter une nouvelle URL primaire, placez-la après une ligne vide.</transl
         <location line="+96"/>
         <source>&lt;b&gt;Update succeeded!&lt;/b&gt;&lt;p&gt;Blocklist now has {count:L} rule(s).&lt;/p&gt;</source>
         <translation>
-            <numerusform>&lt;b&gt;La mise à jour est réussie. &lt;/b&gt;&lt;p&gt;La liste de blocage comporte maintenant {count:L}&#xa0;règle.&lt;/p&gt;</numerusform>
-            <numerusform>&lt;b&gt;La mise à jour est réussie. &lt;/b&gt;&lt;p&gt;La liste de blocage comporte maintenant {count:L} de règles.&lt;/p&gt;</numerusform>
+            <numerusform>&lt;b&gt;La mise à jour est réussie.&lt;/b&gt;&lt;p&gt;La liste de blocage comporte maintenant {count:L}&#xa0;règle.&lt;/p&gt;</numerusform>
+            <numerusform>&lt;b&gt;La mise à jour est réussie.&lt;/b&gt;&lt;p&gt;La liste de blocage comporte maintenant {count:L}&#xa0;règles.&lt;/p&gt;</numerusform>
         </translation>
     </message>
     <message>
@@ -2150,27 +2150,27 @@ Pour ajouter une nouvelle URL primaire, placez-la après une ligne vide.</transl
     <message>
         <location filename="../Application.cc" line="-266"/>
         <source>B/s</source>
-        <translation>b/s</translation>
+        <translation>o/s</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>kB/s</source>
-        <translation>kb/s</translation>
+        <translation>ko/s</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>MB/s</source>
-        <translation>Mb/s</translation>
+        <translation>Mo/s</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>GB/s</source>
-        <translation>Gb/s</translation>
+        <translation>Go/s</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>TB/s</source>
-        <translation>Tb/s</translation>
+        <translation>To/s</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -2300,7 +2300,7 @@ Pour ajouter une nouvelle URL primaire, placez-la après une ligne vide.</transl
         <source>Unable to add {count:L} duplicate torrent(s)</source>
         <translation>
             <numerusform>Impossible d’ajouter {count:L}&#xa0;torrent dupliqué</numerusform>
-            <numerusform>Impossible d’ajouter {count:L} de torrents dupliqués</numerusform>
+            <numerusform>Impossible d’ajouter {count:L} torrents dupliqués</numerusform>
         </translation>
     </message>
 </context>
@@ -2518,8 +2518,8 @@ Pour ajouter une nouvelle URL primaire, placez-la après une ligne vide.</transl
         <source>Downloading from {active_count:L} of {connected_count:L} connected peer(s)</source>
         <extracomment>First part of phrase &quot;Downloading from ... of ... connected peer(s) and ... web seed(s)&quot;</extracomment>
         <translation>
-            <numerusform>Téléchargement à partir d’{active_count:L} sur {connected_count:L} pair connecté</numerusform>
-            <numerusform>Téléchargement à partir {active_count:L} sur {connected_count:L} pairs connectés</numerusform>
+            <numerusform>Téléchargement à partir de {active_count:L} sur {connected_count:L} pair connecté</numerusform>
+            <numerusform>Téléchargement à partir de {active_count:L} sur {connected_count:L} pairs connectés</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2602,7 +2602,7 @@ Pour ajouter une nouvelle URL primaire, placez-la après une ligne vide.</transl
         <source>Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
         <translation>
-            <numerusform>La liste d’{markup_begin}{peer_count:L} pair{markup_end} a été reçue il y a {time_span}</numerusform>
+            <numerusform>La liste de{markup_begin} {peer_count:L} pair{markup_end} a été reçue il y a {time_span}</numerusform>
             <numerusform>La liste de{markup_begin} {peer_count:L} pairs{markup_end} a été reçue il y a {time_span}</numerusform>
         </translation>
     </message>
@@ -2632,7 +2632,7 @@ Pour ajouter une nouvelle URL primaire, placez-la après une ligne vide.</transl
     <message>
         <location line="+5"/>
         <source>Queued to ask for more peers</source>
-        <translation>En attente de demande d’autres de pairs</translation>
+        <translation>En attente de demande d’autres pairs</translation>
     </message>
     <message>
         <location line="+73"/>

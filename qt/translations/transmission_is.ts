@@ -20,7 +20,7 @@
     <message>
         <location line="-10"/>
         <source>A fast and easy BitTorrent client</source>
-        <translation>Hraðvikt BitTorrent-forrit sem er auðvelt í notkun</translation>
+        <translation>Hraðvirkt BitTorrent-forrit sem er auðvelt í notkun</translation>
     </message>
     <message>
         <location filename="../AboutDialog.cc" line="+37"/>
@@ -202,12 +202,12 @@
     <message>
         <location line="+4"/>
         <source>Peer is an incoming connection</source>
-        <translation>Jafningi er í þann mund að tengjast</translation>
+        <translation>Jafningi er innkomandi tenging</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>Peer is connected over µTP</source>
-        <translation>Jafningi ertengdur um µTP</translation>
+        <translation>Jafningi er tengdur um µTP</translation>
     </message>
     <message>
         <location line="+161"/>
@@ -259,7 +259,7 @@
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
             <numerusform>{minutes:L} mínúta</numerusform>
-            <numerusform>{minutes:L} mínutur</numerusform>
+            <numerusform>{minutes:L} mínútur</numerusform>
         </translation>
     </message>
     <message>
@@ -356,7 +356,7 @@
     <message>
         <location line="+6"/>
         <source>Have:</source>
-        <translation>Hafa:</translation>
+        <translation>Komið í hús:</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -723,7 +723,7 @@
         <location line="+30"/>
         <source>{days:L} day(s)</source>
         <translation>
-            <numerusform>{days:L} dag</numerusform>
+            <numerusform>{days:L} dagur</numerusform>
             <numerusform>{days:L} dagar</numerusform>
         </translation>
     </message>
@@ -739,8 +739,8 @@
         <location line="-7"/>
         <source>{minutes:L} minute(s)</source>
         <translation>
-            <numerusform>{minutes:L} mínuta</numerusform>
-            <numerusform>{minutes:L} mínutur</numerusform>
+            <numerusform>{minutes:L} mínúta</numerusform>
+            <numerusform>{minutes:L} mínútur</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -923,7 +923,7 @@
     <message>
         <location line="+3"/>
         <source>Remove torrent and delete its files</source>
-        <translation>Fjarlægja streymi og skrám hans</translation>
+        <translation>Fjarlægja torrent-streymi og eyða skrám þess</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1079,12 +1079,12 @@
     <message>
         <location line="+8"/>
         <source>Total Transfer</source>
-        <translation>Alls sótt</translation>
+        <translation>Flutt alls</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Session Transfer</source>
-        <translation>Sótt í þessari setu</translation>
+        <translation>Flutt í þessari setu</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1204,7 +1204,7 @@
         <location line="-448"/>
         <source> - {host}:{port}</source>
         <extracomment>Second (optional) part of main window title &quot;Transmission - host:port&quot; (added when connected to remote session) notice that leading space (before the dash) is included here</extracomment>
-        <translation>- {host}:{port}</translation>
+        <translation> - {host}:{port}</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -1284,7 +1284,7 @@
         <location line="-584"/>
         <source>Showing {visible_count:L} of {count:L} torrent(s)</source>
         <translation>
-            <numerusform>Sýni {visible_count:L} af {count:L} torrent-streymum</numerusform>
+            <numerusform>Sýni {visible_count:L} af {count:L} torrent-streymi</numerusform>
             <numerusform>Sýni {visible_count:L} af {count:L} torrent-streymum</numerusform>
         </translation>
     </message>
@@ -1292,8 +1292,8 @@
         <location line="+589"/>
         <source>Delete these {count:L} torrent(s)&apos; downloaded files?</source>
         <translation>
-            <numerusform>Viltu eyða {count:L} sóttri skrá úr þessu torrent-streymi?</numerusform>
-            <numerusform>Viltu eyða {count:L} sóttum skrám úr þessu torrent-streymi?</numerusform>
+            <numerusform>Viltu eyða sóttum skrám úr þessu {count:L} torrent-streymi?</numerusform>
+            <numerusform>Viltu eyða sóttum skrám úr þessum {count:L} torrent-streymum?</numerusform>
         </translation>
     </message>
     <message>
@@ -1354,7 +1354,7 @@
     <message>
         <location line="+8"/>
         <source>{host} is responding</source>
-        <translation>{host}s er að svara</translation>
+        <translation>{host} er að svara</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -1364,7 +1364,7 @@
     <message>
         <location line="+4"/>
         <source>{host} is not responding</source>
-        <translation>{host}s svarar ekki</translation>
+        <translation>{host} svarar ekki</translation>
     </message>
     <message>
         <source>Show options dialog</source>
@@ -1422,7 +1422,7 @@
     <message>
         <location line="+14"/>
         <source>Source &amp;file:</source>
-        <translation>Upprunale&amp;g skrá:</translation>
+        <translation>Upp&amp;runaskrá:</translation>
     </message>
     <message>
         <location line="+20"/>
@@ -1444,7 +1444,7 @@
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
         <translation>Til að bæta við slóð til vara, bættu henni á línuna á eftir aðalslóðinni.
-Til að bæta við annarri aðalslóð, bættu henni við á nýrri auðri línu.</translation>
+Til að bæta við annarri aðalslóð, bættu henni við á eftir auðri línu.</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1675,7 +1675,7 @@ Til að bæta við annarri aðalslóð, bættu henni við á nýrri auðri línu
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
             <numerusform>{minutes:L} mínúta</numerusform>
-            <numerusform>{minutes:L} mínutur</numerusform>
+            <numerusform>{minutes:L} mínútur</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -1683,14 +1683,14 @@ Til að bæta við annarri aðalslóð, bættu henni við á nýrri auðri línu
         <source>{minutes_ago:L} minute(s) ago</source>
         <extracomment>Spin box format, &quot;Download is inactive if data sharing stopped: [ 5 minutes ago ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes_ago:L} mínuta síðan</numerusform>
-            <numerusform>{minutes_ago:L} mínutur síðan</numerusform>
+            <numerusform>fyrir {minutes_ago:L} mínútu síðan</numerusform>
+            <numerusform>fyrir {minutes_ago:L} mínútum síðan</numerusform>
         </translation>
     </message>
     <message>
         <location line="+16"/>
         <source>Select &quot;Torrent Done Downloading&quot; Script</source>
-        <translation>Veldu &quot;Torrent Done Downloading&quot; skriftuna</translation>
+        <translation>Veldu skriftu sem keyrir þegar niðurhali er lokið</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.ui" line="+447"/>
@@ -1715,7 +1715,7 @@ Til að bæta við annarri aðalslóð, bættu henni við á nýrri auðri línu
     <message>
         <location filename="../PrefsDialog.cc" line="-35"/>
         <source>Select &quot;Torrent Done Seeding&quot; Script</source>
-        <translation>Veldu &quot;Torrent Done Seeding&quot; skriftuna</translation>
+        <translation>Veldu skriftu sem keyrir þegar deilingu er lokið</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.ui" line="-520"/>
@@ -1957,7 +1957,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Show a notification when torrents are a&amp;dded</source>
-        <translation>&amp;Birta tilkynningu þegar torrent-streymum bætt er við</translation>
+        <translation>&amp;Birta tilkynningu þegar torrent-streymum er bætt við</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2099,7 +2099,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+158"/>
         <source>Append &quot;.&amp;part&quot; to incomplete files&apos; names</source>
-        <translation>Bæta „..&amp;part“ við ókláruð skráaheiti</translation>
+        <translation>Bæta „.&amp;part“ við ókláruð skráaheiti</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2288,8 +2288,8 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+6"/>
         <source>Duplicate Torrent(s)</source>
         <translation>
-            <numerusform>Tvítaka torrent-streymi</numerusform>
-            <numerusform>Tvítaka torrent-streymin</numerusform>
+            <numerusform>Tvítekið torrent-streymi</numerusform>
+            <numerusform>Tvítekin torrent-streymi</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2500,7 +2500,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+18"/>
         <source> - </source>
-        <translation>- </translation>
+        <translation> - </translation>
     </message>
     <message numerus="yes">
         <location line="-50"/>
@@ -2515,7 +2515,7 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Downloading from {active_count:L} of {connected_count:L} connected peer(s)</source>
         <extracomment>First part of phrase &quot;Downloading from ... of ... connected peer(s) and ... web seed(s)&quot;</extracomment>
         <translation>
-            <numerusform>Sæki frá {active_count:L} af {connected_count:L} tengdum jafningjum</numerusform>
+            <numerusform>Sæki frá {active_count:L} af {connected_count:L} tengdum jafningja</numerusform>
             <numerusform>Sæki frá {active_count:L} af {connected_count:L} tengdum jafningjum</numerusform>
         </translation>
     </message>
@@ -2532,7 +2532,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+13"/>
         <source>Seeding to {active_count:L} of {connected_count:L} connected peer(s)</source>
         <translation>
-            <numerusform>Deili til {active_count:L} af {connected_count:L} tengdum jafningjum</numerusform>
+            <numerusform>Deili til {active_count:L} af {connected_count:L} tengdum jafningja</numerusform>
             <numerusform>Deili til {active_count:L} af {connected_count:L} tengdum jafningjum</numerusform>
         </translation>
     </message>
@@ -2607,7 +2607,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>Beiðni um jafningjalista {markup_begin}rann út{markup_end} {time_span}; mun reyna aftur</translation>
+        <translation>Beiðni um jafningjalista {markup_begin}rann út{markup_end} fyrir {time_span} síðan; mun reyna aftur</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2710,7 +2710,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+14"/>
         <source>Also see Default Public Trackers in Edit &gt; Preferences &gt; Network</source>
-        <translation>Skoðaðu einnig &apos;Sjálfgefnir opinberir rekjarar &gt; Kjörstillingar &gt; Netkerfi&apos;</translation>
+        <translation>Skoðaðu einnig &apos;Sjálfgefnir opinberir rekjarar&apos; í Breyta &gt; Kjörstillingar &gt; Netkerfi</translation>
     </message>
 </context>
 </TS>

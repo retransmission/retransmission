@@ -4,7 +4,7 @@
 "Management" = "Διαχείριση";
 "Save to location:" = "Προκαθορισμένη τοποθεσία:";
 "Settings:" = "Ρυθμίσεις:";
-"Move torrent file to the Trash" = "Διαγραφή αυθεντικών αρχείων torrent";
+"Move torrent file to the Trash" = "Μετακίνηση αρχείου torrent στον Κάδο";
 "Automatically add torrent files from:" = "Παρακολούθηση για αρχεία torrent σε:";
 "Auto add:" = "Αυτόματη προσθήκη:";
 "Keep incomplete files in:" = "Διατήρηση μη ολοκληρωμένων αρχείων σε:";
@@ -16,13 +16,13 @@
 "Download with maximum of:" = "Κατέβασμα με μέγιστο από:";
 "Seeding with maximum of:" = "Διαμοιρασμός με μέγιστο από:";
 "minutes" = "λεπτά";
-"Torrent is stalled when inactive for:" = "Η μεταφορά παύει όταν είναι αδρανής για:";
+"Torrent is stalled when inactive for:" = "Η μεταφορά θεωρείται στάσιμη όταν είναι αδρανής για:";
 "Display a window when opening a torrent file" = "Εμφάνιση παραθύρου κατά το άνοιγμα ενός αρχείου torrent";
 "When download completes:" = "Όταν το κατέβασμα ολοκληρωθεί:";
 "When seeding completes:" = "Όταν ο διαμοιρασμός ολοκληρώνεται:";
 "Play sound:" = "Αναπαραγωγή ήχου:";
 "Start added torrents" = "Εκκίνηση μεταφορών όταν προστεθούν";
-"Add window:" = "Προσθήκη παραθύρου:";
+"Add window:" = "Παράθυρο προσθήκης:";
 "Only when there are multiple files" = "Μόνο όταν υπάρχουν πολλαπλά αρχεία";
 "Only when adding manually" = "Μόνο σε μη αυτόματη προσθήκη";
 "Append \".part\" to incomplete files' names" = "Επικόλληση επιθέματος «.part» σε μη ολοκληρωμένα αρχεία";
@@ -31,5 +31,5 @@
 "When download completes, run script:" = "Όταν το κατέβασμα ολοκληρωθεί:";
 "Call script:" = "Κλήση script:";
 "Remove from the torrent list when seeding completes" = "Αφαίρεση από τη λίστα μεταφοράς όταν ο διαμοιρασμός ολοκληρωθεί";
-"Applies to newly added torrents" = "Εφαρμόζεται σε νεοπροστηθείσες μεταφορές";
-"Verify data when download completes" = "Verify data when download completes";
+"Applies to newly added torrents" = "Εφαρμόζεται σε νεοπροστεθείσες μεταφορές";
+"Verify data when download completes" = "Επαλήθευση δεδομένων όταν ολοκληρώνεται η λήψη";

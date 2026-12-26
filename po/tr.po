@@ -332,12 +332,12 @@ msgstr[1] "{time_span_ago} {markup_begin}{peer_count:L} eşin{markup_end} listes
 #. {markup_begin} and {markup_end} should surround the time_span
 #: ../gtk/DetailsDialog.cc:1786
 msgid "Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry"
-msgstr "Eş listesi istemi {markup_begin}{time_span_ago} önce zaman aşımına uğradı{markup_end}; yeniden denenecek"
+msgstr "Eş listesi istemi {markup_begin}{time_span_ago} zaman aşımına uğradı{markup_end}; yeniden denenecek"
 
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795
 msgid "Got an error '{markup_begin}{error}{markup_end}' {time_span_ago}"
-msgstr "{time_span_ago} önce '{markup_begin}{error}{markup_end}' hatası alındı"
+msgstr "{time_span_ago} '{markup_begin}{error}{markup_end}' hatası alındı"
 
 #: ../gtk/DetailsDialog.cc:1808
 msgid "No updates scheduled"
@@ -345,11 +345,11 @@ msgstr "Belirlenmiş güncelleştirme yok"
 
 #: ../gtk/DetailsDialog.cc:1815
 msgid "Asking for more peers {time_span_from_now}"
-msgstr "{time_span_from_now} içinde daha çok eş sorulacak"
+msgstr "{time_span_from_now} daha çok eş sorulacak"
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
-msgstr "Daha çok eş sayısının sorulması için kuyruğa alındı"
+msgstr "Daha çok eş sorulması için kuyruğa alındı"
 
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
@@ -375,7 +375,7 @@ msgstr[1] "indirici"
 #. {markup_begin} and {markup_end} should surround the error text
 #: ../gtk/DetailsDialog.cc:1869
 msgid "Got a scrape error '{markup_begin}{error}{markup_end}' {time_span_ago}"
-msgstr "{time_span_ago} önce '{markup_begin}{error}{markup_end}' istek hatası alındı"
+msgstr "{time_span_ago} '{markup_begin}{error}{markup_end}' istek hatası alındı"
 
 #: ../gtk/DetailsDialog.cc:1886
 msgid "Asking for peer counts in {time_span_from_now}"
@@ -387,7 +387,7 @@ msgstr "Eş sayısının sorulması için kuyruğa alındı"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
-msgstr "{markup_begin}{time_span_ago}{markup_end} önce eş sayısı soruldu"
+msgstr "{markup_begin}{time_span_ago}{markup_end} eş sayısı soruldu"
 
 #: ../gtk/DetailsDialog.cc:2186
 msgid "{torrent_name} - Edit Trackers"
@@ -426,7 +426,7 @@ msgstr "Torrent kaldırılsın mı?"
 #: ../gtk/Dialogs.cc:57
 msgid "Remove {count:L} torrent?"
 msgid_plural "Remove {count:L} torrents?"
-msgstr[0] "{count:L} torrenti kaldırılsın mı?"
+msgstr[0] "{count:L} torrent kaldırılsın mı?"
 msgstr[1] "{count:L} torrent kaldırılsın mı?"
 
 #: ../gtk/Dialogs.cc:59
@@ -673,7 +673,7 @@ msgstr "Bilgi"
 #: ../gtk/MessageLogWindow.cc:108
 msgctxt "Logging level"
 msgid "Debug"
-msgstr "Ayıkla"
+msgstr "Hata Ayıklama"
 
 #: ../gtk/MessageLogWindow.cc:271
 msgid "Save Log"
@@ -689,7 +689,7 @@ msgstr "İleti"
 
 #: ../gtk/MessageLogWindow.cc:360
 msgid "Time"
-msgstr "Süre"
+msgstr "Zaman"
 
 #: ../gtk/Notify.cc:234
 msgid "Open File"
@@ -889,7 +889,7 @@ msgstr "Kalan süre bilinmiyor"
 
 #: ../gtk/Torrent.cc:634
 msgid "Stalled"
-msgstr "Kesinti"
+msgstr "Takıldı"
 
 #: ../gtk/Torrent.cc:645
 msgid "Tracker warning: '{warning}'"
@@ -1729,7 +1729,7 @@ msgstr "En _çok etkin indirme:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "Paylaşılan son veriler _şu dakika içinde etkinse indir:"
+msgstr "Son N dakika içinde veri payla_şan indirmeler etkindir:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"
@@ -1811,7 +1811,7 @@ msgstr "Transmission her başlatıldığında _rastgele bağlantı noktası seç
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1151 ../gtk/ui/gtk4/PrefsDialog.ui:839
 msgid "Use UPnP or NAT-PMP port _forwarding from my router"
-msgstr "Yönelticimden _yönlendirirken UPnP ya da NAT-PMP bağlantı noktasını kullan"
+msgstr "Yönelticimden UPnP ya da NAT-PMP bağlantı noktası _yönlendirmesini kullan"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1213 ../gtk/ui/gtk4/PrefsDialog.ui:891
 msgid "Te_st Port"

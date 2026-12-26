@@ -137,7 +137,7 @@
     <message>
         <location line="+5"/>
         <source>Created on {date}</source>
-        <translation>Creat el {date}$</translation>
+        <translation>Creat el {date}</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -1262,7 +1262,7 @@
     <message>
         <location line="+4"/>
         <source>Delete this torrent&apos;s downloaded files?</source>
-        <translation>Voleu suprimir els fitxers baixats d&apos;aquests torrent?</translation>
+        <translation>Voleu suprimir els fitxers baixats d&apos;aquest torrent?</translation>
     </message>
     <message numerus="yes">
         <location line="-4"/>
@@ -2421,7 +2421,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+16"/>
         <source>{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio})</source>
         <extracomment>First part of torrent progress string, {current_size} is how much we&apos;ve got, {complete_size} is the torrent&apos;s total size, {percent_complete} is a percentage of the two, {uploaded_size} is how much we&apos;ve uploaded, {ratio} is our upload-to-download ratio</extracomment>
-        <translation>{current_size} of {complete_size} ({percent_complete}%), pujat {uploaded_size} (relació: {ratio})</translation>
+        <translation>{current_size} de {complete_size} ({percent_complete}%), pujat {uploaded_size} (relació: {ratio})</translation>
     </message>
     <message>
         <location line="+17"/>
@@ -2548,7 +2548,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+3"/>
         <source>Queued for verification</source>
-        <translation>S&apos;ha enviat la cua per a la verificació</translation>
+        <translation>S&apos;ha enviat a la cua per a la verificació</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -2558,7 +2558,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Queued for seeding</source>
-        <translation>S&apos;ha enviat la cua per a la compartició</translation>
+        <translation>S&apos;ha enviat a la cua per a la compartició</translation>
     </message>
     <message>
         <location line="+15"/>
@@ -2591,7 +2591,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>La sol·licitud de llista de clients {markup_begin} ha esgotat el temps d&apos;espera fa {markup_end} {time_span} es tornarà a intentar</translation>
+        <translation>La sol·licitud de llista de clients {markup_begin}ha esgotat el temps d&apos;espera{markup_end} fa {time_span}; es tornarà a intentar</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2613,7 +2613,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+5"/>
         <source>Queued to ask for more peers</source>
-        <translation>S&apos;ha enviat la cua per a la sol·licitud de més clients</translation>
+        <translation>S&apos;ha enviat a la cua per a la sol·licitud de més clients</translation>
     </message>
     <message>
         <location line="+73"/>
@@ -2666,7 +2666,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+5"/>
         <source>Queued to ask for peer counts</source>
-        <translation>S&apos;ha enviat la cua per a la sol·licitud del nombre de clients</translation>
+        <translation>S&apos;ha enviat a la cua per a la sol·licitud del nombre de clients</translation>
     </message>
 </context>
 <context>

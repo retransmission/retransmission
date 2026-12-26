@@ -623,7 +623,7 @@
     <message>
         <location line="+1"/>
         <source>Uncheck Selected</source>
-        <translation>Onmerk Gekose</translation>
+        <translation>Ontmerk Gekose</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -803,7 +803,7 @@
     <message>
         <location line="+22"/>
         <source>&amp;File</source>
-        <translation>&amp;Argief</translation>
+        <translation>&amp;Lêer</translation>
     </message>
     <message>
         <location line="+69"/>
@@ -898,7 +898,7 @@
     <message>
         <location line="+11"/>
         <source>&amp;Verify Local Data</source>
-        <translation>&amp;Verifiëer Lokale Data</translation>
+        <translation>&amp;Verifieer Lokale Data</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -1270,7 +1270,7 @@
     <message>
         <location line="+4"/>
         <source>Delete this torrent&apos;s downloaded files?</source>
-        <translation>Skrap hierdie torrents se afgelaaide lêers?</translation>
+        <translation>Skrap hierdie torrent se afgelaaide lêers?</translation>
     </message>
     <message numerus="yes">
         <location line="-4"/>
@@ -1319,7 +1319,7 @@
     <message>
         <location line="+4"/>
         <source>This torrent is connected to peers.</source>
-        <translation>Hierdie torrents is aan eweknieë verbind.</translation>
+        <translation>Hierdie torrent is aan eweknieë verbind.</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -1627,7 +1627,7 @@ Voeg nog ’n primêre URL na ’n skoon lyn toe.</translation>
     <message>
         <location line="+1"/>
         <source>Weekdays</source>
-        <translation>Weekliks</translation>
+        <translation>Weeksdae</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -1674,8 +1674,8 @@ Voeg nog ’n primêre URL na ’n skoon lyn toe.</translation>
         <source>{minutes:L} minute(s)</source>
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes:L} minuut(e)</numerusform>
-            <numerusform>{minutes:L} minuut(e)</numerusform>
+            <numerusform>{minutes:L} minuut</numerusform>
+            <numerusform>{minutes:L} minute</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -1683,8 +1683,8 @@ Voeg nog ’n primêre URL na ’n skoon lyn toe.</translation>
         <source>{minutes_ago:L} minute(s) ago</source>
         <extracomment>Spin box format, &quot;Download is inactive if data sharing stopped: [ 5 minutes ago ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes_ago:L} minuut(e) gelede</numerusform>
-            <numerusform>{minutes_ago:L} minuut(e) gelede</numerusform>
+            <numerusform>{minutes_ago:L} minuut gelede</numerusform>
+            <numerusform>{minutes_ago:L} minute gelede</numerusform>
         </translation>
     </message>
     <message>
@@ -1740,7 +1740,7 @@ Voeg nog ’n primêre URL na ’n skoon lyn toe.</translation>
     <message>
         <location line="+39"/>
         <source>Download Queue</source>
-        <translation>Laai Wagry Af</translation>
+        <translation>Aflaaiwagry</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1755,7 +1755,7 @@ Voeg nog ’n primêre URL na ’n skoon lyn toe.</translation>
     <message>
         <location line="+74"/>
         <source>Seeding</source>
-        <translation>Saai tans</translation>
+        <translation>Saai</translation>
     </message>
     <message>
         <location line="+361"/>
@@ -1831,7 +1831,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-372"/>
         <source>&amp;to</source>
-        <translation>&amp;na</translation>
+        <translation>&amp;tot</translation>
     </message>
     <message>
         <location line="+672"/>
@@ -1992,12 +1992,12 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>DHT is a tool for finding peers without a tracker.</source>
-        <translation>DHT is ’n nutsmiddel wat spoorderlose eweknieë vind.</translation>
+        <translation>DHT is ’n nutsmiddel om eweknieë sonder ’n spoorder te vind.</translation>
     </message>
     <message>
         <location line="+13"/>
         <source>Use &amp;Local Peer Discovery to find more peers</source>
-        <translation>Gebruik &amp;Lokaleëweknieontdekking om nog eweknieë te vind</translation>
+        <translation>Gebruik &amp;Lokale Eweknie-ontdekking om nog eweknieë te vind</translation>
     </message>
     <message>
         <location line="-3"/>
@@ -2083,13 +2083,13 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.ui" line="-323"/>
         <source>Adding</source>
-        <translation>Voeg tans toe</translation>
+        <translation>Toevoeging</translation>
     </message>
     <message>
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>Aflaai is o&amp;anktief indien datadeling gestop is:</translation>
+        <translation>&amp;Aflaai is onaktief indien datadeling gestop is:</translation>
     </message>
     <message>
         <location line="-123"/>
@@ -2099,7 +2099,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+158"/>
         <source>Append &quot;.&amp;part&quot; to incomplete files&apos; names</source>
-        <translation>Voeg “.&amp;part” agteraan involtooide lêers se naam toe</translation>
+        <translation>Voeg “.&amp;part” agteraan onvoltooide lêers se naam toe</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2642,8 +2642,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Tracker had{markup_begin} {seeder_count:L} seeder(s){markup_end}</source>
         <extracomment>First part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup</extracomment>
         <translation>
-            <numerusform>Spoorder het %3 gelede{markup_begin} {seeder_count:L} suier{markup_end}</numerusform>
-            <numerusform>Spoorder het %3 gelede{markup_begin} {seeder_count:L} suiers{markup_end}</numerusform>
+            <numerusform>Spoorder het{markup_begin} {seeder_count:L} saaier{markup_end}</numerusform>
+            <numerusform>Spoorder het{markup_begin} {seeder_count:L} saaiers{markup_end}</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2651,8 +2651,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform>en{markup_begin} {leecher_count:L} suier{markup_end} gehad</numerusform>
-            <numerusform>en{markup_begin} {leecher_count:L} suiers{markup_end} gehad</numerusform>
+            <numerusform> en{markup_begin} {leecher_count:L} suier{markup_end} {time_span} gelede gehad</numerusform>
+            <numerusform> en{markup_begin} {leecher_count:L} suiers{markup_end} {time_span} gelede gehad</numerusform>
         </translation>
     </message>
     <message>
@@ -2710,7 +2710,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+14"/>
         <source>Also see Default Public Trackers in Edit &gt; Preferences &gt; Network</source>
-        <translation>Sien oop Verstek openbare spoorders in Wysig &gt; Voorkeure &gt; Netwerk</translation>
+        <translation>Sien ook Verstek openbare spoorders in Wysig &gt; Voorkeure &gt; Netwerk</translation>
     </message>
 </context>
 </TS>

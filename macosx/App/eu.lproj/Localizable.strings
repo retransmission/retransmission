@@ -44,10 +44,10 @@
    Drag overlay -> torrents
    Inspector -> selected torrents
    quicklook file count */
-"%lu files" = "%lu fitxategiak";
+"%lu files" = "%lu fitxategi";
 
 /* quicklook file header */
-"%lu Files" = "%lu Fitxategiak";
+"%lu Files" = "%lu Fitxategi";
 
 /* Inspector -> Peers tab -> peers */
 "%lu incoming" = "%lu sartzen";
@@ -83,7 +83,7 @@
 "%lu tracker" = "%lu aztarnari";
 
 /* quicklook tracker header */
-"%lu Trackers" = "%lu Aztarnariak";
+"%lu Trackers" = "%lu Aztarnari";
 
 /* Filter Bar Button -> tool tip
    Status bar transfer count
@@ -94,7 +94,7 @@
 "%lu web seeds" = "%lu web igortze";
 
 /* quicklook web seed header */
-"%lu Web Seeds" = "%lu Web Igorleak";
+"%lu Web Seeds" = "%lu Web Igorle";
 
 /* Create torrent -> info */
 "%u pieces, %@ each" = "%1$u zati, %2$@ bakoitzak";
@@ -118,7 +118,7 @@
 "1 piece, %@" = "1 zati, %@";
 
 /* stats window -> times opened */
-"1 time" = "1 denbora";
+"1 time" = "Behin";
 
 /* quicklook tracker header */
 "1 Tracker" = "Aztarnari 1";
@@ -129,10 +129,10 @@
 "1 transfer" = "Transmisio 1";
 
 /* quicklook web seed header */
-"1 Web Seed" = "1 Web hazia";
+"1 Web Seed" = "Web Igorle 1";
 
 /* Open invalid alert -> title */
-"\"%@\" is not a valid torrent file." = "\"%@\" ezin da torrent artxibo mota hau erabili.";
+"\"%@\" is not a valid torrent file." = "\"%@\" ez da baliozko torrent fitxategia.";
 
 /* Prefs -> blocklist -> message */
 "A blocklist must first be downloaded" = "Aurretik blokeo-zerrenda bat deskargatu behar da";
@@ -181,7 +181,7 @@
 "All Groups" = "Talde guztiak";
 
 /* Tracker last announce */
-"Announce error" = "Errorea iragarri";
+"Announce error" = "Iragartze-errorea";
 
 /* Tracker next announce */
 "Announce in progress" = "Iragarritakoa prozesuan dago";
@@ -193,7 +193,7 @@
 "Announce not scheduled" = "Iragarria ez programatu";
 
 /* Tracker last announce */
-"Announce timed out" = "Iragarria huts egin du";
+"Announce timed out" = "Iragartzearen denbora agortu da";
 
 /* All toolbar item -> label */
 "Apply All" = "Denei ezarri";
@@ -224,7 +224,7 @@
 "Are you sure you want to remove \"%@\" from the transfer list?" = "Ziur zaude \"%@\" zure transferentzien zerrendatik kendu nahi duzula?";
 
 /* Remove trackers alert -> title */
-"Are you sure you want to remove this tracker?" = "Ziur zaude aztarnari hau ezabatu duzula?";
+"Are you sure you want to remove this tracker?" = "Ziur zaude aztarnari hau kendu nahi duzula?";
 
 /* Stats reset -> title */
 "Are you sure you want to reset usage statistics?" = "Ziur zaude erabilera-estatistikak berrabiarazi nahi dituzula?";
@@ -260,7 +260,7 @@
 "Change transfer settings" = "Transmisioaren hobespenak aldatu";
 
 /* File Outline -> Menu */
-"Check Selected" = "Aukeratu Hautatua";
+"Check Selected" = "Markatu Aukeratutakoak";
 
 /* Torrent -> status string */
 "Checking existing data" = "Dauden datuak egiaztatzen";
@@ -292,7 +292,7 @@
 
 /* Create toolbar item -> palette label
    Create torrent -> select file */
-"Create Torrent File" = "Torrent artxibo mota sortu";
+"Create Torrent File" = "Sortu Torrent Fitxategia";
 
 /* quicklook creation info */
 "Created on %@" = "%@ Sortua ";
@@ -342,7 +342,7 @@
 "Download" = "Deskargatu";
 
 /* Torrent disk space alert -> button */
-"Download Anyway" = "Edozein deskargatu";
+"Download Anyway" = "Deskargatu hala ere";
 
 /* notification title */
 "Download Complete" = "Deskarga osatu da";
@@ -368,10 +368,10 @@
 "Downloading blocklist" = "Blokeo-zerrenda deskargatzen";
 
 /* Torrent -> status string */
-"Downloading from %lu of %lu peers" = "%1$lu %2$lu kideetatik deskargatzen";
+"Downloading from %lu of %lu peers" = "%1$lu / %2$lu kidetatik deskargatzen";
 
 /* Torrent -> status string */
-"Downloading from %lu of 1 peer" = " %lu kide batetik deskargatzen";
+"Downloading from %lu of 1 peer" = "%lu / 1 kidetik deskargatzen";
 
 /* inspector -> peer table -> header tool tip */
 "Downloading From Peer" = "Kidetik Deskargatzen";
@@ -493,7 +493,7 @@
 "IP Address" = "IP Helbidea";
 
 /* Download not a torrent -> message */
-"It appears that the file \"%@\" from %@ is not a torrent file." = "Dirudienez %2$@ direktorioko \"%1$@\" fitxategia ez da torrent fitxategia.";
+"It appears that the file \"%@\" from %@ is not a torrent file." = "Dirudienez %2$@(e)ko \"%1$@\" fitxategia ez da torrent fitxategia.";
 
 /* Transfer speed (kilobytes per second) */
 "KB/s" = "KB/s";
@@ -505,13 +505,13 @@
 "Last Announce" = "Azken Abisua";
 
 /* Tracker last scrape */
-"Last Scrape" = "Azken zuriketa";
+"Last Scrape" = "Azken scrape-a";
 
 /* Prefs -> blocklist -> message */
 "Last updated" = "Azkenengoz eguneratuta";
 
 /* tracker peer stat */
-"Leechers" = "Izainak";
+"Leechers" = "Hartzaileak";
 
 /* About window -> license button */
 "License" = "Baimena";
@@ -562,7 +562,7 @@
 "Never" = "Inoiz ez";
 
 /* Inspector -> tracker table */
-"New Tier" = "New Tier";
+"New Tier" = "Maila Berria";
 
 /* Tracker next announce */
 "Next announce in %@" = "Hurrengo abisua %@ barru";
@@ -622,7 +622,7 @@
 "Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Behin kenduta, %@-ek ez ditu berriz kontaktatuko. Ekintza honek ez du atzera bueltarik.";
 
 /* File Outline -> Menu */
-"Only Check Selected" = "Soilik Egiaztatu Aukeratutakoak";
+"Only Check Selected" = "Markatu Aukeratutakoak Soilik";
 
 /* Open toolbar item -> label
    URL sheet button */
@@ -703,7 +703,7 @@
 /* "Port: %@" = ""; */
 
 /* No comment provided by engineer. */
-"PrefWindowSize" = "HobetsitakoLeihoTamaina";
+"PrefWindowSize" = "640";
 
 /* File Outline -> Menu
    file table -> header tool tip */
@@ -716,7 +716,7 @@
 "Private Torrent, non-tracker peer discovery disabled" = "Torrent Pribatua, aztarnariarenak ez diren kideek aurkikuntza desgaituta";
 
 /* Message window -> table column */
-"Process" = "Prozesatu";
+"Process" = "Prozesua";
 
 /* Blocklist -> message */
 "Processing blocklist" = "Blokeo-zerrenda prozesatzen";
@@ -818,10 +818,10 @@
 "Save" = "Gorde";
 
 /* Tracker last scrape */
-"Scrape error" = "Zuriketa-errorea";
+"Scrape error" = "Scrape-errorea";
 
 /* Tracker last scrape */
-"Scrape timed out" = "Zuriketaren denbora agortu da.";
+"Scrape timed out" = "Scrape eskaeraren denbora agortu da";
 
 /* tracker peer stat */
 "Seeders" = "Igorleak";
@@ -837,10 +837,10 @@
 "Seeding Complete" = "Igortzea Amaituta";
 
 /* Torrent -> status string */
-"Seeding to %1$lu of %2$lu peers" = "%1$lu %2$lu kideetara igortzen";
+"Seeding to %1$lu of %2$lu peers" = "%1$lu / %2$lu kidetara igortzen";
 
 /* Torrent -> status string */
-"Seeding to %u of 1 peer" = " %u Igortzen kide batetara";
+"Seeding to %u of 1 peer" = "%u / 1 kidetara igortzen";
 
 /* Create torrent -> location sheet -> button
    Create torrent -> select file
@@ -878,10 +878,10 @@
 "Share torrent file" = "Partekatu torrent fitxategia";
 
 /* Main window -> 1st bottom left button (action) tooltip */
-"Shortcuts for changing global settings." = "Ezarpen orokorretarako laster-markak.";
+"Shortcuts for changing global settings." = "Ezarpen orokorrak aldatzeko lasterbideak.";
 
 /* notification button */
-"Show" = "Erakutzi";
+"Show" = "Erakutsi";
 
 /* View menu -> Filter Bar */
 "Show Filter Bar" = "Erakutsi Iragazki-barra";
@@ -946,7 +946,7 @@
 "The specified blocklist file did not contain any valid rules." = "Zehaztutako blokeo-zerrenda fitxategiak ez dauka baliozko araurik.";
 
 /* Torrent download failed -> message */
-"The torrent could not be downloaded from %@: %@." = "Torrent-a ezin da %1$@(e)tik deskagatu: %2$@.";
+"The torrent could not be downloaded from %@: %@." = "Torrent-a ezin da %1$@(e)tik deskargatu: %2$@.";
 
 /* Torrent file copy alert -> message */
 "The torrent file (%@) cannot be found." = "Ezin izan da (%@) torrent fitxategia aurkitu.";
@@ -1046,7 +1046,7 @@
 "Total Transfer" = "Transferentzia guztira";
 
 /* Message window -> level */
-"Trace" = "Jarraitu";
+"Trace" = "Arrastoa";
 
 /* Filter Bar -> filter menu */
 "Tracker" = "Aztarnaria";

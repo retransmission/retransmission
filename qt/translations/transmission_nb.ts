@@ -142,7 +142,7 @@
     <message>
         <location line="+5"/>
         <source>Created by {creator} on {date}</source>
-        <translation>Opprettet av {creator} på {date}</translation>
+        <translation>Opprettet av {creator} den {date}</translation>
     </message>
     <message>
         <location line="+207"/>
@@ -230,7 +230,7 @@
         <location line="+8"/>
         <source>{current_size} of {complete_size} ({percent_done}%)</source>
         <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded and verified data, {complete_size} is overall size of torrent data, {percent_done} is percentage ({current_size}/{complete_size}*100)</extracomment>
-        <translation>{current_size} of {complete_size} ({percent_done}%)</translation>
+        <translation>{current_size} av {complete_size} ({percent_done}%)</translation>
     </message>
     <message>
         <location line="+9"/>
@@ -327,7 +327,7 @@
     <message>
         <location line="+0"/>
         <source>Address</source>
-        <translation>Addresse</translation>
+        <translation>Adresse</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -337,7 +337,7 @@
     <message>
         <location filename="../DetailsDialog.ui" line="+14"/>
         <source>Torrent Properties</source>
-        <translation>Torrent Egenskaper</translation>
+        <translation>Torrentegenskaper</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -615,12 +615,12 @@
     <message>
         <location line="+1"/>
         <source>Uncheck Selected</source>
-        <translation>Fravelg valgt</translation>
+        <translation>Fravelg valgte</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Only Check Selected</source>
-        <translation>Bare sjekk noen</translation>
+        <translation>Kryss bare av valgte</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -780,7 +780,7 @@
     <message>
         <location line="+30"/>
         <source>&amp;Edit</source>
-        <translation>&amp;Redigere</translation>
+        <translation>&amp;Rediger</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -860,12 +860,12 @@
     <message>
         <location line="+11"/>
         <source>&amp;Start</source>
-        <translation>&amp;Begynne</translation>
+        <translation>St&amp;art</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Start torrent</source>
-        <translation>Begynn torrent</translation>
+        <translation>Start torrent</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -890,17 +890,17 @@
     <message>
         <location line="+11"/>
         <source>&amp;Verify Local Data</source>
-        <translation>&amp;Bekreft lokal data</translation>
+        <translation>Kont&amp;roller lokale data</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Verify local data</source>
-        <translation>Kontrollerer lokale data</translation>
+        <translation>Kontroller lokale data</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>&amp;Remove</source>
-        <translation>&amp;Fjerne</translation>
+        <translation>&amp;Fjern</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -930,7 +930,7 @@
     <message>
         <location line="+5"/>
         <source>&amp;Quit</source>
-        <translation>&amp;Slutte</translation>
+        <translation>Av&amp;slutt</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -961,7 +961,7 @@
     <message>
         <location line="+11"/>
         <source>&amp;Toolbar</source>
-        <translation>&amp;Verktøyslinje</translation>
+        <translation>&amp;Verktøylinje</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1006,7 +1006,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by Si&amp;ze</source>
-        <translation>Sorter etter stø%rrelse</translation>
+        <translation>Sorter etter størrelse</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1117,7 +1117,7 @@
     <message>
         <location line="+13"/>
         <source>&amp;Donate</source>
-        <translation>&amp;Donere</translation>
+        <translation>&amp;Doner</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -1201,7 +1201,7 @@
     <message>
         <location line="+16"/>
         <source>Idle</source>
-        <translation>Tomgang</translation>
+        <translation>Inaktiv</translation>
     </message>
     <message>
         <location line="+26"/>
@@ -1311,22 +1311,22 @@
     <message>
         <location line="+4"/>
         <source>This torrent is connected to peers.</source>
-        <translation>Denne torrenten er tilkoblet delere.</translation>
+        <translation>Denne torrenten er tilkoblet likemenn.</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>These torrents are connected to peers.</source>
-        <translation>Denne torrenten er tilkoblet delere.</translation>
+        <translation>Disse torrentene er tilkoblet likemenn.</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>One of these torrents is connected to peers.</source>
-        <translation>Én av disse torrentene er tilkoblet delere.</translation>
+        <translation>Én av disse torrentene er tilkoblet likemenn.</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Some of these torrents are connected to peers.</source>
-        <translation>En av disse torrentene er tilkoblet delere.</translation>
+        <translation>Noen av disse torrentene er tilkoblet likemenn.</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -1435,8 +1435,8 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>For å legge til en reserve-URL, legg den til på linja etter den primære UR-Len.
-For å legge til en primær URL, legg den til etter en tom linje.</translation>
+        <translation>For å legge til en reserve-URL, legg den til på linja etter den primære URL-en.
+For å legge til en annen primær URL, legg den til etter en tom linje.</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1569,7 +1569,7 @@ For å legge til en primær URL, legg den til etter en tom linje.</translation>
     <message>
         <location filename="../PrefsDialog.ui" line="+971"/>
         <source>Use &amp;authentication</source>
-        <translation>Bruk &amp;bekreftelse</translation>
+        <translation>&amp;Bruk autentisering</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -1619,7 +1619,7 @@ For å legge til en primær URL, legg den til etter en tom linje.</translation>
     <message>
         <location line="+1"/>
         <source>Weekdays</source>
-        <translation>Ukedager</translation>
+        <translation>Hverdager</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -1697,7 +1697,7 @@ For å legge til en primær URL, legg den til etter en tom linje.</translation>
     <message>
         <location line="+44"/>
         <source>Use UPnP or NAT-PMP port &amp;forwarding from my router</source>
-        <translation>Bruk UPnP- eller NAT-PMP-port&amp;videreføring av porter fra ruter</translation>
+        <translation>Bruk UPnP- eller NAT-PMP-port&amp;videresending fra ruter</translation>
     </message>
     <message>
         <location line="+65"/>
@@ -1760,7 +1760,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+109"/>
         <source>Remote</source>
-        <translation>Fjern</translation>
+        <translation>Fjernkontroll</translation>
     </message>
     <message numerus="yes">
         <location filename="../PrefsDialog.cc" line="+180"/>
@@ -1788,7 +1788,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+23"/>
         <source>Maximum peers &amp;overall:</source>
-        <translation>Maksimalt antall likemenn &amp;i sin helhet:</translation>
+        <translation>Maks&amp;imalt antall likemenn totalt:</translation>
     </message>
     <message>
         <location line="-155"/>
@@ -1834,7 +1834,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Show {appname} icon in the &amp;notification area</source>
-        <translation>Vis {appname}-ikon i &amp;merknadsområde</translation>
+        <translation>Vis {appname}-ikon i varslingso&amp;mrådet</translation>
     </message>
     <message>
         <location line="-192"/>
@@ -1939,7 +1939,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+61"/>
         <source>Start &amp;minimized in notification area</source>
-        <translation>Start &amp;minimert i merknadsområde</translation>
+        <translation>Start &amp;minimert i varslingsområdet</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -1949,12 +1949,12 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Show a notification when torrents are a&amp;dded</source>
-        <translation>Vis en merknad når torrenter blir &amp;lagt til</translation>
+        <translation>Vis et varsel når torrenter blir &amp;lagt til</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Show a notification when torrents &amp;finish</source>
-        <translation>Vis en merknad når torrenter &amp;fullføres</translation>
+        <translation>Vis et varsel når torrenter &amp;fullføres</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2073,7 +2073,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>Nedlastingen er i&amp;nnaktiv hvis datadeling er stoppet:</translation>
+        <translation>&amp;Nedlastingen er inaktiv hvis datadeling er stoppet:</translation>
     </message>
     <message>
         <location line="-123"/>
@@ -2235,7 +2235,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+7"/>
         <source>Local data is &amp;already there</source>
-        <translation>Lokal data &amp;finnes der allerede</translation>
+        <translation>Lokale data &amp;finnes der allerede</translation>
     </message>
 </context>
 <context>
@@ -2300,7 +2300,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Start &amp;Local Session</source>
-        <translation>Start %lokal økt</translation>
+        <translation>Start lokal økt</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2462,7 +2462,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+6"/>
         <source>Remaining time unknown</source>
         <extracomment>Second (optional) part of torrent progress string, notice that leading space (before the dash) is included here</extracomment>
-        <translation>Gjenstående til ukjent</translation>
+        <translation>Gjenstående tid ukjent</translation>
     </message>
     <message numerus="yes">
         <location line="+40"/>
@@ -2484,7 +2484,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+18"/>
         <source> - </source>
-        <translation>-</translation>
+        <translation> - </translation>
     </message>
     <message numerus="yes">
         <location line="-50"/>
@@ -2523,12 +2523,12 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-95"/>
         <source>Verifying local data ({percent_done}% tested)</source>
-        <translation>Bekrefter lokal data ({percent_done}% testet)</translation>
+        <translation>Kontrollerer lokale data ({percent_done}% testet)</translation>
     </message>
     <message>
         <location filename="../Torrent.cc" line="+307"/>
         <source>Verifying local data</source>
-        <translation>Bekrefter lokal data</translation>
+        <translation>Kontrollerer lokale data</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -2613,7 +2613,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+5"/>
         <source>Queued to ask for more peers</source>
-        <translation>Satt på pause for å etterspørre flere likemenn</translation>
+        <translation>Satt i kø for å etterspørre flere likemenn</translation>
     </message>
     <message>
         <location line="+73"/>
@@ -2626,8 +2626,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Tracker had{markup_begin} {seeder_count:L} seeder(s){markup_end}</source>
         <extracomment>First part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup</extracomment>
         <translation>
-            <numerusform>Sporeren har{markup_begin} {seeder_count:L} likemann{markup_end}</numerusform>
-            <numerusform>Sporeren har{markup_begin} {seeder_count:L} likemenn{markup_end}</numerusform>
+            <numerusform>Sporeren hadde{markup_begin} {seeder_count:L} deler{markup_end}</numerusform>
+            <numerusform>Sporeren hadde{markup_begin} {seeder_count:L} delere{markup_end}</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2649,7 +2649,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Fikk krafsefeil {markup_begin}&quot;{error}&quot;{markup_end} {time_span} siden</translation>
+        <translation>Fikk skrapefeil {markup_begin}&quot;{error}&quot;{markup_end} for {time_span} siden</translation>
     </message>
     <message>
         <location line="-20"/>

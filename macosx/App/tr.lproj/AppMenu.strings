@@ -48,9 +48,9 @@
 "Message Log" = "İleti Günlüğü";
 "Next Filter Button" = "Sonraki Süzgeç Düğmesi";
 "Previous Filter Button" = "Önceki Süzgeç Düğmesi";
-"Start All Queued Now" = "Tüm Duraklatılmışları Sürdür";
+"Start All Queued Now" = "Sıradakilerin Tümünü Hemen Başlat";
 "Open URL…" = "Torrent Konumu Aç…";
-"Ask Tracker for More Peers" = "İzleyiciyi Güncelle";
+"Ask Tracker for More Peers" = "İzleyiciden Daha Fazla Eş İste";
 "Verify Local Data" = "Yerel Veriyi Doğrula";
 "Set Location…" = "Veri Dosyasını Taşı…";
 "Sort Torrents By" = "Aktarımları Sırala";

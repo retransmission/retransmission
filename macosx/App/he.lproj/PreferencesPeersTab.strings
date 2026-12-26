@@ -1,7 +1,7 @@
 "Update" = "עדכון";
 "Blocklist:" = "רשימת חסימה:";
-"Enable blocklist" = "למנוע תחברות מצד עמיתים ברשימת החסימה";
-"High connection limits might significantly impact system performance" = "מגבלות מהירות חיבור גבוהות עלולות לפגוע בביצועי המערכת";
+"Enable blocklist" = "למנוע התחברות מצד עמיתים ברשימת החסימה";
+"High connection limits might significantly impact system performance" = "מגבלות חיבורים גבוהות עלולות לפגוע משמעותית בביצועי המערכת";
 "Use PEX to find more peers for public torrents" = "להשתמש בהתמסרות בעמיתים (PEX) לטורנטים ציבוריים";
 "Maximum peers for new torrents:" = "כמות חיבורים מרבית להעברות חדשות:";
 "Maximum peers overall:" = "מס׳ חיבורים מרבי כללי:";

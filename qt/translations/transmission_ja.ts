@@ -123,7 +123,7 @@
     <message>
         <location line="+28"/>
         <source>Private to this tracker -- DHT and PEX disabled</source>
-        <translation>このトラッカーは非公開 -- DHT と PEX を無効化</translation>
+        <translation>このトラッカー専用 -- DHT と PEX は無効</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -179,12 +179,12 @@
     <message>
         <location line="+4"/>
         <source>Peer has unchoked us, but we&apos;re not interested</source>
-        <translation>このピアをアンチョークしたがピアへの影響なし</translation>
+        <translation>ピアがこちらをアンチョークしているが、こちらは関心なし</translation>
     </message>
     <message>
         <location line="+4"/>
         <source>We unchoked this peer, but they&apos;re not interested</source>
-        <translation>私はアンチョークだが大勢への影響なし</translation>
+        <translation>このピアをアンチョークしたが、相手は関心なし</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -387,7 +387,7 @@
     <message>
         <location line="+32"/>
         <source>Last activity:</source>
-        <translation>最終稼働時間;</translation>
+        <translation>最終稼働時間:</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -688,7 +688,7 @@
     <message>
         <location line="+142"/>
         <source>Show:</source>
-        <translation>表示;</translation>
+        <translation>表示:</translation>
     </message>
     <message>
         <location line="+13"/>
@@ -910,7 +910,7 @@
     <message>
         <location line="+11"/>
         <source>&amp;Delete Files and Remove</source>
-        <translation>除去とファイルの削除(&amp;R)</translation>
+        <translation>除去とファイルの削除(&amp;D)</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -1424,7 +1424,7 @@
     <message>
         <location line="+6"/>
         <source>&amp;Trackers:</source>
-        <translation>トラッカー(&amp;T);</translation>
+        <translation>トラッカー(&amp;T):</translation>
     </message>
     <message>
         <location line="+23"/>
@@ -1685,7 +1685,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>&amp;Port for incoming connections:</source>
-        <translation>応答接続用ポート(&amp;P):</translation>
+        <translation>着信接続用ポート(&amp;P):</translation>
     </message>
     <message>
         <location line="+44"/>
@@ -1751,8 +1751,7 @@ To add a new primary URL, add it after a blank line.</source>
         <translation>すべての公開トレントに使用するトラッカー。
 
 代替 URL を追加するには、プライマリ URL の次の行に追加します。
-新しいプライマリ URL を追加するには、空白行の後に追加します。
-</translation>
+新しいプライマリ URL を追加するには、空白行の後に追加します。</translation>
     </message>
     <message>
         <location line="+109"/>

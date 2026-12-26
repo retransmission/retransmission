@@ -94,7 +94,7 @@
 "%lu web seeds" = "%lu сайтів роздачі";
 
 /* quicklook web seed header */
-"%lu Web Seeds" = "%lu Висівів";
+"%lu Web Seeds" = "%lu сайтів роздачі";
 
 /* Create torrent -> info */
 "%u pieces, %@ each" = "%1$u частин, %2$@ кожна";
@@ -129,7 +129,7 @@
 "1 transfer" = "1 роздача";
 
 /* quicklook web seed header */
-"1 Web Seed" = "1 Висів";
+"1 Web Seed" = "1 сайт роздачі";
 
 /* Open invalid alert -> title */
 "\"%@\" is not a valid torrent file." = "\"%@\" не є торрент-файлом.";
@@ -260,7 +260,7 @@
 "Change transfer settings" = "Зміна налаштувань роздачі";
 
 /* File Outline -> Menu */
-"Check Selected" = "Перевірити обраний";
+"Check Selected" = "Позначити вибрані";
 
 /* Torrent -> status string */
 "Checking existing data" = "Перевірка існуючих даних";
@@ -304,7 +304,7 @@
 "Created with %@" = "Створено з %@";
 
 /* Create torrent -> failed -> title */
-"Creation of \"%@\" failed." = "Створення \"%@\" невдалося.";
+"Creation of \"%@\" failed." = "Створення \"%@\" не вдалося.";
 
 /* Inspector -> peer -> status */
 "Currently downloading (interested and not choked)" = "Завантажую (зацікавлений та відкритий)";
@@ -441,7 +441,7 @@
 "got %lu peers" = "%lu користув.";
 
 /* Tracker last announce */
-"got 1 peer" = "отримав 1 користувач";
+"got 1 peer" = "отримано 1 користувача";
 
 /* Groups -> Name */
 "Gray" = "Сіра";
@@ -700,7 +700,7 @@
 "Port is open" = "Порт відкритий";
 
 /* Inspector -> Peers tab -> table row tooltip */
-"Port: %@" = "Порт: 1%@";
+"Port: %@" = "Порт: %@";
 
 /* No comment provided by engineer. */
 "PrefWindowSize" = "PrefWindowSize";
@@ -725,7 +725,7 @@
 "Program Started" = "Програму Запущено";
 
 /* Inspector -> Peers tab -> table row tooltip */
-"Progress: %@" = "Стан: %@";
+"Progress: %@" = "Хід: %@";
 
 /* Inspector -> Peers tab -> table row tooltip */
 "Protocol: %@" = "Протокол: %@";
@@ -774,7 +774,7 @@
 "Remove Selected" = "Видалити Вибрані";
 
 /* Inspector view -> tracker buttons */
-"Remove selected trackers" = "Видалити вибрані толоки";
+"Remove selected trackers" = "Видалити вибрані трекери";
 
 /* Remove toolbar item -> tooltip */
 "Remove selected transfers" = "Видаліть вибрані роздачі";
@@ -868,7 +868,7 @@
 "Session Ratio" = "Рейтинг за сеанс";
 
 /* Status Bar -> status menu */
-"Session Transfer" = "Роздано за сеанс";
+"Session Transfer" = "Передано за сеанс";
 
 /* Share toolbar item -> label
    Share toolbar item -> palette label */
@@ -976,7 +976,7 @@
 "There are %lu active transfers." = "%lu активних роздач.";
 
 /* Create torrent -> blank address -> title */
-"There are no tracker addresses." = "Немає адрес толоки.";
+"There are no tracker addresses." = "Немає адрес трекерів.";
 
 /* Transmission already running alert -> message */
 "There is already a copy of %@ running. This copy cannot be opened until that instance is quit." = "Копія %@ вже запущена. Цю копію неможливо відкрити, допоки попередню не буде завершено.";
@@ -988,7 +988,7 @@
 "There must be at least one file in a folder to create a torrent file." = "Для створення торрент-файлу у теці мусить бути хоча б один файл.";
 
 /* Save log alert panel -> message */
-"There was a problem creating the file \"%@\"." = "Під час створення файлу \"%@\" виникла проблема,";
+"There was a problem creating the file \"%@\"." = "Під час створення файлу \"%@\" виникла проблема.";
 
 /* Move error alert -> title */
 "There was an error moving the data file." = "Під час переміщення даних файла сталася помилка.";
@@ -1034,35 +1034,35 @@
 "Torrent Inspector" = "Інспектор Торрентів";
 
 /* Torrent -> progress string */
-"torrent metadata needed" = "потрібні метаданні торрента";
+"torrent metadata needed" = "потрібні метадані торента";
 
 /* stats total */
-"Total N/A" = "Всього Н/З";
+"Total N/A" = "Всього н/д";
 
 /* Status Bar -> status menu */
 "Total Ratio" = "Загальний Рейтинг";
 
 /* Status Bar -> status menu */
-"Total Transfer" = "Усього роздано";
+"Total Transfer" = "Усього передано";
 
 /* Message window -> level */
-"Trace" = "Відстежують";
+"Trace" = "Трасування";
 
 /* Filter Bar -> filter menu */
-"Tracker" = "Толока";
+"Tracker" = "Трекер";
 
 /* Torrent -> status string */
-"Tracker returned error" = "Толока сповістила про помилку";
+"Tracker returned error" = "Трекер сповістив про помилку";
 
 /* Torrent -> status string */
-"Tracker returned warning" = "Толока винесла попередження";
+"Tracker returned warning" = "Трекер повернув попередження";
 
 /* Tracker next announce */
-"Tracker will be used as a backup" = "Резервна толока";
+"Tracker will be used as a backup" = "Резервний трекер";
 
 /* Inspector -> tab
    Inspector view -> title */
-"Trackers" = "Толоки";
+"Trackers" = "Трекери";
 
 /* Inspector -> Peers tab -> peers */
 "Transfer Not Active" = "Роздача неактивна";
@@ -1098,7 +1098,7 @@
 "untitled" = "без назви";
 
 /* Torrent table -> group row -> tooltip */
-"Upload speed" = "Швидкість завантаження";
+"Upload speed" = "Швидкість роздачі";
 
 /* Stats window -> label */
 "Uploaded" = "Роздано";
@@ -1132,7 +1132,7 @@
 "Web Seeds" = "Сайти Роздачі";
 
 /* Groups -> Name */
-"Yellow" = "Жовтий";
+"Yellow" = "Жовта";
 
 /* Inspector -> peer -> status */
 "You unchoked the peer, but the peer is not interested" = "Користувач не зацікавлений в наявних у вас частинах торрента";

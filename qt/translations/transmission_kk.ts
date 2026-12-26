@@ -183,7 +183,7 @@
     <message>
         <location line="+4"/>
         <source>We unchoked this peer, but they&apos;re not interested</source>
-        <translation>Торапқа беруге рұсқат бар, бірақ ол қызықпаған</translation>
+        <translation>Торапқа беруге рұқсат бар, бірақ ол қызықпаған</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -198,7 +198,7 @@
     <message>
         <location line="+4"/>
         <source>Peer is an incoming connection</source>
-        <translation>Торап қабылдау режимінде жұмыс істеп тұр</translation>
+        <translation>Торап кіріс байланысы арқылы қосылған</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -477,7 +477,7 @@
     <message>
         <location line="+6"/>
         <source>Honor global &amp;limits</source>
-        <translation>Глобалды шектеу&amp;лерді елемеу</translation>
+        <translation>Глобалды шектеу&amp;лерді ескеру</translation>
     </message>
     <message>
         <location line="+27"/>
@@ -800,7 +800,7 @@
     <message>
         <location line="+69"/>
         <source>Create a new torrent</source>
-        <translation>Торренті жасау</translation>
+        <translation>Жаңа торрент жасау</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -865,7 +865,7 @@
     <message>
         <location line="+3"/>
         <source>Start torrent</source>
-        <translation>Торренті жіберу</translation>
+        <translation>Торрентті жіберу</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -885,7 +885,7 @@
     <message>
         <location line="+3"/>
         <source>Pause torrent</source>
-        <translation>Торренті аялдату</translation>
+        <translation>Торрентті аялдату</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -986,7 +986,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by Time &amp;Left</source>
-        <translation>Тре&amp;кері бойынша сұрыптау</translation>
+        <translation>&amp;Қалған уақыты бойынша сұрыптау</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1006,7 +1006,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by Si&amp;ze</source>
-        <translation>Ө&amp;лшемі ойынша сұрыптау</translation>
+        <translation>Ө&amp;лшемі бойынша сұрыптау</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1031,7 +1031,7 @@
     <message>
         <location line="+5"/>
         <source>&amp;Contents</source>
-        <translation>Құра&amp;масы</translation>
+        <translation>&amp;Мазмұны</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1071,12 +1071,12 @@
     <message>
         <location line="+8"/>
         <source>Total Transfer</source>
-        <translation>Жалпы таратылған</translation>
+        <translation>Жалпы трафик</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Session Transfer</source>
-        <translation>Осы сессияда таратылған</translation>
+        <translation>Осы сессиядағы трафик</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1554,12 +1554,12 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+96"/>
         <source>Select Folder</source>
-        <translation>Бумадан жасау</translation>
+        <translation>Буманы таңдау</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Select File</source>
-        <translation>Файлдан жасау</translation>
+        <translation>Файлды таңдау</translation>
     </message>
 </context>
 <context>
@@ -1695,7 +1695,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+44"/>
         <source>Use UPnP or NAT-PMP port &amp;forwarding from my router</source>
-        <translation>UPnP немес NAT-PMP порттарды бағ&amp;дарлауды қолдану</translation>
+        <translation>UPnP немесе NAT-PMP порттарды бағ&amp;дарлауды қолдану</translation>
     </message>
     <message>
         <location line="+65"/>
@@ -1801,7 +1801,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.cc" line="-215"/>
         <source>Allow encryption</source>
-        <translation>Шифрлеуге рұсқат беру</translation>
+        <translation>Шифрлеуге рұқсат беру</translation>
     </message>
     <message>
         <location line="+1"/>

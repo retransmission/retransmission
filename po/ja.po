@@ -148,7 +148,7 @@ msgstr "トレントファイルの選択なし"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "このトラッカーを非公開に -- DHT と PEX を無効化"
+msgstr "このトラッカー専用 -- DHT と PEX は無効"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"
@@ -235,11 +235,11 @@ msgstr "ピアから要求されればアップロード可能"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "ピアはこちらのチョークを解除しましたが影響はありません"
+msgstr "ピアはこちらのチョークを解除しましたが、こちらは興味がありません"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "このピアのチョークを解除したが、ピアはへの影響はありません"
+msgstr "このピアのチョークを解除しましたが、ピアは興味がありません"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -348,7 +348,7 @@ msgstr "ピア探索を要求{markup_begin}{time_span_ago}{markup_end}"
 
 #: ../gtk/DetailsDialog.cc:1856
 msgid "Tracker had {markup_begin}{seeder_count:L} {seeder_or_seeders} and {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
-msgstr "以下を持つトラッカー: {markup_begin}{seeder_count:L} {seeder_or_seeders} と{leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
+msgstr "トラッカーの情報: {markup_begin}{seeder_count:L} {seeder_or_seeders} と {leecher_count:L} {leecher_or_leechers}{markup_end} ({time_span_ago})"
 
 #: ../gtk/DetailsDialog.cc:1858
 msgid "seeder"
@@ -404,7 +404,7 @@ msgstr "{torrent_name} プロパティー"
 #: ../gtk/DetailsDialog.cc:2598
 msgid "Properties - {torrent_count:L} Torrent"
 msgid_plural "Properties - {torrent_count:L} Torrents"
-msgstr[0] "プロパティ― - {torrent_count:L} トレント"
+msgstr[0] "プロパティ - {torrent_count:L} トレント"
 
 #: ../gtk/Dialogs.cc:57
 msgid "Remove torrent?"
@@ -422,7 +422,7 @@ msgstr "このトレントのダウンロード済みファイルを削除しま
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
 msgid_plural "Delete these {count:L} torrents' downloaded files?"
-msgstr[0] "これら{count:L}個のトレントのダウンロード済みファイルを削除します？"
+msgstr[0] "これら{count:L}個のトレントのダウンロード済みファイルを削除しますか？"
 
 #: ../gtk/Dialogs.cc:68
 msgid "Once removed, continuing the transfer will require the torrent file or magnet link."
@@ -435,7 +435,7 @@ msgstr "このトレントはダウンロードが完了していません。"
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
-msgstr "このトレントはダウンロードが完了していません。"
+msgstr "これらのトレントはダウンロードが完了していません。"
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
@@ -443,7 +443,7 @@ msgstr "このトレントはピアに接続しています。"
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
-msgstr "このトレントはピアに接続しています。"
+msgstr "これらのトレントはピアに接続しています。"
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
@@ -837,7 +837,7 @@ msgstr "初期化(_R)"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "これらの統計はあなたに関する情報のみです。これの統計を初期化してもあなたのBitTorrentのトラッカーで記録した統計には影響を及ぼしません。"
+msgstr "これらの統計は参考情報です。初期化しても、BitTorrent トラッカーに記録された統計には影響しません。"
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format
@@ -913,22 +913,22 @@ msgstr[0] "シード中, 全 {connected_count:L} 中 {active_count:L} 個の接�
 #: ../gtk/Utils.cc:135
 msgid "{days_from_now:L} day from now"
 msgid_plural "{days_from_now:L} days from now"
-msgstr[0] "{days_from_now:L}日"
+msgstr[0] "{days_from_now:L}日後"
 
 #: ../gtk/Utils.cc:142
 msgid "{hours_from_now:L} hour from now"
 msgid_plural "{hours_from_now:L} hours from now"
-msgstr[0] "{hours_from_now:L}時間"
+msgstr[0] "{hours_from_now:L}時間後"
 
 #: ../gtk/Utils.cc:150
 msgid "{minutes_from_now:L} minute from now"
 msgid_plural "{minutes_from_now:L} minutes from now"
-msgstr[0] "{minutes_from_now:L}分"
+msgstr[0] "{minutes_from_now:L}分後"
 
 #: ../gtk/Utils.cc:158
 msgid "{seconds_from_now:L} second from now"
 msgid_plural "{seconds_from_now:L} seconds from now"
-msgstr[0] "{seconds_from_now:L}秒"
+msgstr[0] "{seconds_from_now:L}秒後"
 
 #: ../gtk/Utils.cc:162 ../gtk/Utils.cc:195 ../gtk/Utils.cc:226 ../gtk/Utils.cc:259
 msgid "now"
@@ -1026,7 +1026,7 @@ msgstr "設定ファイルを探す場所"
 
 #: ../gtk/main.cc:80
 msgid "Start with all torrents paused"
-msgstr "停止したトレントをすべて再開"
+msgstr "すべてのトレントを停止した状態で起動"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"
@@ -1070,19 +1070,19 @@ msgstr "バイト"
 
 #: ../gtk/main.cc:121
 msgid "GiB"
-msgstr "GB"
+msgstr "GiB"
 
 #: ../gtk/main.cc:121
 msgid "KiB"
-msgstr "KB"
+msgstr "KiB"
 
 #: ../gtk/main.cc:121
 msgid "MiB"
-msgstr "MB"
+msgstr "MiB"
 
 #: ../gtk/main.cc:121
 msgid "TiB"
-msgstr "TB"
+msgstr "TiB"
 
 #: ../gtk/main.cc:122
 msgid "GB"
@@ -1219,7 +1219,7 @@ msgstr "末尾に移動(_B)"
 
 #: ../gtk/transmission.ui:141 ../gtk/transmission.ui:410 ../gtk/ui/gtk3/MainWindow.ui:54 ../gtk/ui/gtk4/MainWindow.ui:54
 msgid "_Pause"
-msgstr "中断(_P)"
+msgstr "停止(_P)"
 
 #: ../gtk/transmission.ui:143 ../gtk/transmission.ui:412 ../gtk/ui/gtk3/MainWindow.ui:52 ../gtk/ui/gtk4/MainWindow.ui:52
 msgid "Pause torrent"
@@ -1243,7 +1243,7 @@ msgstr "トレントを削除"
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
-msgstr "ファイルの削除(_D)"
+msgstr "ファイルを削除してトレントも削除(_D)"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
@@ -1567,7 +1567,7 @@ msgstr "名前を付けて保存(_A)"
 
 #: ../gtk/ui/gtk3/MessageLogWindow.ui:41 ../gtk/ui/gtk4/MessageLogWindow.ui:55
 msgid "Clear"
-msgstr "初期化"
+msgstr "消去"
 
 #: ../gtk/ui/gtk3/MessageLogWindow.ui:66 ../gtk/ui/gtk4/MessageLogWindow.ui:84
 msgid "P_ause"
@@ -1575,7 +1575,7 @@ msgstr "一時停止(_A)"
 
 #: ../gtk/ui/gtk3/MessageLogWindow.ui:96 ../gtk/ui/gtk4/MessageLogWindow.ui:100
 msgid "Level"
-msgstr "対象"
+msgstr "レベル"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:7 ../gtk/ui/gtk4/OptionsDialog.ui:5
 msgid "Torrent Options"
@@ -1629,7 +1629,7 @@ msgstr "ダウンロード(_D) ({speed_units}):"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:159 ../gtk/ui/gtk4/PrefsDialog.ui:93
 msgid "Alternative Speed Limits"
-msgstr "一時的な速度制限"
+msgstr "第二の速度制限"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
@@ -1661,7 +1661,7 @@ msgstr "から(_T)"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:395 ../gtk/ui/gtk4/PrefsDialog.ui:262
 msgctxt "Gerund"
 msgid "Adding"
-msgstr "追加中"
+msgstr "追加"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:409 ../gtk/ui/gtk4/PrefsDialog.ui:274
 msgid "Automatically add torrent files _from:"
@@ -1689,7 +1689,7 @@ msgstr "最大稼働ダウンロード数:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "最終稼働からN分間の共有データをダウンロード(_N)"
+msgstr "直近 N 分間にデータを共有したダウンロードを稼働中とみなす(_N):"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"

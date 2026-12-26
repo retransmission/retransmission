@@ -126,7 +126,7 @@
     <message>
         <location line="+28"/>
         <source>Private to this tracker -- DHT and PEX disabled</source>
-        <translation>Geheim auf diesem Tracker -- DHT und PEX sind deaktiviert</translation>
+        <translation>Privat für diesen Tracker -- DHT und PEX sind deaktiviert</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -141,7 +141,7 @@
     <message>
         <location line="+5"/>
         <source>Created on {date}</source>
-        <translation>Erstellt auf {date}</translation>
+        <translation>Erstellt am {date}</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -167,7 +167,7 @@
     <message>
         <location line="+4"/>
         <source>We would download from this peer if they would let us</source>
-        <translation>Wir würden von diesem Peer herunterladen, wenn Sie uns lassen würden</translation>
+        <translation>Wir würden von diesem Peer herunterladen, wenn er uns lassen würde</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -207,7 +207,7 @@
     <message>
         <location line="+4"/>
         <source>Peer is connected over µTP</source>
-        <translation>Peer ist über uTP verbunden</translation>
+        <translation>Peer ist über µTP verbunden</translation>
     </message>
     <message>
         <location line="+161"/>
@@ -258,8 +258,8 @@
         <source>{minutes:L} minute(s)</source>
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes:L} Minute(n)</numerusform>
-            <numerusform>{minutes:L} Minute(n)</numerusform>
+            <numerusform>{minutes:L} Minute</numerusform>
+            <numerusform>{minutes:L} Minuten</numerusform>
         </translation>
     </message>
     <message>
@@ -848,7 +848,7 @@
     <message>
         <location line="+3"/>
         <source>Open</source>
-        <translation>Offen</translation>
+        <translation>Öffnen</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -1402,7 +1402,7 @@
     <message>
         <location line="+1"/>
         <source>{total_size} in {files}; {pieces} @ {piece_size}</source>
-        <translation>{total_size} von {files}; {pieces} @ {piece_size}</translation>
+        <translation>{total_size} in {files}; {pieces} @ {piece_size}</translation>
     </message>
     <message>
         <location filename="../MakeDialog.ui" line="+6"/>
@@ -1437,7 +1437,7 @@
     <message>
         <location line="+6"/>
         <source>&amp;Trackers:</source>
-        <translation>&amp;Trackers:</translation>
+        <translation>&amp;Tracker:</translation>
     </message>
     <message>
         <location line="+23"/>
@@ -1674,8 +1674,8 @@ Um eine weitere primäre URL hinzuzufügen, muss diese nach einer Leerzeile eing
         <source>{minutes:L} minute(s)</source>
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes:L} Minute(n)</numerusform>
-            <numerusform>{minutes:L} Minute(n)</numerusform>
+            <numerusform>{minutes:L} Minute</numerusform>
+            <numerusform>{minutes:L} Minuten</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -1683,8 +1683,8 @@ Um eine weitere primäre URL hinzuzufügen, muss diese nach einer Leerzeile eing
         <source>{minutes_ago:L} minute(s) ago</source>
         <extracomment>Spin box format, &quot;Download is inactive if data sharing stopped: [ 5 minutes ago ]&quot;</extracomment>
         <translation>
-            <numerusform>vor {minutes_ago:L} Minute(n)</numerusform>
-            <numerusform>vor {minutes_ago:L} Minute(n)</numerusform>
+            <numerusform>vor {minutes_ago:L} Minute</numerusform>
+            <numerusform>vor {minutes_ago:L} Minuten</numerusform>
         </translation>
     </message>
     <message>
@@ -1867,7 +1867,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+367"/>
         <source>Remote Control</source>
-        <translation>Entfernte Steuerung</translation>
+        <translation>Fernsteuerung</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -2002,7 +2002,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>LPD is a tool for finding peers on your local network.</source>
-        <translation>Mit LPD können Peers im lokalen Netwerk gefunden werden.</translation>
+        <translation>Mit LPD können Peers im lokalen Netzwerk gefunden werden.</translation>
     </message>
     <message>
         <location line="-239"/>
@@ -2099,7 +2099,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+158"/>
         <source>Append &quot;.&amp;part&quot; to incomplete files&apos; names</source>
-        <translation>Endung &quot;&amp;part&quot; an unvollständig heruntergeladene Dateien anfügen</translation>
+        <translation>Endung &quot;.&amp;part&quot; an unvollständig heruntergeladene Dateien anfügen</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2296,7 +2296,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+2"/>
         <source>Unable to add {count:L} duplicate torrent(s)</source>
         <translation>
-            <numerusform>{count:L} doppelte Torrentdatei konnten nicht hinzugefügt werden</numerusform>
+            <numerusform>{count:L} doppelte Torrentdatei konnte nicht hinzugefügt werden</numerusform>
             <numerusform>{count:L} doppelte Torrentdateien konnten nicht hinzugefügt werden</numerusform>
         </translation>
     </message>

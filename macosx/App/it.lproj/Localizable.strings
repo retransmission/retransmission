@@ -565,7 +565,7 @@
 "New Tier" = "Nuovo livello";
 
 /* Tracker next announce */
-"Next announce in %@" = "Prossimo annuncio in %@";
+"Next announce in %@" = "Prossimo annuncio tra %@";
 
 /* Group table row */
 "No Group" = "Nessun gruppo";
@@ -716,7 +716,7 @@
 "Private Torrent, non-tracker peer discovery disabled" = "Torrent privato, scoperta dei peer non di tipo server traccia disabilitata";
 
 /* Message window -> table column */
-"Process" = "Elaborazione";
+"Process" = "Processo";
 
 /* Blocklist -> message */
 "Processing blocklist" = "Elaborazione della blocklist...";

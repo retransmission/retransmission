@@ -20,12 +20,12 @@
     <message>
         <location line="-10"/>
         <source>A fast and easy BitTorrent client</source>
-        <translation>Een eenvoudige en snelle BitTorrent-cliënt</translation>
+        <translation>Een eenvoudige en snelle BitTorrent-client</translation>
     </message>
     <message>
         <location filename="../AboutDialog.cc" line="+37"/>
         <source>Client</source>
-        <translation>Cliënt</translation>
+        <translation>Client</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -234,13 +234,13 @@
         <location line="+8"/>
         <source>{current_size} of {complete_size} ({percent_done}%)</source>
         <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded and verified data, {complete_size} is overall size of torrent data, {percent_done} is percentage ({current_size}/{complete_size}*100)</extracomment>
-        <translation>{current_size} van {complete_size} ({percent_done})</translation>
+        <translation>{current_size} van {complete_size} ({percent_done}%)</translation>
     </message>
     <message>
         <location line="+9"/>
         <source>{current_size} of {complete_size} ({percent_done}%), {unverified_size} Unverified</source>
         <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded data (both verified and unverified), {complete_size} is overall size of torrent data, {percent_done} is percentage ({current_size}/{complete_size}*100), {unverified_size} is amount of downloaded but not yet verified data</extracomment>
-        <translation>{current_size} van {complete_size} ({percent_done}), {unverified_size} niet geverifieerd</translation>
+        <translation>{current_size} van {complete_size} ({percent_done}%), {unverified_size} niet geverifieerd</translation>
     </message>
     <message>
         <location line="+70"/>
@@ -336,7 +336,7 @@
     <message>
         <location line="+0"/>
         <source>Client</source>
-        <translation>Cliënt</translation>
+        <translation>Client</translation>
     </message>
     <message>
         <location filename="../DetailsDialog.ui" line="+14"/>
@@ -1221,7 +1221,7 @@
         <location line="-14"/>
         <location line="+7"/>
         <source>Down: {downloaded_size}, Up: {uploaded_size}</source>
-        <translation>Download: {downloaded_size}$s, Upload: {uploaded_size}$s</translation>
+        <translation>Download: {downloaded_size}, Upload: {uploaded_size}</translation>
     </message>
     <message>
         <location line="+480"/>
@@ -1277,7 +1277,7 @@
         <source>Remove {count:L} torrent(s)?</source>
         <translation>
             <numerusform>{count:L} torrent verwijderen?</numerusform>
-            <numerusform>&amp;Ln torrents verwijderen?</numerusform>
+            <numerusform>{count:L} torrents verwijderen?</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -1387,7 +1387,7 @@
         <location line="+5"/>
         <source>{file_count:L} File(s)</source>
         <translation>
-            <numerusform>&amp;Ln bestand</numerusform>
+            <numerusform>{file_count:L} bestand</numerusform>
             <numerusform>{file_count:L} bestanden</numerusform>
         </translation>
     </message>
@@ -1395,7 +1395,7 @@
         <location line="+1"/>
         <source>{piece_count:L} Piece(s)</source>
         <translation>
-            <numerusform>&amp;Ln stuk</numerusform>
+            <numerusform>{piece_count:L} fragment</numerusform>
             <numerusform>{piece_count:L} fragmenten</numerusform>
         </translation>
     </message>
@@ -1427,7 +1427,7 @@
     <message>
         <location line="+20"/>
         <source>Piece s&amp;ize:</source>
-        <translation>&amp;fragmenten grootte:</translation>
+        <translation>&amp;Fragmentgrootte:</translation>
     </message>
     <message>
         <location line="+29"/>
@@ -1690,7 +1690,7 @@ Om een andere hoofd-URL toe te voegen, plaats deze na een lege regel</translatio
     <message>
         <location line="+16"/>
         <source>Select &quot;Torrent Done Downloading&quot; Script</source>
-        <translation>Selecteer &quot;Torrent Done Downloading&quot; Script</translation>
+        <translation>Selecteer script voor &quot;Torrent klaar met downloaden&quot;</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.ui" line="+447"/>
@@ -1715,7 +1715,7 @@ Om een andere hoofd-URL toe te voegen, plaats deze na een lege regel</translatio
     <message>
         <location filename="../PrefsDialog.cc" line="-35"/>
         <source>Select &quot;Torrent Done Seeding&quot; Script</source>
-        <translation>Selecteer &quot;Torrent Done Seeding&quot; Script</translation>
+        <translation>Selecteer script voor &quot;Torrent klaar met seeden&quot;</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.ui" line="-520"/>
@@ -1765,7 +1765,7 @@ To add a backup URL, add it on the next line after a primary URL.
 To add a new primary URL, add it after a blank line.</source>
         <translation>Trackers voor gebruik op alle openbare torrents.
 
-Om een ​​back-up-URL toe te voegen, voeg je deze toe op de volgende regel na een primaire URL
+Om een back-up-URL toe te voegen, voeg je deze toe op de volgende regel na een primaire URL.
 Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</translation>
     </message>
     <message>
@@ -1799,12 +1799,12 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
     <message>
         <location line="+23"/>
         <source>Maximum peers &amp;overall:</source>
-        <translation>Maximum aantal peers in het algemeen:</translation>
+        <translation>Maximum aantal peers in totaal:</translation>
     </message>
     <message>
         <location line="-155"/>
         <source>Blocklist</source>
-        <translation>Blokkadelijst</translation>
+        <translation>Zwarte lijst</translation>
     </message>
     <message>
         <location line="+36"/>
@@ -1834,7 +1834,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
     <message>
         <location line="-372"/>
         <source>&amp;to</source>
-        <translation>&amp;naar</translation>
+        <translation>&amp;tot</translation>
     </message>
     <message>
         <location line="+672"/>
@@ -1850,12 +1850,12 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
     <message>
         <location line="-192"/>
         <source>Te&amp;st Port</source>
-        <translation>Te&amp;stpoort</translation>
+        <translation>Poort te&amp;sten</translation>
     </message>
     <message>
         <location line="-86"/>
         <source>Enable &amp;blocklist:</source>
-        <translation>Schakel &amp;blokkadelijst in:</translation>
+        <translation>Schakel &amp;zwarte lijst in:</translation>
     </message>
     <message>
         <location line="+20"/>
@@ -2005,7 +2005,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
     <message>
         <location line="-3"/>
         <source>LPD is a tool for finding peers on your local network.</source>
-        <translation>LPD is een hulpmiddel om peers op je lokale netwerk te vinden/</translation>
+        <translation>LPD is een hulpmiddel om peers op je lokale netwerk te vinden.</translation>
     </message>
     <message>
         <location line="-239"/>
@@ -2092,7 +2092,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>Download is i&amp;nactief als gegevensdeling zou stoppen:</translation>
+        <translation>Download is i&amp;nactief als gegevensdeling is gestopt:</translation>
     </message>
     <message>
         <location line="-123"/>
@@ -2102,7 +2102,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
     <message>
         <location line="+158"/>
         <source>Append &quot;.&amp;part&quot; to incomplete files&apos; names</source>
-        <translation>‘._part’ aan de namen van onvoltooide bestanden toevoegen</translation>
+        <translation>‘.part’ aan de namen &amp;van onvoltooide bestanden toevoegen</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2339,7 +2339,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
     <message>
         <location line="+20"/>
         <source>&amp;Authentication required</source>
-        <translation>&amp;Authenticatie vereisd</translation>
+        <translation>&amp;Authenticatie vereist</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2638,7 +2638,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
         <location line="+73"/>
         <source>Asking for peer counts now… &lt;small&gt;{time_span}&lt;/small&gt;</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Nu vragen om peer aantallen… &lt;small&gt;{time_span}&lt;/small&gt;</translation>
+        <translation>Nu vragen om peeraantallen… &lt;small&gt;{time_span}&lt;/small&gt;</translation>
     </message>
     <message numerus="yes">
         <location line="-37"/>
@@ -2654,8 +2654,8 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform>en{markup_begin} {leecher_count:L} leecher{markup_end} {time_span} geleden</numerusform>
-            <numerusform>en{markup_begin} {leecher_count:L} leechers{markup_end} {time_span} geleden</numerusform>
+            <numerusform> en{markup_begin} {leecher_count:L} leecher{markup_end} {time_span} geleden</numerusform>
+            <numerusform> en{markup_begin} {leecher_count:L} leechers{markup_end} {time_span} geleden</numerusform>
         </translation>
     </message>
     <message>
@@ -2668,7 +2668,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Scrape-foutmelding {markup_begin}‘{error}{markup_end}’ {time_span} geleden</translation>
+        <translation>Scrape-foutmelding {markup_begin}‘{error}’{markup_end} {time_span} geleden</translation>
     </message>
     <message>
         <location line="-20"/>
@@ -2698,7 +2698,7 @@ Om een nieuwe primaire URL toe te voegen, voeg je deze toe na een lege regel.</t
     <message>
         <location line="+6"/>
         <source>Tracker Announce URLs</source>
-        <translation>Tracker aankondigings-URL</translation>
+        <translation>Tracker-aankondigings-URL&apos;s</translation>
     </message>
     <message>
         <location line="+6"/>
