@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint> // uint32_t, uint64_t
+#include <limits>
 
 #include "libtransmission/constants.h"
 #include "libtransmission/types.h"
@@ -19,6 +20,19 @@ public:
     tr_block_info(uint64_t const total_size_in, uint32_t const piece_size_in) noexcept
     {
         init_sizes(total_size_in, piece_size_in);
+    }
+
+    [[nodiscard]] constexpr bool is_initialized() const noexcept
+    {
+        return piece_size_ != 0U;
+    }
+
+    // whether the piece size is valid and the piece and block counts fit in their index types
+    [[nodiscard]] static constexpr bool is_indexable(uint64_t const total_size, uint32_t const piece_size) noexcept
+    {
+        return piece_size >= TrBlockSize &&
+            total_size <= uint64_t{ std::numeric_limits<tr_piece_index_t>::max() } * piece_size &&
+            total_size <= uint64_t{ std::numeric_limits<tr_block_index_t>::max() } * TrBlockSize;
     }
 
     [[nodiscard]] constexpr auto block_count() const noexcept
@@ -149,11 +163,6 @@ private:
     [[nodiscard]] constexpr Location piece_last_loc(tr_piece_index_t const piece) const noexcept
     {
         return byte_loc((static_cast<uint64_t>(piece) * piece_size()) + piece_size(piece) - 1);
-    }
-
-    [[nodiscard]] constexpr bool is_initialized() const noexcept
-    {
-        return piece_size_ != 0U;
     }
 
     uint64_t total_size_ = {};

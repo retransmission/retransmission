@@ -3,10 +3,14 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm>
 #include <cstdint>
+#include <limits>
 
 #include <libtransmission/bitfield.h>
 #include <libtransmission/block-info.h>
+#include <libtransmission/constants.h>
+#include <libtransmission/types.h>
 
 #include "test-fixtures.h"
 
@@ -34,6 +38,40 @@ TEST_F(BlockInfoTest, fieldsAreSet)
     EXPECT_EQ(0U, info.piece_size(info.piece_count() - 1));
     EXPECT_EQ(0U, info.piece_size());
     EXPECT_EQ(0U, info.total_size());
+}
+
+TEST_F(BlockInfoTest, isIndexable)
+{
+    static auto constexpr MaxBlocks = uint64_t{ std::numeric_limits<tr_block_index_t>::max() };
+    static auto constexpr MaxPieces = uint64_t{ std::numeric_limits<tr_piece_index_t>::max() };
+
+    // piece size must be at least one block
+    EXPECT_FALSE(tr_block_info::is_indexable(0U, 0U));
+    EXPECT_FALSE(tr_block_info::is_indexable(1U, 0U));
+    EXPECT_FALSE(tr_block_info::is_indexable(TrBlockSize - 1U, TrBlockSize - 1U));
+
+    EXPECT_TRUE(tr_block_info::is_indexable(0U, TrBlockSize));
+
+    // minimum legal piece size: hits both piece and block count limits
+    static auto constexpr MinPieceLimit = std::min(MaxPieces, MaxBlocks) * TrBlockSize;
+    EXPECT_TRUE(tr_block_info::is_indexable(MinPieceLimit, TrBlockSize));
+    EXPECT_FALSE(tr_block_info::is_indexable(MinPieceLimit + 1U, TrBlockSize));
+
+    // big pieces: limited by the block count
+    EXPECT_TRUE(tr_block_info::is_indexable(MaxBlocks * TrBlockSize, TrBlockSize * 4U));
+    EXPECT_FALSE(tr_block_info::is_indexable((MaxBlocks * TrBlockSize) + 1U, TrBlockSize * 4U));
+
+    EXPECT_FALSE(tr_block_info::is_indexable(std::numeric_limits<uint64_t>::max(), std::numeric_limits<uint32_t>::max()));
+
+    // unindexable inputs leave tr_block_info uninitialized rather than wrapping
+    for (auto const total_size : { (MaxBlocks * TrBlockSize) + 1U, std::numeric_limits<uint64_t>::max() }) {
+        auto const info = tr_block_info{ total_size, TrBlockSize };
+        EXPECT_FALSE(info.is_initialized());
+        EXPECT_EQ(0U, info.total_size());
+        EXPECT_EQ(0U, info.piece_size());
+        EXPECT_EQ(0U, info.piece_count());
+        EXPECT_EQ(0U, info.block_count());
+    }
 }
 
 TEST_F(BlockInfoTest, handlesOddSize)

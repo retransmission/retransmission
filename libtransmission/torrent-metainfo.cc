@@ -209,7 +209,7 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
         return true;
     }
 
-    bool Int64(int64_t value, Context const& /*context*/) override
+    bool Int64(int64_t const value, Context const& context) override
     {
         auto unhandled = false;
 
@@ -228,6 +228,10 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
         } else if (pathIs(InfoKey, PrivateKey)) {
             tm_.is_private_ = value != 0;
         } else if (pathIs(PieceLengthKey) || pathIs(InfoKey, PieceLengthKey)) {
+            if (value < int64_t{ TrBlockSize } || value > int64_t{ std::numeric_limits<uint32_t>::max() }) {
+                context.error.set(EINVAL, fmt::format("invalid 'piece length': {}", value));
+                return false;
+            }
             piece_size_ = static_cast<uint32_t>(value);
         } else if (pathIs(InfoKey, LengthKey)) {
             length_ = value;
@@ -478,36 +482,34 @@ private:
         }
 
         if (auto const has_metainfo = tm_.info_dict_size() != 0U; has_metainfo) {
+            auto const fail = [&context](std::string_view const msg) {
+                if (!context.error) {
+                    context.error.set(EINVAL, msg);
+                }
+                return false;
+            };
+
             // do some sanity checks to make sure the torrent looks sane
             if (files_.file_count() == 0) {
-                if (!context.error) {
-                    context.error.set(EINVAL, "no files found");
-                }
-                return false;
+                return fail("no files found"sv);
             }
 
-            if (piece_size_ == 0U) {
-                if (!context.error) {
-                    context.error.set(EINVAL, fmt::format("invalid 'piece length': {}", piece_size_));
-                }
-                return false;
+            if (piece_size_ < TrBlockSize) {
+                return fail(fmt::format("invalid 'piece length': {}", piece_size_));
             }
 
-            if (tm_.is_v2_ && (piece_size_ < TrBlockSize || !std::has_single_bit(piece_size_))) {
-                if (!context.error) {
-                    context.error.set(EINVAL, fmt::format("BTv2 piece sizes must be powers of 2 and at least 16 KiB"));
-                }
-                return false;
+            if (tm_.is_v2_ && !std::has_single_bit(piece_size_)) {
+                return fail("BTv2 piece sizes must be powers of 2 and at least 16 KiB"sv);
             }
 
             tm_.block_info_ = tr_block_info{ files_.total_size(), piece_size_ };
+            if (!tm_.block_info_.is_initialized()) {
+                return fail(fmt::format("unsupported torrent size {} for 'piece length' {}", files_.total_size(), piece_size_));
+            }
+
             if (tm_.block_info_.piece_count() != n_pieces_) {
-                if (!context.error) {
-                    context.error.set(
-                        EINVAL,
-                        fmt::format("'pieces' and torrent size mismatch: {}, {}", tm_.block_info_.piece_count(), n_pieces_));
-                }
-                return false;
+                return fail(
+                    fmt::format("'pieces' and torrent size mismatch: {}, {}", tm_.block_info_.piece_count(), n_pieces_));
             }
 
             tm_.files_ = std::make_shared<tr_torrent_files const>(std::move(files_));

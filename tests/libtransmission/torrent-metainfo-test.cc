@@ -7,6 +7,8 @@
 #include <array>
 #include <cerrno>
 #include <cstddef> // size_t
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -15,6 +17,7 @@
 #include <gtest/gtest.h>
 
 #include <libtransmission/announce-list.h>
+#include <libtransmission/constants.h>
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/error.h>
 #include <libtransmission/file-utils.h>
@@ -515,6 +518,50 @@ TEST_F(TorrentMetainfoTest, rejectsDuplicateInfoDictAndResetsOnFailure)
     EXPECT_EQ(EINVAL, error.code());
     EXPECT_TRUE(std::empty(tm.info_hash_string()));
     EXPECT_EQ(0U, tm.info_dict_size());
+}
+
+TEST_F(TorrentMetainfoTest, rejectsUnindexableAndInvalidPieceLengths)
+{
+    static auto constexpr MaxBlocks = uint64_t{ std::numeric_limits<tr_block_index_t>::max() };
+    auto const hash = std::string(std::tuple_size_v<tr_sha1_digest_t>, 'h');
+
+    // total_size wraps uint32_t piece_count back to 1 (matching the single hash)
+    auto const wrapped_pieces = fmt::format(
+        "d4:infod6:lengthi{}e4:name1:a12:piece lengthi{}e6:pieces20:{:s}ee",
+        ((MaxBlocks + 1U) * TrBlockSize) + 1U,
+        TrBlockSize,
+        hash);
+
+    // block_count exceeds UINT32_MAX even though piece_count fits
+    static auto constexpr BigPiece = uint32_t{ 1U } << 31;
+    static auto constexpr OverBlockLimit = (MaxBlocks * TrBlockSize) + 1U;
+    auto const big_piece_hashes = std::string(
+        std::tuple_size_v<tr_sha1_digest_t> * ((OverBlockLimit + BigPiece - 1U) / BigPiece),
+        'h');
+    auto const over_block_limit = fmt::format(
+        "d4:infod6:lengthi{}e4:name1:a12:piece lengthi{}e6:pieces{}:{:s}ee",
+        OverBlockLimit,
+        BigPiece,
+        std::size(big_piece_hashes),
+        big_piece_hashes);
+
+    // invalid piece lengths: sub-block, negative (wraps to 16 KiB in uint32_t), > UINT32_MAX (wraps to 16 KiB)
+    auto const sub_block = fmt::format("d4:infod6:lengthi1024e4:name1:a12:piece lengthi1024e6:pieces20:{:s}ee", hash);
+    auto const negative_piece_len = fmt::format(
+        "d4:infod6:lengthi16384e4:name1:a12:piece lengthi{}e6:pieces20:{:s}ee",
+        -int64_t{ 1ULL << 32 } + int64_t{ TrBlockSize },
+        hash);
+    auto const huge_piece_len = fmt::format(
+        "d4:infod6:lengthi16384e4:name1:a12:piece lengthi{}e6:pieces20:{:s}ee",
+        int64_t{ 1ULL << 32 } + int64_t{ TrBlockSize },
+        hash);
+
+    for (auto const& benc : { wrapped_pieces, over_block_limit, sub_block, negative_piece_len, huge_piece_len }) {
+        auto tm = tr_torrent_metainfo{};
+        auto error = tr_error{};
+        EXPECT_FALSE(tm.parse_benc(benc, &error));
+        EXPECT_EQ(EINVAL, error.code());
+    }
 }
 
 } // namespace tr::test
