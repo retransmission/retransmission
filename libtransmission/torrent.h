@@ -393,12 +393,6 @@ struct tr_torrent {
         return completeness_ != TR_LEECH;
     }
 
-    // when the torrent last became a seed or partial seed
-    [[nodiscard]] constexpr auto date_done() const noexcept
-    {
-        return date_done_;
-    }
-
     // Whether a completed torrent's files are leaving the incomplete dir.
     // This stays set until the done step runs.
     [[nodiscard]] constexpr bool completion_move_pending() const noexcept

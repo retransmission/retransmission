@@ -402,15 +402,6 @@ public:
         return now >= next_connection_attempt_time(now, downloading);
     }
 
-    [[nodiscard]] constexpr std::optional<time_t> idle_secs(time_t now) const noexcept
-    {
-        if (!is_connected_) {
-            return {};
-        }
-
-        return now - std::max(piece_data_at_, connection_changed_at_);
-    }
-
     [[nodiscard]] auto is_inactive(time_t const now) const noexcept
     {
         return !is_in_use() && now > 0 && connection_changed_at_ > 0 && now - connection_changed_at_ >= InactiveThresSecs;
@@ -826,9 +817,6 @@ void tr_peerMgrRechoke(tr_peerMgr* manager);
 
 // For tests. The peers a new list of outbound dials would hold, the first to be dialed first.
 [[nodiscard]] std::vector<std::pair<tr_torrent_id_t, tr_socket_address>> tr_peerMgrOutboundCandidates(tr_peerMgr* manager);
-
-// For tests. Runs the periodic choke and connection upkeep now.
-void tr_peerMgrPulse(tr_peerMgr* manager);
 
 // For tests. What `tor` knows about the peer at `address`, or nullptr if it doesn't know the peer.
 [[nodiscard]] std::shared_ptr<tr_peer_info> tr_peerMgrKnownPeer(tr_torrent const* tor, tr_socket_address const& address);

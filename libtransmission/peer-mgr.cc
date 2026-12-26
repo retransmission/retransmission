@@ -1210,12 +1210,6 @@ public:
 
     void rechoke_pulse() const;
 
-    void pulse_now()
-    {
-        rechoke_pulse();
-        reconnect_pulse();
-    }
-
     // The peers and webseeds sending to us over all torrents, and how fast they deliver. Peer
     // rates are averaged over seconds, so the count is kept for a quarter second instead of
     // being taken on every request.
@@ -2478,7 +2472,6 @@ void rechokeUploads(tr_swarm* s, uint64_t const now)
     auto const* const session = s->manager->session;
     bool const choke_all = !s->tor->client_can_upload();
     bool const is_maxed_out = s->tor->bandwidth().is_maxed_out(tr_direction::Up, now);
-    auto const now_sec = tr_time();
 
     /* an optimistic unchoke peer's "optimistic"
      * state lasts for N calls to rechokeUploads(). */
@@ -2497,8 +2490,8 @@ void rechokeUploads(tr_swarm* s, uint64_t const now)
             if (peer.get() == s->optimistic) {
                 s->optimistic = nullptr;
             }
-        } else if (peer->wants_nothing(now_sec)) {
-            // holds no slot, and stays unchoked so that a request can show otherwise
+        } else if (peer->is_active(tr_direction::ClientToPeer) && !peer->holds_upload_slot()) {
+            // It wants nothing. It stays unchoked so that a request can show otherwise.
         } else if (peer.get() != s->optimistic) {
             choked.emplace_back(
                 peer.get(),
@@ -2643,20 +2636,6 @@ auto constexpr MinUploadIdleSecs = time_t{ 60 };
 // when few peers are available, keep idle ones this long
 auto constexpr MaxUploadIdleSecs = time_t{ 60 * 5 };
 
-// whether a seed should wait to see if the peer makes use of its unchoke
-[[nodiscard]] bool has_time_to_request(tr_torrent const& tor, tr_peerMsgs const& peer, time_t const now) noexcept
-{
-    // a new seed's last piece is new to its peers
-    auto const is_new_seed = now - tor.date_done() <= tr_peerMsgs::WantsNothingSecs;
-    return peer.is_active(tr_direction::ClientToPeer) && (is_new_seed || peer.wanted_data_recently(now));
-}
-
-// a seed has no use for a peer that says it is interested and then takes nothing
-[[nodiscard]] bool wants_nothing_from_seed(tr_torrent const& tor, tr_peerMsgs const& peer, time_t const now) noexcept
-{
-    return tor.is_done() && !has_time_to_request(tor, peer, now) && peer.wants_nothing(now);
-}
-
 [[nodiscard]] bool shouldPeerBeClosed(tr_swarm const* s, tr_peerMsgs const* peer, size_t peer_count, time_t const now)
 {
     /* if it's marked for purging, close it */
@@ -2670,14 +2649,7 @@ auto constexpr MaxUploadIdleSecs = time_t{ 60 * 5 };
 
     /* disconnect if we're both seeds or partial seeds and enough time has passed for PEX */
     if (tor->is_done() && info->is_upload_only()) {
-        return !tor->allows_pex() || info->idle_secs(now).value_or(0U) >= 30U;
-    }
-
-    if (wants_nothing_from_seed(*tor, *peer, now)) {
-        tr_logAddTraceSwarm(
-            s,
-            fmt::format("purging peer {} because it is unchoked and requests nothing", peer->display_name()));
-        return true;
+        return !tor->allows_pex() || peer->idle_secs(now) >= 30;
     }
 
     // the same peer, back before its wait is over
@@ -2697,18 +2669,15 @@ auto constexpr MaxUploadIdleSecs = time_t{ 60 * 5 };
             static_cast<double>(peer_count) / static_cast<double>(relax_strictness_if_fewer_than_n);
         static constexpr auto Lo = MinUploadIdleSecs;
         static constexpr auto Hi = MaxUploadIdleSecs;
-        // A seed gives an unchoked peer time to request,
-        // so that one that doesn't is closed above and remembered.
-        auto const grace = tor->is_done() && has_time_to_request(*tor, *peer, now) ? tr_peerMsgs::WantsNothingSecs : time_t{};
-        auto const limit = Hi - static_cast<time_t>(static_cast<double>(Hi - Lo) * strictness) + grace;
+        auto const limit = Hi - static_cast<time_t>(static_cast<double>(Hi - Lo) * strictness);
 
-        if (auto const idle_secs = info->idle_secs(now); idle_secs && *idle_secs > limit) {
+        if (auto const idle_secs = peer->idle_secs(now); idle_secs > limit) {
             tr_logAddTraceSwarm(
                 s,
                 fmt::format(
                     "purging peer {} because it's been {} secs since we shared anything",
                     peer->display_name(),
-                    *idle_secs));
+                    idle_secs));
             return true;
         }
     }
@@ -2773,12 +2742,6 @@ void close_bad_peers(tr_swarm* const s, time_t const now_sec, bad_peers_t& bad_p
 {
     for (auto const& peer : get_peers_to_close(s, now_sec, bad_peers_buf)) {
         tr_logAddTraceSwarm(peer->swarm, fmt::format("removing bad peer {}", peer->display_name()));
-
-        // remembered, so that the torrent turns the peer away for a while
-        if (wants_nothing_from_seed(*s->tor, *peer, now_sec)) {
-            peer->peer_info->on_wanted_nothing(now_sec);
-        }
-
         close_peer(peer);
     }
     bad_peers_buf.clear();
@@ -3517,11 +3480,6 @@ std::vector<std::pair<tr_torrent_id_t, tr_socket_address>> tr::detail::tr_peerMg
     auto candidates = tr_peerMgr::OutboundCandidates{};
     get_peer_candidates(*manager->session, manager->torrents_, candidates);
     return { std::rbegin(candidates), std::rend(candidates) };
-}
-
-void tr::detail::tr_peerMgrPulse(tr_peerMgr* const manager)
-{
-    manager->pulse_now();
 }
 
 std::shared_ptr<tr_peer_info> tr::detail::tr_peerMgrKnownPeer(tr_torrent const* const tor, tr_socket_address const& address)

@@ -75,13 +75,7 @@ namespace
 
 [[nodiscard]] std::string makeRequest(uint32_t const piece, uint32_t const offset, uint32_t const length)
 {
-    auto payload = std::string{};
-    for (auto const value : { piece, offset, length }) {
-        for (auto const shift : { 24U, 16U, 8U, 0U }) {
-            payload.push_back(static_cast<char>(value >> shift));
-        }
-    }
-    return makeMessage(6U, payload);
+    return makeMessage(6U, makeUint32(piece) + makeUint32(offset) + makeUint32(length));
 }
 
 // our ut_metadata id, which the test peers also announce as theirs
@@ -405,18 +399,6 @@ protected:
             func();
             tr_timeUpdate(now);
         });
-    }
-
-    // Has the peer manager choke and close peers as if `ahead` had passed.
-    void pulseAfter(std::chrono::seconds const ahead)
-    {
-        runAt(ahead, [this] { tr::detail::tr_peerMgrPulse(peerManager()); });
-    }
-
-    [[nodiscard]] static auto unchokedCount(tr_torrent const* const tor)
-    {
-        auto const peers = tr_peerMgrPeerStats(tor);
-        return std::ranges::count_if(peers, [](auto const& peer) { return !peer.peer_is_choked; });
     }
 
     // The Bitfield message of a peer that has all of the torrent, or none of it.
@@ -825,13 +807,10 @@ TEST_F(PeerMsgsTest, idlePeerGetsOneKeepalivePerInterval)
 
     // Pulses `n` times as if `idle` had passed since the bitfield was sent.
     auto const pulse_after = [this, &msgs](std::chrono::seconds const idle, int const n) {
-        blockingRunInSessionThread([&msgs, idle, n] {
-            auto const now = tr_time();
-            tr_timeUpdate(now + idle.count());
+        runAt(idle, [&msgs, n] {
             for (int i = 0; i < n; ++i) {
                 msgs->pulse();
             }
-            tr_timeUpdate(now);
         });
     };
 
@@ -899,122 +878,74 @@ TEST_F(PeerMsgsTest, NewDownloaderIsUnchokedBeforePeriodicRechoke)
         2000));
 }
 
-TEST_F(PeerMsgsTest, unchokedPeerThatStopsRequestingWantsNothing)
+TEST_F(PeerMsgsTest, peerThatStopsRequestingHoldsNoUploadSlot)
 {
+    static auto constexpr BlockSize = 16384U;
+
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
     ASSERT_NE(nullptr, tor);
     auto [msgs, sock] = makePeer(*tor);
-    auto const wants_nothing_at = [this, &msgs](time_t const when) {
-        return blockingRunInSessionThread([&msgs, when] { return msgs->wants_nothing(when); });
-    };
-    auto const wanted_data_recently_at = [this, &msgs](time_t const when) {
-        return blockingRunInSessionThread([&msgs, when] { return msgs->wanted_data_recently(when); });
+    auto const holds_slot_at = [this, &msgs](std::chrono::seconds const offset) {
+        auto ret = false;
+        runAt(offset, [&msgs, &ret] { ret = msgs->holds_upload_slot(); });
+        return ret;
     };
 
-    sendAll(sock, makeMessage(2U, {})); // Interested
+    sendAll(sock, Interested);
     ASSERT_TRUE(waitForInSessionThread([&msgs] { return msgs->peer_is_interested(); }, 5000));
-    auto const interested_at = tr_time();
-    EXPECT_FALSE(wants_nothing_at(interested_at + 3600)) << "a choked peer cannot request";
-
-    blockingRunInSessionThread([&msgs] { msgs->set_choke(false); });
-    EXPECT_FALSE(wants_nothing_at(interested_at + 30));
-    EXPECT_TRUE(wants_nothing_at(interested_at + 90));
-    EXPECT_TRUE(wanted_data_recently_at(interested_at + 30));
-    EXPECT_FALSE(wanted_data_recently_at(interested_at + 90));
-
-    // A request a second later restarts the clock, and so does the block that answers it.
-    ASSERT_TRUE(waitForInSessionThread([interested_at] { return tr_time() > interested_at; }, 5000));
-    static auto constexpr BlockSize = 16384U;
-    sendAll(sock, makeRequest(0U, 0U, BlockSize));
+    runAt(-100s, [&msgs] { msgs->set_choke(false); });
+    EXPECT_TRUE(holds_slot_at(-50s));
+    EXPECT_FALSE(holds_slot_at(0s));
     auto received = std::string{};
+    ASSERT_TRUE(waitForReceived(sock, received, Unchoke));
+
+    // A request restarts the clock, which runs again once the peer has the block.
+    received.clear();
+    sendAll(sock, makeRequest(0U, 0U, BlockSize));
     ASSERT_TRUE(waitForInSessionThread(
         [sock, &received] {
             receive(sock, received);
-            return std::size(received) >= BlockSize;
+            return std::size(received) >= std::size(makeRequest(0U, 0U, 0U)) - sizeof(uint32_t) + BlockSize;
         },
         5000));
-    EXPECT_FALSE(wants_nothing_at(interested_at + 61));
-    EXPECT_TRUE(wanted_data_recently_at(interested_at + 61));
-    // true once the socket has taken the end of the block's message
-    EXPECT_TRUE(waitForInSessionThread(
-        [&msgs, sock, &received] {
-            receive(sock, received);
-            return msgs->wants_nothing(tr_time() + 120);
-        },
-        5000));
-
-    sendAll(sock, NotInterested);
-    ASSERT_TRUE(waitForInSessionThread([&msgs] { return !msgs->peer_is_interested(); }, 5000));
-    EXPECT_FALSE(wants_nothing_at(interested_at + 3600)) << "it said so itself";
+    EXPECT_TRUE(holds_slot_at(50s));
+    EXPECT_FALSE(holds_slot_at(100s));
 
     blockingRunInSessionThread([&msgs] { msgs.reset(); });
-}
-
-TEST_F(PeerMsgsTest, peerUnchokedBeforeItIsInterestedGetsTimeToRequest)
-{
-    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
-    ASSERT_NE(nullptr, tor);
-    auto [msgs, sock] = makePeer(*tor);
-
-    runAt(-100s, [&msgs] { msgs->set_choke(false); });
-    sendAll(sock, makeMessage(2U, {})); // Interested
-    ASSERT_TRUE(waitForInSessionThread([&msgs] { return msgs->peer_is_interested(); }, 5000));
-
-    blockingRunInSessionThread([&msgs] {
-        EXPECT_FALSE(msgs->wants_nothing(tr_time()));
-        EXPECT_FALSE(msgs->wants_nothing(tr_time() + 30));
-        EXPECT_TRUE(msgs->wants_nothing(tr_time() + 90));
-        msgs.reset();
-    });
 }
 
 TEST_F(PeerMsgsTest, seedClosesUnchokedPeerThatRequestsNothing)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
     ASSERT_NE(nullptr, tor);
-    connectPeer(tor, false);
-    ASSERT_FALSE(HasFatalFailure());
-    ASSERT_TRUE(waitForInSessionThread([tor] { return unchokedCount(tor) == 1; }, 2000));
+    auto [msgs, sock] = makePeer(*tor);
 
-    pulseAfter(30s);
-    EXPECT_EQ(1U, std::size(tr_peerMgrPeerStats(tor)));
+    // The peer gets its time to request only once it's interested.
+    runAt(-100s, [&msgs] { msgs->set_choke(false); });
+    sendAll(sock, Interested);
+    ASSERT_TRUE(waitForInSessionThread([&msgs] { return msgs->peer_is_interested(); }, 5000));
+    auto const expect_open_at = [this, &msgs](std::chrono::seconds const offset) {
+        runAt(offset, [&msgs] {
+            msgs->pulse();
+            EXPECT_FALSE(msgs->is_disconnecting());
+        });
+    };
+    expect_open_at(50s);
 
-    pulseAfter(90s);
-    EXPECT_TRUE(std::empty(tr_peerMgrPeerStats(tor)));
-}
+    // The last piece of a new seed gives it more time.
+    runAt(90s, [&msgs] { msgs->on_piece_completed(0U); });
+    expect_open_at(140s);
 
-TEST_F(PeerMsgsTest, downloaderKeepsUnchokedPeerThatRequestsNothing)
-{
-    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
-    ASSERT_NE(nullptr, tor);
-    connectPeer(tor, false);
-    ASSERT_FALSE(HasFatalFailure());
-    ASSERT_TRUE(waitForInSessionThread([tor] { return unchokedCount(tor) == 1; }, 2000));
-
-    // The peer may yet have pieces for us, and takes no upload slot.
-    pulseAfter(90s);
-    EXPECT_EQ(1, unchokedCount(tor));
-}
-
-TEST_F(PeerMsgsTest, newSeedGivesPeersTimeToRequestItsLastPiece)
-{
-    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
-    ASSERT_NE(nullptr, tor);
-    connectPeer(tor, false);
-    ASSERT_FALSE(HasFatalFailure());
-    ASSERT_TRUE(waitForInSessionThread([tor] { return unchokedCount(tor) == 1; }, 2000));
-
-    // Only the first file lacks a piece, so the torrent is done without it.
-    runAt(90s, [this, tor] {
-        static auto constexpr Files = std::array{ tr_file_index_t{ 0U } };
-        tor->set_files_wanted(Files, false);
-        EXPECT_TRUE(tor->is_done());
-        tr::detail::tr_peerMgrPulse(peerManager());
+    runAt(140s, [&msgs] {
+        for (auto now = tr_time(); !msgs->is_disconnecting() && msgs->idle_secs(now) < 100; tr_timeUpdate(++now)) {
+            msgs->pulse();
+        }
+        EXPECT_TRUE(msgs->is_disconnecting());
+        EXPECT_LE(msgs->idle_secs(tr_time()), 61) << "the idle purge would have come first";
+        EXPECT_TRUE(msgs->peer_info->wanted_nothing_recently(tr_time()));
     });
-    EXPECT_EQ(1U, std::size(tr_peerMgrPeerStats(tor)));
 
-    pulseAfter(180s);
-    EXPECT_TRUE(std::empty(tr_peerMgrPeerStats(tor)));
+    blockingRunInSessionThread([&msgs] { msgs.reset(); });
 }
 
 TEST_F(PeerMsgsTest, seedTurnsAwayReturningPeerThatWantedNothing)
@@ -1025,42 +956,27 @@ TEST_F(PeerMsgsTest, seedTurnsAwayReturningPeerThatWantedNothing)
 
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
     ASSERT_NE(nullptr, tor);
-
-    // Whether the peer that listens at `listen_address` is connected.
-    auto const is_connected = [tor, &listen_address] {
-        auto const info = tr::detail::tr_peerMgrKnownPeer(tor, listen_address);
-        return info && info->is_connected();
-    };
-
     connectPeer(tor, false, 48000U);
     ASSERT_FALSE(HasFatalFailure());
     sendAll(peer_sockets_.back(), ltep_handshake);
-    ASSERT_TRUE(waitForInSessionThread([&] { return is_connected() && unchokedCount(tor) == 1; }, 2000));
-    pulseAfter(90s);
-    ASSERT_TRUE(std::empty(tr_peerMgrPeerStats(tor)));
+    ASSERT_TRUE(waitForInSessionThread(
+        [tor, &listen_address] {
+            auto const info = tr::detail::tr_peerMgrKnownPeer(tor, listen_address);
+            if (info) {
+                info->on_wanted_nothing(tr_time());
+            }
+            return static_cast<bool>(info);
+        },
+        2000));
+    tr_net_close_socket(peer_sockets_.back());
+    peer_sockets_.pop_back();
+    ASSERT_TRUE(waitForInSessionThread([tor] { return std::empty(tr_peerMgrPeerStats(tor)); }, 5000));
 
-    // It dials us again, so from another port. The next periodic pulse closes it.
+    // It dials us again, so from another port.
     connectPeer(tor, false, 48001U);
     ASSERT_FALSE(HasFatalFailure());
     sendAll(peer_sockets_.back(), ltep_handshake);
     EXPECT_TRUE(waitForInSessionThread([tor] { return std::empty(tr_peerMgrPeerStats(tor)); }, 5000));
-}
-
-TEST_F(PeerMsgsTest, requestForgivesPeerThatWantedNothing)
-{
-    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
-    ASSERT_NE(nullptr, tor);
-    auto [msgs, sock] = makePeer(*tor);
-    blockingRunInSessionThread([&msgs] {
-        msgs->peer_info->on_wanted_nothing(tr_time());
-        EXPECT_TRUE(msgs->peer_info->wanted_nothing_recently(tr_time()));
-    });
-
-    // The peer is choked, so no piece data answers this.
-    sendAll(sock, makeRequest(0U, 0U, 16384U));
-    EXPECT_TRUE(waitForInSessionThread([&msgs] { return !msgs->peer_info->wanted_nothing_recently(tr_time()); }, 5000));
-
-    blockingRunInSessionThread([&msgs] { msgs.reset(); });
 }
 
 TEST_F(PeerMsgsTest, newPeerIsUnchokedAfterOurBitfield)
@@ -1149,53 +1065,28 @@ TEST_F(PeerMsgsOneSlotTest, DownloaderBeyondUploadSlotsStaysChoked)
     EXPECT_EQ(1, unchoked);
 }
 
-TEST_F(PeerMsgsOneSlotTest, SlotHolderThatRequestsNothingGivesUpTheSlot)
+TEST_F(PeerMsgsOneSlotTest, slotHolderThatRequestsNothingGivesUpTheSlot)
 {
-    static constexpr auto SecondWaitingPeerPort = uint16_t{ 48002U };
-
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
     ASSERT_NE(nullptr, tor);
     connectSlotHolderAndWaitingPeer(tor);
     ASSERT_FALSE(HasFatalFailure());
-    connectPeer(tor, false, SecondWaitingPeerPort);
+    connectPeer(tor, false, WaitingPeerPort + 1U);
     ASSERT_FALSE(HasFatalFailure());
-    ASSERT_TRUE(waitForInSessionThread(
-        [tor] {
-            auto const peers = tr_peerMgrPeerStats(tor);
-            return std::ranges::count_if(peers, [](auto const& peer) { return peer.peer_is_interested; }) == 3;
-        },
-        2000));
+    ASSERT_TRUE(waitForInterestedPeers(tor, 3));
+    auto const rechoke = [this] {
+        tr::detail::tr_peerMgrRechoke(peerManager());
+    };
 
     // the slot holder, and an optimistic unchoke
-    pulseAfter(30s);
-    EXPECT_EQ(2, unchokedCount(tor));
+    runAt(30s, rechoke);
+    EXPECT_EQ(1, countPeers(tor, &tr_peer_stat::peer_is_choked));
 
     // The last peer takes the slot that its holder made no use of.
-    pulseAfter(90s);
-    EXPECT_EQ(3, unchokedCount(tor));
-}
-
-TEST_F(PeerMsgsOneSlotTest, fullSeedGivesLateUnchokedPeerTimeToRequest)
-{
-    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
-    ASSERT_NE(nullptr, tor);
-    connectSlotHolderAndWaitingPeer(tor);
-    ASSERT_FALSE(HasFatalFailure());
-    blockingRunInSessionThread([tor] { tr_torrentSetPeerLimit(tor, 2U); });
-
-    // The waiting peer gets the optimistic unchoke.
-    pulseAfter(30s);
-    ASSERT_EQ(2, unchokedCount(tor));
-
-    // The slot holder has wanted nothing for over a minute. The other peer has been
-    // connected as long, but unchoked for half of it.
-    pulseAfter(65s);
-    auto const peers = tr_peerMgrPeerStats(tor);
-    ASSERT_EQ(1U, std::size(peers));
-    EXPECT_EQ(WaitingPeerPort, peers.front().port);
-
-    pulseAfter(95s);
-    EXPECT_TRUE(std::empty(tr_peerMgrPeerStats(tor)));
+    // The others stay unchoked, and stay: they may yet have pieces for us.
+    runAt(100s, rechoke);
+    EXPECT_EQ(0, countPeers(tor, &tr_peer_stat::peer_is_choked));
+    EXPECT_EQ(3U, std::size(tr_peerMgrPeerStats(tor)));
 }
 
 TEST_F(PeerMsgsOneSlotTest, WaitingDownloaderIsUnchokedWhenSlotHolderLosesInterest)
