@@ -1818,7 +1818,7 @@ jobs:
         distribution: 'temurin'
 
     - name: Setup Gradle
-      uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6.4.1
+      uses: gradle/actions/setup-gradle@e8fca55a592a1b6a1217db26eec54c8faaf5aceb # v6.5.0
       with:
         # Using the default value 'enhanced' opts us into a proprietary license,
         # and I'm playing it safe by NOT doing that.
@@ -1836,7 +1836,7 @@ jobs:
       run: sdkmanager "ndk;28.2.13676358"
 
     - name: Setup vcpkg
-      uses: lukka/run-vcpkg@b1a0dd252f06b9e25b3c022a9a03bd7a427fb6a2 # v11.6
+      uses: lukka/run-vcpkg@c44e6faf1a63061f4191a7cca2814d3873963165 # v11.7
       with:
         vcpkgGitCommitId: ${{ env.VCPKG_COMMIT }}
 
@@ -1974,7 +1974,7 @@ jobs:
         with:
           name: source-tarball
       - name: Extract, Build, Test and Install
-        uses: vmactions/freebsd-vm@811efaaac0668df8bfb8308c3ec997b5ab50037b # v1.6.0
+        uses: vmactions/freebsd-vm@ce0e1b31d546d0c27ad43c9ec18f10bca2487915 # v1.6.1
         with:
           usesh: true
           mem: 12288
