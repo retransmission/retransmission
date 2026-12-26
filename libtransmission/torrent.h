@@ -1175,8 +1175,11 @@ private:
             return errmsg_;
         }
 
+        // A tracker's message doesn't replace a local error. One that stops
+        // the torrent also sends a "stopped" announce, whose reply comes later.
         void set_tracker_warning(tr::shared_string announce_url, std::string_view errmsg);
         void set_tracker_error(tr::shared_string announce_url, std::string_view errmsg);
+
         void set_local_error(std::string_view errmsg);
 
         void clear() noexcept;
