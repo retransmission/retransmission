@@ -187,7 +187,7 @@ public:
     // admitted.
     using DescriptorProvider = std::function<std::shared_ptr<StorageDescriptor const>(tr_torrent_id_t)>;
 
-    // Counters for tests and diagnostics.
+    // Counters for tests, diagnostics, and release_memory_sometimes().
     struct Stats {
         // disk writes that succeeded, after adjacent blocks were combined
         uint64_t write_runs = 0U;
@@ -337,6 +337,11 @@ public:
     // itself. Leaves the session's fields alone. Callable from any thread.
     [[nodiscard]] tr_disk_activity activity() const;
 
+    // Call once a second. A burst of downloaded blocks waiting for the disk can
+    // leave tens of MiB of freed memory behind, so while blocks are being written
+    // this has a disk thread give it back to the system now and then.
+    void release_memory_sometimes();
+
     // Sizes the cache of recently written blocks kept for piece hashing,
     // up to MaxRetainedBytes.
     void set_retained_bytes(uint64_t bytes);
@@ -387,6 +392,10 @@ private:
     std::shared_ptr<detail::ThreadedLocalData> threaded_;
     size_t retained_bytes_ = MaxRetainedBytes;
     WriteHold write_hold_;
+
+    // For release_memory_sometimes().
+    uint64_t written_at_release_ = 0U; // Stats::blocks_written at the last release
+    size_t seconds_ = 0U;
 };
 
 namespace detail

@@ -24,6 +24,11 @@ namespace tr::platform
 // neither.
 [[nodiscard]] std::optional<uint64_t> get_memory_size();
 
+// Gives freed memory back to the system. glibc otherwise keeps most of what
+// a burst of small blocks once needed. Does nothing with other C libraries.
+// May take a few ms, during which other threads' allocations can wait.
+void release_unused_memory() noexcept;
+
 #ifdef __linux__
 namespace detail
 {

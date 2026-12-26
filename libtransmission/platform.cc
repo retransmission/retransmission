@@ -15,6 +15,10 @@
 #include <utility>
 #include <vector>
 
+#if defined(__GLIBC__) && !defined(__UCLIBC__)
+#include <malloc.h> // malloc_trim()
+#endif
+
 #ifdef __HAIKU__
 #include <limits.h> /* PATH_MAX */
 #endif
@@ -216,6 +220,13 @@ std::optional<uint64_t> detail::cgroup_memory_limit(std::string_view proc_self_c
     return limit;
 }
 #endif
+
+void release_unused_memory() noexcept
+{
+#if defined(__GLIBC__) && !defined(__UCLIBC__)
+    malloc_trim(0U);
+#endif
+}
 
 std::optional<uint64_t> get_memory_size()
 {

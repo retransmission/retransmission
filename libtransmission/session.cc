@@ -644,6 +644,7 @@ void tr_session::on_now_timer()
     alt_speeds_.check_scheduler();
     busy_window_.store(compute_busy_window(), std::memory_order_relaxed);
     collect_files_created();
+    local_data.release_memory_sometimes();
 
     // set the timer to kick again right after (10ms after) the next second
     auto const target_time = std::chrono::time_point_cast<std::chrono::seconds>(now) + 1s + 10ms;
