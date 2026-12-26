@@ -9,7 +9,6 @@ CODE_SIGN_ENTITLEMENTS = macosx/QuickLookExtension/QuickLookExtension.entitlemen
 ENABLE_HARDENED_RUNTIME = YES
 
 // Search paths
-HEADER_SEARCH_PATHS = $(inherited) .
 SYSTEM_HEADER_SEARCH_PATHS = $(inherited) third-party/fmt/include third-party/sigslot/include third-party/small/include
 
 // Linking
