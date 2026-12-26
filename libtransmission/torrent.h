@@ -36,7 +36,7 @@
 #include "libtransmission/bitfield.h"
 #include "libtransmission/block-info.h"
 #include "libtransmission/completion.h"
-#include "libtransmission/crypto-utils.h" // tr_rand_obj(), tr_sha1
+#include "libtransmission/crypto-utils.h" // tr_rand_obj()
 #include "libtransmission/file-piece-map.h"
 #include "libtransmission/local-data.h"
 #include "libtransmission/log.h"
@@ -171,7 +171,6 @@ struct tr_torrent {
     explicit tr_torrent(tr_torrent_metainfo&& tm)
         : metainfo_{ std::move(tm) }
         , completion_{ this, &metainfo_.block_info() }
-        , obfuscated_hash_{ tr_sha1::digest(std::string_view{ "req2" }, metainfo_.info_hash()) }
     {
     }
 
@@ -1064,11 +1063,6 @@ struct tr_torrent {
 
     void stop_if_seed_limit_reached();
 
-    [[nodiscard]] constexpr tr_sha1_digest_t const& obfuscated_hash() const noexcept
-    {
-        return obfuscated_hash_;
-    }
-
     // --- queue position
 
     [[nodiscard]] auto queue_position() const noexcept
@@ -1538,9 +1532,6 @@ private:
     // Where the files are now.
     // Will equal either download_dir or incomplete_dir
     tr::shared_string current_dir_;
-
-    // SHA-1 of "req2" and the info hash: the key for tr_torrents::find_from_obfuscated_hash().
-    tr_sha1_digest_t const obfuscated_hash_;
 
     mutable SimpleSmoothedSpeed eta_speed_;
 
