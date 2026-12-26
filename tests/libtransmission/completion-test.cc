@@ -57,6 +57,21 @@ TEST_F(CompletionTest, MagnetLink)
     EXPECT_EQ(0, completion.size_when_done());
 }
 
+TEST_F(CompletionTest, smallV1PieceByteAccounting)
+{
+    static auto constexpr PieceSize = uint64_t{ 8192U };
+    auto torrent = TestTorrent{};
+    auto const block_info = tr_block_info{ 3U * PieceSize, PieceSize };
+    auto completion = torrent.makeCompletion(block_info);
+
+    completion.add_block(0U);
+    completion.add_block(2U);
+
+    EXPECT_EQ(2U * PieceSize, completion.has_total());
+    EXPECT_EQ(2U * PieceSize, completion.count_has_bytes_in_span({ .begin = 0U, .end = 3U * PieceSize }));
+    EXPECT_EQ(7808U, completion.count_has_bytes_in_span({ .begin = 4000U, .end = 20000U }));
+}
+
 TEST_F(CompletionTest, setBlocks)
 {
     auto constexpr TotalSize = BlockSizeU64 * 64 * 50000; // 50GB

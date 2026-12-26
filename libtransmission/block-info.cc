@@ -3,15 +3,15 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm>
 #include <cstdint>
 
 #include "libtransmission/bitfield.h"
 #include "libtransmission/block-info.h"
-#include "libtransmission/tr-assert.h" // TR_ASSERT
+#include "libtransmission/constants.h"
 
 void tr_block_info::init_sizes(uint64_t const total_size_in, uint32_t const piece_size_in) noexcept
 {
-    TR_ASSERT(piece_size_in == 0 || piece_size_in >= TrBlockSize);
     if (piece_size_in == 0) {
         *this = {};
         return;
@@ -19,14 +19,15 @@ void tr_block_info::init_sizes(uint64_t const total_size_in, uint32_t const piec
 
     total_size_ = total_size_in;
     piece_size_ = piece_size_in;
+    block_size_ = std::min(piece_size_, TrBlockSize);
     n_pieces_ = static_cast<tr_piece_index_t>((total_size_ + piece_size_ - 1) / piece_size_);
-    n_blocks_ = static_cast<tr_block_index_t>((total_size_ + TrBlockSize - 1) / TrBlockSize);
+    n_blocks_ = static_cast<tr_block_index_t>((total_size_ + block_size_ - 1) / block_size_);
 
     uint32_t remainder = total_size_ % piece_size_;
     final_piece_size_ = remainder != 0U ? remainder : piece_size_;
 
-    remainder = total_size_ % TrBlockSize;
-    final_block_size_ = remainder != 0U ? remainder : TrBlockSize;
+    remainder = total_size_ % block_size_;
+    final_block_size_ = remainder != 0U ? remainder : block_size_;
 }
 
 uint64_t tr_block_info::size_of_pieces(tr_bitfield const& pieces) const noexcept

@@ -26,9 +26,15 @@ public:
         return n_blocks_;
     }
 
+    // Blocks are capped at 16 KiB. Smaller v1 pieces use one block per piece.
+    [[nodiscard]] constexpr auto block_size() const noexcept
+    {
+        return block_size_;
+    }
+
     [[nodiscard]] constexpr auto block_size(tr_block_index_t const block) const noexcept
     {
-        return block + 1U == n_blocks_ ? final_block_size_ : TrBlockSize;
+        return block + 1U == n_blocks_ ? final_block_size_ : block_size_;
     }
 
     [[nodiscard]] constexpr auto piece_count() const noexcept
@@ -82,10 +88,10 @@ public:
         if (is_initialized()) {
             loc.byte = byte_idx;
 
-            loc.block = static_cast<tr_block_index_t>(byte_idx / TrBlockSize);
+            loc.block = static_cast<tr_block_index_t>(byte_idx / block_size_);
             loc.piece = static_cast<tr_piece_index_t>(byte_idx / piece_size());
 
-            loc.block_offset = static_cast<uint32_t>(loc.byte - (uint64_t{ loc.block } * TrBlockSize));
+            loc.block_offset = static_cast<uint32_t>(loc.byte - (uint64_t{ loc.block } * block_size_));
             loc.piece_offset = static_cast<uint32_t>(loc.byte - (uint64_t{ loc.piece } * piece_size()));
         }
 
@@ -95,7 +101,7 @@ public:
     // Location of the first byte in `block`.
     [[nodiscard]] constexpr auto block_loc(tr_block_index_t const block) const noexcept
     {
-        return byte_loc(uint64_t{ block } * TrBlockSize);
+        return byte_loc(uint64_t{ block } * block_size_);
     }
 
     [[nodiscard]] constexpr tr_byte_span_t byte_span_for_block(tr_block_index_t const block) const noexcept
@@ -107,7 +113,7 @@ public:
     // Location of the last byte in `block`.
     [[nodiscard]] constexpr auto block_last_loc(tr_block_index_t const block) const noexcept
     {
-        return byte_loc((uint64_t{ block } * TrBlockSize) + block_size(block) - 1U);
+        return byte_loc((uint64_t{ block } * block_size_) + block_size(block) - 1U);
     }
 
     // Location of the first byte (+ optional offset and length) in `piece`
@@ -161,6 +167,7 @@ private:
     tr_block_index_t n_blocks_ = {};
     tr_piece_index_t n_pieces_ = {};
 
+    uint32_t block_size_ = {};
     uint32_t final_block_size_ = {};
 
     uint32_t piece_size_ = {};
