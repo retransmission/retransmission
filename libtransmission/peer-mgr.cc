@@ -143,6 +143,7 @@ void tr_peer_info::merge(tr_peer_info& that) noexcept
     connection_attempted_at_ = std::max(connection_attempted_at_, that.connection_attempted_at_);
     connection_changed_at_ = std::max(connection_changed_at_, that.connection_changed_at_);
     piece_data_at_ = std::max(piece_data_at_, that.piece_data_at_);
+    turn_away_secs_ = std::max(turn_away_secs_, that.turn_away_secs_);
 
     /* no need to merge blocklist since it gets updated elsewhere */
 
@@ -1068,6 +1069,12 @@ private:
 
             // if there is an existing connection to this peer, keep the better one
             if (info_that->is_connected() && on_got_port_duplicate_connection(msgs, info_that)) {
+                goto EXIT; // NOLINT cppcoreguidelines-avoid-goto
+            }
+
+            if (tor->is_done() && info_that->is_turned_away(tr_time())) {
+                tr_logAddTraceSwarm(this, fmt::format("turning away {}, which wanted nothing", info_that->display_name()));
+                msgs->disconnect_soon();
                 goto EXIT; // NOLINT cppcoreguidelines-avoid-goto
             }
 
@@ -2483,6 +2490,8 @@ void rechokeUploads(tr_swarm* s, uint64_t const now)
             if (peer.get() == s->optimistic) {
                 s->optimistic = nullptr;
             }
+        } else if (peer->is_active(tr_direction::ClientToPeer) && !peer->holds_upload_slot()) {
+            // It wants nothing. It stays unchoked so that a request can show otherwise.
         } else if (peer.get() != s->optimistic) {
             choked.emplace_back(
                 peer.get(),
@@ -2640,7 +2649,7 @@ auto constexpr MaxUploadIdleSecs = time_t{ 60 * 5 };
 
     /* disconnect if we're both seeds or partial seeds and enough time has passed for PEX */
     if (tor->is_done() && info->is_upload_only()) {
-        return !tor->allows_pex() || info->idle_secs(now).value_or(0U) >= 30U;
+        return !tor->allows_pex() || peer->idle_secs(now) >= 30;
     }
 
     /* disconnect if it's been too long since piece data has been transferred.
@@ -2656,13 +2665,13 @@ auto constexpr MaxUploadIdleSecs = time_t{ 60 * 5 };
         static constexpr auto Hi = MaxUploadIdleSecs;
         auto const limit = Hi - static_cast<time_t>(static_cast<double>(Hi - Lo) * strictness);
 
-        if (auto const idle_secs = info->idle_secs(now); idle_secs && *idle_secs > limit) {
+        if (auto const idle_secs = peer->idle_secs(now); idle_secs > limit) {
             tr_logAddTraceSwarm(
                 s,
                 fmt::format(
                     "purging peer {} because it's been {} secs since we shared anything",
                     peer->display_name(),
-                    *idle_secs));
+                    idle_secs));
             return true;
         }
     }
@@ -3351,8 +3360,8 @@ void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
         return false;
     }
 
-    if (peer_info && peer_info->is_banned()) {
-        tr_logAddDebugTor(tor, fmt::format("BEP 55: peer {} is banned, skipping holepunch connect", endpoint.display_name()));
+    if (peer_info && (peer_info->is_banned() || (tor->is_done() && peer_info->is_turned_away(tr_time())))) {
+        tr_logAddDebugTor(tor, fmt::format("BEP 55: {} is unwelcome, skipping holepunch connect", endpoint.display_name()));
         return false;
     }
 
@@ -3441,9 +3450,9 @@ void tr_peerMgr::make_new_peer_connections()
                 // dials µTP first, while a normal connect follows the session's transport
                 // preference and skips µTP for a peer marked as not supporting it.
                 // A flagged peer has no reconnect delay, so it is a candidate whenever its torrent is
-                // listed. A punch that connect_holepunch() refuses leaves the mode, or it would be
-                // retried on every list. One skipped above keeps it: its torrent isn't listed while it
-                // may not dial.
+                // listed, unless a seed is turning it away. A punch that connect_holepunch() refuses
+                // leaves the mode, or it would be retried on every list. One skipped above keeps it:
+                // its torrent isn't listed while it may not dial.
                 if (!peer_info->is_holepunch_attempt()) {
                     initiate_connection(this, tor->swarm, *peer_info);
                 } else if (!connect_holepunch(tor, sock_addr, peer_info->is_unsolicited_holepunch())) {

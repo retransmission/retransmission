@@ -210,6 +210,10 @@ auto constexpr MinChokePeriodSec = time_t{ 10 };
 auto constexpr MaxInterestWaitSecs = time_t{ 3 };
 static_assert(MaxInterestWaitSecs < MinChokePeriodSec);
 
+// How long an unchoked, interested peer may go without requesting before we take it to want nothing.
+// The idle purge waits longer than this, so that it doesn't close the peer first and forget why.
+auto constexpr WantsNothingSecs = time_t{ 60 };
+
 // idle seconds before we send a keepalive
 auto constexpr KeepaliveIntervalSecs = time_t{ 100 };
 
@@ -509,11 +513,13 @@ public:
             // A peer SHOULD choke first and then reject requests so that
             // the peer receiving the choke does not re-request the pieces.
             protocol_send_choke(peer_is_choked);
+            choke_changed_at_ = tr_time();
             if (peer_is_choked) {
                 reject_all_requests();
+            } else {
+                peer_wanted_data_at_ = choke_changed_at_;
             }
 
-            choke_changed_at_ = tr_time();
             update_active(tr_direction::ClientToPeer);
         }
     }
@@ -531,7 +537,13 @@ public:
 
     [[nodiscard]] bool holds_upload_slot() const noexcept override
     {
-        return !peer_is_choked() && !peer_info->is_upload_only() && (peer_is_interested() || is_awaiting_interest_);
+        return !peer_is_choked() && !peer_info->is_upload_only() && (peer_is_interested() || is_awaiting_interest_) &&
+            !wants_nothing(tr_time());
+    }
+
+    [[nodiscard]] time_t idle_secs(time_t const now) const noexcept override
+    {
+        return now - std::max(peer_info->latest_piece_data_time(), peer_wanted_data_at_);
     }
 
     void pulse() override;
@@ -546,6 +558,11 @@ public:
     {
         client_lost_pieces_.erase(piece);
         protocol_send_have(piece);
+
+        // it may be the only piece that the peer still wants
+        if (tor_.left_until_done() == 0U) {
+            peer_wanted_data_at_ = tr_time();
+        }
     }
 
     void on_piece_lost(tr_piece_index_t const piece) override
@@ -686,6 +703,14 @@ private:
         reading_.clear();
     }
 
+    // Whether the peer makes no use of its unchoke:
+    // it says that it's interested, but it requests nothing and we owe it nothing.
+    [[nodiscard]] bool wants_nothing(time_t const now) const noexcept
+    {
+        return is_active(tr_direction::ClientToPeer) && now - peer_wanted_data_at_ >= WantsNothingSecs &&
+            active_req_count(tr_direction::PeerToClient) == 0U && !io_->has_piece_data_to_write();
+    }
+
     [[nodiscard]] bool can_add_request_from_peer(peer_request const& req);
 
     void on_peer_cancelled_request(peer_request const& req)
@@ -714,6 +739,8 @@ private:
     {
         if (can_add_request_from_peer(req)) {
             peer_requested_.emplace_back(req);
+            peer_wanted_data_at_ = tr_time();
+            peer_info->on_wanted_something();
 
             fill_output_buffer(tr_time(), tr_time_msec());
         } else if (io_->supports_fext()) {
@@ -993,6 +1020,9 @@ private:
     time_t client_sent_at_ = tr_time();
 
     time_t choke_changed_at_ = 0;
+
+    // when the peer connected, or last had a new reason to request, requested, or was sent piece data
+    time_t peer_wanted_data_at_ = tr_time();
 
     // set by unchoke_early() until the peer answers or runs out of time
     bool is_awaiting_interest_ = false;
@@ -1934,6 +1964,7 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t const id, MessageReader
             if (!peer_is_choked()) {
                 // some clients ignore an unchoke that comes before they're interested
                 protocol_send_choke(false);
+                peer_wanted_data_at_ = tr_time();
             }
             set_peer_interested(true);
             update_active(tr_direction::ClientToPeer);
@@ -2226,6 +2257,7 @@ void tr_peerMsgsImpl::did_write(tr_peerIo* /*io*/, size_t bytes_written, bool wa
     msgs->client_sent_at_ = now;
 
     if (was_piece_data) {
+        msgs->peer_wanted_data_at_ = now;
         msgs->peer_info->set_latest_piece_data_time(now);
         msgs->publish(tr_peer_event::SentPieceData(bytes_written));
         msgs->bytes_sent_to_peer.add(now, bytes_written);
@@ -2432,6 +2464,12 @@ void tr_peerMsgsImpl::pulse()
     maybe_send_metadata_requests(now_sec);
     check_interest_wait(now_sec);
     fill_output_buffer(now_sec, now_msec);
+
+    // A seed has no use for the peer. It remembers why, to turn the peer away if it comes back soon.
+    if (tor_.is_done() && wants_nothing(now_sec)) {
+        peer_info->on_wanted_nothing();
+        disconnect_soon();
+    }
 }
 
 void tr_peerMsgsImpl::check_interest_wait(time_t const now)
