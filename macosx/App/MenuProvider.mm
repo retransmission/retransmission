@@ -4,6 +4,7 @@
 
 #import "MenuProvider.h"
 #import "NSMenuAdditions.h"
+#import "TorrentSortDescriptors.h"
 
 #define LStr(key) NSLocalizedStringFromTable(key, @"AppMenu", @"")
 
@@ -135,21 +136,20 @@
 
 - (NSMenu*)buildSortMenu
 {
-    // Tags are Controller.mm's SortTag values, which setSort: and validateMenuItem: switch on.
     NSMenu* sortMenu = [[NSMenu alloc] initWithTitle:LStr(@"Sort Torrents By")];
 
     // Always first
-    NSMenuItem* order = [NSMenuItem createItemWithTitle:LStr(@"Queue Order") action:@selector(setSort:) tag:SortTagOrder];
+    NSMenuItem* order = [NSMenuItem createItemWithTitle:LStr(@"Queue Order") action:@selector(setSort:) identifier:SortTypeOrder];
 
     NSArray* sortItems = @[
-        [NSMenuItem createItemWithTitle:LStr(@"Date Added") action:@selector(setSort:) tag:SortTagDate],
-        [NSMenuItem createItemWithTitle:LStr(@"Name") action:@selector(setSort:) tag:SortTagName],
-        [NSMenuItem createItemWithTitle:LStr(@"Progress") action:@selector(setSort:) tag:SortTagProgress],
-        [NSMenuItem createItemWithTitle:LStr(@"State") action:@selector(setSort:) tag:SortTagState],
-        [NSMenuItem createItemWithTitle:LStr(@"Tracker") action:@selector(setSort:) tag:SortTagTracker],
-        [NSMenuItem createItemWithTitle:LStr(@"Activity") action:@selector(setSort:) tag:SortTagActivity],
-        [NSMenuItem createItemWithTitle:LStr(@"Size") action:@selector(setSort:) tag:SortTagSize],
-        [NSMenuItem createItemWithTitle:LStr(@"ETA") action:@selector(setSort:) tag:SortTagETA],
+        [NSMenuItem createItemWithTitle:LStr(@"Date Added") action:@selector(setSort:) identifier:SortTypeDate],
+        [NSMenuItem createItemWithTitle:LStr(@"Name") action:@selector(setSort:) identifier:SortTypeName],
+        [NSMenuItem createItemWithTitle:LStr(@"Progress") action:@selector(setSort:) identifier:SortTypeProgress],
+        [NSMenuItem createItemWithTitle:LStr(@"State") action:@selector(setSort:) identifier:SortTypeState],
+        [NSMenuItem createItemWithTitle:LStr(@"Tracker") action:@selector(setSort:) identifier:SortTypeTracker],
+        [NSMenuItem createItemWithTitle:LStr(@"Activity") action:@selector(setSort:) identifier:SortTypeActivity],
+        [NSMenuItem createItemWithTitle:LStr(@"Size") action:@selector(setSort:) identifier:SortTypeSize],
+        [NSMenuItem createItemWithTitle:LStr(@"ETA") action:@selector(setSort:) identifier:SortTypeETA],
     ];
 
     sortItems = [sortItems sortedArrayUsingDescriptors:@[ [NSSortDescriptor sortDescriptorWithKey:@"title" ascending:YES

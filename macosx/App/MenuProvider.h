@@ -4,18 +4,6 @@
 
 @import AppKit;
 
-typedef NS_ENUM(NSUInteger, SortTag) {
-    SortTagOrder = 0,
-    SortTagDate = 1,
-    SortTagName = 2,
-    SortTagProgress = 3,
-    SortTagState = 4,
-    SortTagTracker = 5,
-    SortTagActivity = 6,
-    SortTagSize = 7,
-    SortTagETA = 8
-};
-
 typedef NS_ENUM(NSUInteger, SortOrderTag) { SortOrderTagAscending = 0, SortOrderTagDescending = 1 };
 
 @interface MenuProvider : NSObject
