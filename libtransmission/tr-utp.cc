@@ -2,9 +2,17 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm> // std::clamp
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+
+#ifdef _WIN32
+#include <ws2tcpip.h> // IP_MTU, IPV6_MTU
+#else
+#include <netinet/in.h> // IP_MTU, IPV6_MTU
+#include <sys/socket.h>
+#endif
 
 #include <fmt/format.h> // fmt::ptr
 
@@ -91,6 +99,32 @@ void utp_on_accept(tr_session* const session, UTPSocket* const utp_sock)
     }
 }
 
+// utp_route_udp_mtu() looks up the route of an unbound socket. Source-based routing, as with some VPNs,
+// can give the session's bind address another one, which Linux and Windows can look up.
+uint64 utp_get_udp_mtu([[maybe_unused]] tr_session const* const session, utp_callback_arguments* const args)
+{
+#if defined(IP_MTU) && defined(IPV6_MTU)
+    auto const is_ipv6 = args->address->sa_family == AF_INET6;
+    auto const bind_addr = session->bind_address(is_ipv6 ? TR_AF_INET6 : TR_AF_INET);
+    auto const [from, fromlen] = tr_socket_address::to_sockaddr(bind_addr, {});
+    if (auto const sock = socket(from.ss_family, SOCK_DGRAM, 0); is_valid_socket(sock)) {
+        // connecting sends nothing: it picks the route
+        auto mtu = uint32_t{};
+        auto len = socklen_t{ sizeof(mtu) };
+        auto const level = is_ipv6 ? IPPROTO_IPV6 : IPPROTO_IP;
+        auto const ok = bind(sock, reinterpret_cast<sockaddr const*>(&from), fromlen) == 0 &&
+            connect(sock, args->address, args->address_len) == 0 &&
+            getsockopt(sock, level, is_ipv6 ? IPV6_MTU : IP_MTU, reinterpret_cast<char*>(&mtu), &len) == 0;
+        tr_net_close_socket(sock);
+        if (ok) {
+            // capped at Ethernet's, as utp_route_udp_mtu() does, less the IP and UDP headers
+            return std::clamp(mtu, 576U, 1500U) - (is_ipv6 ? 48U : 28U);
+        }
+    }
+#endif
+    return utp_route_udp_mtu(args);
+}
+
 uint64 utp_callback(utp_callback_arguments* args)
 {
     auto* const session = static_cast<tr_session*>(utp_context_get_userdata(args->context));
@@ -104,6 +138,9 @@ uint64 utp_callback(utp_callback_arguments* args)
         tr_logAddTrace(fmt::format("[µTP] {}", reinterpret_cast<char const*>(args->buf)));
         break;
 #endif
+
+    case UTP_GET_UDP_MTU:
+        return utp_get_udp_mtu(session, args);
 
     case UTP_ON_ACCEPT:
         utp_on_accept(session, args->socket);
@@ -167,6 +204,9 @@ void tr_utp_init(tr_session* session)
     }
 
     utp_context_set_userdata(ctx, session);
+    if (tr_net_dont_fragment_option(AF_INET)) { // a fragmented probe would confirm a size too large for the route
+        utp_set_callback(ctx, UTP_GET_UDP_MTU, &utp_callback);
+    }
     utp_set_callback(ctx, UTP_ON_ACCEPT, &utp_callback);
     utp_set_callback(ctx, UTP_SENDTO, &utp_callback);
     tr_peer_socket_utp::init(ctx);

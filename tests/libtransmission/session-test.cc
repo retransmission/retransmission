@@ -1577,6 +1577,31 @@ TEST_F(SessionTest, utpWindowsFollowSmallUdpBuffers)
     EXPECT_EQ(tr_peer_socket_utp::socket_window(0), windows.rcvbuf);
     EXPECT_EQ(tr_peer_socket_utp::socket_window(0), windows.sndbuf);
 }
+
+// libutp asks for the ceiling at the SYN. A loopback route is the same from any bind address.
+TEST_F(SessionTest, utpProbesUpToTheRouteMtu)
+{
+    if (!tr_net_dont_fragment_option(AF_INET)) {
+        GTEST_SKIP() << "no don't-fragment option for probes";
+    }
+
+    for (auto const address : { "127.0.0.1"sv, "::1"sv }) {
+        auto const [ss, sslen] = tr_socket_address::to_sockaddr(*tr_address::from_string(address), tr_port::from_host(9));
+        auto const* const to = reinterpret_cast<sockaddr const*>(&ss);
+        auto args = utp_callback_arguments{};
+        args.address = to; // NOLINT(cppcoreguidelines-pro-type-union-access)
+        args.address_len = sslen; // NOLINT(cppcoreguidelines-pro-type-union-access)
+
+        auto const ceiling = blockingRunInSessionThread([this, to, sslen] {
+            auto* const sock = utp_create_socket(session_->utp_context);
+            utp_connect(sock, to, sslen);
+            auto const ret = utp_get_stats(sock)->mtu_ceiling;
+            utp_close(sock);
+            return ret;
+        });
+        EXPECT_EQ(utp_route_udp_mtu(&args), ceiling) << address;
+    }
+}
 #endif
 
 } // namespace tr::test
