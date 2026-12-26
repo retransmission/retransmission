@@ -206,6 +206,9 @@ public:
         size_t n_wanted_blocks,
         std::function<bool(tr_piece_index_t)> const& peer_has_piece);
 
+    // The blocks still under way, most wanted first, if peers have no others left to request.
+    [[nodiscard]] std::vector<tr_block_index_t> endgame_blocks() const;
+
 private:
     constexpr void dec_replication() noexcept
     {
@@ -268,15 +271,9 @@ private:
                 break;
             }
 
+            // in descending order
             auto& unreq = it_p->unrequested;
-
-            auto it_b_end = std::end(unreq);
-            it_b_end = *std::prev(it_b_end) >= block_span.begin ? it_b_end : unreq.upper_bound(block_span.begin);
-
-            auto it_b_begin = std::begin(unreq);
-            it_b_begin = *it_b_begin < block_span.end ? it_b_begin : unreq.upper_bound(block_span.end);
-
-            unreq.erase(it_b_begin, it_b_end);
+            unreq.erase(unreq.upper_bound(block_span.end), unreq.upper_bound(block_span.begin));
 
             block = it_p->block_span.end;
 
