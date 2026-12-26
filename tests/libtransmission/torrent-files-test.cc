@@ -9,6 +9,7 @@
 #include <cstddef> // size_t
 #include <cstdint> // uint64_t
 #include <filesystem>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -505,6 +506,21 @@ TEST_F(TorrentFilesTest, add)
     EXPECT_EQ(Size, files.file_size(file_index));
     EXPECT_EQ(Path, files.path(file_index));
     EXPECT_FALSE(std::empty(files));
+}
+
+TEST_F(TorrentFilesTest, addSaturatesTotalSizeOnOverflow)
+{
+    static auto constexpr Max = std::numeric_limits<uint64_t>::max();
+
+    auto files = tr_torrent_files{};
+    files.add("a"sv, Max - 10U);
+    EXPECT_EQ(Max - 10U, files.total_size());
+
+    files.add("b"sv, 10U);
+    EXPECT_EQ(Max, files.total_size());
+
+    files.add("c"sv, 1U);
+    EXPECT_EQ(Max, files.total_size());
 }
 
 TEST_F(TorrentFilesTest, setPath)

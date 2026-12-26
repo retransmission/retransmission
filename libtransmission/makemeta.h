@@ -165,7 +165,7 @@ public:
 
     [[nodiscard]] constexpr auto piece_size() const noexcept
     {
-        return block_info_.piece_size();
+        return piece_size_;
     }
 
     [[nodiscard]] constexpr auto piece_count() const noexcept
@@ -232,6 +232,8 @@ private:
     std::string source_;
 
     std::shared_ptr<ChecksumsState> checksums_state_ = std::make_shared<ChecksumsState>();
+
+    uint32_t piece_size_ = {};
 
     bool is_private_ = false;
     bool anonymize_ = false;

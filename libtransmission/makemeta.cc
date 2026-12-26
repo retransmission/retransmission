@@ -4,10 +4,11 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
-#include <cerrno> // for ENOENT
+#include <cerrno> // for EINVAL, ENOENT
 #include <cmath>
 #include <ctime> // time()
 #include <iterator>
+#include <limits>
 #include <memory> // std::shared_ptr
 #include <set>
 #include <string>
@@ -122,7 +123,8 @@ tr_metainfo_builder::tr_metainfo_builder(std::string_view single_file_or_parent_
     : top_{ single_file_or_parent_directory }
 {
     files_ = findFiles(tr_sys_path_dirname(top_), tr_sys_path_basename(top_));
-    block_info_ = tr_block_info{ files_.total_size(), default_piece_size(files_.total_size()) };
+    piece_size_ = default_piece_size(files_.total_size());
+    block_info_ = tr_block_info{ files_.total_size(), piece_size_ };
 }
 
 bool tr_metainfo_builder::set_piece_size(uint32_t piece_size) noexcept
@@ -131,7 +133,8 @@ bool tr_metainfo_builder::set_piece_size(uint32_t piece_size) noexcept
         return false;
     }
 
-    block_info_ = tr_block_info{ files_.total_size(), piece_size };
+    piece_size_ = piece_size;
+    block_info_ = tr_block_info{ files_.total_size(), piece_size_ };
     return true;
 }
 
@@ -149,6 +152,12 @@ tr_metainfo_builder::Checksums tr_metainfo_builder::blocking_make_checksums(
 
     if (files.total_size() == 0U) {
         result.error.set(ENOENT, "zero-length torrents are not allowed"sv);
+        return result;
+    }
+
+    if (!block_info.is_initialized() ||
+        size_t{ block_info.piece_count() } > std::numeric_limits<size_t>::max() / std::size(tr_sha1_digest_t{})) {
+        result.error.set(EINVAL, "torrents this large are not supported"sv);
         return result;
     }
 
