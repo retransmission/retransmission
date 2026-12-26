@@ -9,6 +9,7 @@
 #include <string_view>
 #include <vector>
 
+#include "libtransmission/crypto-utils.h" // tr_sha1
 #include "libtransmission/magnet-metainfo.h"
 #include "libtransmission/torrent.h"
 #include "libtransmission/torrents.h"
@@ -38,8 +39,7 @@ tr_torrent_id_t tr_torrents::add(tr_torrent* tor)
     auto const id = static_cast<tr_torrent_id_t>(std::size(by_id_));
     by_id_.push_back(tor);
     by_hash_.insert(std::ranges::lower_bound(by_hash_, tor->info_hash(), {}, &tr_torrent::info_hash), tor);
-    [[maybe_unused]] auto const [iter, is_new] = by_obfuscated_hash_.try_emplace(tor->obfuscated_hash(), tor);
-    TR_ASSERT(is_new);
+    by_obfuscated_hash_.try_emplace(tr_sha1::digest(std::string_view{ "req2" }, tor->info_hash()), tor);
     return id;
 }
 
@@ -51,7 +51,7 @@ void tr_torrents::remove(tr_torrent const* tor)
     by_id_[tor->id()] = nullptr;
     auto const [begin, end] = std::ranges::equal_range(by_hash_, tor->info_hash(), {}, &tr_torrent::info_hash);
     by_hash_.erase(begin, end);
-    by_obfuscated_hash_.erase(tor->obfuscated_hash());
+    by_obfuscated_hash_.erase(tr_sha1::digest(std::string_view{ "req2" }, tor->info_hash()));
 }
 
 void tr_torrents::mark_removed(tr_torrent_id_t const id, time_t const when)

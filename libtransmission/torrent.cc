@@ -986,7 +986,6 @@ namespace
 tr_torrent::tr_torrent(tr_torrent_metainfo&& tm)
     : metainfo_{ std::move(tm) }
     , completion_{ this, &metainfo_.block_info() }
-    , obfuscated_hash_{ tr_sha1::digest("req2"sv, metainfo_.info_hash()) }
     , announce_key_{ tr_rand_obj<tr_announce_key_t>() }
 {
 }
