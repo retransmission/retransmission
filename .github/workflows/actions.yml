@@ -1575,7 +1575,8 @@ jobs:
           # These are the WatchMode::NATIVE (/0) tests that wait for its events.
           # qemu-user passes UDP_SEGMENT's size to the host kernel unswapped, so once µTP batches
           # its sends, each batch arrives as one datagram and the transfer stalls.
-          GTEST_FILTER='-WatchDir/WatchDirTest.watch/0:WatchDir/WatchDirTest.offersANameAgainAfterItsFileLeaves/0' ctest -j --test-dir obj --output-on-failure --no-tests=error -E '^transport-benchmark-utp-smoke$'
+          # qemu-user's getsockopt() does not pass IP_MTU through, so the route MTU lookup finds nothing.
+          GTEST_FILTER='-WatchDir/WatchDirTest.watch/0:WatchDir/WatchDirTest.offersANameAgainAfterItsFileLeaves/0:UtpUdpMtuTest.routeMtuOfLoopback' ctest -j --test-dir obj --output-on-failure --no-tests=error -E '^transport-benchmark-utp-smoke$'
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
 
