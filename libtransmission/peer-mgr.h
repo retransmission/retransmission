@@ -76,7 +76,6 @@ public:
         , get_client_advertised_port_{ std::move(get_client_advertised_port) }
     {
         TR_ASSERT(!std::empty(socket_address.port()));
-        ++n_known_connectable;
         set_pex_flags(pex_flags);
         update_canonical_priority();
     }
@@ -95,18 +94,7 @@ public:
     tr_peer_info& operator=(tr_peer_info&&) = delete;
     tr_peer_info& operator=(tr_peer_info const&) = delete;
 
-    ~tr_peer_info()
-    {
-        if (!std::empty(listen_socket_address_.port())) {
-            [[maybe_unused]] auto const n_prev = n_known_connectable--;
-            TR_ASSERT(n_prev > 0U);
-        }
-    }
-
-    [[nodiscard]] static auto known_connectable_count() noexcept
-    {
-        return n_known_connectable;
-    }
+    ~tr_peer_info() = default;
 
     // ---
 
@@ -128,10 +116,6 @@ public:
     void set_listen_port(tr_port port_in) noexcept
     {
         if (auto& port = listen_socket_address_.port_; !std::empty(port_in) && port_in != port) {
-            if (std::empty(port)) {
-                // increment known connectable peers if we did not know the listening port of this peer before
-                ++n_known_connectable;
-            }
             port = port_in;
             update_canonical_priority();
         }
@@ -615,8 +599,6 @@ private:
     // budget, which becomes a no-op once fast_reconnects > 1.
     static auto constexpr MaxHolepunchFastRetries = uint8_t{ 2 };
 
-    static auto inline n_known_connectable = size_t{};
-
     // if the port is 0, it SHOULD mean we don't know this peer's listen socket address
     tr_socket_address listen_socket_address_;
     tr_address client_external_address_;
@@ -787,6 +769,9 @@ void tr_peerMgrRechoke(tr_peerMgr* manager);
 
 // For tests. Whether `tor` holds a wishlist, which its first block request builds.
 [[nodiscard]] bool tr_peerMgrHasWishlist(tr_torrent const* tor);
+
+// For tests. Runs one bandwidth pulse immediately.
+void tr_peerMgrBandwidthPulse(tr_peerMgr* manager);
 } // namespace tr::detail
 
 void tr_peerMgrAddIncoming(tr_peerMgr* manager, std::shared_ptr<tr_peer_socket> socket);

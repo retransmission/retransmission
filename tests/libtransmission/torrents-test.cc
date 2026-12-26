@@ -15,6 +15,7 @@
 
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/crypto-utils.h>
 #include <libtransmission/torrent.h>
 #include <libtransmission/torrents.h>
 #include <libtransmission/torrent-metainfo.h>
@@ -217,6 +218,8 @@ TEST_F(TorrentsTest, simpleTests)
     EXPECT_EQ(tor, torrents.get(id));
     EXPECT_EQ(tor, torrents.get(tor->info_hash()));
     EXPECT_EQ(tor, torrents.get(tor->magnet()));
+    auto const obfuscated_hash = tr_sha1::digest("req2"sv, tor->info_hash());
+    EXPECT_EQ(tor, torrents.find_from_obfuscated_hash(obfuscated_hash));
 
     tm = tr_torrent_metainfo{};
     EXPECT_TRUE(tm.parse_torrent_file(TorrentFile));
@@ -224,6 +227,7 @@ TEST_F(TorrentsTest, simpleTests)
 
     // cleanup
     torrents.remove(tor);
+    EXPECT_EQ(nullptr, torrents.find_from_obfuscated_hash(obfuscated_hash));
 }
 
 TEST_F(TorrentsTest, rangedLoop)

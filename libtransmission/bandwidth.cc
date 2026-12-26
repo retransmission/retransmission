@@ -112,6 +112,24 @@ void tr_bandwidth::deparent() noexcept
     parent_ = nullptr;
 }
 
+void tr_bandwidth::set_active(bool const active)
+{
+    using namespace deparent_helpers;
+
+    if (is_active_ == active) {
+        return;
+    }
+
+    is_active_ = active;
+    if (parent_ == nullptr) {
+        // no list to join or leave
+    } else if (active) {
+        parent_->children_.push_back(this);
+    } else {
+        remove_child(parent_->children_, this);
+    }
+}
+
 void tr_bandwidth::set_parent(tr_bandwidth* new_parent)
 {
     TR_ASSERT(this != new_parent);
@@ -125,7 +143,9 @@ void tr_bandwidth::set_parent(tr_bandwidth* new_parent)
         TR_ASSERT(std::ranges::find(children, this) == std::ranges::end(children)); // not already there
 #endif
 
-        new_parent->children_.push_back(this);
+        if (is_active_) {
+            new_parent->children_.push_back(this);
+        }
         parent_ = new_parent;
     }
 }
@@ -256,7 +276,8 @@ size_t tr_bandwidth::clamp(tr_direction const dir, size_t byte_count) const noex
 {
     auto const idx = static_cast<uint8_t>(dir);
 
-    if (band_[idx].is_limited_) {
+    // an inactive node's budget is stale, so it enforces none
+    if (band_[idx].is_limited_ && is_active_) {
         byte_count = std::min(byte_count, band_[idx].bytes_left_);
     }
 

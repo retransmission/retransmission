@@ -918,6 +918,12 @@ public:
         n_started_torrents_.fetch_sub(1U, std::memory_order_relaxed);
     }
 
+    // Counts the queued torrents: with none, the queue timer has nothing to do.
+    void set_torrent_queued(bool const queued) noexcept
+    {
+        n_queued_torrents_ += queued ? 1 : -1;
+    }
+
     void add_verify_job() noexcept
     {
         n_verify_jobs_.fetch_add(1U, std::memory_order_relaxed);
@@ -1253,6 +1259,14 @@ public:
     void addIncoming(std::shared_ptr<tr_peer_socket> socket);
 
     void addTorrent(tr_torrent* tor);
+
+    void schedule_idle_work(tr_torrent_id_t const tor_id)
+    {
+        auto const lock = unique_lock();
+        idle_work_torrents_.push_back(tor_id);
+    }
+
+    void do_idle_work();
 
     // NOLINTNEXTLINE(readability-make-member-function-const)
     void maybe_add_dht_node(tr_address const& addr, tr_port port)
@@ -1614,6 +1628,7 @@ private:
     // busy_window_ mirrors the queue-stalled settings and is refreshed
     // once per second in on_now_timer().
     std::atomic<size_t> n_started_torrents_;
+    std::atomic<int> n_queued_torrents_;
     std::atomic<size_t> n_verify_jobs_;
     std::atomic<time_t> date_active_{ 0 };
     std::atomic<time_t> busy_window_{ 0 };
@@ -1623,6 +1638,9 @@ private:
     // The torrents whose requesters wait for a refill, sorted. A refill
     // visits only these, so it costs the same however many torrents seed.
     std::vector<tr_torrent_id_t> deferred_request_torrents_;
+
+    // The torrents that need do_idle_work() on the next pulse. One may be listed twice.
+    std::vector<tr_torrent_id_t> idle_work_torrents_;
 
     // The budget while disk_write_budget_mib is zero.
     uint64_t const automatic_write_budget_;

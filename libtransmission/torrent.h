@@ -703,10 +703,11 @@ struct tr_torrent {
         return is_queued_ && dir == queue_direction();
     }
 
-    void set_is_queued(bool queued = true) noexcept
+    void set_is_queued(bool const queued = true) noexcept
     {
         if (is_queued_ != queued) {
             is_queued_ = queued;
+            session->set_torrent_queued(queued);
             mark_changed();
             set_dirty();
         }
@@ -867,9 +868,10 @@ struct tr_torrent {
         return is_deleting_.load();
     }
 
-    constexpr void stop_soon() noexcept
+    void stop_soon()
     {
         is_stopping_ = true;
+        queue_idle_work();
     }
 
     void start(bool bypass_queue, std::optional<bool> has_any_local_data);
@@ -1006,6 +1008,14 @@ struct tr_torrent {
 
     // ---
 
+    // Has the session's next pulse call do_idle_work(). A torrent that is not in the session yet has no id.
+    void queue_idle_work() const
+    {
+        if (unique_id_ != tr_torrent_id_t{}) {
+            session->schedule_idle_work(unique_id_);
+        }
+    }
+
     void do_idle_work()
     {
         if (needs_completeness_check_) {
@@ -1052,11 +1062,6 @@ struct tr_torrent {
     }
 
     void stop_if_seed_limit_reached();
-
-    [[nodiscard]] constexpr auto obfuscated_hash_equals(tr_sha1_digest_t const& test) const noexcept
-    {
-        return obfuscated_hash_ == test;
-    }
 
     // --- queue position
 
@@ -1318,9 +1323,10 @@ private:
         return true;
     }
 
-    constexpr void set_needs_completeness_check() noexcept
+    void set_needs_completeness_check()
     {
         needs_completeness_check_ = true;
+        queue_idle_work();
     }
 
     void set_files_wanted(std::span<tr_file_index_t const> files, bool wanted, bool is_bootstrapping);
@@ -1526,8 +1532,6 @@ private:
     // Where the files are now.
     // Will equal either download_dir or incomplete_dir
     tr::shared_string current_dir_;
-
-    tr_sha1_digest_t obfuscated_hash_ = {};
 
     mutable SimpleSmoothedSpeed eta_speed_;
 

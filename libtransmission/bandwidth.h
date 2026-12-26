@@ -107,6 +107,12 @@ public:
     }
 
     /**
+     * @brief Sets whether the parent's `allocate()` visits this node and its children.
+     * An inactive node, such as an idle torrent's, costs `allocate()` nothing.
+     */
+    void set_active(bool active);
+
+    /**
      * @brief Notify the bandwidth object that some of its allocated bandwidth has been consumed.
      * This is is usually invoked by the peer-io after a read or write.
      */
@@ -258,10 +264,11 @@ private:
         std::vector<std::shared_ptr<tr_peerIo>>& peer_pool);
 
     mutable std::array<Band, 2> band_ = {};
-    std::vector<tr_bandwidth*> children_;
+    std::vector<tr_bandwidth*> children_; // the active ones
     tr_bandwidth* parent_ = nullptr;
     std::weak_ptr<tr_peerIo> peer_;
     tr_priority_t priority_;
+    bool is_active_ = true;
 };
 
 /* @} */

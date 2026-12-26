@@ -1579,4 +1579,18 @@ TEST_F(SessionTest, utpWindowsFollowSmallUdpBuffers)
 }
 #endif
 
+TEST_F(SessionTest, queuedTorrentStartsWhenASlotFrees)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
+    ASSERT_NE(nullptr, tor);
+
+    tr_sessionSetQueueEnabled(session_, tr_direction::Down, true);
+    tr_sessionSetQueueSize(session_, tr_direction::Down, 0);
+    tr_torrentStart(tor);
+    EXPECT_TRUE(tor->is_queued(tr_direction::Down));
+
+    tr_sessionSetQueueSize(session_, tr_direction::Down, 1);
+    EXPECT_TRUE(waitForStart(tor));
+}
+
 } // namespace tr::test

@@ -737,6 +737,11 @@ void tr_session::on_queue_timer()
 {
     using namespace queue_helpers;
 
+    // nothing to start, so skip the walks over every torrent
+    if (n_queued_torrents_ == 0) {
+        return;
+    }
+
     // clients start torrents and change their wanted files on other threads
     auto const lock = unique_lock();
 
@@ -1554,12 +1559,7 @@ void tr_session::closeImplPart2(std::promise<void>* const closed_promise)
         // here: the peer manager's pulse comes round too seldom to be
         // counted on before the disk is idle, and the next session finds
         // a seed from the start, with nothing left to notice.
-        {
-            auto const lock = unique_lock();
-            for (auto* const tor : torrents_.get_all()) {
-                tor->do_idle_work();
-            }
-        }
+        do_idle_work();
 
         if (!local_data.try_finish_shutdown()) {
             log_slow_close();
@@ -2492,8 +2492,19 @@ void tr_session::addTorrent(tr_torrent* tor)
 {
     tor->init_id(torrents().add(tor));
     torrent_queue_.add(tor->id());
+    tor->queue_idle_work();
 
     tr_peerMgrAddTorrent(peer_mgr_.get(), tor);
+}
+
+void tr_session::do_idle_work()
+{
+    auto const lock = unique_lock();
+    for (auto const id : std::exchange(idle_work_torrents_, {})) {
+        if (auto* const tor = torrents_.get(id); tor != nullptr) {
+            tor->do_idle_work();
+        }
+    }
 }
 
 namespace
