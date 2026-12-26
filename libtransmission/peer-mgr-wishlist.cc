@@ -103,6 +103,27 @@ std::vector<tr_block_span_t> Wishlist::next(
     return make_spans(blocks);
 }
 
+std::vector<tr_block_index_t> Wishlist::endgame_blocks() const
+{
+    auto available = candidates_ |
+        std::views::reverse |
+        std::views::filter([](Candidate const& candidate) { return candidate.replication != 0U; });
+    if (!std::ranges::all_of(available, [](Candidate const& candidate) { return std::empty(candidate.unrequested); })) {
+        return {};
+    }
+
+    auto blocks = std::vector<tr_block_index_t>{};
+    for (auto const& candidate : available) {
+        // The first requester delivers a piece from its start, so race it from the end.
+        for (auto [begin, i] = candidate.block_span; i > begin; --i) {
+            if (auto const block = i - 1U; !mediator_.client_has_block(block)) {
+                blocks.push_back(block);
+            }
+        }
+    }
+    return blocks;
+}
+
 void Wishlist::on_got_bad_piece(tr_piece_index_t const piece)
 {
     // offer every block again: each was received for the hash check
@@ -138,7 +159,8 @@ void Wishlist::on_got_bad_piece(tr_piece_index_t const piece)
         }
     }
 
-    std::ranges::sort(candidates_);
+    // drops the piece if it was deselected while it was written or hashed
+    candidate_list_upkeep();
 }
 
 tr_piece_index_t Wishlist::get_salt(tr_piece_index_t const piece)

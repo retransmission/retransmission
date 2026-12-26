@@ -18,6 +18,7 @@
 #include <memory> // std::unique_ptr
 #include <optional>
 #include <queue>
+#include <ranges>
 #include <ratio>
 #include <span>
 #include <string>
@@ -484,10 +485,18 @@ public:
         }
     }
 
+    // Forgets a request that won't be answered, so that its block is offered to peers again.
+    void release_request(tr_block_index_t const block)
+    {
+        if (active_requests().test(block)) {
+            unset_active_request(block);
+            publish(tr_peer_event::GotRejected(tor_.block_info(), block));
+        }
+    }
+
     void cancel_block_request(tr_block_index_t block)
     {
-        unset_active_request(block);
-        publish(tr_peer_event::SentCancel(tor_.block_info(), block));
+        release_request(block);
         protocol_send_cancel(peer_request::from_block(tor_, block));
     }
 
@@ -542,6 +551,8 @@ public:
         maybe_send_block_requests();
     }
 
+    [[nodiscard]] size_t max_available_reqs() const override;
+
     void on_piece_completed(tr_piece_index_t piece) override
     {
         client_lost_pieces_.erase(piece);
@@ -588,6 +599,11 @@ public:
         for (auto const *span = block_spans, *span_end = span + n_spans; span != span_end; ++span) {
             auto const [block_begin, block_end] = *span;
             for (auto block = block_begin; block < block_end; ++block) {
+                // In endgame, the block's other requester let go of it.
+                if (active_requests().test(block)) {
+                    continue;
+                }
+
                 // Note that requests can't cross over a piece boundary.
                 // So if a piece isn't evenly divisible by the block size,
                 // we need to split our block request info per-piece chunks.
@@ -720,9 +736,6 @@ private:
             protocol_send_reject(req);
         }
     }
-
-    // how many blocks could we request from this peer right now?
-    [[nodiscard]] size_t max_available_reqs() const;
 
     void update_desired_request_count()
     {
@@ -1479,10 +1492,7 @@ void tr_peerMsgsImpl::parse_lt_donthave(MessageReader& payload)
     // One without it drops them silently, as when it chokes us.
     if (!io_->supports_fext()) {
         for (auto [block, end] = tor_.block_span_for_piece(piece); block < end; ++block) {
-            if (active_requests().test(block)) {
-                unset_active_request(block);
-                publish(tr_peer_event::GotRejected(tor_.block_info(), block));
-            }
+            release_request(block);
         }
     }
 
@@ -1912,9 +1922,9 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t const id, MessageReader
         set_client_choked(true);
 
         if (!fext) {
-            publish(tr_peer_event::GotChoke());
-            clear_active_requests();
-            request_timeouts_.clear();
+            for (auto const& [block, timeout] : std::exchange(request_timeouts_, {})) {
+                release_request(block);
+            }
         }
 
         update_active(tr_direction::PeerToClient);
@@ -2122,17 +2132,20 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload, std::unique_
         return { ReadState::Err, len };
     }
 
+    // Drop a late copy, e.g. the losing endgame duplicate, but keep reading.
+    // ReadState::Err would leave the messages buffered behind it unread until
+    // this peer sends more, which one we have stopped asking may never do.
     if (tor_.has_block_or_pending(block)) {
         logtrace(this, fmt::format("got completed block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
-        return { ReadState::Err, len };
+        return { ReadState::Now, len };
     }
 
-    if (auto const block_loc = tor_.block_loc(block); !tor_.piece_is_wanted(block_loc.piece)) {
-        if (auto const block_last_loc = tor_.block_last_loc(block);
-            block_loc.piece == block_last_loc.piece || !tor_.piece_is_wanted(block_last_loc.piece)) {
-            logwarn(this, fmt::format("got unwanted block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
-            return { ReadState::Err, len };
-        }
+    if (auto const pieces = std::views::iota(tor_.block_loc(block).piece, tor_.block_last_loc(block).piece + 1U);
+        std::ranges::none_of(pieces, [this](tr_piece_index_t const p) { return tor_.piece_is_wanted(p); })) {
+        logwarn(this, fmt::format("got unwanted block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
+        // answered, so if the piece is wanted again, the block can be requested again
+        unset_active_request(block);
+        return { ReadState::Now, len };
     }
 
     // The disk write budget counts our requests, so a block we didn't
@@ -2198,13 +2211,8 @@ bool tr_peerMsgsImpl::client_got_block(std::unique_ptr<tr::LocalData::BlockData>
     if (!tor_.on_block_received(block)) {
         // The torrent can't take the block now (e.g. a move or rename is pending).
         // Release the request so it doesn't hold write budget until timeout, and
-        // reject missing blocks so the wishlist requests them again once idle.
-        if (active_requests().test(block)) {
-            unset_active_request(block);
-            if (!tor_.has_block_or_pending(block)) {
-                publish(tr_peer_event::GotRejected(tor_.block_info(), block));
-            }
-        }
+        // so that a missing block is requested again once idle.
+        release_request(block);
         return true;
     }
 

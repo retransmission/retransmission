@@ -240,6 +240,9 @@ public:
     void ban() override
     {
         is_banned_ = true;
+
+        // offer the blocks its tasks won't deliver to others
+        on_rejection({ .begin = 0U, .end = tor.block_count() });
         stop();
     }
 
