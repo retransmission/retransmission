@@ -395,19 +395,23 @@ private:
         tr_udp_core& operator=(tr_udp_core const&) = delete;
         tr_udp_core& operator=(tr_udp_core&&) = delete;
 
-        // `dont_fragment` sends this one datagram with the don't-fragment bit set.
-        void sendto(void const* buf, size_t buflen, struct sockaddr const* to, socklen_t tolen, bool dont_fragment = false)
-            const;
+        // `dont_fragment` sets or clears the don't-fragment bit of this one datagram.
+        void sendto(
+            void const* buf,
+            size_t buflen,
+            struct sockaddr const* to,
+            socklen_t tolen,
+            std::optional<bool> dont_fragment = {}) const;
 
         // Like sendto(), but may hold the datagram to send it together with others in one
         // system call: at the next flush(), or in the next pass of the event loop at the latest.
-        // A `dont_fragment` datagram is sent at once.
+        // A datagram with `dont_fragment` is sent at once.
         void sendto_soon(
             void const* buf,
             size_t buflen,
             struct sockaddr const* to,
             socklen_t tolen,
-            bool dont_fragment = false);
+            std::optional<bool> dont_fragment = {});
 
         // Sends every datagram sendto_soon() holds.
         void flush();

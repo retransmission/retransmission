@@ -11,7 +11,6 @@
 #include <cstring>
 #include <ctime>
 #include <filesystem>
-#include <functional>
 #include <future>
 #include <initializer_list>
 #include <map>
@@ -880,6 +879,8 @@ TEST_F(SessionTest, dontFragmentSendPutsTheSocketOptionBack)
         static auto constexpr Payload = std::array<char, 4>{ 'p', 'i', 'n', 'g' };
         auto buf = std::array<char, 16>{};
 
+        auto const before = blockingRunInSessionThread(get_option);
+
         // Windows can't send from the session's IPv6 address, a global one, to ::1
         blockingRunInSessionThread(
             [&] { udpCore()->sendto(std::data(Payload), std::size(Payload), receiver.addr(), receiver.addrLen(), false); });
@@ -887,12 +888,9 @@ TEST_F(SessionTest, dontFragmentSendPutsTheSocketOptionBack)
             continue;
         }
 
-        auto const [before, after] = blockingRunInSessionThread([&] {
-            auto const old = get_option();
-            udpCore()->sendto(std::data(Payload), std::size(Payload), receiver.addr(), receiver.addrLen(), true);
-            return std::pair{ old, get_option() };
-        });
-        EXPECT_EQ(before, after);
+        blockingRunInSessionThread(
+            [&] { udpCore()->sendto(std::data(Payload), std::size(Payload), receiver.addr(), receiver.addrLen(), true); });
+        EXPECT_EQ(before, blockingRunInSessionThread(get_option));
 
         // the datagram went out
         ASSERT_EQ(std::size(Payload), receiver.receive(buf, 5s));
@@ -905,71 +903,39 @@ TEST_F(SessionTest, dontFragmentSendPutsTheSocketOptionBack)
     }
 }
 
-namespace
+// Windows loopback delivers a datagram above its MTU whole, with or without don't-fragment.
+#if defined(WITH_UTP) && !defined(_WIN32)
+// libutp marks its MTU probes UTP_UDP_DONTFRAG, and packets built before the path narrowed UTP_UDP_FRAGMENT.
+TEST_F(SessionTest, utpSendHonorsFragmentFlags)
 {
-class DontFragmentTest : public SessionTest
-{
-protected:
-    void SetUp() override
-    {
-        SessionTest::SetUp();
-#ifdef _WIN32
-        GTEST_SKIP() << "Windows loopback delivers a datagram above its MTU whole, with or without don't-fragment";
-#endif
+    auto const receiver = LoopbackReceiver{ "::1" };
+    auto const sock = udpCore()->socket6();
+    if (!is_valid_socket(sock) || !receiver.ok()) {
+        GTEST_SKIP() << "no UDP IPv6 socket or no IPv6 loopback";
     }
 
-    // Sends `payload` to `to` from the session's UDP socket.
-    using Send = std::function<void(std::vector<char> const& payload, LoopbackReceiver const& to, bool dont_fragment)>;
+    // A 65548-byte IPv6 packet: above loopback's MTU on Linux (65536), macOS and FreeBSD (16384).
+    // IPv4 can't go above Linux's: its packets end at 65535 bytes.
+    auto const payload = std::vector<uint8_t>(65500U, 'x');
+    auto buf = std::vector<char>(std::size(payload) + 1U);
+    auto const send_and_receive = [&](uint32_t const flags) {
+        blockingRunInSessionThread([&] {
+            tr_utp_send_to(session_, std::data(payload), std::size(payload), receiver.addr(), receiver.addrLen(), flags);
+        });
+        return receiver.receive(buf, 500ms);
+    };
 
-    // A datagram larger than loopback's MTU goes out in fragments, unless `send` sets don't-fragment.
-    void expectDroppedOnlyWithDontFragment(Send const& send)
-    {
-        if (!is_valid_socket(udpCore()->socket6())) {
-            GTEST_SKIP() << "no UDP IPv6 socket";
-        }
-
-        auto const receiver = LoopbackReceiver{ "::1" };
-        if (!receiver.ok()) {
-            GTEST_SKIP() << "no IPv6 loopback";
-        }
-
-        // A 65548-byte IPv6 packet: above loopback's MTU on Linux (65536), macOS and FreeBSD (16384).
-        // IPv4 can't go above Linux's: its packets end at 65535 bytes.
-        auto const payload = std::vector<char>(65500U, 'x');
-        auto buf = std::vector<char>(std::size(payload) + 1U);
-        auto const send_and_receive = [&](bool const dont_fragment) {
-            blockingRunInSessionThread([&] { send(payload, receiver, dont_fragment); });
-            return receiver.receive(buf, 500ms);
-        };
-
-        if (send_and_receive(false) != std::size(payload)) {
-            GTEST_SKIP() << "this system doesn't send a fragmented datagram this large";
-        }
-        EXPECT_EQ(std::nullopt, send_and_receive(true));
+    if (send_and_receive(0U) != std::size(payload)) {
+        GTEST_SKIP() << "this system doesn't send a fragmented datagram this large";
     }
-};
-} // namespace
+    EXPECT_EQ(std::nullopt, send_and_receive(UTP_UDP_DONTFRAG));
 
-TEST_F(DontFragmentTest, udpSendIsNotFragmented)
-{
-    expectDroppedOnlyWithDontFragment([this](auto const& payload, auto const& to, bool const dont_fragment) {
-        udpCore()->sendto(std::data(payload), std::size(payload), to.addr(), to.addrLen(), dont_fragment);
-    });
-}
-
-#ifdef WITH_UTP
-// libutp marks its MTU probes UTP_UDP_DONTFRAG.
-TEST_F(DontFragmentTest, utpProbeIsNotFragmented)
-{
-    expectDroppedOnlyWithDontFragment([this](auto const& payload, auto const& to, bool const dont_fragment) {
-        tr_utp_send_to(
-            session_,
-            reinterpret_cast<uint8_t const*>(std::data(payload)),
-            std::size(payload),
-            to.addr(),
-            to.addrLen(),
-            dont_fragment ? uint32_t{ UTP_UDP_DONTFRAG } : 0U);
-    });
+    // UTP_UDP_FRAGMENT clears don't-fragment on a socket that has it set
+    auto const option = tr_net_dont_fragment_option(AF_INET6);
+    ASSERT_TRUE(option);
+    auto const* const value = reinterpret_cast<char const*>(&option->value);
+    ASSERT_EQ(0, setsockopt(sock, option->level, option->name, value, sizeof(option->value)));
+    EXPECT_EQ(std::size(payload), send_and_receive(UTP_UDP_FRAGMENT));
 }
 #endif
 
@@ -1576,6 +1542,31 @@ TEST_F(SessionTest, utpWindowsFollowSmallUdpBuffers)
     EXPECT_EQ(tr_peer_socket_utp::socket_window(RcvBuf), windows.rcv);
     EXPECT_EQ(tr_peer_socket_utp::socket_window(0), windows.rcvbuf);
     EXPECT_EQ(tr_peer_socket_utp::socket_window(0), windows.sndbuf);
+}
+
+// libutp asks for the ceiling at the SYN. A loopback route is the same from any bind address.
+TEST_F(SessionTest, utpProbesUpToTheRouteMtu)
+{
+    if (!tr_net_dont_fragment_option(AF_INET)) {
+        GTEST_SKIP() << "no don't-fragment option for probes";
+    }
+
+    for (auto const address : { "127.0.0.1"sv, "::1"sv }) {
+        auto const [ss, sslen] = tr_socket_address::to_sockaddr(*tr_address::from_string(address), tr_port::from_host(9));
+        auto const* const to = reinterpret_cast<sockaddr const*>(&ss);
+        auto args = utp_callback_arguments{};
+        args.address = to; // NOLINT(cppcoreguidelines-pro-type-union-access)
+        args.address_len = sslen; // NOLINT(cppcoreguidelines-pro-type-union-access)
+
+        auto const ceiling = blockingRunInSessionThread([this, to, sslen] {
+            auto* const sock = utp_create_socket(session_->utp_context);
+            utp_connect(sock, to, sslen);
+            auto const ret = utp_get_stats(sock)->mtu_ceiling;
+            utp_close(sock);
+            return ret;
+        });
+        EXPECT_EQ(utp_route_udp_mtu(&args), ceiling) << address;
+    }
 }
 #endif
 
