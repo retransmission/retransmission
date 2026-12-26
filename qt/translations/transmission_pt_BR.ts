@@ -15,7 +15,7 @@
     </message>
     <message>
         <source>Copyright © The {appname} Project</source>
-        <translation>Todos os Direitos Reservados ® The {appname} Project</translation>
+        <translation>Copyright © The {appname} Project</translation>
     </message>
     <message>
         <location line="-10"/>
@@ -95,7 +95,7 @@
     <message>
         <location line="+109"/>
         <source>{downloaded_size} (+{discarded_size} discarded after failed checksum)</source>
-        <translation>{downloaded_size} (+ {discarded_size}descartado após falha de checksum)</translation>
+        <translation>{downloaded_size} (+{discarded_size} descartado após falha de checksum)</translation>
     </message>
     <message>
         <location line="+130"/>
@@ -245,7 +245,7 @@
     <message>
         <location line="+70"/>
         <source>{uploaded_size} (Ratio: {ratio})</source>
-        <translation>{uploaded_size} (Taxa: {ratio})</translation>
+        <translation>{uploaded_size} (Proporção: {ratio})</translation>
     </message>
     <message>
         <location line="+303"/>
@@ -381,7 +381,7 @@
     <message>
         <location line="+32"/>
         <source>Running time:</source>
-        <translation>Executando a:</translation>
+        <translation>Executando há:</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -391,7 +391,7 @@
     <message>
         <location line="+32"/>
         <source>Last activity:</source>
-        <translation>Ultima Atividade:</translation>
+        <translation>Última atividade:</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -516,7 +516,7 @@
     <message>
         <location line="+16"/>
         <source>Seeding Limits</source>
-        <translation>Limites de Envio</translation>
+        <translation>Limites de Semeadura</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -605,7 +605,7 @@
     <message>
         <location line="+3"/>
         <source>Download</source>
-        <translation>Baixando</translation>
+        <translation>Baixar</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -618,17 +618,17 @@
     <message>
         <location filename="../FileTreeView.cc" line="+248"/>
         <source>Check Selected</source>
-        <translation>Verificar Selecionado</translation>
+        <translation>Marcar Selecionado</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Uncheck Selected</source>
-        <translation>Desmarque a opção selecionada</translation>
+        <translation>Desmarcar Selecionados</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Only Check Selected</source>
-        <translation>Verificar Apenas o Selecionado</translation>
+        <translation>Marcar Apenas o Selecionado</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -1079,7 +1079,7 @@
     <message>
         <location line="+8"/>
         <source>Total Transfer</source>
-        <translation>Transferẽncia Total</translation>
+        <translation>Transferência Total</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1329,7 +1329,7 @@
     <message>
         <location line="+6"/>
         <source>One of these torrents is connected to peers.</source>
-        <translation>Um destes torrents estão conectados a fontes.</translation>
+        <translation>Um destes torrents está conectado a fontes.</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -1359,7 +1359,7 @@
     <message>
         <location line="+4"/>
         <source>{host} last responded {time_span} ago</source>
-        <translation>{host} última resposta {time_span} anteriormente</translation>
+        <translation>{host} respondeu pela última vez há {time_span}</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -1740,7 +1740,7 @@ Adicione outra URL primária depois de uma linha em branco.</translation>
     <message>
         <location line="+39"/>
         <source>Download Queue</source>
-        <translation>Download inserido na fila</translation>
+        <translation>Fila de Downloads</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1766,7 +1766,7 @@ To add a new primary URL, add it after a blank line.</source>
         <translation>Rastreadores para usar em todos os torrents públicos.
 
 Para adicionar uma URL de backup, adicione-a na próxima linha após uma URL principal.
-Para adicionar uma nova URL principal, adicione-o após uma linha em branco.</translation>
+Para adicionar uma nova URL principal, adicione-a após uma linha em branco.</translation>
     </message>
     <message>
         <location line="+109"/>
@@ -1834,7 +1834,7 @@ Para adicionar uma nova URL principal, adicione-o após uma linha em branco.</tr
     <message>
         <location line="-372"/>
         <source>&amp;to</source>
-        <translation>para</translation>
+        <translation>até</translation>
     </message>
     <message>
         <location line="+672"/>
@@ -1940,7 +1940,7 @@ Para adicionar uma nova URL principal, adicione-o após uma linha em branco.</tr
     <message>
         <location line="+3"/>
         <source>Enable µ&amp;TP for peer connections</source>
-        <translation>Habilitar µ&amp;TP para conexões pares</translation>
+        <translation>Habili&amp;tar µTP para conexões com pares</translation>
     </message>
     <message>
         <location line="+40"/>
@@ -2061,7 +2061,7 @@ Para adicionar uma nova URL principal, adicione-o após uma linha em branco.</tr
         <location line="+96"/>
         <source>&lt;b&gt;Update succeeded!&lt;/b&gt;&lt;p&gt;Blocklist now has {count:L} rule(s).&lt;/p&gt;</source>
         <translation>
-            <numerusform>&lt;b&gt;Atualizada com sucesso!&lt;/b&gt;&lt;p&gt;A lista de bloqueio tem agora {count:L} regras.&lt;/p&gt;</numerusform>
+            <numerusform>&lt;b&gt;Atualizada com sucesso!&lt;/b&gt;&lt;p&gt;A lista de bloqueio tem agora {count:L} regra.&lt;/p&gt;</numerusform>
             <numerusform>&lt;b&gt;Atualizada com sucesso!&lt;/b&gt;&lt;p&gt;A lista de bloqueio tem agora {count:L} regras.&lt;/p&gt;</numerusform>
         </translation>
     </message>
@@ -2291,8 +2291,8 @@ Para adicionar uma nova URL principal, adicione-o após uma linha em branco.</tr
         <location line="+6"/>
         <source>Duplicate Torrent(s)</source>
         <translation>
-            <numerusform>Duplicar Torrent</numerusform>
-            <numerusform>Duplicar Torrents</numerusform>
+            <numerusform>Torrent Duplicado</numerusform>
+            <numerusform>Torrents Duplicados</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2610,7 +2610,7 @@ Para adicionar uma nova URL principal, adicione-o após uma linha em branco.</tr
         <location line="+8"/>
         <source>Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>O pedido da lista de pares {markup_begin}esgotou há {markup_end} {time_span} atrás; será feita outra tentativa</translation>
+        <translation>O pedido da lista de pares {markup_begin}atingiu o tempo limite{markup_end} {time_span} atrás; será feita outra tentativa</translation>
     </message>
     <message>
         <location line="+8"/>

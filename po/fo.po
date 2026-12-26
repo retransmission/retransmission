@@ -58,12 +58,12 @@ msgstr[1] "Kundi ikki leggja spiltar torrentar til"
 #: ../gtk/Application.cc:1071
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
-msgstr[0] "Kundi ikki leggja til tvinnar torrentar"
-msgstr[1] "Kundi ikki leggja til tvinnar torrentar"
+msgstr[0] "Kundi ikki leggja tvífaldan torrent til"
+msgstr[1] "Kundi ikki leggja tvífaldar torrentar til"
 
 #: ../gtk/Application.cc:1396
 msgid "A fast and easy BitTorrent client"
-msgstr "Ein skjótir og nemmur BitTorrent-viðskiftari"
+msgstr "Ein skjótur og nemmur BitTorrent-viðskiftari"
 
 #: ../gtk/Application.cc:1397
 msgid "Copyright © The {appname} Project"
@@ -93,7 +93,7 @@ msgstr "Sáa uttan mun til lutfall"
 
 #: ../gtk/DetailsDialog.cc:478
 msgid "Stop seeding at ratio:"
-msgstr "Steðgað sáðing við lutfallið:"
+msgstr "Steðga sáðing við lutfallið:"
 
 #: ../gtk/DetailsDialog.cc:495
 msgid "Seed regardless of activity"
@@ -101,7 +101,7 @@ msgstr "Sáa uttan mun til virksemi"
 
 #: ../gtk/DetailsDialog.cc:496
 msgid "Stop seeding if idle for N minutes:"
-msgstr "Steðga sáðing um tøkur í Ó minuttir:"
+msgstr "Steðga sáðing um óvirkin í N minuttir:"
 
 #: ../gtk/DetailsDialog.cc:527 ../gtk/Torrent.cc:431
 msgid "Queued for verification"
@@ -135,7 +135,7 @@ msgstr "Liðugt"
 
 #: ../gtk/DetailsDialog.cc:545 ../gtk/FilterBar.cc:479 ../gtk/Torrent.cc:428
 msgid "Paused"
-msgstr "Steðga"
+msgstr "Steðgað"
 
 #: ../gtk/DetailsDialog.cc:566 ../gtk/DetailsDialog.cc:571 ../gtk/DetailsDialog.cc:688
 msgid "N/A"
@@ -443,11 +443,11 @@ msgstr[1] ""
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "Hesin torrent hevur fullgjørt niðurtøkuna."
+msgstr "Hesin torrent hevur ikki fullgjørt niðurtøkuna."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
-msgstr "Hesir terrentar hava fullgjørt niðurtøkurnar."
+msgstr "Hesir torrentar hava ikki fullgjørt niðurtøkurnar."
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
@@ -568,7 +568,7 @@ msgstr "Óavmarkað"
 
 #: ../gtk/MainWindow.cc:501
 msgid "Seed Forever"
-msgstr "Fræa í allar avur"
+msgstr "Fræa í allar ævir"
 
 #: ../gtk/MainWindow.cc:540
 msgid "Limit Download Speed"
@@ -592,7 +592,7 @@ msgstr "Heildarlutfall"
 
 #: ../gtk/MainWindow.cc:600
 msgid "Session Ratio"
-msgstr "Setu lutfall"
+msgstr "Setulutfall"
 
 #: ../gtk/MainWindow.cc:601
 msgid "Total Transfer"
@@ -699,7 +699,7 @@ msgstr "Torrentur lagdur til"
 
 #: ../gtk/OptionsDialog.cc:231
 msgid "Torrent files"
-msgstr "Torrent fílur"
+msgstr "Torrentfílur"
 
 #: ../gtk/OptionsDialog.cc:236
 msgid "All files"
@@ -871,11 +871,11 @@ msgstr ""
 
 #: ../gtk/Torrent.cc:525
 msgid "Remaining time unknown"
-msgstr "Ókend íð eftir"
+msgstr "Ókend tíð eftir"
 
 #: ../gtk/Torrent.cc:634
 msgid "Stalled"
-msgstr "Steðga upp"
+msgstr "Steðgað upp"
 
 #: ../gtk/Torrent.cc:645
 msgid "Tracker warning: '{warning}'"
@@ -1052,7 +1052,7 @@ msgstr "Hvar skal hyggjast eftir samansetingafílum"
 
 #: ../gtk/main.cc:80
 msgid "Start with all torrents paused"
-msgstr "Byra við øllum torrentunum steðgaðum"
+msgstr "Byrja við øllum torrentunum steðgaðum"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"
@@ -1153,7 +1153,7 @@ msgstr "Opna ein torrent"
 
 #: ../gtk/transmission.ui:19 ../gtk/transmission.ui:464
 msgid "Open _URL…"
-msgstr "Opna_URL…"
+msgstr "Opna _URL…"
 
 #: ../gtk/transmission.ui:21 ../gtk/transmission.ui:466
 msgid "Open URL…"
@@ -1201,11 +1201,11 @@ msgstr ""
 
 #: ../gtk/transmission.ui:84 ../gtk/transmission.ui:295 ../gtk/ui/gtk3/MainWindow.ui:92 ../gtk/ui/gtk4/MainWindow.ui:78
 msgid "Torrent properties"
-msgstr "Torrent eginleikar"
+msgstr "Torrenteginleikar"
 
 #: ../gtk/transmission.ui:89 ../gtk/transmission.ui:300
 msgid "Open Fold_er"
-msgstr "Opna Fald_ara"
+msgstr "Opn_a skjáttu"
 
 #: ../gtk/transmission.ui:97 ../gtk/transmission.ui:366 ../gtk/ui/gtk3/MainWindow.ui:39 ../gtk/ui/gtk4/MainWindow.ui:44
 msgid "_Start"
@@ -1233,7 +1233,7 @@ msgstr "Flyt upp til _Toppin"
 
 #: ../gtk/transmission.ui:124 ../gtk/transmission.ui:393
 msgid "Move _Up"
-msgstr "Flyt_Upp"
+msgstr "Flyt _upp"
 
 #: ../gtk/transmission.ui:129 ../gtk/transmission.ui:398
 msgid "Move _Down"
@@ -1253,7 +1253,7 @@ msgstr "Pausa torrent"
 
 #: ../gtk/transmission.ui:149 ../gtk/transmission.ui:418
 msgid "Set _Location…"
-msgstr "Set_Stað…"
+msgstr "Set _stað…"
 
 #: ../gtk/transmission.ui:153 ../gtk/transmission.ui:422
 msgid "_Verify Local Data"
@@ -1305,7 +1305,7 @@ msgstr "Flokka eftir _Framgongd"
 
 #: ../gtk/transmission.ui:223 ../gtk/transmission.ui:330
 msgid "Sort by _Queue"
-msgstr "Flokka eftir _Í kø"
+msgstr "Flokka eftir _kø"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"
@@ -1473,7 +1473,7 @@ msgstr "Ferð"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:887 ../gtk/ui/gtk4/DetailsDialog.ui:663
 msgid "Honor global _limits"
-msgstr "Heiðra heiltøk _avmarkingar"
+msgstr "Virð heiltøkar _avmarkingar"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:903 ../gtk/ui/gtk4/DetailsDialog.ui:676
 msgid "Limit _download speed ({speed_units}):"
@@ -1489,7 +1489,7 @@ msgstr "Torrent _raðfesti"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:997 ../gtk/ui/gtk4/DetailsDialog.ui:749
 msgid "Seeding Limits"
-msgstr "Seeding mørk"
+msgstr "Sáðingarmørk"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1013 ../gtk/ui/gtk4/DetailsDialog.ui:761
 msgid "_Ratio:"
@@ -1497,7 +1497,7 @@ msgstr "_Lutfall:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1027 ../gtk/ui/gtk4/DetailsDialog.ui:773
 msgid "_Idle:"
-msgstr "_Tøkur"
+msgstr "Óv_irkin:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1125 ../gtk/ui/gtk4/DetailsDialog.ui:831
 msgid "Peer Connections"
@@ -1513,7 +1513,7 @@ msgstr "Kostir"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:20
 msgid "Tracker Announce URLs"
-msgstr "Leitari kunngerð URLur"
+msgstr "Kunngerðar-URLar hjá leitara"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:83 ../gtk/ui/gtk3/MakeDialog.ui:294 ../gtk/ui/gtk4/EditTrackersDialog.ui:32 ../gtk/ui/gtk4/MakeDialog.ui:193
 msgid ""
@@ -1603,7 +1603,7 @@ msgstr "Støði"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:7 ../gtk/ui/gtk4/OptionsDialog.ui:5
 msgid "Torrent Options"
-msgstr "Torrent kostir"
+msgstr "Torrentkostir"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:65 ../gtk/ui/gtk4/OptionsDialog.ui:19
 msgid "_Torrent file:"
@@ -1619,7 +1619,7 @@ msgstr "_Málskjátta:"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:107 ../gtk/ui/gtk4/OptionsDialog.ui:55
 msgid "Select Destination Folder"
-msgstr "Vel málskjátu"
+msgstr "Vel málskjáttu"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:166 ../gtk/ui/gtk4/OptionsDialog.ui:108
 msgid "_Start when added"
@@ -1771,7 +1771,7 @@ msgstr "Blokklisti"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:964 ../gtk/ui/gtk4/PrefsDialog.ui:699
 msgid "Enable _blocklist:"
-msgstr "_Virkja _blokklista"
+msgstr "_Virkja blokklista:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:979 ../gtk/ui/gtk4/PrefsDialog.ui:712
 msgid "Enable _automatic updates"
@@ -1827,7 +1827,7 @@ msgstr "Nýt PE_X til at finna fleiri javnlíkar"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1364 ../gtk/ui/gtk4/PrefsDialog.ui:1002
 msgid "PEX is a tool for exchanging peer lists with the peers you're connected to."
-msgstr "PEX er eitt amboð til at býta um javníkalistar, við teimum javnlíkum íð tú er sambundin við."
+msgstr "PEX er eitt amboð til at býta um javnlíkalistar, við teimum javnlíkum ið tú ert sambundin við."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1378 ../gtk/ui/gtk4/PrefsDialog.ui:1015
 msgid "Use _DHT to find more peers"
@@ -1951,7 +1951,7 @@ msgstr "Torrent _staður:"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:111 ../gtk/ui/gtk4/RelocateDialog.ui:55
 msgid "_Move from the current folder"
-msgstr "_Fly úr núverandi skjáttu"
+msgstr "_Flyt úr núverandi skjáttu"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:128 ../gtk/ui/gtk4/RelocateDialog.ui:68
 msgid "Local data is _already there"

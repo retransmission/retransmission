@@ -1,9 +1,9 @@
 "Comment:" = "Комментарии:";
 "Change…" = "Изменить...";
-"Private torrent" = "Частный трекер";
+"Private torrent" = "Закрытый торрент";
 "Create" = "Создать";
 "Cancel" = "Отмена";
 "Open when created" = "Открыть после создания";
 "Creating torrent…" = "Создание торрент-файла…";
-"Each tracker will be placed into its own tier" = "Трекеры будут объединены в списке общего уровня";
+"Each tracker will be placed into its own tier" = "Каждый трекер будет помещён на отдельный уровень";
 "Source:" = "Источник:";

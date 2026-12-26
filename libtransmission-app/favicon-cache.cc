@@ -5,7 +5,6 @@
 
 #include "libtransmission-app/favicon-cache.h"
 
-#include <array>
 #include <cstddef> // size_t
 #include <deque>
 #include <fstream>
@@ -15,7 +14,7 @@
 #include <set>
 #include <string>
 #include <string_view>
-#include <utility> // std::move(), std::pair
+#include <utility> // std::move()
 #include <vector>
 
 #include <fmt/format.h>
@@ -29,6 +28,8 @@
 
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
+
+using namespace std::literals;
 
 namespace tr::app::detail
 {
@@ -47,7 +48,7 @@ public:
         scan_file_cache();
 
         for (auto const& tor : torrents_.torrents()) {
-            fetch_sites(tor);
+            fetch_sites(tor, Torrent::all_fields());
         }
 
         torrents_connection_ = torrents.changed.connect_scoped(&Impl::on_torrents_changed, this);
@@ -78,48 +79,54 @@ private:
     void on_torrents_changed(TorrentList::Changes const& changes)
     {
         for (auto const row : changes.inserted) {
-            fetch_sites(torrents_[row]);
+            fetch_sites(torrents_[row], Torrent::all_fields());
         }
 
         for (auto const& change : changes.changed) {
-            if ((change.fields & Torrent::fields<TR_KEY_trackers>()).any()) {
-                fetch_sites(torrents_[change.row]);
-            }
+            fetch_sites(torrents_[change.row], change.fields);
         }
     }
 
-    void fetch_sites(Torrent const& tor)
+    // for the lists in `fields`
+    void fetch_sites(Torrent const& tor, TorrentFieldSet const& fields)
     {
-        for (auto const& tracker : tor.tracker_stats()) {
-            // The sitename names a file, so parse it here rather than trust the session's.
-            if (auto const url = tr_urlParse(tracker.announce.sv()); url && !known_.contains(url->sitename)) {
-                fetch(std::string{ url->sitename }, url->host, url->port);
+        auto const fetch_from = [this](auto const& trackers) {
+            for (auto const& tracker : trackers) {
+                // The sitename names a file, so parse it here rather than trust the session's.
+                if (auto const url = tr_urlParse(tracker.announce.sv());
+                    url && !std::empty(url->sitename) && !known_.contains(url->sitename)) {
+                    fetch(std::string{ url->sitename }, url->host, url->port);
+                }
             }
+        };
+
+        // the filter bar's icons
+        if ((fields & Torrent::fields<TR_KEY_trackers>()).any()) {
+            fetch_from(tor.trackers());
+        }
+
+        // the Trackers tab's, e.g. for the session's default trackers
+        if ((fields & Torrent::fields<TR_KEY_tracker_stats>()).any()) {
+            fetch_from(tor.tracker_stats());
         }
     }
 
-    void fetch(std::string const& sitename, std::string_view const host, int const port)
+    void fetch(std::string const& sitename, std::string_view const host, int const announce_port)
     {
         known_.emplace(sitename);
 
-        auto n_ports = 0;
-        auto ports = std::array<int, 2>{};
-        ports[n_ports++] = 80;
-        if (port != 80) {
-            ports[n_ports++] = port;
-        }
-
         auto& n_unanswered = in_flight_[sitename];
-        auto const queues = std::array{ std::pair{ "http", &waiting_http_ }, std::pair{ "https", &waiting_https_ } };
-        for (auto i = 0; i < n_ports; ++i) {
-            for (auto const& [scheme, waiting] : queues) {
-                for (auto const* const suffix : { "ico", "png", "gif", "jpg" }) {
-                    waiting->emplace_back(
-                        sitename,
-                        fmt::format("{:s}://{:s}:{:d}/favicon.{:s}", scheme, host, ports[i], suffix));
-                    ++n_unanswered;
-                }
+        auto const ask = [&](std::string_view const scheme, int const port, std::deque<WaitingFetch>& waiting) {
+            for (auto const* const suffix : { "ico", "png", "gif", "jpg" }) {
+                waiting.emplace_back(sitename, fmt::format("{:s}://{:s}:{:d}/favicon.{:s}", scheme, host, port, suffix));
+                ++n_unanswered;
             }
+        };
+        ask("http"sv, 80, waiting_http_);
+        ask("https"sv, 443, waiting_https_);
+        if (announce_port != 80 && announce_port != 443) {
+            ask("http"sv, announce_port, waiting_http_);
+            ask("https"sv, announce_port, waiting_https_);
         }
 
         // tr_web starts a thread, so create it on first use

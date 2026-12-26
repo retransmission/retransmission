@@ -120,23 +120,16 @@ template<typename T>
 class OptionSpin
 {
 public:
-    OptionSpin(
-        Gtk::SpinButton& spin,
-        tr::app::OptionRange<T> const& range,
-        double const step,
-        tr::app::TorrentDetails& details,
-        tr_quark const key)
+    OptionSpin(Gtk::SpinButton& spin, tr::app::OptionRange const& range, tr::app::TorrentDetails& details, tr_quark const key)
         : spin_{ spin }
         , details_{ details }
         , key_{ key }
+        , input_tag_{ gtr_spin_on_input(spin, [this](Glib::ustring const& text) { return on_input(text); }) }
     {
-        spin_.set_adjustment(Gtk::Adjustment::create(range.min, range.min, range.max, step));
-        if constexpr (std::is_floating_point_v<T>) {
-            spin_.set_digits(2);
-        }
+        spin_.set_adjustment(Gtk::Adjustment::create(range.min, range.min, range.max, range.step));
+        spin_.set_digits(static_cast<guint>(range.decimals));
 
         output_tag_ = spin_.signal_output().connect([this] { return on_output(); }, false);
-        input_tag_ = gtr_spin_on_input(spin_, [this](Glib::ustring const& text) { return on_input(text); });
         value_changed_tag_ = spin_.signal_value_changed().connect([this] { on_value_changed(); });
     }
 
@@ -791,10 +784,12 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
     gtr_label_set_text(*last_activity_lb_, lastActivityString(info->last_activity));
 }
 
-// Filled when the torrents are first shown, so no poll overwrites what the user types.
 void DetailsDialog::Impl::refreshLabels()
 {
-    labels_field_.show(details_.labels());
+    if (!details_.show_labels(labels_field_, labels_entry_->get_text().raw())) {
+        return;
+    }
+
     auto const mixed = labels_field_.mixed();
     labels_entry_->set_text(labels_field_.text());
     labels_entry_->set_placeholder_text(mixed ? _("Mixed") : _("None"));
@@ -806,6 +801,7 @@ void DetailsDialog::Impl::refreshLabels()
 void DetailsDialog::Impl::commitLabels()
 {
     details_.set_labels(labels_field_, labels_entry_->get_text().raw());
+    refreshLabels(); // the typed text may have held back a redraw
 }
 
 void DetailsDialog::Impl::info_page_init(Glib::RefPtr<Gtk::Builder> const& builder)
@@ -1646,6 +1642,9 @@ void DetailsDialog::Impl::refresh(tr::app::DetailsParts const& parts)
     if (parts.contains(DetailsPart::Title)) {
         refreshTitle(torrents);
     }
+    if (parts.contains(DetailsPart::Labels)) {
+        refreshLabels();
+    }
     if (parts.contains(DetailsPart::Info)) {
         refreshInfo(torrents);
     }
@@ -1713,14 +1712,12 @@ DetailsDialog::Impl::Impl(
     , up_limit_spin_(
           *gtr_get_widget<Gtk::SpinButton>(builder, "upload_limit_spin"),
           tr::app::SpeedLimitRange,
-          5,
           details_,
           TR_KEY_upload_limit)
     , down_limited_check_(gtr_get_widget<Gtk::CheckButton>(builder, "download_limit_check"))
     , down_limit_spin_(
           *gtr_get_widget<Gtk::SpinButton>(builder, "download_limit_spin"),
           tr::app::SpeedLimitRange,
-          5,
           details_,
           TR_KEY_download_limit)
     , bandwidth_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "priority_combo"))
@@ -1728,20 +1725,17 @@ DetailsDialog::Impl::Impl(
     , ratio_spin_(
           *gtr_get_widget<Gtk::SpinButton>(builder, "ratio_limit_spin"),
           tr::app::SeedRatioLimitRange,
-          tr::app::SeedRatioLimitStep,
           details_,
           TR_KEY_seed_ratio_limit)
     , idle_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "idle_limit_combo"))
     , idle_spin_(
           *gtr_get_widget<Gtk::SpinButton>(builder, "idle_limit_spin"),
           tr::app::SeedIdleLimitRange,
-          5,
           details_,
           TR_KEY_seed_idle_limit)
     , max_peers_spin_(
           *gtr_get_widget<Gtk::SpinButton>(builder, "max_peers_spin"),
           tr::app::PeerLimitRange,
-          5,
           details_,
           TR_KEY_peer_limit)
     , added_lb_(gtr_get_widget<Gtk::Label>(builder, "added_value_label"))
@@ -1837,7 +1831,6 @@ void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> ids)
 
 void DetailsDialog::Impl::reset()
 {
-    refreshLabels();
     if (options_page_->get_sensitive() && !std::empty(details_.torrents())) {
         drop_spin_typing();
     }

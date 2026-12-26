@@ -296,11 +296,11 @@ msgstr "ئەمەلدىن قالدۇردى"
 
 #: ../gtk/DetailsDialog.cc:1637 ../gtk/DetailsDialog.cc:1715
 msgid "Down"
-msgstr "تۆۋەن"
+msgstr "چۈشۈرۈش"
 
 #: ../gtk/DetailsDialog.cc:1645
 msgid "Up"
-msgstr "يۇقىرى"
+msgstr "يۈكلەش"
 
 #: ../gtk/DetailsDialog.cc:1652
 msgid "Client"
@@ -308,7 +308,7 @@ msgstr "خېرىدار"
 
 #: ../gtk/DetailsDialog.cc:1658
 msgid "Flags"
-msgstr "تاللانمىلار"
+msgstr "بەلگىلەر"
 
 #: ../gtk/DetailsDialog.cc:1706
 msgid "Web Seeds"
@@ -340,7 +340,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
-msgstr "تېخىمۇ كوپ Peer ئىلتىماس قىلىش ئۈچۈن قاتارغا تىزىلدى"
+msgstr "تېخىمۇ كۆپ Peer ئىلتىماس قىلىش ئۈچۈن قاتارغا تىزىلدى"
 
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
@@ -437,7 +437,7 @@ msgstr[0] "چىقىرىۋېتىلسە، يوللاشنى داۋام قىلىش �
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "بۇ توررېنتلارنى چۈشۈرۈش تېخى تاماملانمىدى."
+msgstr "بۇ توررېنتنى چۈشۈرۈش تېخى تاماملانمىدى."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
@@ -445,7 +445,7 @@ msgstr ""
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "بۇ توررېنتلار  لارغا باغلاندى."
+msgstr "بۇ توررېنت peer لارغا باغلاندى."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
@@ -453,7 +453,7 @@ msgstr ""
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "بىر قىسىم توررېنتلار peer لارغا باغلاندى."
+msgstr "بۇ توررېنتلارنىڭ بىرى peer لارغا باغلاندى."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -461,7 +461,7 @@ msgstr ""
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "بۇلارنىڭ بەزىلىرى تېخى تولۇق چۈشۈرۈلمىدى."
+msgstr "بۇ توررېنتلارنىڭ بىرى تېخى تولۇق چۈشۈرۈلمىدى."
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."
@@ -725,7 +725,7 @@ msgstr "شىفىرلاشقا ئىجازەت"
 
 #: ../gtk/PrefsDialog.cc:315
 msgid "Prefer encryption"
-msgstr "ئامراق شىفىرلاش"
+msgstr "شىفىرلاشنى ئەۋزەل كۆرۈش"
 
 #: ../gtk/PrefsDialog.cc:316
 msgid "Require encryption"
@@ -737,7 +737,7 @@ msgstr "ھەر كۈنى"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "بىنەپتە كۈنلەر"
+msgstr "ئىش كۈنلىرى"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"
@@ -1046,7 +1046,7 @@ msgstr "سەپلىمە ھۆججەتلەرنى ئوقۇيدىغان ئورۇن"
 
 #: ../gtk/main.cc:80
 msgid "Start with all torrents paused"
-msgstr "توختىتىلغان بارلىق توررېنتلارنى باشلاش"
+msgstr "بارلىق توررېنتلارنى ۋاقىتلىق توختىتىلغان ھالەتتە قوزغىتىش"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"
@@ -1151,7 +1151,7 @@ msgstr "_URL ئاچ…"
 
 #: ../gtk/transmission.ui:21 ../gtk/transmission.ui:466
 msgid "Open URL…"
-msgstr "URL ئا…"
+msgstr "URL ئاچ…"
 
 #: ../gtk/transmission.ui:27
 msgid "_New…"
@@ -1219,7 +1219,7 @@ msgstr "توررېنتنى ھازىرلا باشلايدۇ"
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "ئىزچىدىن تېخىمۇ كوپ Peer سورا(_M)"
+msgstr "ئىزلىغۇچتىن تېخىمۇ كۆپ Peer سورا(_M)"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
@@ -1247,7 +1247,7 @@ msgstr "توررېنتنى ۋاقىتلىق توختىتىدۇ"
 
 #: ../gtk/transmission.ui:149 ../gtk/transmission.ui:418
 msgid "Set _Location…"
-msgstr "يەرلىك تەڭشەك(_L)…"
+msgstr "ئورنىنى بېكىت(_L)…"
 
 #: ../gtk/transmission.ui:153 ../gtk/transmission.ui:422
 msgid "_Verify Local Data"
@@ -1303,7 +1303,7 @@ msgstr "قاتار بويىچە تەرتىپلە(_Q)"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"
-msgstr "مۇناسىۋىتى بويىچە تەرتىپلە (_O)"
+msgstr "نىسبىتى بويىچە تەرتىپلە (_O)"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"
@@ -1439,7 +1439,7 @@ msgstr "ئۇچۇر"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:629 ../gtk/ui/gtk3/DetailsDialog.ui:757 ../gtk/ui/gtk4/DetailsDialog.ui:502 ../gtk/ui/gtk4/DetailsDialog.ui:579
 msgid "Show _more details"
-msgstr "تېخىمۇ كوپ تەپسىلاتلار(_M)"
+msgstr "تېخىمۇ كۆپ تەپسىلاتلار(_M)"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:652 ../gtk/ui/gtk4/DetailsDialog.ui:512
 msgid "Peers"
@@ -1817,7 +1817,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1360 ../gtk/ui/gtk4/PrefsDialog.ui:1000
 msgid "Use PE_X to find more peers"
-msgstr "تېخىمۇ كوپ peer تېپىش ئۈچۈن PEX ئىشلەتسۇن(_X)"
+msgstr "تېخىمۇ كۆپ peer تېپىش ئۈچۈن PEX ئىشلەتسۇن(_X)"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1364 ../gtk/ui/gtk4/PrefsDialog.ui:1002
 msgid "PEX is a tool for exchanging peer lists with the peers you're connected to."
@@ -1825,7 +1825,7 @@ msgstr "PEX بولسا سىز باغلانغان peer بىلەن peer تىزىم
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1378 ../gtk/ui/gtk4/PrefsDialog.ui:1015
 msgid "Use _DHT to find more peers"
-msgstr "تېخىمۇ كوپ peer تېپىش ئۈچۈن DHT ئىشلەتسۇن(_D)"
+msgstr "تېخىمۇ كۆپ peer تېپىش ئۈچۈن DHT ئىشلەتسۇن(_D)"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1382 ../gtk/ui/gtk4/PrefsDialog.ui:1017
 msgid "DHT is a tool for finding peers without a tracker."
@@ -1837,7 +1837,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."
-msgstr "DHT بولسا يەرلىك توردىكى peer لارنى تاپىدىغان قورالدۇر."
+msgstr "LPD بولسا يەرلىك توردىكى peer لارنى تاپىدىغان قورالدۇر."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1429 ../gtk/ui/gtk4/PrefsDialog.ui:1051
 msgid "Default Public Trackers"
@@ -1901,7 +1901,7 @@ msgstr "HTTP ئېغىزى(_P):"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1749 ../gtk/ui/gtk4/PrefsDialog.ui:1290
 msgid "Use _authentication"
-msgstr "سالاھىيەت دەلىللىسۇن(_U)"
+msgstr "سالاھىيەت دەلىللىسۇن(_A)"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1769 ../gtk/ui/gtk4/PrefsDialog.ui:1304
 msgid "_Username:"

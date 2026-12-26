@@ -6,7 +6,7 @@
     <message>
         <location filename="../AboutDialog.ui" line="+14"/>
         <source>About {appname}</source>
-        <translation>O&#xa0;programie</translation>
+        <translation>O&#xa0;programie {appname}</translation>
     </message>
     <message>
         <location line="+39"/>
@@ -1087,7 +1087,7 @@
     <message>
         <location line="+8"/>
         <source>Total Transfer</source>
-        <translation>Przesłano całkowicie</translation>
+        <translation>Przesłano łącznie</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1697,7 +1697,7 @@ Kolejny podstawowy adres URL należy dodać po pustym wierszu.</translation>
         <source>{minutes_ago:L} minute(s) ago</source>
         <extracomment>Spin box format, &quot;Download is inactive if data sharing stopped: [ 5 minutes ago ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes_ago:L} minuta temu</numerusform>
+            <numerusform>{minutes_ago:L} minutę temu</numerusform>
             <numerusform>{minutes_ago:L} minuty temu</numerusform>
             <numerusform>{minutes_ago:L} minut temu</numerusform>
         </translation>
@@ -1861,7 +1861,7 @@ Nowy podstawowy adres URL należy dodać po pustym wierszu.</translation>
     <message>
         <location line="+6"/>
         <source>Show {appname} icon in the &amp;notification area</source>
-        <translation>Ikona programu w&#xa0;obszarze p&amp;owiadamiania</translation>
+        <translation>Ikona programu {appname} w&#xa0;obszarze p&amp;owiadamiania</translation>
     </message>
     <message>
         <location line="-192"/>
@@ -2109,7 +2109,7 @@ Nowy podstawowy adres URL należy dodać po pustym wierszu.</translation>
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>Pobieranie jest &amp;nieaktywne, jeśli zatrzymano wysyłanie danych:</translation>
+        <translation>Pobieranie jest &amp;nieaktywne, jeśli zatrzymano przesyłanie danych:</translation>
     </message>
     <message>
         <location line="-123"/>
@@ -2144,7 +2144,7 @@ Nowy podstawowy adres URL należy dodać po pustym wierszu.</translation>
     <message>
         <location line="-467"/>
         <source>{appname} Preferences</source>
-        <translation>Preferencje</translation>
+        <translation>Preferencje programu {appname}</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -2424,7 +2424,7 @@ Nowy podstawowy adres URL należy dodać po pustym wierszu.</translation>
     <message>
         <location line="-100"/>
         <source>Total</source>
-        <translation>Całkowicie</translation>
+        <translation>Łącznie</translation>
     </message>
     <message numerus="yes">
         <location filename="../StatsDialog.cc" line="+63"/>
@@ -2682,9 +2682,9 @@ Nowy podstawowy adres URL należy dodać po pustym wierszu.</translation>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform> i{markup_begin} {leecher_count:L} niewysyłającego{markup_end} {time_span} temu</numerusform>
-            <numerusform> i{markup_begin} {leecher_count:L} niewysyłających{markup_end} {time_span} temu</numerusform>
-            <numerusform> i{markup_begin} {leecher_count:L} niewysyłających{markup_end} {time_span} temu</numerusform>
+            <numerusform> i{markup_begin} {leecher_count:L} pobierającego{markup_end} {time_span} temu</numerusform>
+            <numerusform> i{markup_begin} {leecher_count:L} pobierających{markup_end} {time_span} temu</numerusform>
+            <numerusform> i{markup_begin} {leecher_count:L} pobierających{markup_end} {time_span} temu</numerusform>
         </translation>
     </message>
     <message>

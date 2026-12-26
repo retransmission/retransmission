@@ -32,4 +32,4 @@
 "Call script:" = "Wywołanie skryptu:";
 "Remove from the torrent list when seeding completes" = "Usunięcie z listy przesyłań po ukończeniu wysyłania";
 "Applies to newly added torrents" = "Zastosowywane do nowo dodanych przesyłań";
-"Verify data when download completes" = "Verify data when download completes";
+"Verify data when download completes" = "Sprawdzanie danych po ukończeniu pobierania";

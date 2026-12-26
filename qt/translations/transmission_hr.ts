@@ -71,7 +71,7 @@
     <message>
         <location line="+1"/>
         <source>Mixed</source>
-        <translation>Izmješano</translation>
+        <translation>Izmiješano</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -125,7 +125,7 @@
     <message>
         <location line="+28"/>
         <source>Private to this tracker -- DHT and PEX disabled</source>
-        <translation>Privatno za ovaj pratitelj - DHT i PEX onemogućeno</translation>
+        <translation>Privatno za ovaj pratitelj - DHT i PEX onemogućeni</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -614,7 +614,7 @@
     <message>
         <location filename="../FileTreeView.cc" line="+248"/>
         <source>Check Selected</source>
-        <translation>Provjeri odabrano</translation>
+        <translation>Označi odabrano</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -624,7 +624,7 @@
     <message>
         <location line="+1"/>
         <source>Only Check Selected</source>
-        <translation>Provjeri samo odabrano</translation>
+        <translation>Označi samo odabrano</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -737,7 +737,7 @@
         <location line="-7"/>
         <source>{minutes:L} minute(s)</source>
         <translation>
-            <numerusform>{minutes:L} minute</numerusform>
+            <numerusform>{minutes:L} minuta</numerusform>
             <numerusform>{minutes:L} minute</numerusform>
             <numerusform>{minutes:L} minuta</numerusform>
         </translation>
@@ -746,7 +746,7 @@
         <location line="-7"/>
         <source>{seconds:L} second(s)</source>
         <translation>
-            <numerusform>{seconds:L} sekunde</numerusform>
+            <numerusform>{seconds:L} sekunda</numerusform>
             <numerusform>{seconds:L} sekunde</numerusform>
             <numerusform>{seconds:L} sekundi</numerusform>
         </translation>
@@ -918,7 +918,7 @@
     <message>
         <location line="+11"/>
         <source>&amp;Delete Files and Remove</source>
-        <translation>&amp;Obriši i ukloni datoteke</translation>
+        <translation>&amp;Obriši datoteke i ukloni torrent</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -1236,7 +1236,7 @@
     <message>
         <location line="-8"/>
         <source>Open Torrent</source>
-        <translation>Open torrent</translation>
+        <translation>Otvori torrent</translation>
     </message>
     <message>
         <location line="-1066"/>
@@ -1294,9 +1294,9 @@
         <location line="+589"/>
         <source>Delete these {count:L} torrent(s)&apos; downloaded files?</source>
         <translation>
-            <numerusform>Želite li obrisati ovu {count:L} preuzetu datoteku torrenta?</numerusform>
-            <numerusform>Želite li obrisati ove {count:L} preuzete datoteke torrenta?</numerusform>
-            <numerusform>Želite li obrisati ovih {count:L} preuzetih datoteka torrenta?</numerusform>
+            <numerusform>Želite li obrisati preuzete datoteke ovog {count:L} torrenta?</numerusform>
+            <numerusform>Želite li obrisati preuzete datoteke ova {count:L} torrenta?</numerusform>
+            <numerusform>Želite li obrisati preuzete datoteke ovih {count:L} torrenta?</numerusform>
         </translation>
     </message>
     <message>
@@ -1332,12 +1332,12 @@
     <message>
         <location line="+6"/>
         <source>One of these torrents is connected to peers.</source>
-        <translation>Jedan od ovih torrenta su povezni s točkama.</translation>
+        <translation>Jedan od ovih torrenta je povezan s točkama.</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Some of these torrents are connected to peers.</source>
-        <translation>Neki od ovih torrenta su povezni s točkama.</translation>
+        <translation>Neki od ovih torrenta su povezani s točkama.</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -1448,8 +1448,8 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>Kako bi dodali pomoćni URL, dodajte ga u redak ispod glavnog URL-a.
-Kako bi dodali novi glavni URL, dodajte ga nakon praznog retka.</translation>
+        <translation>Kako biste dodali pomoćni URL, dodajte ga u redak ispod glavnog URL-a.
+Kako biste dodali novi glavni URL, dodajte ga nakon praznog retka.</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1495,7 +1495,7 @@ Kako bi dodali novi glavni URL, dodajte ga nakon praznog retka.</translation>
     <message>
         <location filename="../OptionsDialog.cc" line="+53"/>
         <source>Open Torrent</source>
-        <translation>Open torrent</translation>
+        <translation>Otvori torrent</translation>
     </message>
     <message>
         <location line="-10"/>
@@ -1569,7 +1569,7 @@ Kako bi dodali novi glavni URL, dodajte ga nakon praznog retka.</translation>
     <message>
         <location line="+96"/>
         <source>Select Folder</source>
-        <translation>Otvori mapu</translation>
+        <translation>Odaberi mapu</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -1712,7 +1712,7 @@ Kako bi dodali novi glavni URL, dodajte ga nakon praznog retka.</translation>
     <message>
         <location line="+44"/>
         <source>Use UPnP or NAT-PMP port &amp;forwarding from my router</source>
-        <translation>Koristi UPnP ili NAT-PMP &amp;proslijeđivanje ulaza od mojeg usmjernika</translation>
+        <translation>Koristi UPnP ili NAT-PMP &amp;prosljeđivanje ulaza od mojeg usmjernika</translation>
     </message>
     <message>
         <location line="+65"/>
@@ -1839,7 +1839,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-372"/>
         <source>&amp;to</source>
-        <translation>&amp;prema</translation>
+        <translation>&amp;do</translation>
     </message>
     <message>
         <location line="+672"/>
@@ -2020,7 +2020,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.cc" line="+67"/>
         <source>Select Incomplete Directory</source>
-        <translation>Odaberi nepreuzeti direktorij</translation>
+        <translation>Odaberi direktorij za nepotpune datoteke</translation>
     </message>
     <message>
         <location line="-2"/>
@@ -2324,7 +2324,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+7"/>
         <source>Connect to &amp;Remote Session</source>
-        <translation>Poveži se s &amp;lokalnom sesijom</translation>
+        <translation>Poveži se s uda&amp;ljenom sesijom</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2541,9 +2541,9 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+13"/>
         <source>Seeding to {active_count:L} of {connected_count:L} connected peer(s)</source>
         <translation>
-            <numerusform>Dijeljenje {active_count:L} od {connected_count:L} povezane točake</numerusform>
-            <numerusform>Dijeljenje {active_count:L} od {connected_count:L} povezane točake</numerusform>
-            <numerusform>Dijeljenje {active_count:L} od {connected_count:L} povezanih točki</numerusform>
+            <numerusform>Dijeljenje s {active_count:L} od {connected_count:L} povezane točke</numerusform>
+            <numerusform>Dijeljenje s {active_count:L} od {connected_count:L} povezane točke</numerusform>
+            <numerusform>Dijeljenje s {active_count:L} od {connected_count:L} povezanih točaka</numerusform>
         </translation>
     </message>
     <message>
@@ -2609,9 +2609,9 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
         <translation>
-            <numerusform>Dobiven popis od {markup_begin} {peer_count:L} točaka{markup_end} prije {time_span}</numerusform>
-            <numerusform>Dobiven popis od {markup_begin} {peer_count:L} točaka{markup_end} prije {time_span}</numerusform>
-            <numerusform>Dobiven popis od {markup_begin} {peer_count:L} točaka{markup_end} prije {time_span}</numerusform>
+            <numerusform>Dobiven popis od{markup_begin} {peer_count:L} točke{markup_end} prije {time_span}</numerusform>
+            <numerusform>Dobiven popis od{markup_begin} {peer_count:L} točke{markup_end} prije {time_span}</numerusform>
+            <numerusform>Dobiven popis od{markup_begin} {peer_count:L} točaka{markup_end} prije {time_span}</numerusform>
         </translation>
     </message>
     <message>
@@ -2635,7 +2635,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+6"/>
         <source>Asking for more peers in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Traženje više točaka unutar {time_span}</translation>
+        <translation>Traženje više točaka za {time_span}</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -2653,9 +2653,9 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Tracker had{markup_begin} {seeder_count:L} seeder(s){markup_end}</source>
         <extracomment>First part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup</extracomment>
         <translation>
-            <numerusform>Pratitelj ima{markup_begin} {seeder_count:L} dijelitelja{markup_end}</numerusform>
-            <numerusform>Pratitelj ima{markup_begin} {seeder_count:L} dijelitelja{markup_end}</numerusform>
-            <numerusform>Pratitelj ima{markup_begin} {seeder_count:L} dijelitelja{markup_end}</numerusform>
+            <numerusform>Pratitelj je imao{markup_begin} {seeder_count:L} djelitelja{markup_end}</numerusform>
+            <numerusform>Pratitelj je imao{markup_begin} {seeder_count:L} djelitelja{markup_end}</numerusform>
+            <numerusform>Pratitelj je imao{markup_begin} {seeder_count:L} djelitelja{markup_end}</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2672,13 +2672,13 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Tracker had {markup_begin}no information{markup_end} on peer counts {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>Pratitelj {markup_begin}nema information{markup_end} o broju točaka prije {time_span}</translation>
+        <translation>Pratitelj {markup_begin}nije imao informacija{markup_end} o broju točaka prije {time_span}</translation>
     </message>
     <message>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Dobivena greška čišćenja {markup_begin}&quot;{error}&quot;{markup_end} prije {time_span}</translation>
+        <translation>Dobivena greška pri dohvatu statistike {markup_begin}&quot;{error}&quot;{markup_end} prije {time_span}</translation>
     </message>
     <message>
         <location line="-20"/>
@@ -2690,12 +2690,12 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+56"/>
         <source>Asking for peer counts in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Traženje broja točke u {time_span}</translation>
+        <translation>Traženje broja točaka za {time_span}</translation>
     </message>
     <message>
         <location line="+5"/>
         <source>Queued to ask for peer counts</source>
-        <translation>Upit broja točke stavljen u red čekanja</translation>
+        <translation>Upit za broj točaka stavljen u red čekanja</translation>
     </message>
 </context>
 <context>

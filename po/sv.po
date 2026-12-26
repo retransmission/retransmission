@@ -430,7 +430,7 @@ msgstr "Ta bort den här torrentens hämtade filer?"
 msgid "Delete this {count:L} torrent's downloaded files?"
 msgid_plural "Delete these {count:L} torrents' downloaded files?"
 msgstr[0] "Ta bort nedladdade filer för {count:L} torrent?"
-msgstr[1] "Ta bort dessa {count:L} torrenternas hämtade filer?"
+msgstr[1] "Ta bort dessa {count:L} torrenters hämtade filer?"
 
 #: ../gtk/Dialogs.cc:68
 msgid "Once removed, continuing the transfer will require the torrent file or magnet link."
@@ -750,7 +750,7 @@ msgstr "Varje dag"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "Veckodagar"
+msgstr "Vardagar"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"
@@ -836,8 +836,8 @@ msgstr "Tillåter skrivbordsviloläge"
 #: ../gtk/StatsDialog.cc:73
 msgid "Started {count:L} time"
 msgid_plural "Started {count:L} times"
-msgstr[0] "Startad {count:L} gånger"
-msgstr[1] "Startad {count:L} gång"
+msgstr[0] "Startad {count:L} gång"
+msgstr[1] "Startad {count:L} gånger"
 
 #: ../gtk/StatsDialog.cc:107
 msgid "Reset your statistics?"
@@ -1527,7 +1527,7 @@ msgid ""
 "To add a backup URL, add it on the next line after a primary URL.\n"
 "To add a new primary URL, add it after a blank line."
 msgstr ""
-"För att lägga till en reserv URL, lägg till den på nästa rad efter en primär URL.\n"
+"För att lägga till en reserv-URL, lägg till den på nästa rad efter en primär URL.\n"
 "För att lägga till en ny primär URL, lägg till den efter en tom rad."
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:118 ../gtk/ui/gtk4/EditTrackersDialog.ui:63
@@ -1706,7 +1706,7 @@ msgstr "Visa torrentalternativ_dialogrutan"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:441 ../gtk/ui/gtk4/PrefsDialog.ui:300
 msgid "_Start added torrents"
-msgstr "_Visa tillagda torrenter"
+msgstr "Sta_rta tillagda torrenter"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:477 ../gtk/ui/gtk4/PrefsDialog.ui:328
 msgid "Save to _Location:"
@@ -1722,7 +1722,7 @@ msgstr "Ma_ximalt antal aktiva hämtningar:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "Hämtningar som delar data under senaste _N minuterna är aktiva:"
+msgstr "Hämtningar som delat data under de senaste _N minuterna är aktiva:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"
@@ -1848,7 +1848,7 @@ msgstr "DHT är ett verktyg för att hitta jämlikar utan en spårare."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"
-msgstr "Använd _upptäck lokala jämlikar för att hitta fler jämlikar"
+msgstr "Använd lokal jämlike_upptäckt för att hitta fler jämlikar"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."
@@ -1867,7 +1867,7 @@ msgid ""
 msgstr ""
 "Spårare att använda på alla publika torrenter.\n"
 "\n"
-"För att lägga till en reserv URL, lägg till den på nästa rad efter en primär URL.\n"
+"För att lägga till en reserv-URL, lägg till den på nästa rad efter en primär URL.\n"
 "För att lägga till en ny primär URL, lägg till den efter en tom rad."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1487 ../gtk/ui/gtk4/PrefsDialog.ui:1095
@@ -2004,7 +2004,7 @@ msgstr "Okänt fel"
 
 #: ../libtransmission/announcer-udp.cc:423
 msgid "{ip_protocol} connection failed"
-msgstr "{ip_protocol} anslutning misslyckades"
+msgstr "{ip_protocol}-anslutning misslyckades"
 
 #: ../libtransmission/announcer.cc:1046 ../libtransmission/announcer.cc:1368
 msgid "Could not connect to tracker"
@@ -2053,7 +2053,7 @@ msgstr "Dags att aktivera sköldpaddsläget"
 
 #: ../libtransmission/torrent.cc:139
 msgid "Couldn't use metainfo from '{path}' for '{magnet}': {error} ({error_code})"
-msgstr "Det gick inte att använda metainfo från '{path}' for '{magnet}': {error} ({error_code})"
+msgstr "Det gick inte att använda metainfo från '{path}' för '{magnet}': {error} ({error_code})"
 
 #: ../libtransmission/torrent.cc:168
 msgid "No data found! Ensure your drives are connected or use \"Set Location\". To re-download, use \"Verify Local Data\" and start the torrent afterwards."

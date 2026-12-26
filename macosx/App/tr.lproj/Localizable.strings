@@ -242,7 +242,7 @@
 "Bandwidth settings changed" = "Bant genişliği ayarları değiştirildi";
 
 /* Groups -> Name */
-"Blue" = "Gök";
+"Blue" = "Mavi";
 
 /* Add torrent -> same name -> button
    Blocklist -> cancel button
@@ -260,7 +260,7 @@
 "Change transfer settings" = "Aktarım ayarlarını değiştir";
 
 /* File Outline -> Menu */
-"Check Selected" = "Seçiliyi Denetle";
+"Check Selected" = "Seçiliyi İşaretle";
 
 /* Torrent -> status string */
 "Checking existing data" = "Var olan veri denetleniyor";
@@ -295,7 +295,7 @@
 "Create Torrent File" = "Torrent Dosyası Oluştur";
 
 /* quicklook creation info */
-"Created on %@" = "%@ üzerinde oluşturuldu";
+"Created on %@" = "%@ tarihinde oluşturuldu";
 
 /* quicklook creation info */
 "Created on %@ with %@" = "%1$@ üzerinde %2$@ ile oluşturuldu";
@@ -329,7 +329,7 @@
 "DL" = "İN";
 
 /* Inspector -> Peers tab -> peers */
-"DL from %lu" = "%lu konumundan İN";
+"DL from %lu" = "%lu eşten İN";
 
 /* Torrent disk space alert -> button */
 "Do not check disk space again" = "Disk alanını bir daha denetleme";
@@ -622,7 +622,7 @@
 "Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Kaldırıldıktan sonra %@ izleyicilere bağlanmayacak. Bu geri alınamaz.";
 
 /* File Outline -> Menu */
-"Only Check Selected" = "Yalnızca Seçiliyi Denetle";
+"Only Check Selected" = "Yalnızca Seçiliyi İşaretle";
 
 /* Open toolbar item -> label
    URL sheet button */
@@ -648,7 +648,7 @@
 "Options" = "Seçenekler";
 
 /* Groups -> Name */
-"Orange" = "Portakal";
+"Orange" = "Turuncu";
 
 /* Inspector -> Peers tab -> table row tooltip */
 "Partial Seed" = "Kısımsal Besleme";
@@ -850,7 +850,7 @@
 "Select" = "Seç";
 
 /* Create torrent -> select file */
-"Select a file or folder for the torrent file." = "Torrent dosyası için bir ad veya konum seç.";
+"Select a file or folder for the torrent file." = "Torrent dosyası için bir dosya veya klasör seç.";
 
 /* Add -> select destination folder */
 "Select the download folder for \"%@\"" = "“%@” için indirme klasörü seç";
@@ -859,7 +859,7 @@
 "Select the name and location for the torrent file." = "Torrent dosyası için ad ve konum seç.";
 
 /* Move torrent -> select destination folder */
-"Select the new folder for %lu data files." = "%lu veri dosyaları için yeni klasör seç.";
+"Select the new folder for %lu data files." = "%lu veri dosyası için yeni klasör seç.";
 
 /* Move torrent -> select destination folder */
 "Select the new folder for \"%@\"." = "“%@” için yeni klasörü seçin.";
@@ -921,7 +921,7 @@
 "Statistics" = "İstatistikler";
 
 /* Torrent cell -> button info */
-"Stop waiting to start" = "Başlatılmayı bekleme";
+"Stop waiting to start" = "Başlatılmayı beklemeyi bırak";
 
 /* Transfer speed (terabytes per second) */
 "TB/s" = "TB/sn";
@@ -1025,7 +1025,7 @@
 
 /* Download not a torrent -> title
    Torrent download error -> title */
-"Torrent download failed" = "Torrent yüklemesi başarısız";
+"Torrent download failed" = "Torrent indirilemedi";
 
 /* notification title */
 "Torrent File Auto Added" = "Torrent Dosyası Kendiliğinden Eklendi";
@@ -1083,7 +1083,7 @@
 "UL" = "KY";
 
 /* Inspector -> Peers tab -> peers */
-"UL to %lu" = "%lu için KY";
+"UL to %lu" = "%lu eşe KY";
 
 /* File Outline -> Menu */
 "Uncheck Selected" = "Seçilinin İmini Kaldır";

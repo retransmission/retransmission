@@ -61,10 +61,10 @@ msgstr[3] "Ni mogoče dodati okvarjenih torrentov"
 #: ../gtk/Application.cc:1071
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
-msgstr[0] "Ni mogoče podvojiti torrenta"
-msgstr[1] "Ni mogoče podvojiti torrentov"
-msgstr[2] "Ni mogoče podvojiti torrentov"
-msgstr[3] "Ni mogoče podvojiti torrentov"
+msgstr[0] "Ni mogoče dodati podvojenega torrenta"
+msgstr[1] "Ni mogoče dodati podvojenih torrentov"
+msgstr[2] "Ni mogoče dodati podvojenih torrentov"
+msgstr[3] "Ni mogoče dodati podvojenih torrentov"
 
 #: ../gtk/Application.cc:1396
 msgid "A fast and easy BitTorrent client"
@@ -264,7 +264,7 @@ msgstr "Soležnik nas je oddušil , vendar nas ne zanima"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Soležnik je bil oddušen, vendar jim je vseeno"
+msgstr "Soležnik je bil oddušen, vendar ga ne zanima"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -493,7 +493,7 @@ msgstr "Torrenti so povezani s soležniki."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "Eden od teh torrentov je povezanih s soležniki."
+msgstr "Eden od teh torrentov je povezan s soležniki."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -557,7 +557,7 @@ msgstr "Prednost"
 
 #: ../gtk/FilterBar.cc:332 ../gtk/FilterBar.cc:474
 msgid "All"
-msgstr "Vseh"
+msgstr "Vse"
 
 #: ../gtk/FilterBar.cc:476
 msgid "Active"
@@ -587,9 +587,9 @@ msgstr ""
 #: ../gtk/MainWindow.cc:377
 msgid "Showing {visible_count:L} of {count:L} torrent"
 msgid_plural "Showing {visible_count:L} of {count:L} torrents"
-msgstr[0] "Prikazujem {visible_count:L} od {count:L} torrent"
-msgstr[1] "Prikazujem {visible_count:L} od {count:L} torrenta"
-msgstr[2] "Prikazujem {visible_count:L} od {count:L} torrente"
+msgstr[0] "Prikazujem {visible_count:L} od {count:L} torrenta"
+msgstr[1] "Prikazujem {visible_count:L} od {count:L} torrentov"
+msgstr[2] "Prikazujem {visible_count:L} od {count:L} torrentov"
 msgstr[3] "Prikazujem {visible_count:L} od {count:L} torrentov"
 
 #: ../gtk/MainWindow.cc:385
@@ -614,7 +614,7 @@ msgstr "Ne omejuj sejanja"
 
 #: ../gtk/MainWindow.cc:540
 msgid "Limit Download Speed"
-msgstr "Omeji hitrost prejemanje"
+msgstr "Omeji hitrost prejemanja"
 
 #: ../gtk/MainWindow.cc:541
 msgid "Limit Upload Speed"
@@ -888,7 +888,7 @@ msgstr "_Ponastavi"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "Ta statistika je le v vašo vednost. Njena ponastavitev ne vpliva na statistiko, ki jo beležijo sledniki BitTorrent."
+msgstr "Ta statistika je le v vašo vednost. Njena ponastavitev ne vpliva na statistiko, ki jo beležijo sledilniki BitTorrent."
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format
@@ -1261,7 +1261,7 @@ msgstr "Začni vse torrente"
 
 #: ../gtk/transmission.ui:40 ../gtk/transmission.ui:473
 msgid "_Pause All"
-msgstr "Naredi _premor prenosa"
+msgstr "_Premor vseh prenosov"
 
 #: ../gtk/transmission.ui:41 ../gtk/transmission.ui:474
 msgid "Pause all torrents"
@@ -1357,7 +1357,7 @@ msgstr "Odstrani torrent"
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
-msgstr "_Izbriši in odstrani datoteke"
+msgstr "_Izbriši datoteke in odstrani torrent"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
@@ -1437,7 +1437,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:451
 msgid "_Show {appname}"
-msgstr "_Pokaži program"
+msgstr "_Pokaži {appname}"
 
 #: ../gtk/transmission.ui:486
 msgid "Enable Alternative Speed _Limits"
@@ -1719,7 +1719,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:7 ../gtk/ui/gtk4/PrefsDialog.ui:5
 msgid "{appname} Preferences"
-msgstr "Nastavitve"
+msgstr "Nastavitve programa {appname}"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:22 ../gtk/ui/gtk4/PrefsDialog.ui:1471
 msgid "_Help"
@@ -1959,7 +1959,7 @@ msgstr "_Prepreči prehod v mirovanje, ko so torrenti še dejavni"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1540 ../gtk/ui/gtk4/PrefsDialog.ui:1138
 msgid "Show {appname} icon in the _notification area"
-msgstr "Pokaži ikono programa v _obvestilni vrstici."
+msgstr "Pokaži ikono programa {appname} v _obvestilni vrstici"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1572 ../gtk/ui/gtk4/PrefsDialog.ui:1158
 msgid "Notification"
@@ -2043,7 +2043,7 @@ msgstr "_Premakni iz trenutne mape"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:128 ../gtk/ui/gtk4/RelocateDialog.ui:68
 msgid "Local data is _already there"
-msgstr "Krajevni podatki so _že prejeti"
+msgstr "Krajevni podatki so _že tam"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:70 ../gtk/ui/gtk4/StatsDialog.ui:20
 msgid "Current Session"

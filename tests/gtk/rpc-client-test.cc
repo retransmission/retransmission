@@ -105,7 +105,7 @@ TEST_F(GtkRpcClientTest, deliversRepliesOnTheMainLoop)
     rpc.exec(TR_KEY_session_get, std::move(params), [&reply_thread, &version, &loop](tr::app::RpcResponse const& response) {
         reply_thread = std::this_thread::get_id();
 
-        if (auto const* const result = response.args ? response.args->get_if<tr_variant::Map>() : nullptr; result != nullptr) {
+        if (auto const* const result = response.result_map(); result != nullptr) {
             version = result->value_if<std::string_view>(TR_KEY_version).value_or(""sv);
         }
 

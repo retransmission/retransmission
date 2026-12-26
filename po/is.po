@@ -29,7 +29,7 @@ msgstr "Ekkert"
 
 #: ../cli/cli.cc:99
 msgid "Inf"
-msgstr "Uppl"
+msgstr "∞"
 
 #: ../daemon/daemon.cc:243 ../gtk/Session.cc:869 ../gtk/Utils.cc:280 ../libtransmission/watchdir.cc:92
 msgid "Couldn't add torrent file '{path}'"
@@ -65,7 +65,7 @@ msgstr[1] "Gat ekki bætt við torrent-skrám sem voru þegar til staðar"
 
 #: ../gtk/Application.cc:1396
 msgid "A fast and easy BitTorrent client"
-msgstr "Hraðvikt torrent-forrit sem er auðvelt í notkun"
+msgstr "Hraðvirkt BitTorrent-forrit sem er auðvelt í notkun"
 
 #: ../gtk/Application.cc:1397
 msgid "Copyright © The {appname} Project"
@@ -265,11 +265,11 @@ msgstr "Jafningi fannst með DHT"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
-msgstr "Jafningi er í þann mund að tengjast"
+msgstr "Jafningi er innkomandi tenging"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"
-msgstr "Jafningi ertengdur um µTP"
+msgstr "Jafningi er tengdur um µTP"
 
 #: ../gtk/DetailsDialog.cc:1570
 msgid "Address"
@@ -333,7 +333,7 @@ msgstr[1] "Fékk lista yfir {markup_begin}{peer_count:L} jafningja{markup_end} {
 #. {markup_begin} and {markup_end} should surround the time_span
 #: ../gtk/DetailsDialog.cc:1786
 msgid "Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry"
-msgstr "Beiðni um lista yfir jafningja {markup_begin}timed out {time_span_ago}{markup_end}; mun reyna aftur"
+msgstr "Beiðni um lista yfir jafningja {markup_begin}rann út á tíma {time_span_ago}{markup_end}; mun reyna aftur"
 
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795
@@ -346,7 +346,7 @@ msgstr "Engar uppfærslur á dagskrá"
 
 #: ../gtk/DetailsDialog.cc:1815
 msgid "Asking for more peers {time_span_from_now}"
-msgstr "Óska eftir fleiri jafningjum eftir {time_span_from_now}"
+msgstr "Óska eftir fleiri jafningjum {time_span_from_now}"
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
@@ -437,7 +437,7 @@ msgstr "Viltu eyða sóttum skrám úr þessari torrent-skrá?"
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
 msgid_plural "Delete these {count:L} torrents' downloaded files?"
-msgstr[0] "Viltu eyða {count:L} sóttri skrá úr þessu torrent-streymi?"
+msgstr[0] "Viltu eyða sóttum skrám úr þessari {count:L} torrent-skrá?"
 msgstr[1] "Viltu eyða sóttum skrám úr þessum {count:L} torrent-skrám?"
 
 #: ../gtk/Dialogs.cc:68
@@ -558,7 +558,7 @@ msgstr "{disk_space} laust"
 #: ../gtk/MainWindow.cc:377
 msgid "Showing {visible_count:L} of {count:L} torrent"
 msgid_plural "Showing {visible_count:L} of {count:L} torrents"
-msgstr[0] "Sýni {visible_count:L} af {count:L} torrent-streymum"
+msgstr[0] "Sýni {visible_count:L} af {count:L} torrent-streymi"
 msgstr[1] "Sýni {visible_count:L} af {count:L} torrent-streymum"
 
 #: ../gtk/MainWindow.cc:385
@@ -599,7 +599,7 @@ msgstr "Hætta að deila þegar deilihlutfallið nær"
 
 #: ../gtk/MainWindow.cc:585
 msgid "Stop at Ratio ({ratio})"
-msgstr "Hætta við hlutfallið ({ratio})"
+msgstr "Stöðva við hlutfall ({ratio})"
 
 #: ../gtk/MainWindow.cc:599
 msgid "Total Ratio"
@@ -611,11 +611,11 @@ msgstr "Hlutfall þessarar setu"
 
 #: ../gtk/MainWindow.cc:601
 msgid "Total Transfer"
-msgstr "Alls sótt"
+msgstr "Flutt alls"
 
 #: ../gtk/MainWindow.cc:602
 msgid "Session Transfer"
-msgstr "Sótt í þessari setu"
+msgstr "Flutt í þessari setu"
 
 #: ../gtk/MainWindow.cc:767 ../gtk/MainWindow.cc:788 ../gtk/Torrent.cc:450
 msgid "Ratio: {ratio}"
@@ -849,15 +849,15 @@ msgstr[1] "Byrjaði {count:L} sinnum"
 
 #: ../gtk/StatsDialog.cc:107
 msgid "Reset your statistics?"
-msgstr "Viltu endurræsa tölfræðina?"
+msgstr "Viltu núllstilla tölfræðina?"
 
 #: ../gtk/StatsDialog.cc:113 ../gtk/ui/gtk3/StatsDialog.ui:21 ../gtk/ui/gtk4/StatsDialog.ui:276
 msgid "_Reset"
-msgstr "_Endurræsa"
+msgstr "_Núllstilla"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "Þessi tölfræði er bara fyrir þig. Það að endurræsa hana hefur engin áhrif á torrent-rekjara."
+msgstr "Þessi tölfræði er bara fyrir þig. Það að núllstilla hana hefur engin áhrif á tölfræði sem BitTorrent-rekjararnir þínir skrá."
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format
@@ -914,8 +914,8 @@ msgstr[1] "Sæki lýsigögn frá {active_count:L} tengdum jafningjum, ({percent_
 #: ../gtk/Torrent.cc:686
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer and webseed"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers and webseeds"
-msgstr[0] "Sæki frá {active_count:L} of {connected_count:L} tengdum jafningja og vefdeilingu"
-msgstr[1] "Sæki frá {active_count:L} of {connected_count:L} tengdum jafningjum og vefdeilingum"
+msgstr[0] "Sæki frá {active_count:L} af {connected_count:L} tengdum jafningja og vefdeilingu"
+msgstr[1] "Sæki frá {active_count:L} af {connected_count:L} tengdum jafningjum og vefdeilingum"
 
 #: ../gtk/Torrent.cc:697
 msgid "Downloading from {active_count:L} webseed"
@@ -926,14 +926,14 @@ msgstr[1] "Sæki frá {active_count:L} vefdeilingum"
 #: ../gtk/Torrent.cc:705
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "Sæki frá {active_count:L} of {connected_count:L} tengdum jafningja"
-msgstr[1] "Sæki frá {active_count:L} of {connected_count:L} tengdum jafningjum"
+msgstr[0] "Sæki frá {active_count:L} af {connected_count:L} tengdum jafningja"
+msgstr[1] "Sæki frá {active_count:L} af {connected_count:L} tengdum jafningjum"
 
 #: ../gtk/Torrent.cc:714
 msgid "Seeding to {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Seeding to {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "Deili til {active_count:L} af {connected_count:L} tengds jafningja"
-msgstr[1] "Deili til {active_count:L} af {connected_count:L} tengdra jafningja"
+msgstr[0] "Deili til {active_count:L} af {connected_count:L} tengdum jafningja"
+msgstr[1] "Deili til {active_count:L} af {connected_count:L} tengdum jafningjum"
 
 #: ../gtk/Utils.cc:135
 msgid "{days_from_now:L} day from now"
@@ -1071,7 +1071,7 @@ msgstr "Byrja með allar torrent-skrár í bið"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"
-msgstr "Byrja lágmarkkað í tilkynningarsvæðinu"
+msgstr "Byrja lágmarkað í tilkynningasvæðinu"
 
 #: ../gtk/main.cc:82
 msgid "Show version number and exit"
@@ -1180,7 +1180,7 @@ msgstr "_Nýtt…"
 
 #: ../gtk/transmission.ui:34 ../gtk/transmission.ui:479
 msgid "_Start All"
-msgstr "_Sækja allar skrár"
+msgstr "Ræ_sa allt"
 
 #: ../gtk/transmission.ui:35 ../gtk/transmission.ui:480
 msgid "Start all torrents"
@@ -1224,7 +1224,7 @@ msgstr "_Opna möppu"
 
 #: ../gtk/transmission.ui:97 ../gtk/transmission.ui:366 ../gtk/ui/gtk3/MainWindow.ui:39 ../gtk/ui/gtk4/MainWindow.ui:44
 msgid "_Start"
-msgstr "_Sækja"
+msgstr "B_yrja"
 
 #: ../gtk/transmission.ui:99 ../gtk/transmission.ui:368 ../gtk/ui/gtk3/MainWindow.ui:37 ../gtk/ui/gtk4/MainWindow.ui:42
 msgid "Start torrent"
@@ -1276,7 +1276,7 @@ msgstr "_Athuga þau gögn sem eru komin"
 
 #: ../gtk/transmission.ui:159 ../gtk/transmission.ui:428
 msgid "Copy _Magnet Link to Clipboard"
-msgstr "Afrita _segultengill á klemmuspjald "
+msgstr "Afrita _segultengil á klemmuspjald"
 
 #: ../gtk/transmission.ui:166 ../gtk/transmission.ui:435 ../gtk/ui/gtk3/MainWindow.ui:67 ../gtk/ui/gtk3/MainWindow.ui:69 ../gtk/ui/gtk4/MainWindow.ui:62 ../gtk/ui/gtk4/MainWindow.ui:64
 msgid "Remove torrent"
@@ -1288,7 +1288,7 @@ msgstr "_Eyða skrám og fjarlægja"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
-msgstr "_Þjappa saman"
+msgstr "_Þjöppuð sýn"
 
 #: ../gtk/transmission.ui:189
 msgid "_Toolbar"
@@ -1364,7 +1364,7 @@ msgstr "Um _hugbúnaðinn"
 
 #: ../gtk/transmission.ui:451
 msgid "_Show {appname}"
-msgstr "_Birta forritið"
+msgstr "_Birta {appname}"
 
 #: ../gtk/transmission.ui:486
 msgid "Enable Alternative Speed _Limits"
@@ -1528,19 +1528,19 @@ msgstr "Valkostir"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:20
 msgid "Tracker Announce URLs"
-msgstr "Slóðatilkynningar rekjara"
+msgstr "Tilkynningaslóðir rekjara"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:83 ../gtk/ui/gtk3/MakeDialog.ui:294 ../gtk/ui/gtk4/EditTrackersDialog.ui:32 ../gtk/ui/gtk4/MakeDialog.ui:193
 msgid ""
 "To add a backup URL, add it on the next line after a primary URL.\n"
 "To add a new primary URL, add it after a blank line."
 msgstr ""
-"Til að bæta við slóð fyrir öryggisafritun, skaltu bæta henni við á næstu línu á eftir aðalslóð.\n"
+"Til að bæta við varaslóð, skaltu bæta henni við á næstu línu á eftir aðalslóð.\n"
 "Til að bæta við nýrri aðalslóð, skaltu bæta henni við á eftir auðri línu."
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:118 ../gtk/ui/gtk4/EditTrackersDialog.ui:63
 msgid "Also see Default Public Trackers in Edit > Preferences > Network"
-msgstr "Skoðaðu einnig 'Sjálfgefnir opinberir rekjarar > Kjörstillingar > Netkerfi'"
+msgstr "Skoðaðu einnig 'Sjálfgefnir opinberir rekjarar' í Breyta > Kjörstillingar > Netkerfi"
 
 #: ../gtk/ui/gtk3/MainWindow.ui:143
 msgid "Torrent"
@@ -1572,7 +1572,7 @@ msgstr "Uppruna_skrá:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:187 ../gtk/ui/gtk4/MakeDialog.ui:113
 msgid "Piece size:"
-msgstr "Stærð bútar:"
+msgstr "Stærð búts:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:231 ../gtk/ui/gtk4/MakeDialog.ui:146
 msgid "Properties"
@@ -1875,7 +1875,7 @@ msgid ""
 msgstr ""
 "Rekjarar sem á að nota á öll opinber torrent-streymi.\n"
 "\n"
-"Til að bæta við slóð fyrir öryggisafritun, skaltu bæta henni við á næstu línu á eftir aðalslóð.\n"
+"Til að bæta við varaslóð, skaltu bæta henni við á næstu línu á eftir aðalslóð.\n"
 "Til að bæta við nýrri aðalslóð, skaltu bæta henni við á eftir auðri línu."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1487 ../gtk/ui/gtk4/PrefsDialog.ui:1095
@@ -1900,7 +1900,7 @@ msgstr "Tilkynning"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1586 ../gtk/ui/gtk4/PrefsDialog.ui:1170
 msgid "Show a notification when torrents are a_dded"
-msgstr "_Birta tilkynningu þegar torrent-streymum bætt er við"
+msgstr "_Birta tilkynningu þegar torrent-streymum er bætt við"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1603 ../gtk/ui/gtk4/PrefsDialog.ui:1184
 msgid "Show a notification when torrents _finish"
@@ -2093,7 +2093,7 @@ msgstr[1] "{file_count:L} skrár, {total_size}\n"
 msgid "{piece_count:L} piece, {piece_size}\n"
 msgid_plural "{piece_count:L} pieces, {piece_size} each\n"
 msgstr[0] "{piece_count:L} bútur, {piece_size}\n"
-msgstr[1] "{piece_count:L} bútar, {piece_size} each\n"
+msgstr[1] "{piece_count:L} bútar, {piece_size} hver\n"
 
 #: ../utils/remote.cc:143
 msgid "hour"

@@ -215,7 +215,7 @@ msgstr "Không có lỗi"
 
 #: ../gtk/DetailsDialog.cc:1038
 msgid "Never"
-msgstr "Không bao giờ"
+msgstr "Chưa bao giờ"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
@@ -443,7 +443,7 @@ msgstr "Torrent này chưa kết thúc quá trình tải về."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
-msgstr "Torrent này chưa kết thúc quá trình tải về."
+msgstr "Các torrent này chưa kết thúc quá trình tải về."
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
@@ -451,7 +451,7 @@ msgstr "Torrent này đã được kết nối tới các peer."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
-msgstr "Torrent này đã được kết nối tới các peer."
+msgstr "Các torrent này đã được kết nối tới các peer."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
@@ -459,7 +459,7 @@ msgstr "Một trong những torrent này đã kết nối tới các peer."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
-msgstr "Một trong những torrent này đã kết nối tới các peer."
+msgstr "Một số trong những torrent này đã kết nối tới các peer."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
@@ -467,7 +467,7 @@ msgstr "Một trong những torrent này chưa kết thúc việc tải về."
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."
-msgstr "Một trong những torrent này chưa kết thúc việc tải về."
+msgstr "Một số trong những torrent này chưa kết thúc việc tải về."
 
 #: ../gtk/Dialogs.cc:120 ../gtk/MessageLogWindow.cc:271 ../gtk/OptionsDialog.cc:370 ../gtk/PathButton.cc:155 ../gtk/StatsDialog.cc:112 ../gtk/ui/gtk3/AddTrackerDialog.ui:20 ../gtk/ui/gtk3/EditTrackersDialog.ui:20 ../gtk/ui/gtk3/MakeProgressDialog.ui:21 ../gtk/ui/gtk3/OptionsDialog.ui:20 ../gtk/ui/gtk3/RelocateDialog.ui:20 ../gtk/ui/gtk3/TorrentUrlChooserDialog.ui:20 ../gtk/ui/gtk4/AddTrackerDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:86 ../gtk/ui/gtk4/MakeProgressDialog.ui:36 ../gtk/ui/gtk4/OptionsDialog.ui:176 ../gtk/ui/gtk4/RelocateDialog.ui:93 ../gtk/ui/gtk4/TorrentUrlChooserDialog.ui:67
 msgid "_Cancel"
@@ -691,7 +691,7 @@ msgstr "Bắt đầu ngay"
 
 #: ../gtk/Notify.cc:287
 msgid "Torrent Added"
-msgstr "Đã thêm vào torrent."
+msgstr "Đã thêm torrent"
 
 #: ../gtk/OptionsDialog.cc:231
 msgid "Torrent files"
@@ -1626,11 +1626,11 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:159 ../gtk/ui/gtk4/PrefsDialog.ui:93
 msgid "Alternative Speed Limits"
-msgstr "Giới hạn tốc độ thủ công"
+msgstr "Giới hạn tốc độ thay thế"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
-msgstr "Bỏ qua giới hạn tốc độ toàn cục và giới hạn tốc độ một cách cách thủ công hoặc vào những thời gian định sẵn"
+msgstr "Bỏ qua giới hạn tốc độ thông thường một cách thủ công hoặc vào những thời gian định sẵn"
 
 #. Labels a spinbutton for alternate upload speed limits
 #: ../gtk/ui/gtk3/PrefsDialog.ui:216 ../gtk/ui/gtk4/PrefsDialog.ui:130
@@ -1808,7 +1808,7 @@ msgstr "Sử dụng _DHT để tìm thêm peer"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1382 ../gtk/ui/gtk4/PrefsDialog.ui:1017
 msgid "DHT is a tool for finding peers without a tracker."
-msgstr "DHT là một công cụ để tim kiếm peer mà không cần tới tracker."
+msgstr "DHT là một công cụ để tìm kiếm peer mà không cần tới tracker."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"

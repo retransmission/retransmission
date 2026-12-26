@@ -259,6 +259,23 @@ TEST_F(AppFilterCountsTest, waitsForTheTrackerFilterSiteToBeListed)
     EXPECT_EQ("b.example"s, filter_trackers());
 }
 
+// a remote session's poll can be answered before the whole list is
+TEST_F(AppFilterCountsTest, keepsTheTrackerFilterUntilTheWholeListLoads)
+{
+    prefs_.set(TR_KEY_filter_trackers, "b.example"s);
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
+
+    list_.update(
+        make_args(make_list(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }))),
+        TorrentList::Coverage::Partial,
+        now_++);
+    EXPECT_EQ("b.example"s, filter_trackers());
+
+    // the whole list has no more sites
+    update(make_torrent(1, TR_STATUS_STOPPED, { "a.example"sv }));
+    EXPECT_EQ(""s, filter_trackers());
+}
+
 TEST_F(AppFilterCountsTest, clearsATrackerFilterThatOtherSitesAreListedWithout)
 {
     prefs_.set(TR_KEY_filter_trackers, "gone.example"s);

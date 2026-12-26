@@ -31,8 +31,8 @@ function global:Build-Transmission(
     New-Item -Path $DebugSymbolsDir -ItemType Directory -ErrorAction Ignore | Out-Null
 
     foreach ($x in @('remote', 'create', 'edit', 'show', 'daemon', 'qt')) {
-        # Copy-Item -Path (Join-Path $PrefixDir bin "transmission-${x}.exe") -Destination (Join-Path $PrefixDir bin)
-        Get-ChildItem -Path $BuildDir -Filter "transmission-${x}.pdb" -Recurse | `
+        # Copy-Item -Path (Join-Path $PrefixDir bin "retransmission-${x}.exe") -Destination (Join-Path $PrefixDir bin)
+        Get-ChildItem -Path $BuildDir -Filter "retransmission-${x}.pdb" -Recurse | `
             Select-Object -First 1 | `
             ForEach-Object { Copy-Item -Path $_.FullName -Destination $DebugSymbolsDir }
     }

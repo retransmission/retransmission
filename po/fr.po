@@ -262,7 +262,7 @@ msgstr "Le pair a été trouvé grâce à l’échange de pairs (PEX)"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
-msgstr "Le pair été trouvé grâce la table de hachage distribuée"
+msgstr "Le pair a été trouvé grâce à la table de hachage distribuée"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
@@ -329,13 +329,13 @@ msgstr "semences Web"
 msgid "Got a list of {markup_begin}{peer_count:L} peer{markup_end} {time_span_ago}"
 msgid_plural "Got a list of {markup_begin}{peer_count:L} peers{markup_end} {time_span_ago}"
 msgstr[0] "Réception d’une liste de {markup_begin}{peer_count:L} pair{markup_end} {time_span_ago}"
-msgstr[1] "Réception une liste de {markup_begin}{peer_count:L} de pairs{markup_end} {time_span_ago}"
+msgstr[1] "Réception d’une liste de {markup_begin}{peer_count:L} de pairs{markup_end} {time_span_ago}"
 msgstr[2] "Réception d’une liste de {markup_begin}{peer_count:L} pairs{markup_end} {time_span_ago}"
 
 #. {markup_begin} and {markup_end} should surround the time_span
 #: ../gtk/DetailsDialog.cc:1786
 msgid "Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry"
-msgstr "La demande de liste de pairs {markup_begin}est arrivée au bout de son délai il y a {time_span_ago}{markup_end} ; une nouvelle tentative est prévue"
+msgstr "La demande de liste de pairs {markup_begin}est arrivée au bout de son délai {time_span_ago}{markup_end} ; une nouvelle tentative est prévue"
 
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795
@@ -352,7 +352,7 @@ msgstr "Demande d’autres pairs {time_span_from_now}"
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
-msgstr "En attente de demande d’autres de pairs"
+msgstr "En attente de demande d’autres pairs"
 
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
@@ -361,7 +361,7 @@ msgstr "Demande d’autres pairs {markup_begin}{time_span_ago}{markup_end}"
 
 #: ../gtk/DetailsDialog.cc:1856
 msgid "Tracker had {markup_begin}{seeder_count:L} {seeder_or_seeders} and {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
-msgstr "Le traceur avait {markup_begin}{seeder_count:L} {seeder_or_seeders} et {leecher_count:L} {leecher_or_leechers}{markup_end} il y a {time_span_ago}"
+msgstr "Le traceur avait {markup_begin}{seeder_count:L} {seeder_or_seeders} et {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1858
 msgid "seeder"
@@ -392,7 +392,7 @@ msgstr "Demande de décompte des pairs en attente"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
-msgstr "Nombre de pairs demandé il y a {markup_begin}{time_span_ago}{markup_end}"
+msgstr "Nombre de pairs demandé {markup_begin}{time_span_ago}{markup_end}"
 
 #: ../gtk/DetailsDialog.cc:2186
 msgid "{torrent_name} - Edit Trackers"
@@ -427,7 +427,7 @@ msgstr[2] "Propriétés – {torrent_count:L} torrents"
 
 #: ../gtk/Dialogs.cc:57
 msgid "Remove torrent?"
-msgstr "Supprimer {count:L} torrent ?"
+msgstr "Supprimer le torrent ?"
 
 #: ../gtk/Dialogs.cc:57
 msgid "Remove {count:L} torrent?"
@@ -1119,27 +1119,27 @@ msgstr "Exécutez « {program} --help » pour afficher une liste complète d�
 
 #: ../gtk/main.cc:120
 msgid "B/s"
-msgstr "b/s"
+msgstr "o/s"
 
 #: ../gtk/main.cc:120
 msgid "GB/s"
-msgstr "Gb/s"
+msgstr "Go/s"
 
 #: ../gtk/main.cc:120
 msgid "MB/s"
-msgstr "Mb/s"
+msgstr "Mo/s"
 
 #: ../gtk/main.cc:120
 msgid "TB/s"
-msgstr "Tb/s"
+msgstr "To/s"
 
 #: ../gtk/main.cc:120
 msgid "kB/s"
-msgstr "kb/s"
+msgstr "ko/s"
 
 #: ../gtk/main.cc:121 ../gtk/main.cc:122
 msgid "B"
-msgstr "b"
+msgstr "o"
 
 #: ../gtk/main.cc:121
 msgid "GiB"
@@ -1228,7 +1228,7 @@ msgstr "Suspendre tous les torrents"
 
 #: ../gtk/transmission.ui:49 ../gtk/transmission.ui:493
 msgid "_Quit"
-msgstr "_Fermer"
+msgstr "_Quitter"
 
 #: ../gtk/transmission.ui:59
 msgid "Select _All"
@@ -1236,7 +1236,7 @@ msgstr "_Tout sélectionner"
 
 #: ../gtk/transmission.ui:64
 msgid "Dese_lect All"
-msgstr "Tout dessé_lectionner"
+msgstr "Tout désé_lectionner"
 
 #: ../gtk/transmission.ui:72
 msgid "_Preferences"
@@ -1320,7 +1320,7 @@ msgstr "_Supprimer les fichiers et le torrent"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
-msgstr "Mode _compacte"
+msgstr "Mode _compact"
 
 #: ../gtk/transmission.ui:189
 msgid "_Toolbar"
@@ -1702,7 +1702,7 @@ msgstr "_Téléchargement ({speed_units}) :"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:159 ../gtk/ui/gtk4/PrefsDialog.ui:93
 msgid "Alternative Speed Limits"
-msgstr "Limites de vitesse possibles"
+msgstr "Limites de vitesse alternatives"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
@@ -1738,7 +1738,7 @@ msgstr "Ajout"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:409 ../gtk/ui/gtk4/PrefsDialog.ui:274
 msgid "Automatically add torrent files _from:"
-msgstr "Ajouter automatiquement les fichiers torrent &de :"
+msgstr "A_jouter automatiquement les fichiers torrent de :"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:424 ../gtk/ui/gtk4/PrefsDialog.ui:286
 msgid "Show the Torrent Options _dialog"
@@ -2081,7 +2081,7 @@ msgstr "Impossible de récupérer la liste de blocage : {error} ({error_code})"
 
 #: ../libtransmission/rpcimpl.cc:1707
 msgid "Couldn't fetch torrent: {error} ({error_code})"
-msgstr "Impossible récupérer le torrent : {error} ({error_code})"
+msgstr "Impossible de récupérer le torrent : {error} ({error_code})"
 
 #: ../libtransmission/session-alt-speeds.cc:65
 msgid "Time to turn off turtle mode"
@@ -2101,7 +2101,7 @@ msgstr "Aucune donnée n’a été trouvée. Assurez-vous que vos disques sont c
 
 #: ../libtransmission/torrent.cc:1560
 msgid "Paused torrent as no data was found! Ensure your drives are connected or use \"Set Location\", then use \"Verify Local Data\" again. To re-download, start the torrent."
-msgstr "Le torrent a été suspendu, car aucune donnée n’a été trouvée. Assurez-vous que vos disques sont connectés ou utilisez « Définir l’emplacement ». Pour retélécharger, utilisez « Vérifier les données locales », puis lancez le torrent."
+msgstr "Le torrent a été suspendu, car aucune donnée n’a été trouvée. Assurez-vous que vos disques sont connectés ou utilisez « Définir l’emplacement », puis utilisez à nouveau « Vérifier les données locales ». Pour retélécharger, lancez le torrent."
 
 #: ../libtransmission/variant-json.cc:257
 msgid "Couldn't parse JSON at position {position} '{text}': {error} ({error_code})"

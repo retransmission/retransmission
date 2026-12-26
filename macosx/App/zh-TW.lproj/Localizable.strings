@@ -1,15 +1,15 @@
 /* file size string
    Inspector -> Files tab -> file status string
    Status bar transfer count */
-"%@ of %@" = "%1$@ 之 %2$@";
+"%@ of %@" = "%1$@ / %2$@";
 
 /* Torrent -> progress string */
-"%@ of torrent metadata retrieved" = "已檢索 %@ 個 Torrent 的後設資料";
+"%@ of torrent metadata retrieved" = "已取得 %@ 的 torrent 後設資料";
 
 /* Add torrent -> info
    Inspector -> Activity tab -> progress
    Torrent -> progress string */
-"%@ selected" = "已選取 %@ 個";
+"%@ selected" = "已選取 %@";
 
 /* Inspector -> selected torrents
    stats total */
@@ -115,7 +115,7 @@
 "1 minute" = "1 分鐘";
 
 /* Create torrent -> info */
-"1 piece, %@" = "1 個區塊，共 %@ 塊";
+"1 piece, %@" = "1 個區塊，大小為 %@";
 
 /* stats window -> times opened */
 "1 time" = "1 次";
@@ -553,19 +553,19 @@
 "N/A" = "不明";
 
 /* Filter Bar -> filter menu */
-"Name" = "檔名";
+"Name" = "名稱";
 
 /* Preferences -> toolbar item title */
 "Network" = "網路";
 
 /* Prefs -> blocklist -> message */
-"Never" = "永不";
+"Never" = "從未";
 
 /* Inspector -> tracker table */
 "New Tier" = "新層級";
 
 /* Tracker next announce */
-"Next announce in %@" = "下一次宣告於 %@";
+"Next announce in %@" = "下一次宣告於 %@ 後";
 
 /* Group table row */
 "No Group" = "沒有群組";
@@ -616,10 +616,10 @@
 "Once removed, continuing the transfers will require the torrent files or magnet links." = "若您將其移除，需要使用 torrent 檔案或磁力連結才能繼續傳輸。";
 
 /* Remove trackers alert -> message */
-"Once removed, %@ will no longer attempt to contact it. This cannot be undone." = "若您將其移除，%@ 將停止與該節點的連線。此操作無法還原。";
+"Once removed, %@ will no longer attempt to contact it. This cannot be undone." = "若您將其移除，%@ 將不再嘗試與該追蹤器連線。此操作無法還原。";
 
 /* Remove trackers alert -> message */
-"Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "若您將其移除，%@ 將停止與這些節點的連線。此操作無法還原。";
+"Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "若您將其移除，%@ 將不再嘗試與這些追蹤器連線。此操作無法還原。";
 
 /* File Outline -> Menu */
 "Only Check Selected" = "僅勾選已選取項目";
@@ -691,7 +691,7 @@
 "Peers" = "節點";
 
 /* Preferences -> Network -> port status */
-"Port check site is down" = "已關閉連接埠檢查";
+"Port check site is down" = "連接埠檢查網站無法使用";
 
 /* Preferences -> Network -> port status */
 "Port is closed" = "連接埠已關閉";
@@ -703,7 +703,7 @@
 "Port: %@" = "連接埠：%@";
 
 /* No comment provided by engineer. */
-"PrefWindowSize" = "視窗大小偏好設定";
+"PrefWindowSize" = "640";
 
 /* File Outline -> Menu
    file table -> header tool tip */
@@ -716,7 +716,7 @@
 "Private Torrent, non-tracker peer discovery disabled" = "私有 torrent，已停用無追蹤器的節點探索";
 
 /* Message window -> table column */
-"Process" = "進度";
+"Process" = "處理程序";
 
 /* Blocklist -> message */
 "Processing blocklist" = "正在處理黑名單";
@@ -850,7 +850,7 @@
 "Select" = "選取";
 
 /* Create torrent -> select file */
-"Select a file or folder for the torrent file." = "選擇 torrent 檔案或資料夾。";
+"Select a file or folder for the torrent file." = "選擇檔案或資料夾以製作 torrent 檔案。";
 
 /* Add -> select destination folder */
 "Select the download folder for \"%@\"" = "選擇 \"%@\" 的下載資料夾";
@@ -985,7 +985,7 @@
 "There is an active transfer that will be paused on quit. The transfer will automatically resume on the next launch." = "結束時已暫停一個活躍中的傳輸。將於下次啟動時自動繼續該傳輸。";
 
 /* Create torrent -> no files -> warning */
-"There must be at least one file in a folder to create a torrent file." = "資料夾中至少必須有一個檔案，才能建立 torrrent 檔案。";
+"There must be at least one file in a folder to create a torrent file." = "資料夾中至少必須有一個檔案，才能建立 torrent 檔案。";
 
 /* Save log alert panel -> message */
 "There was a problem creating the file \"%@\"." = "建立檔案 \"%@\" 時發生問題。";

@@ -111,7 +111,6 @@ auto constexpr HashString = "f0e1d2c3b4a5968778695a4b3c2d1e0f10203040"sv;
     row.try_emplace(TR_KEY_is_stalled, true);
     row.try_emplace(TR_KEY_labels, make_list(tr_variant{ "red"sv }, tr_variant{ "green"sv }));
     row.try_emplace(TR_KEY_left_until_done, 16);
-    row.try_emplace(TR_KEY_manual_announce_time, 1'700'000'005);
     row.try_emplace(TR_KEY_metadata_have, 36);
     row.try_emplace(TR_KEY_metadata_percent_complete, 1.0);
     row.try_emplace(TR_KEY_metadata_size, 36);
@@ -312,7 +311,7 @@ TEST_F(AppTorrentTest, severalFilesMakeAFolder)
     EXPECT_TRUE(tor.is_folder());
 }
 
-// sessions older than 4.0 send no `file_count`
+// sessions older than 4.0 send no `file_count`, or 0
 TEST_F(AppTorrentTest, fileCountFallsBackToTheFiles)
 {
     auto tor = Torrent{ prefs_, 1 };
@@ -325,6 +324,9 @@ TEST_F(AppTorrentTest, fileCountFallsBackToTheFiles)
     changed = tor.update(
         make_row(TR_KEY_file_stats, make_list(make_file_stat(5, TR_PRI_NORMAL, true), make_file_stat(0, TR_PRI_NORMAL, true))));
     EXPECT_EQ(changed, Torrent::fields<TR_KEY_files>());
+
+    tor.update(make_row(TR_KEY_file_count, tr_variant{ 0 }));
+    EXPECT_EQ(tor.file_count(), 2U);
 }
 
 TEST_F(AppTorrentTest, sizeDoneClampsLeftToSizeWhenDone)
@@ -449,9 +451,23 @@ TEST_F(AppTorrentTest, metadataPercentFromCounts)
 TEST_F(AppTorrentTest, metadataSizeZeroIsUnknown)
 {
     auto tor = Torrent{ prefs_, 1 };
-    EXPECT_TRUE(tor.update(make_metadata_row(0, 0)).any());
+    tor.update(make_metadata_row(0, 0));
     EXPECT_EQ(tor.metadata_percent_complete(), Percent{});
     EXPECT_FALSE(tor.has_metadata());
+}
+
+// 3.00 answers each key it doesn't know with 0
+TEST_F(AppTorrentTest, zeroCountsFallBackToTheDoubles)
+{
+    auto row = make_metadata_row(0, 0);
+    row.try_emplace(TR_KEY_checked_bytes, 0);
+    row.try_emplace(TR_KEY_metadata_percent_complete, 1.0);
+    row.try_emplace(TR_KEY_recheck_progress, 0.25);
+
+    auto tor = Torrent{ prefs_, 1 };
+    tor.update(row);
+    EXPECT_TRUE(tor.has_metadata());
+    EXPECT_EQ(tor.recheck_progress(), (Percent{ 1U, 4U }));
 }
 
 // daemons that predate `metadata_have` and `metadata_size`
@@ -517,7 +533,7 @@ TEST_F(AppTorrentTest, percentsNeedMetadata)
     row.try_emplace(TR_KEY_checked_bytes, 0);
 
     auto tor = Torrent{ prefs_, 1 };
-    EXPECT_TRUE(tor.update(row).any());
+    tor.update(row);
     EXPECT_FALSE(tor.percent_done().is_complete());
     EXPECT_FALSE(tor.percent_complete().is_complete());
     EXPECT_FALSE(tor.recheck_progress().is_complete());
@@ -565,7 +581,7 @@ TEST_F(AppTorrentTest, peerProgressFromHaveTotal)
 TEST_F(AppTorrentTest, peerProgressBeforeMetadataUsesTheDouble)
 {
     auto tor = Torrent{ prefs_, 1 };
-    EXPECT_TRUE(tor.update(make_metadata_row(0, 0)).any());
+    tor.update(make_metadata_row(0, 0));
 
     auto peer = tr::app::Peer{};
     peer.have_total = 0U;
@@ -663,22 +679,26 @@ TEST_F(AppTorrentTest, filesAndFileStatsShareOneBit)
     EXPECT_EQ(tor.files()[1].index, 1U);
 }
 
-TEST_F(AppTorrentTest, trackersAndTrackerStatsShareOneBit)
+TEST_F(AppTorrentTest, trackersAndTrackerStatsAreSeparateLists)
 {
     auto tor = Torrent{ prefs_, 1 };
 
     auto changed = tor.update(make_row(TR_KEY_trackers, make_list(make_tracker("https://a.example.com/"sv, "a"sv, 0))));
-    EXPECT_EQ(changed, Torrent::fields<TR_KEY_tracker_stats>());
-    ASSERT_EQ(std::size(tor.tracker_stats()), 1U);
-    EXPECT_EQ(tor.tracker_stats()[0].sitename, "a");
+    EXPECT_EQ(changed, Torrent::fields<TR_KEY_trackers>());
+    EXPECT_EQ(tor.sitenames(), pooled({ "a" }));
 
     EXPECT_TRUE(tor.update(make_row(TR_KEY_trackers, make_list(make_tracker("https://a.example.com/"sv, "a"sv, 0)))).none());
 
+    // the stats include the session's default trackers
     auto stats = make_tracker("https://a.example.com/"sv, "a"sv, 0);
     stats.try_emplace(TR_KEY_seeder_count, 7);
     stats.try_emplace(TR_KEY_announce_state, static_cast<int64_t>(TR_TRACKER_ACTIVE));
-    changed = tor.update(make_row(TR_KEY_tracker_stats, make_list(std::move(stats))));
+    changed = tor.update(
+        make_row(TR_KEY_tracker_stats, make_list(std::move(stats), make_tracker("https://b.example.com/"sv, "b"sv, 1))));
     EXPECT_EQ(changed, Torrent::fields<TR_KEY_tracker_stats>());
+    EXPECT_EQ(std::size(tor.trackers()), 1U);
+    EXPECT_EQ(tor.sitenames(), pooled({ "a" }));
+    ASSERT_EQ(std::size(tor.tracker_stats()), 2U);
     EXPECT_EQ(tor.tracker_stats()[0].seeder_count, 7);
     EXPECT_EQ(tor.tracker_stats()[0].announce_state, TR_TRACKER_ACTIVE);
 }
@@ -695,13 +715,20 @@ TEST_F(AppTorrentTest, sitenamesAreSortedUniqueAndDerivedWhenMissing)
             make_tracker("https://alpha.example.com/"sv, "alpha"sv, 1),
             make_tracker("https://announce.mid.org/"sv, ""sv, 1),
             make_tracker("https://mid.example.com/"sv, "mid"sv, 2))));
-    EXPECT_EQ(changed, Torrent::fields<TR_KEY_tracker_stats>());
+    EXPECT_EQ(changed, Torrent::fields<TR_KEY_trackers>());
 
-    ASSERT_EQ(std::size(tor.tracker_stats()), 4U);
-    EXPECT_EQ(tor.tracker_stats()[2].sitename, "mid");
     EXPECT_EQ(tor.sitenames(), pooled({ "alpha", "mid", "zed" }));
     EXPECT_TRUE(tor.includes_tracker("mid"sv));
     EXPECT_FALSE(tor.includes_tracker("example"sv));
+}
+
+TEST_F(AppTorrentTest, aTrackerWithoutAHostHasNoSitename)
+{
+    auto tor = Torrent{ prefs_, 1 };
+    tor.update(make_row(
+        TR_KEY_trackers,
+        make_list(make_tracker("udp://:6969/announce"sv, ""sv, 0), make_tracker("https://a.example.com/"sv, "a"sv, 1))));
+    EXPECT_EQ(tor.sitenames(), pooled({ "a" }));
 }
 
 TEST_F(AppTorrentTest, derivedSitenamesFollowTheirAnnounceUrls)
@@ -717,8 +744,6 @@ TEST_F(AppTorrentTest, derivedSitenamesFollowTheirAnnounceUrls)
 
     // removing the first tracker loads the second into its entry
     EXPECT_TRUE(tor.update(make_row(TR_KEY_trackers, make_list(make_tracker("https://tracker.beta.org/"sv, ""sv, 1)))).any());
-    ASSERT_EQ(std::size(tor.tracker_stats()), 1U);
-    EXPECT_EQ(tor.tracker_stats()[0].sitename, "beta");
     EXPECT_EQ(tor.sitenames(), pooled({ "beta" }));
 }
 

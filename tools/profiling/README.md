@@ -391,7 +391,7 @@ python3 tools/profiling/storage-study.py \
 
 The timing build must have `ENABLE_BLOCK_PROFILING=OFF`; the diagnostic build
 must have it `ON`. Each path must contain `CMakeCache.txt`,
-`daemon/transmission-daemon`, and `utils/transmission-create`. Use the same source
+`daemon/retransmission-daemon`, and `utils/retransmission-create`. Use the same source
 and record the build options when interpreting results. An existing output is
 resumed only with matching study arguments and daemon binaries. Extra worker counts may be appended
 while keeping all other arguments unchanged; the settings history records this
@@ -423,8 +423,8 @@ For a native benchmark alongside a running client, choose unused ports:
 
 ```sh
 mkdir -p tools/profiling/work
-python3 tools/profiling/benchmark.py --daemon build/daemon/transmission-daemon \
-    --create build/utils/transmission-create --peer-address <local-IPv4> \
+python3 tools/profiling/benchmark.py --daemon build/daemon/retransmission-daemon \
+    --create build/utils/retransmission-create --peer-address <local-IPv4> \
     --peer-port 52413 --rpc-port 19191 --work-dir tools/profiling/work
 ```
 

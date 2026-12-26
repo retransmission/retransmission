@@ -11,8 +11,8 @@
 "Queues:" = "Limiti code:";
 "active torrents" = "trasferimenti";
 "Stop seeding at ratio:" = "Ferma a rapporto:";
-"Limits:" = "Rapporto:";
-"Ratio is amount uploaded to amount downloaded" = "Il rapporto si calcola dividendo la quantità di dati inviati con la quantità di dati ricevuti";
+"Limits:" = "Limiti:";
+"Ratio is amount uploaded to amount downloaded" = "Il rapporto si calcola dividendo la quantità di dati inviati per la quantità di dati ricevuti";
 "Download with maximum of:" = "Ricezione contemporanea:";
 "Seeding with maximum of:" = "Distribuz. contemporanea:";
 "minutes" = "minuti";
@@ -32,4 +32,4 @@
 "Call script:" = "Script:";
 "Remove from the torrent list when seeding completes" = "Rimuovi dalla lista al termine della distribuzione";
 "Applies to newly added torrents" = "Si applica ai nuovi trasferimenti aggiunti";
-"Verify data when download completes" = "Verify data when download completes";
+"Verify data when download completes" = "Verifica i dati al termine della ricezione";

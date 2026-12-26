@@ -12,6 +12,7 @@
 #include <deque>
 #include <functional>
 #include <future>
+#include <locale>
 #include <memory>
 #include <mutex>
 #include <stdexcept>
@@ -32,6 +33,7 @@
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/transmission.h>
+#include <libtransmission/utils.h> // tr_locale_set_global()
 #include <libtransmission/variant.h>
 
 #include "libtransmission-app/app.h"
@@ -47,8 +49,19 @@ class TransmissionTest : public ::testing::Test
 protected:
     static void SetUpTestSuite()
     {
+        old_locale = std::locale{};
         tr::app::init();
     }
+
+    // Put back the global locale that tr::app::init() replaced, so later suites start in theirs.
+    // In a locale that groups digits, gtest death tests fail: they pass line numbers as "2,081".
+    static void TearDownTestSuite()
+    {
+        tr_locale_set_global(old_locale);
+    }
+
+private:
+    static inline std::locale old_locale;
 };
 
 // A concrete `tr::app::Prefs` that records the keys its change signal reports,
@@ -330,7 +343,7 @@ private:
 {
     auto promise = std::make_shared<std::promise<tr::app::RpcResponse>>();
     auto fut = promise->get_future();
-    client.exec(method, static_cast<tr_variant*>(nullptr), [promise](tr::app::RpcResponse response) {
+    client.exec(method, tr_variant::Map{}, [promise](tr::app::RpcResponse response) {
         promise->set_value(std::move(response));
     });
     return fut;

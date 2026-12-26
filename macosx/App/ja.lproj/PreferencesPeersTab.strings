@@ -11,5 +11,5 @@
 "Require encryption" = "暗号化のないピアを無視";
 "Automatically update weekly" = "毎週自動更新";
 "Use DHT to find more peers for public torrents" = "分散ハッシュテーブル (DHT) を公開トレントに使用";
-"Use Local Peer Discovery to find more peers for public torrents" = "ローカルピア探索で公開トレントを探す";
+"Use Local Peer Discovery to find more peers for public torrents" = "ローカルピア探索で公開トレントのピアをさらに探す";
 "URL:" = "URL:";

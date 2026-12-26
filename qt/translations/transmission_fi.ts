@@ -54,7 +54,7 @@
         <location filename="../Application.cc" line="+313"/>
         <source>Torrent(s) Completed</source>
         <translation>
-            <numerusform>Torrenti valmistui</numerusform>
+            <numerusform>Torrent valmistui</numerusform>
             <numerusform>Torrentit valmistuivat</numerusform>
         </translation>
     </message>
@@ -258,7 +258,7 @@
         <source>{minutes:L} minute(s)</source>
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes:L} minuuttia</numerusform>
+            <numerusform>{minutes:L} minuutti</numerusform>
             <numerusform>{minutes:L} minuuttia</numerusform>
         </translation>
     </message>
@@ -291,7 +291,7 @@
     <message>
         <location line="-3"/>
         <source>Seed regardless of ratio</source>
-        <translation>Kylvä suhdeluvusta huolimatta</translation>
+        <translation>Jaa suhdeluvusta huolimatta</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -301,7 +301,7 @@
     <message>
         <location line="+3"/>
         <source>Seed regardless of activity</source>
-        <translation>Kylvä aktiivisuudesta huolimatta</translation>
+        <translation>Jaa aktiivisuudesta huolimatta</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -416,7 +416,7 @@
     <message>
         <location line="+154"/>
         <source>Labels:</source>
-        <translation>Nimi:</translation>
+        <translation>Tunnisteet:</translation>
     </message>
     <message>
         <location line="-122"/>
@@ -471,7 +471,7 @@
     <message>
         <location line="+32"/>
         <source>Options</source>
-        <translation>Ominaisuudet</translation>
+        <translation>Valinnat</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -516,7 +516,7 @@
     <message>
         <location line="+16"/>
         <source>Seeding Limits</source>
-        <translation>Rajoitukset kylvämiselle</translation>
+        <translation>Jakamisrajoitukset</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -600,7 +600,7 @@
     <message>
         <location line="+3"/>
         <source>Progress</source>
-        <translation>Tilanne</translation>
+        <translation>Edistyminen</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -667,7 +667,7 @@
     <message>
         <location line="-1"/>
         <source>Seeding</source>
-        <translation>Kylvätään</translation>
+        <translation>Jaetaan</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -828,7 +828,7 @@
     <message>
         <location line="-161"/>
         <source>Queue</source>
-        <translation>Jonota</translation>
+        <translation>Jono</translation>
     </message>
     <message>
         <location line="-132"/>
@@ -989,7 +989,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by A&amp;ge</source>
-        <translation>Järjestä i%än mukaan</translation>
+        <translation>Järjestä i&amp;än mukaan</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1004,7 +1004,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by &amp;Progress</source>
-        <translation>Järjestä tilanteen &amp;mukaan</translation>
+        <translation>Järjestä edistymisen &amp;mukaan</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1155,7 +1155,7 @@
     <message>
         <location line="+8"/>
         <source>Move to &amp;Bottom</source>
-        <translation>Siirrä %alimmaiseksi</translation>
+        <translation>S&amp;iirrä alimmaiseksi</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1192,7 +1192,7 @@
     <message>
         <location line="-40"/>
         <source>Seed Forever</source>
-        <translation>Kylvä ikuisesti</translation>
+        <translation>Jaa ikuisesti</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1204,7 +1204,7 @@
         <location line="-448"/>
         <source> - {host}:{port}</source>
         <extracomment>Second (optional) part of main window title &quot;Transmission - host:port&quot; (added when connected to remote session) notice that leading space (before the dash) is included here</extracomment>
-        <translation>- {host}:{port}</translation>
+        <translation> - {host}:{port}</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -1324,7 +1324,7 @@
     <message>
         <location line="+0"/>
         <source>These torrents are connected to peers.</source>
-        <translation>Nämä torrentit ovat yhdistetyttyinä vertaisiin.</translation>
+        <translation>Nämä torrentit ovat yhdistettyinä vertaisiin.</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1402,7 +1402,7 @@
     <message>
         <location line="+1"/>
         <source>{total_size} in {files}; {pieces} @ {piece_size}</source>
-        <translation>{total_size} kohteessa {files}; {pieces} @ {piece_size}</translation>
+        <translation>{total_size}, {files}; {pieces} @ {piece_size}</translation>
     </message>
     <message>
         <location filename="../MakeDialog.ui" line="+6"/>
@@ -1443,7 +1443,7 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>Jos haluat lisätä varmuuskopion verkko-osoitteen, lisää se riville ensisijaisen jälkeen.
+        <translation>Jos haluat lisätä varalla olevan verkko-osoitteen, lisää se riville ensisijaisen jälkeen.
 Jos haluat lisätä toisen ensisijaisen verkko-osoitteen, lisää se tyhjän rivin jälkeen.</translation>
     </message>
     <message>
@@ -1674,7 +1674,7 @@ Jos haluat lisätä toisen ensisijaisen verkko-osoitteen, lisää se tyhjän riv
         <source>{minutes:L} minute(s)</source>
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes:L} minuuttia</numerusform>
+            <numerusform>{minutes:L} minuutti</numerusform>
             <numerusform>{minutes:L} minuuttia</numerusform>
         </translation>
     </message>
@@ -1683,7 +1683,7 @@ Jos haluat lisätä toisen ensisijaisen verkko-osoitteen, lisää se tyhjän riv
         <source>{minutes_ago:L} minute(s) ago</source>
         <extracomment>Spin box format, &quot;Download is inactive if data sharing stopped: [ 5 minutes ago ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes_ago:L} minuuttia sitten</numerusform>
+            <numerusform>{minutes_ago:L} minuutti sitten</numerusform>
             <numerusform>{minutes_ago:L} minuuttia sitten</numerusform>
         </translation>
     </message>
@@ -1715,7 +1715,7 @@ Jos haluat lisätä toisen ensisijaisen verkko-osoitteen, lisää se tyhjän riv
     <message>
         <location filename="../PrefsDialog.cc" line="-35"/>
         <source>Select &quot;Torrent Done Seeding&quot; Script</source>
-        <translation>Valitse &quot;Torrentin kylvö valmis&quot; -komentosarja</translation>
+        <translation>Valitse &quot;Torrentin jako valmis&quot; -komentosarja</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.ui" line="-520"/>
@@ -1755,7 +1755,7 @@ Jos haluat lisätä toisen ensisijaisen verkko-osoitteen, lisää se tyhjän riv
     <message>
         <location line="+74"/>
         <source>Seeding</source>
-        <translation>Kylvätään</translation>
+        <translation>Jakaminen</translation>
     </message>
     <message>
         <location line="+361"/>
@@ -1763,10 +1763,10 @@ Jos haluat lisätä toisen ensisijaisen verkko-osoitteen, lisää se tyhjän riv
 
 To add a backup URL, add it on the next line after a primary URL.
 To add a new primary URL, add it after a blank line.</source>
-        <translation>Seuranta käyttöön kaikissa julkisissa torrenteissa.
+        <translation>Kaikissa julkisissa torrenteissa käytettävät seurantapalvelimet.
 
-Jos haluat lisätä varalle URL-osoitteen, lisää se URL-osoitteen jälkeen
-seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jälkeen.</translation>
+Jos haluat lisätä varalla olevan URL-osoitteen, lisää se ensisijaisen URL-osoitteen jälkeiselle riville.
+Jos haluat lisätä uuden ensisijaisen URL-osoitteen, lisää se tyhjän rivin jälkeen.</translation>
     </message>
     <message>
         <location line="+109"/>
@@ -1935,7 +1935,7 @@ seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jä
     <message>
         <location line="+254"/>
         <source>µTP is a tool for reducing network congestion.</source>
-        <translation>uTP on työkalu, jonka avulla vähennetään verkon ruuhkaa.</translation>
+        <translation>µTP on työkalu, jonka avulla vähennetään verkon ruuhkaa.</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -2092,7 +2092,7 @@ seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jä
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>Lataus pysähtyy, jos tietoje&amp;n jakaminen lopetettiin:</translation>
+        <translation>Lataus on passiivi&amp;nen, jos tiedonsiirto lakkasi:</translation>
     </message>
     <message>
         <location line="-123"/>
@@ -2122,7 +2122,7 @@ seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jä
     <message>
         <location line="+20"/>
         <source>Stop seedi&amp;ng if idle for:</source>
-        <translation>Pysäytä &amp;jakaminen jos jouten N minuuttia:</translation>
+        <translation>Pysäytä &amp;jakaminen, jos jouten:</translation>
     </message>
     <message>
         <location line="-467"/>
@@ -2300,7 +2300,7 @@ seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jä
         <source>Unable to add {count:L} duplicate torrent(s)</source>
         <translation>
             <numerusform>{count:L} torrentin kaksoiskappaletta ei voitu lisätä</numerusform>
-            <numerusform>{count:L} torrentien kaksoiskappaletta ei voitu lisätä</numerusform>
+            <numerusform>{count:L} torrentin kaksoiskappaletta ei voitu lisätä</numerusform>
         </translation>
     </message>
 </context>
@@ -2535,14 +2535,14 @@ seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jä
         <location line="+13"/>
         <source>Seeding to {active_count:L} of {connected_count:L} connected peer(s)</source>
         <translation>
-            <numerusform>Lähteet {active_count:L} / {connected_count:L} yhdistetyt vertaiskoneet</numerusform>
-            <numerusform>Seeding to {active_count:L} of {connected_count:L} connected peers</numerusform>
+            <numerusform>Jaetaan {active_count:L} / {connected_count:L} yhdistetylle vertaiselle</numerusform>
+            <numerusform>Jaetaan {active_count:L} / {connected_count:L} yhdistetylle vertaiselle</numerusform>
         </translation>
     </message>
     <message>
         <location line="-95"/>
         <source>Verifying local data ({percent_done}% tested)</source>
-        <translation>Vahvistetaan paikallista daataa ({percent_done}% testattu)</translation>
+        <translation>Vahvistetaan paikallista dataa ({percent_done} % testattu)</translation>
     </message>
     <message>
         <location filename="../Torrent.cc" line="+307"/>
@@ -2557,7 +2557,7 @@ seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jä
     <message>
         <location line="+6"/>
         <source>Seeding</source>
-        <translation>Kylvätään</translation>
+        <translation>Jaetaan</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -2627,7 +2627,7 @@ seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jä
         <location line="+6"/>
         <source>Asking for more peers in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Kysytään lisää vertaisia {time_span}</translation>
+        <translation>Lisää vertaisia kysytään, kun on kulunut {time_span}</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -2645,8 +2645,8 @@ seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jä
         <source>Tracker had{markup_begin} {seeder_count:L} seeder(s){markup_end}</source>
         <extracomment>First part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup</extracomment>
         <translation>
-            <numerusform>Surantapalvelimella on{markup_begin} {seeder_count:L} jakajaa{markup_end}</numerusform>
-            <numerusform>Surantapalvelimella on{markup_begin} {seeder_count:L} jakajaa{markup_end}</numerusform>
+            <numerusform>Seurantapalvelimella oli{markup_begin} {seeder_count:L} jakaja{markup_end}</numerusform>
+            <numerusform>Seurantapalvelimella oli{markup_begin} {seeder_count:L} jakajaa{markup_end}</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2654,21 +2654,21 @@ seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jä
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform>ja{markup_begin} {leecher_count:L} lataajia{markup_end} {time_span} sitten</numerusform>
-            <numerusform> ja{markup_begin} {leecher_count:L} lataajia{markup_end} {time_span} sitten</numerusform>
+            <numerusform> ja{markup_begin} {leecher_count:L} lataaja{markup_end} {time_span} sitten</numerusform>
+            <numerusform> ja{markup_begin} {leecher_count:L} lataajaa{markup_end} {time_span} sitten</numerusform>
         </translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Tracker had {markup_begin}no information{markup_end} on peer counts {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>Seurantapalvelimella {markup_begin}ei ollut tietoa{markup_end} jakajien määrästä {time_span} sitten</translation>
+        <translation>Seurantapalvelimella {markup_begin}ei ollut tietoa{markup_end} vertaisten määrästä {time_span} sitten</translation>
     </message>
     <message>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Sai tähtäinvirheen {markup_begin}&quot;{error}&quot;{markup_end} {time_span} sitten</translation>
+        <translation>Saatiin scrape-virhe {markup_begin}&quot;{error}&quot;{markup_end} {time_span} sitten</translation>
     </message>
     <message>
         <location line="-20"/>
@@ -2680,7 +2680,7 @@ seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jä
         <location line="+56"/>
         <source>Asking for peer counts in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Vertaismäärien pyytäminen {time_span}</translation>
+        <translation>Vertaismäärät kysytään, kun on kulunut {time_span}</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -2713,7 +2713,7 @@ seuraavalle riville. Lisää uusi URL-osoite lisäämällä se tyhjän rivin jä
     <message>
         <location line="+14"/>
         <source>Also see Default Public Trackers in Edit &gt; Preferences &gt; Network</source>
-        <translation>Katso myös julkisten jäljittimien oletusarvot Muokkaa &gt; Asetukset &gt; Verkko</translation>
+        <translation>Katso myös &quot;Oletusarvoiset julkiset seurantapalvelimet&quot; kohdassa Muokkaa &gt; Asetukset &gt; Verkko</translation>
     </message>
 </context>
 </TS>

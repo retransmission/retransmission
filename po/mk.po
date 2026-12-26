@@ -303,11 +303,11 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1637 ../gtk/DetailsDialog.cc:1715
 msgid "Down"
-msgstr "Надолу"
+msgstr "Преземање"
 
 #: ../gtk/DetailsDialog.cc:1645
 msgid "Up"
-msgstr "Нагоре"
+msgstr "Качување"
 
 #: ../gtk/DetailsDialog.cc:1652
 msgid "Client"
@@ -1227,7 +1227,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "Побарај од тракерот _повеќе пријатели"
+msgstr "Побарај од тракерот _повеќе учесници"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
@@ -1271,7 +1271,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
-msgstr "_Избриши и отстрани"
+msgstr "_Избриши ги датотеките и отстрани"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
@@ -1451,7 +1451,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:652 ../gtk/ui/gtk4/DetailsDialog.ui:512
 msgid "Peers"
-msgstr "Пријатели"
+msgstr "Учесници"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:715 ../gtk/ui/gtk4/DetailsDialog.ui:559
 msgid "_Edit"
@@ -1503,11 +1503,11 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1125 ../gtk/ui/gtk4/DetailsDialog.ui:831
 msgid "Peer Connections"
-msgstr "Врски со пријатели"
+msgstr "Врски со учесници"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1141 ../gtk/ui/gtk4/DetailsDialog.ui:843
 msgid "_Maximum peers:"
-msgstr "_Maximum пријатели:"
+msgstr "_Најмногу учесници:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1180 ../gtk/ui/gtk3/MainWindow.ui:169 ../gtk/ui/gtk3/PrefsDialog.ui:1328 ../gtk/ui/gtk4/DetailsDialog.ui:871 ../gtk/ui/gtk4/MainWindow.ui:136 ../gtk/ui/gtk4/PrefsDialog.ui:973
 msgid "Options"
@@ -1813,7 +1813,7 @@ msgstr "Максимум _пријатели по торент:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1279 ../gtk/ui/gtk4/PrefsDialog.ui:935
 msgid "Maximum peers _overall:"
-msgstr "Максимум _пријатели:"
+msgstr "Вку_пно најмногу учесници:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1342 ../gtk/ui/gtk4/PrefsDialog.ui:985
 msgid "Enable µ_TP for peer communication"

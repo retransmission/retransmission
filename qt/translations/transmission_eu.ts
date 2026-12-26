@@ -291,12 +291,12 @@
     <message>
         <location line="-3"/>
         <source>Seed regardless of ratio</source>
-        <translation>Igorri maila kontuan izan gabe</translation>
+        <translation>Igorri partekatze-tasa kontuan izan gabe</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Stop seeding at ratio:</source>
-        <translation>Gelditu igortzen maila honetan:</translation>
+        <translation>Gelditu igortzea partekatze-tasa honetan:</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -618,17 +618,17 @@
     <message>
         <location filename="../FileTreeView.cc" line="+248"/>
         <source>Check Selected</source>
-        <translation>Aukeratu Hautatua</translation>
+        <translation>Markatu Aukeratutakoak</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Uncheck Selected</source>
-        <translation>Desaukeratu Hautatua</translation>
+        <translation>Desmarkatu Hautatutakoak</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Only Check Selected</source>
-        <translation>Aukeratu Hautatua Bakarrik</translation>
+        <translation>Markatu Hautatutakoak Soilik</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -747,8 +747,8 @@
         <location line="-7"/>
         <source>{seconds:L} second(s)</source>
         <translation>
-            <numerusform>{seconds:L} segundu</numerusform>
-            <numerusform>{seconds:L} segundu</numerusform>
+            <numerusform>{seconds:L} segundo</numerusform>
+            <numerusform>{seconds:L} segundo</numerusform>
         </translation>
     </message>
 </context>
@@ -898,7 +898,7 @@
     <message>
         <location line="+11"/>
         <source>&amp;Verify Local Data</source>
-        <translation>Egiaztatu Datuak &amp;Lokalak</translation>
+        <translation>Egiaztatu Datu &amp;Lokalak</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -1198,7 +1198,7 @@
         <location line="+6"/>
         <location line="+799"/>
         <source>Stop at Ratio ({ratio})</source>
-        <translation>Gelditu Maila honetan ({ratio})</translation>
+        <translation>Gelditu partekatze-tasa honetan ({ratio})</translation>
     </message>
     <message>
         <location line="-448"/>
@@ -1443,7 +1443,7 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>Segurtasun-kopiarako URL bat gehitzeko, URL nagusiaren ondorengo errenkadan gehitu ezazu.
+        <translation>Ordezko URL bat gehitzeko, URL nagusiaren ondorengo errenkadan gehitu ezazu.
 Beste URL nagusi bat gehitzeko, errenkada huts baten ondoren gehitu ezazu.</translation>
     </message>
     <message>
@@ -1763,7 +1763,10 @@ Beste URL nagusi bat gehitzeko, errenkada huts baten ondoren gehitu ezazu.</tran
 
 To add a backup URL, add it on the next line after a primary URL.
 To add a new primary URL, add it after a blank line.</source>
-        <translation>Torrent publiko guztietan erabiltzeko aztarnariak (&apos;&apos;trackers&apos;&apos;).To add a backup URL, add it on the next line after a primary URL.URLaren babeskopia gehitzeko, gehitu hurrengo lerroan, hasierako URLaren ostean.Oinarrizko URL bat gehitzekotan, gehitu lerro zuriaren ostean.</translation>
+        <translation>Torrent publiko guztietan erabiltzeko aztarnariak.
+
+Ordezko URL bat gehitzeko, gehitu hurrengo lerroan, URL nagusiaren ondoren.
+URL nagusi berri bat gehitzeko, gehitu lerro huts baten ondoren.</translation>
     </message>
     <message>
         <location line="+109"/>
@@ -1774,7 +1777,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location filename="../PrefsDialog.cc" line="+180"/>
         <source>Blocklist contains {count:L} rule(s)</source>
         <translation>
-            <numerusform>Blokeo-zerrendak ditu {count:L} arau</numerusform>
+            <numerusform>Blokeo-zerrendak arau {count:L} du</numerusform>
             <numerusform>Blokeo-zerrendak {count:L} arau ditu</numerusform>
         </translation>
     </message>
@@ -1957,7 +1960,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Show a notification when torrents are a&amp;dded</source>
-        <translation>&amp;Erakutsi jakinarazpen bat torreta gehitzen denean</translation>
+        <translation>&amp;Erakutsi jakinarazpen bat torrentak gehitzen direnean</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -1982,7 +1985,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>PEX is a tool for exchanging peer lists with the peers you&apos;re connected to.</source>
-        <translation>PEX konektatuta zauden hartzaileekin kideen zerrendak trukatzeko tresna bat da.</translation>
+        <translation>PEX konektatuta zauden kideekin kide-zerrendak trukatzeko tresna bat da.</translation>
     </message>
     <message>
         <location line="+13"/>
@@ -1992,12 +1995,12 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>DHT is a tool for finding peers without a tracker.</source>
-        <translation>DHT aztarnari gabeko kideak bilatzeko tresna bat da.</translation>
+        <translation>DHT kideak aztarnaririk gabe bilatzeko tresna bat da.</translation>
     </message>
     <message>
         <location line="+13"/>
         <source>Use &amp;Local Peer Discovery to find more peers</source>
-        <translation>Erabili Hartzaile Aurkikuntza Lo&amp;kala kide gehiago bilatzeko</translation>
+        <translation>Erabili Kideen Aurkikuntza Lo&amp;kala kide gehiago bilatzeko</translation>
     </message>
     <message>
         <location line="-3"/>
@@ -2017,7 +2020,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-2"/>
         <source>Select Watch Directory</source>
-        <translation>Hautatu Ikusi Direktorioa</translation>
+        <translation>Hautatu Zaintzeko Direktorioa</translation>
     </message>
     <message>
         <location line="-210"/>
@@ -2027,7 +2030,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+2"/>
         <source>checking…</source>
-        <translation>ikuskatzen, txekeatzen...</translation>
+        <translation>egiaztatzen…</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -2047,18 +2050,18 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+13"/>
         <source>Status: &lt;b&gt;{status}&lt;/b&gt;</source>
-        <translation>Status: &lt;b&gt;{status}&lt;/b&gt;</translation>
+        <translation>Egoera: &lt;b&gt;{status}&lt;/b&gt;</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Status: &lt;b&gt;{status_ipv4}&lt;/b&gt; (IPv4), &lt;b&gt;{status_ipv6}&lt;/b&gt; (IPv6)</source>
-        <translation>Status: &lt;b&gt;{status_ipv4}&lt;/b&gt; (IPv4), &lt;b&gt;{status_ipv6}&lt;/b&gt; (IPv6)</translation>
+        <translation>Egoera: &lt;b&gt;{status_ipv4}&lt;/b&gt; (IPv4), &lt;b&gt;{status_ipv6}&lt;/b&gt; (IPv6)</translation>
     </message>
     <message numerus="yes">
         <location line="+96"/>
         <source>&lt;b&gt;Update succeeded!&lt;/b&gt;&lt;p&gt;Blocklist now has {count:L} rule(s).&lt;/p&gt;</source>
         <translation>
-            <numerusform>&lt;b&gt;Eguneraketa ondo egin da!&lt;/b&gt;&lt;p&gt;Blokeo-zerrendak orain {count:L} arau ditu.&lt;/p&gt;</numerusform>
+            <numerusform>&lt;b&gt;Eguneraketa ondo egin da!&lt;/b&gt;&lt;p&gt;Blokeo-zerrendak orain arau {count:L} du.&lt;/p&gt;</numerusform>
             <numerusform>&lt;b&gt;Eguneraketa ondo egin da!&lt;/b&gt;&lt;p&gt;Blokeo-zerrendak orain {count:L} arau ditu.&lt;/p&gt;</numerusform>
         </translation>
     </message>
@@ -2089,7 +2092,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>Deskargatu &amp;geratuta dago datu-partekatzea geratuta badago:</translation>
+        <translation>Deskarga &amp;geldirik dago datu-partekatzea gelditu bada:</translation>
     </message>
     <message>
         <location line="-123"/>
@@ -2114,7 +2117,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+173"/>
         <source>Stop seeding at &amp;ratio:</source>
-        <translation>&amp;Gelditu igortzen maila honetan:</translation>
+        <translation>&amp;Gelditu igortzea partekatze-tasa honetan:</translation>
     </message>
     <message>
         <location line="+20"/>
@@ -2272,7 +2275,7 @@ To add a new primary URL, add it after a blank line.</source>
     </message>
     <message>
         <source>Unable to rename &quot;{old_path}&quot; as &quot;{path}&quot;: {error}.</source>
-        <translation>Ezinezkoa berreizendatzea &quot;{old_path}&quot; -&gt; &quot;{path}&quot;: {error}.</translation>
+        <translation>Ezin izan da &quot;{old_path}&quot; &quot;{path}&quot; gisa berrizendatu: {error}.</translation>
     </message>
     <message>
         <location line="+565"/>
@@ -2288,8 +2291,8 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+6"/>
         <source>Duplicate Torrent(s)</source>
         <translation>
-            <numerusform>Bikoiztu Torrenta</numerusform>
-            <numerusform>Bikoiztu Torrentak</numerusform>
+            <numerusform>Torrent Bikoiztua</numerusform>
+            <numerusform>Torrent Bikoiztuak</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2532,7 +2535,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+13"/>
         <source>Seeding to {active_count:L} of {connected_count:L} connected peer(s)</source>
         <translation>
-            <numerusform>{active_count:L} / {connected_count:L} elkarturiko hartzailera emaritzen</numerusform>
+            <numerusform>{active_count:L} / {connected_count:L} konektatutako kidera igortzen</numerusform>
             <numerusform>{active_count:L} / {connected_count:L} konektatutako kidetara igortzen</numerusform>
         </translation>
     </message>
@@ -2599,21 +2602,21 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
         <translation>
-            <numerusform>Zerrenda:{markup_begin} {peer_count:L} hartzaile{markup_end} {time_span}</numerusform>
-            <numerusform>Zerrendak{markup_begin} {peer_count:L} kide{markup_end} zituen orain dela {time_span}</numerusform>
+            <numerusform>Duela {time_span} {markup_begin}kide {peer_count:L}eko{markup_end} zerrenda jaso da</numerusform>
+            <numerusform>Duela {time_span} {markup_begin}{peer_count:L} kideko{markup_end} zerrenda jaso da</numerusform>
         </translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>Kideen zerrenda eskaera {markup_begin}denboraz kanpo{markup_end} {time_span} ; berriz saiatuko da</translation>
+        <translation>Kideen zerrendaren eskaerak {markup_begin}denbora-muga gainditu du{markup_end} duela {time_span}; berriz saiatuko da</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Got an error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Errorea gertatu da: {markup_begin}&quot;{error}&quot;{markup_end} {time_span}</translation>
+        <translation>Errorea gertatu da duela {time_span}: {markup_begin}&quot;{error}&quot;{markup_end}</translation>
     </message>
     <message>
         <location line="+12"/>
@@ -2624,7 +2627,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+6"/>
         <source>Asking for more peers in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Kide gehiagorengatik galdetzen: {time_span}</translation>
+        <translation>Kide gehiago eskatuko dira {time_span} barru</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -2651,8 +2654,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform> eta{markup_begin} {leecher_count:L} izain{markup_end} {time_span}</numerusform>
-            <numerusform> eta{markup_begin} {leecher_count:L} izain{markup_end} {time_span}</numerusform>
+            <numerusform> eta{markup_begin} hartzaile {leecher_count:L}{markup_end} duela {time_span}</numerusform>
+            <numerusform> eta{markup_begin} {leecher_count:L} hartzaile{markup_end} duela {time_span}</numerusform>
         </translation>
     </message>
     <message>
@@ -2665,7 +2668,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Zuriketa errorea gertatu da: {markup_begin}&quot;{error}&quot;{markup_end} {time_span}</translation>
+        <translation>Scrape errorea gertatu da duela {time_span}: {markup_begin}&quot;{error}&quot;{markup_end}</translation>
     </message>
     <message>
         <location line="-20"/>
@@ -2700,7 +2703,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>To add a backup URL, add it on the next line after a primary URL.</source>
-        <translation>URLaren babeskopia gehitzekotan, gehitu hurrengo lerroan, oinarrizko URLaren ostean.</translation>
+        <translation>Ordezko URL bat gehitzeko, gehitu hurrengo lerroan, URL nagusiaren ondoren.</translation>
     </message>
     <message>
         <location line="+7"/>

@@ -19,7 +19,7 @@
 "%@ verified" = "%@ vérifié";
 
 /* Status Bar -> speed tooltip */
-"%ld KB/s" = "%ld kb/s";
+"%ld KB/s" = "%ld ko/s";
 
 /* Info options -> global setting */
 "%ld minutes" = "%ld minutes";
@@ -100,7 +100,7 @@
 "%u pieces, %@ each" = "%1$u morceaux, %2$@ chacun";
 
 /* Inspector -> Peers tab -> peers */
-"1 Connected" = "1 connecté(s)";
+"1 Connected" = "1 connecté";
 
 /* Add torrent -> info
    Create torrent -> info
@@ -233,7 +233,7 @@
 "Available" = "Disponible";
 
 /* Transfer speed (bytes per second) */
-"B/s" = "b/s";
+"B/s" = "o/s";
 
 /* Preferences -> toolbar item title */
 "Bandwidth" = "Bande passante";
@@ -422,7 +422,7 @@
 "From: tracker" = "De : traceur";
 
 /* Transfer speed (gigabytes per second) */
-"GB/s" = "Gb/s";
+"GB/s" = "Go/s";
 
 /* Preferences -> toolbar item title */
 "General" = "Général";
@@ -493,10 +493,10 @@
 "IP Address" = "Adresse IP";
 
 /* Download not a torrent -> message */
-"It appears that the file \"%@\" from %@ is not a torrent file." = "Il semble que le ficher « %1$@ » de %2$@ n’est pas un fichier torrent.";
+"It appears that the file \"%@\" from %@ is not a torrent file." = "Il semble que le fichier « %1$@ » de %2$@ n’est pas un fichier torrent.";
 
 /* Transfer speed (kilobytes per second) */
-"KB/s" = "kb/s";
+"KB/s" = "ko/s";
 
 /* Inspector -> Peers tab -> peers */
 "Known:" = "Connus :";
@@ -533,7 +533,7 @@
 "Magnetized transfer" = "Transfert magnétisé";
 
 /* Transfer speed (megabytes per second) */
-"MB/s" = "Mb/s";
+"MB/s" = "Mo/s";
 
 /* Message window -> table column */
 "Message" = "Message";
@@ -743,7 +743,7 @@
 "Quick Look" = "Coup d’œil";
 
 /* Confirm Quit panel -> button */
-"Quit" = "Fermer";
+"Quit" = "Quitter";
 
 /* Stats window -> label
    status bar -> status label
@@ -850,16 +850,16 @@
 "Select" = "Sélectionner";
 
 /* Create torrent -> select file */
-"Select a file or folder for the torrent file." = "Sélectionner un ficher ou dossier pour le fichier torrent.";
+"Select a file or folder for the torrent file." = "Sélectionner un fichier ou un dossier pour le fichier torrent.";
 
 /* Add -> select destination folder */
 "Select the download folder for \"%@\"" = "Sélectionner le dossier de téléchargement pour « %@ »";
 
 /* Create torrent -> location sheet -> message */
-"Select the name and location for the torrent file." = "Sélectionner le nom et l’emplacement pour le ficher torrent.";
+"Select the name and location for the torrent file." = "Sélectionner le nom et l’emplacement pour le fichier torrent.";
 
 /* Move torrent -> select destination folder */
-"Select the new folder for %lu data files." = "Sélectionner un nouveau dossier pour les fichiers de données de %lu.";
+"Select the new folder for %lu data files." = "Sélectionner le nouveau dossier pour %lu fichiers de données.";
 
 /* Move torrent -> select destination folder */
 "Select the new folder for \"%@\"." = "Sélectionner le nouveau dossier pour « %@ ».";
@@ -924,7 +924,7 @@
 "Stop waiting to start" = "Arrêté, en attente de démarrage";
 
 /* Transfer speed (terabytes per second) */
-"TB/s" = "Tb/s";
+"TB/s" = "To/s";
 
 /* Create torrent -> directory doesn't exist warning -> title */
 "The chosen torrent file location does not exist." = "La destination du fichier n’existe pas.";
@@ -949,7 +949,7 @@
 "The torrent could not be downloaded from %@: %@." = "Le torrent n’a pu être téléchargé de %1$@ : %2$@.";
 
 /* Torrent file copy alert -> message */
-"The torrent file (%@) cannot be found." = "Le ficher torrent (%@) n’a pu être trouvé.";
+"The torrent file (%@) cannot be found." = "Le fichier torrent (%@) n’a pu être trouvé.";
 
 /* Open invalid alert -> message */
 "The torrent file cannot be opened because it contains invalid data." = "Le fichier torrent ne peut être ouvert, car il comprend des données invalides.";

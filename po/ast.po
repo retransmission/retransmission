@@ -228,11 +228,11 @@ msgstr "Descargando dende esti peer"
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
-msgstr "Descargaríemos dende esti veceru si nos dexare"
+msgstr "Descargaríemos dende esti par si nos dexare"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
-msgstr "Subiendo al peer"
+msgstr "Xubiendo al par"
 
 #: ../gtk/DetailsDialog.cc:1472
 msgid "We would upload to this peer if they asked"
@@ -240,11 +240,11 @@ msgstr "Xubiríemos a esti veceru si nos lo pidiera"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "El par desafogonos, pero nun tamos interesaos"
+msgstr "El par desafogónos, pero nun tamos interesaos"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Desafogaríamos a esti veceru, pero nun ta interesáu"
+msgstr "Desafogamos a esti par, pero nun ta interesáu"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -252,11 +252,11 @@ msgstr "Conexón encriptada"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
-msgstr "El veceru atopóse a traviés del intercambéu de veceros (PEX)"
+msgstr "El par atopóse a traviés del intercambéu de pares (PEX)"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
-msgstr "El veceru atopóse a traviés de DHT"
+msgstr "El par atopóse a traviés de DHT"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
@@ -345,7 +345,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
-msgstr "Posáu pa pidir más pares"
+msgstr "Encoláu pa pidir más pares"
 
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
@@ -580,7 +580,7 @@ msgstr "Llendar velocidá de xuba"
 
 #: ../gtk/MainWindow.cc:545
 msgid "Stop Seeding at Ratio"
-msgstr "Dexar de semar na rellación"
+msgstr "Dexar de semar na proporción"
 
 #: ../gtk/MainWindow.cc:585
 msgid "Stop at Ratio ({ratio})"
@@ -634,7 +634,7 @@ msgstr ""
 
 #: ../gtk/MakeDialog.cc:386 ../gtk/MakeDialog.cc:552 ../gtk/ui/gtk3/MakeDialog.ui:172 ../gtk/ui/gtk4/MakeDialog.ui:100
 msgid "No source selected"
-msgstr "Nun seleicionao fonte"
+msgstr "Nun se seleicionó nenguna fonte"
 
 #: ../gtk/MessageLogWindow.cc:104
 msgctxt "Logging level"
@@ -675,7 +675,7 @@ msgstr "Mensaxe"
 
 #: ../gtk/MessageLogWindow.cc:360
 msgid "Time"
-msgstr "Tiempu"
+msgstr "Hora"
 
 #: ../gtk/Notify.cc:234
 msgid "Open File"
@@ -1076,7 +1076,7 @@ msgstr ""
 
 #: ../gtk/main.cc:120
 msgid "GB/s"
-msgstr "XB/s"
+msgstr "GB/s"
 
 #: ../gtk/main.cc:120
 msgid "MB/s"
@@ -1096,23 +1096,23 @@ msgstr ""
 
 #: ../gtk/main.cc:121
 msgid "GiB"
-msgstr "GB"
+msgstr "GiB"
 
 #: ../gtk/main.cc:121
 msgid "KiB"
-msgstr "KB"
+msgstr "KiB"
 
 #: ../gtk/main.cc:121
 msgid "MiB"
-msgstr "MB"
+msgstr "MiB"
 
 #: ../gtk/main.cc:121
 msgid "TiB"
-msgstr "TB"
+msgstr "TiB"
 
 #: ../gtk/main.cc:122
 msgid "GB"
-msgstr "XB"
+msgstr "GB"
 
 #: ../gtk/main.cc:122
 msgid "MB"
@@ -1225,11 +1225,11 @@ msgstr "Aniciar el torrent agora"
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "Entrugar al Rastreador por _Más Peers"
+msgstr "Pidir _más pares al rastrexador"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
-msgstr "Mover a _arriba"
+msgstr "Mover _al entamu"
 
 #: ../gtk/transmission.ui:124 ../gtk/transmission.ui:393
 msgid "Move _Up"
@@ -1241,7 +1241,7 @@ msgstr "_Mover p'abaxo"
 
 #: ../gtk/transmission.ui:134 ../gtk/transmission.ui:403
 msgid "Move to _Bottom"
-msgstr "Mover a _abaxo"
+msgstr "Mover _al final"
 
 #: ../gtk/transmission.ui:141 ../gtk/transmission.ui:410 ../gtk/ui/gtk3/MainWindow.ui:54 ../gtk/ui/gtk4/MainWindow.ui:54
 msgid "_Pause"
@@ -1927,7 +1927,7 @@ msgstr "Direiciones:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1928 ../gtk/ui/gtk4/PrefsDialog.ui:1433
 msgid "IP addresses may use wildcards, such as 192.168.*.*"
-msgstr "Direiciones IP pueden usar carauteres de rellenu, como 192.168.*.*"
+msgstr "Les direiciones IP pueden usar comodinos, como 192.168.*.*"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1959 ../gtk/ui/gtk4/PrefsDialog.ui:1454
 msgid "Remote"
@@ -1955,7 +1955,7 @@ msgstr "_Mover de la carpeta actual"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:128 ../gtk/ui/gtk4/RelocateDialog.ui:68
 msgid "Local data is _already there"
-msgstr "Los d_atos llocales yá tan equí"
+msgstr "Los d_atos llocales yá tán ellí"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:70 ../gtk/ui/gtk4/StatsDialog.ui:20
 msgid "Current Session"

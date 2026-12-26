@@ -33,6 +33,7 @@
 
 #include <sigslot/signal.hpp>
 
+#include <libtransmission/env.h>
 #include <libtransmission/file-utils.h> // tr_file_save()
 #include <libtransmission/file.h> // tr_sys_dir_create()
 #include <libtransmission/macros.h> // TR_PROJ_APPNAME
@@ -186,6 +187,35 @@ private:
 std::string g_cache_dir;
 UiQueue* g_ui_queue = nullptr;
 
+// Puts an environment variable back as it was, set or unset, when destroyed.
+class EnvRestore
+{
+public:
+    explicit EnvRestore(char const* const name)
+        : name_{ name }
+        , value_{ tr_env_key_exists(name) ? std::optional{ tr_env_get_string(name) } : std::nullopt }
+    {
+    }
+
+    EnvRestore(EnvRestore const&) = delete;
+    EnvRestore(EnvRestore&&) = delete;
+    EnvRestore& operator=(EnvRestore const&) = delete;
+    EnvRestore& operator=(EnvRestore&&) = delete;
+
+    ~EnvRestore()
+    {
+        if (value_) {
+            setenv(name_, value_->c_str(), 1);
+        } else {
+            unsetenv(name_);
+        }
+    }
+
+private:
+    char const* const name_;
+    std::optional<std::string> const value_;
+};
+
 class FaviconCacheTest : public SandboxedTest
 {
 protected:
@@ -201,8 +231,6 @@ protected:
 
     void TearDown() override
     {
-        unsetenv("TR_CURL_SSL_NO_VERIFY");
-        unsetenv("http_proxy");
         g_ui_queue = nullptr;
     }
 
@@ -231,6 +259,12 @@ protected:
             [this, sitename] { return std::ranges::find(answers_, sitename) != std::end(answers_); },
             timeout);
     }
+
+    // the variables these tests change, put back after each test
+    EnvRestore const restore_ssl_no_verify_{ "TR_CURL_SSL_NO_VERIFY" };
+    EnvRestore const restore_http_proxy_{ "http_proxy" };
+    EnvRestore const restore_no_proxy_{ "no_proxy" };
+    EnvRestore const restore_upper_no_proxy_{ "NO_PROXY" };
 
     UiQueue ui_queue_;
     std::vector<std::string> answers_;
@@ -363,6 +397,22 @@ TEST_F(FaviconCacheTest, anIconOnDiskIsDecodedWhenFirstFound)
 
     EXPECT_FALSE(cache.find("elsewhere"));
     EXPECT_EQ(1, decodes);
+}
+
+TEST_F(FaviconCacheTest, anIconFileThatIsGoneIsReadOnce)
+{
+    auto const icons_dir = fmt::format("{:s}/{:s}/favicons", g_cache_dir, TR_PROJ_APPNAME);
+    auto const filename = fmt::format("{:s}/example", icons_dir);
+    ASSERT_TRUE(tr_sys_dir_create(icons_dir, TR_SYS_DIR_CREATE_PARENTS, 0700));
+    ASSERT_TRUE(tr_file_save(filename, IconData));
+    auto const cache = TestFaviconCache{ torrents_ };
+
+    ASSERT_TRUE(tr_sys_path_remove(filename));
+    EXPECT_FALSE(cache.find("example"));
+
+    // back again, but not read again
+    ASSERT_TRUE(tr_file_save(filename, IconData));
+    EXPECT_FALSE(cache.find("example"));
 }
 
 TEST_F(FaviconCacheTest, destroyWhileFetching)

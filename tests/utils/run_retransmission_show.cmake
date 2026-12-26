@@ -1,14 +1,14 @@
-# compare the output of transmission-show to a reference file.
+# compare the output of retransmission-show to a reference file.
 # returns 0 if the files match, nonzero otherwise.
 ##
 
 get_filename_component(torrent_basename "${torrent_file}" NAME)
 set(output_file ${CMAKE_CURRENT_BINARY_DIR}/${torrent_basename}.out)
 
-message(STATUS "transmission_show ${transmission_show}")
-message(STATUS "       input_file ${torrent_file}")
-message(STATUS "      output_file ${output_file}")
-message(STATUS "   reference_file ${reference_file}")
+message(STATUS "retransmission_show ${retransmission_show}")
+message(STATUS "         input_file ${torrent_file}")
+message(STATUS "        output_file ${output_file}")
+message(STATUS "     reference_file ${reference_file}")
 
 # We want UTF-8
 set(ENV{LC_ALL} "en_US.UTF-8")
@@ -18,7 +18,7 @@ set(ENV{LC_ALL} "en_US.UTF-8")
 set(ENV{TZ} "UTC")
 
 execute_process(
-    COMMAND ${transmission_show} ${torrent_file}
+    COMMAND ${retransmission_show} ${torrent_file}
     OUTPUT_FILE ${output_file}
     ERROR_FILE ${output_file})
 

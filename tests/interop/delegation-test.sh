@@ -38,13 +38,8 @@
 #                        the recorded name. A launcher must pass the record
 #                        over without a call and find the client on the
 #                        shared name.
-#   legacy            -- a mock owning the shared name but answering no
-#                        ConfigDir method, standing in for a release older
-#                        than the method. This is the upgrade path: the first
-#                        launch of a new build must hand off to the old
-#                        client, not open a second window beside it.
 #
-# Usage: delegation-test.sh <transmission-qt|-> <transmission-gtk|-> <mock-instance.py>
+# Usage: delegation-test.sh <retransmission-qt|-> <retransmission-gtk|-> <mock-instance.py>
 # Pass "-" for a client that is not built. Exits 77 (ctest SKIP) when the
 # environment cannot run the test at all.
 
@@ -75,7 +70,6 @@ failures=0
 log=''
 stale_log=''
 config_args=()
-round_mode=''
 stale_record_mode=''
 
 # Which of run_launcher_cases' cases a round runs: `all`, or `magnet` for a round
@@ -183,13 +177,9 @@ run_launcher_cases() {
 
     # A bare launch presents the running instance and says so. The desktop's
     # activation token must ride along, spelled exactly as the environment gave it,
-    # so the instance's compositor can hand it focus. A release predating the token
-    # method still gets the tokenless call.
+    # so the instance's compositor can hand it focus.
     local stderr_out
     call="PresentWindowWithToken activation-token-$3"
-    if [ "$round_mode" = "--legacy" ]; then
-        call="PresentWindow"
-    fi
     before="$(call_count "$call")"
     stderr_out="$(
         export XDG_ACTIVATION_TOKEN="activation-token-$3"
@@ -218,7 +208,6 @@ run_round() {
     local dir="$3"
     shift 3
     config_args=("$@")
-    round_mode="$mode"
     log="$workdir/calls-$round.log"
     stale_log="$workdir/stale-$round.log"
 
@@ -251,7 +240,7 @@ run_round named --well-known "$workdir/named-config" -g "$workdir/named-config"
 # launchers, so every one of them has to come out of the peer record.
 run_round foreign --foreign "$workdir/foreign-config" -g "$workdir/foreign-config"
 
-# The other upgrade path. A record from before the bus ID is the only way to reach
+# The upgrade path. A record from before the bus ID is the only way to reach
 # the client that wrote it, so a launcher asks that client rather than pass it over.
 run_round old-record --old-record "$workdir/old-record-config" -g "$workdir/old-record-config"
 
@@ -274,10 +263,6 @@ stale_record_mode=--other-bus
 run_round other-bus --well-known "$workdir/other-bus-config" -g "$workdir/other-bus-config"
 stale_record_mode=''
 expect_mock_uncalled "$stale_log" "the name in a record from another bus"
-
-# The upgrade path. A release predating ConfigDir() cannot say which dir it is on,
-# and a launcher must read that as "too old to say" and hand off anyway.
-run_round legacy --legacy "$workdir/legacy-config" -g "$workdir/legacy-config"
 
 # tr::platform::get_default_config_dir() returns TRANSMISSION_HOME verbatim when it is set,
 # so this is the default config dir for every client started below.

@@ -14,19 +14,20 @@ namespace tr::app
 {
 
 // An `Info` set holds fields only an edit changes, so it is fetched on demand;
-// a `Stats` set holds fields that change on their own, so it is what a poll refreshes.
+// a `Stats` set holds fields that change on their own, so it is what a poll refreshes. `DetailStats`
+// also holds the fields that a `torrent_set` from the details dialog changes.
 // Every set carries `TR_KEY_id`, which `TorrentList` needs to place a row, and `TR_KEY_hash_string`,
 // which tells it that the session renumbered its torrents.
 enum class TorrentKeySet : uint8_t {
-    MainInfo, // the torrent list's fields that only an edit changes
     MainStats, // the torrent list's changing fields: what a poll and a verb re-fetch
-    MainAll, // MainInfo and MainStats: what a new or edited torrent needs
+    MainAll, // MainStats and the list's fields that only an edit changes: what a new or edited torrent needs
     DetailInfo, // the details dialog's fields that only an edit changes
     DetailStats, // the details dialog's changing fields: what a `torrent_set` re-fetches
     DetailAll, // DetailInfo and DetailStats: what a details dialog needs for a torrent it starts to show
-    DetailPoll, // DetailStats without the peers and trackers, which only their own tabs show
+    DetailPoll, // DetailStats without the files, peers and trackers, which only some tabs show
+    DetailPollFiles, // DetailPoll with the file stats, for while the info or files tab is shown
     DetailPollPeers, // DetailPoll with the peers and webseeds, for while the peers tab is shown
-    DetailPollTrackers, // DetailPoll with the tracker stats, for while the trackers tab is shown
+    DetailPollTrackers, // DetailPoll with the tracker lists and stats, for while the trackers tab is shown
     Rename, // what a `torrent_rename_path` changes
 };
 

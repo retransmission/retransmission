@@ -51,7 +51,7 @@ namespace
         path.remove_prefix(slash + 1U);
     }
 
-    return tr_urlPercentDecode(path);
+    return tr_strv_to_utf8_string(tr_urlPercentDecode(path));
 }
 
 } // namespace
@@ -112,11 +112,15 @@ std::vector<AddData> AddData::from_text(std::string_view text)
 
 AddData AddData::from_clipboard(std::string_view const selection, std::string_view const clipboard)
 {
-    if (auto add = AddData{ tr_strv_strip(selection) }; add.type != Type::None) {
-        return add;
+    for (auto const text : { selection, clipboard }) {
+        // a selected word may name something that isn't a torrent, e.g. "/"
+        if (auto add = AddData{ tr_strv_strip(text) };
+            add.type == Type::File ? add.parsed().has_value() : add.type != Type::None) {
+            return add;
+        }
     }
 
-    return AddData{ tr_strv_strip(clipboard) };
+    return {};
 }
 
 std::string AddData::readable_name() const
@@ -153,7 +157,10 @@ std::string AddData::readable_short_name() const
         }
 
     case Type::Url:
-        return url_last_segment(source);
+        if (auto name = url_last_segment(source); !std::empty(name)) {
+            return name;
+        }
+        break;
 
     case Type::Magnet:
     case Type::Metainfo:

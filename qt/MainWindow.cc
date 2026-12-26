@@ -9,7 +9,6 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
-#include <ctime>
 #include <memory>
 #include <string>
 #include <tuple>
@@ -818,7 +817,7 @@ void MainWindow::runTorrentAction(tr::app::TorrentAction const action)
         }
     };
 
-    tr::app::run_torrent_action(session_, action, getSelectedTorrents(), time(nullptr), run_in_client);
+    tr::app::run_torrent_action(session_, action, getSelectedTorrents(), run_in_client);
 }
 
 void MainWindow::onStatsModeChanged(QAction const* action)

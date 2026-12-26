@@ -501,7 +501,7 @@ TEST_F(AppTorrentStatusTest, aSeedsProgressIsItsSize)
     expected.seed_ratio = Ratio::from_double(3.0);
     EXPECT_EQ(expected, tr::app::torrent_progress(make_seed(TR_RATIOLIMIT_GLOBAL)));
 
-    // before `total_size` arrives from a `MainInfo` fetch, a seed still knows how much it has
+    // before `total_size` arrives from a `MainAll` fetch, a seed still knows how much it has
     auto const before_info = make_torrent(
         has_metadata(),
         status(TR_STATUS_SEED),

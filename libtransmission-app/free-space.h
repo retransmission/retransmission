@@ -60,18 +60,15 @@ public:
     // the free bytes at `path()` when `Known`, else 0
     [[nodiscard]] constexpr uint64_t bytes() const noexcept
     {
-        return status_ == Status::Known ? bytes_ : 0U;
+        return bytes_;
     }
 
     sigslot::signal<> changed;
 
 private:
-    // cancels any request in flight, asks when started with a path, and updates state
+    // after the path or the session changed
     void ask_anew();
-    // forgets any request in flight, then asks about `path_` when started and non-empty
     void ask();
-    // forgets any request in flight, stops the timer, and resets to `Idle`
-    void on_stopped();
     // forgets any request in flight and stops the timer
     void cancel();
     void on_answer(std::optional<uint64_t> bytes);

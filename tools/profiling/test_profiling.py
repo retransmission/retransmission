@@ -42,8 +42,8 @@ import unittest
 from unittest.mock import Mock, patch
 from urllib.error import HTTPError
 
-from benchmark import (Tracker, Rpc, check_profiles, complete, data_phase, preallocation_mode, process_cpu, start_daemon,
-                       thread_cpu, thread_cpu_delta, thread_roles, torrent_state, transfer_progress, verified_throughput,
+from benchmark import (Tracker, Rpc, built_program, check_profiles, complete, data_phase, preallocation_mode, process_cpu,
+                       start_daemon, thread_cpu, thread_cpu_delta, thread_roles, torrent_state, transfer_progress, verified_throughput,
                        wait_for)
 from report import summarize
 from filesystem_benchmark import disk_target_eligible, filesystem_info, summarize_fio
@@ -158,6 +158,16 @@ class HarnessTest(unittest.TestCase):
             check_profiles("ON", both[:1])
         with self.assertRaisesRegex(RuntimeError, "instrumented"):
             check_profiles("OFF", both)
+
+    def test_built_program_falls_back_to_the_name_in_older_revisions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            build = Path(directory)
+            current, older = build / "retransmission-create", build / "transmission-create"
+            self.assertEqual(built_program(build, current.name), current)
+            older.touch()
+            self.assertEqual(built_program(build, current.name), older)
+            current.touch()
+            self.assertEqual(built_program(build, current.name), current)
 
     def test_disk_load_rates_use_sector_units_and_elapsed_time(self):
         before = dict.fromkeys(FIELDS, 0)

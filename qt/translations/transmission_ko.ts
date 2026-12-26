@@ -64,7 +64,7 @@
     <message>
         <location filename="../DetailsDialog.cc" line="+469"/>
         <source>None</source>
-        <translation>아님</translation>
+        <translation>없음</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -119,7 +119,7 @@
     <message>
         <location line="+28"/>
         <source>Private to this tracker -- DHT and PEX disabled</source>
-        <translation>이 트래커를 비공개로 하기 -- DHT, PEX 비활성화</translation>
+        <translation>이 트래커 전용 -- DHT, PEX 비활성화</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -139,7 +139,7 @@
     <message>
         <location line="+5"/>
         <source>Created by {creator} on {date}</source>
-        <translation>{date}에 {creator}이 만듬</translation>
+        <translation>{date}에 {creator}이(가) 만듦</translation>
     </message>
     <message>
         <location line="+207"/>
@@ -175,7 +175,7 @@
     <message>
         <location line="+4"/>
         <source>Peer has unchoked us, but we&apos;re not interested</source>
-        <translation>피어가 소통하지 않으며, 관심이 없습니다</translation>
+        <translation>피어가 전송을 허용(언초크)했으나 우리는 관심이 없습니다</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -503,7 +503,7 @@
     <message>
         <location line="+126"/>
         <source>Torrent &amp;priority:</source>
-        <translation>Torrent &amp; 속성 (&amp;P) :</translation>
+        <translation>Torrent 우선순위 (&amp;P):</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -518,7 +518,7 @@
     <message>
         <location line="+27"/>
         <source>&amp;Idle:</source>
-        <translation>비활성 (&amp;l)</translation>
+        <translation>비활성 (&amp;I):</translation>
     </message>
     <message>
         <location line="+36"/>
@@ -705,7 +705,7 @@
         <location line="+10"/>
         <location line="+19"/>
         <source>None</source>
-        <translation>아님</translation>
+        <translation>없음</translation>
     </message>
     <message numerus="yes">
         <location line="+30"/>
@@ -973,7 +973,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by A&amp;ge</source>
-        <translation>받은 기한대로 정렬 (&amp;G)</translation>
+        <translation>추가한 순서대로 정렬 (&amp;G)</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1013,7 +1013,7 @@
     <message>
         <location line="+8"/>
         <source>Message &amp;Log</source>
-        <translation>메시지 &amp; 로그</translation>
+        <translation>메시지 로그 (&amp;L)</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1023,7 +1023,7 @@
     <message>
         <location line="+5"/>
         <source>&amp;Contents</source>
-        <translation>항목 (&amp;C)</translation>
+        <translation>목차 (&amp;C)</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1215,7 +1215,7 @@
     <message>
         <location line="+6"/>
         <source>Show &amp;options dialog</source>
-        <translation>다이얼로그 설정및 보기 (&amp;O)</translation>
+        <translation>옵션 대화 상자 표시 (&amp;O)</translation>
     </message>
     <message>
         <location line="-8"/>
@@ -1254,7 +1254,7 @@
     <message>
         <location line="+4"/>
         <source>Delete this torrent&apos;s downloaded files?</source>
-        <translation>다운받은 Torrent 파일을 삭제하시겠습니까?</translation>
+        <translation>이 Torrent로 다운로드한 파일을 삭제하시겠습니까?</translation>
     </message>
     <message numerus="yes">
         <location line="-4"/>
@@ -1349,7 +1349,7 @@
     </message>
     <message>
         <source>Show options dialog</source>
-        <translation>옵션 표시 대화 상자</translation>
+        <translation>옵션 대화 상자 표시</translation>
     </message>
 </context>
 <context>
@@ -1401,7 +1401,7 @@
     <message>
         <location line="+14"/>
         <source>Source &amp;file:</source>
-        <translation>소스 파일 (&amp;O)</translation>
+        <translation>소스 파일 (&amp;F):</translation>
     </message>
     <message>
         <location line="+20"/>
@@ -1422,8 +1422,8 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>백업 URL을 추가하실려면 주 URL 아래에다가 추가하십시오.
-다른 주 URL을 추가하실려면 빈 라인 아래에 추가하십시오.</translation>
+        <translation>백업 URL을 추가하시려면 주 URL 다음 줄에 추가하십시오.
+다른 주 URL을 추가하시려면 빈 줄 다음에 추가하십시오.</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1538,7 +1538,7 @@ To add another primary URL, add it after a blank line.</source>
         <location filename="../PathButton.cc" line="+23"/>
         <location line="+67"/>
         <source>(None)</source>
-        <translation>(아님)</translation>
+        <translation>(없음)</translation>
     </message>
     <message>
         <location line="+96"/>
@@ -1581,7 +1581,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="-985"/>
         <source>Speed Limits</source>
-        <translation>속도 제한속도 제한</translation>
+        <translation>속도 제한</translation>
     </message>
     <message>
         <location line="+64"/>
@@ -1596,7 +1596,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+44"/>
         <source>&amp;On days:</source>
-        <translation>날들 중에 (&amp;O): </translation>
+        <translation>요일 (&amp;O):</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.cc" line="+380"/>
@@ -1682,7 +1682,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+44"/>
         <source>Use UPnP or NAT-PMP port &amp;forwarding from my router</source>
-        <translation>공유기의 UPnP나 NAP-PMP 포트 포워딩을 사용해보세요</translation>
+        <translation>공유기의 UPnP 또는 NAT-PMP 포트 포워딩 사용 (&amp;F)</translation>
     </message>
     <message>
         <location line="+65"/>
@@ -1732,7 +1732,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+74"/>
         <source>Seeding</source>
-        <translation>시딩중</translation>
+        <translation>시딩</translation>
     </message>
     <message>
         <location line="+361"/>
@@ -1818,7 +1818,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Show {appname} icon in the &amp;notification area</source>
-        <translation>알람 영역에 {appname} 아이콘 보이기 (&amp;N)</translation>
+        <translation>알림 영역에 {appname} 아이콘 보이기 (&amp;N)</translation>
     </message>
     <message>
         <location line="-192"/>
@@ -1923,22 +1923,22 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+61"/>
         <source>Start &amp;minimized in notification area</source>
-        <translation>시작시 알람 영역에 최소화</translation>
+        <translation>시작시 알림 영역에 최소화</translation>
     </message>
     <message>
         <location line="+10"/>
         <source>Notification</source>
-        <translation>알람</translation>
+        <translation>알림</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Show a notification when torrents are a&amp;dded</source>
-        <translation>Torrent 추가시 알람 보이기 (&amp;D)</translation>
+        <translation>Torrent 추가시 알림 보이기 (&amp;D)</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Show a notification when torrents &amp;finish</source>
-        <translation>Torrent 완료시 알람 보이기 (&amp;F)</translation>
+        <translation>Torrent 완료시 알림 보이기 (&amp;F)</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -1978,7 +1978,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>LPD is a tool for finding peers on your local network.</source>
-        <translation>LPD는 로컬 네크워크 상에 있는 피어를 발견하는 도구입니다.</translation>
+        <translation>LPD는 로컬 네트워크 상에 있는 피어를 발견하는 도구입니다.</translation>
     </message>
     <message>
         <location line="-239"/>
@@ -1993,7 +1993,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-2"/>
         <source>Select Watch Directory</source>
-        <translation>주의 디렉터리 선택</translation>
+        <translation>감시 디렉터리 선택</translation>
     </message>
     <message>
         <location line="-210"/>
@@ -2050,7 +2050,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.ui" line="-323"/>
         <source>Adding</source>
-        <translation>추가중</translation>
+        <translation>추가</translation>
     </message>
     <message>
         <location line="+117"/>
@@ -2061,7 +2061,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-123"/>
         <source>Downloading</source>
-        <translation>다운로드중</translation>
+        <translation>다운로드</translation>
     </message>
     <message>
         <location line="+158"/>
@@ -2218,7 +2218,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+7"/>
         <source>Local data is &amp;already there</source>
-        <translation>이미 있는 로컬 데이터 (&amp;A)</translation>
+        <translation>로컬 데이터가 이미 해당 위치에 있음 (&amp;A)</translation>
     </message>
 </context>
 <context>
@@ -2367,7 +2367,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-100"/>
         <source>Total</source>
-        <translation>총</translation>
+        <translation>총계</translation>
     </message>
     <message numerus="yes">
         <location filename="../StatsDialog.cc" line="+63"/>
@@ -2476,7 +2476,7 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Downloading from {active_count:L} of {connected_count:L} connected peer(s)</source>
         <extracomment>First part of phrase &quot;Downloading from ... of ... connected peer(s) and ... web seed(s)&quot;</extracomment>
         <translation>
-            <numerusform>{active_count:L}을 {connected_count:L} 연결된 피어로부터 다운로드 중</numerusform>
+            <numerusform>연결된 피어 {connected_count:L}개 중 {active_count:L}개로부터 다운로드 중</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2557,7 +2557,7 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
         <translation>
-            <numerusform>{markup_begin}의 목록을 {time_span} 전에 {peer_count:L} 피어들 {markup_end}로부터 받음</numerusform>
+            <numerusform>{time_span} 전에{markup_begin} 피어 {peer_count:L}개{markup_end}의 목록을 받음</numerusform>
         </translation>
     </message>
     <message>
@@ -2581,7 +2581,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+6"/>
         <source>Asking for more peers in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>{time_span} 로부터 피어를 더 받아올수 있는지 물어봄</translation>
+        <translation>{time_span} 후에 더 많은 피어 요청</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -2620,7 +2620,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>{markup_begin}&quot;{error}&quot;{markup_end} {time_span} 전에 긁어오기 오류 가져옴</translation>
+        <translation>{time_span} 전에 스크레이프 오류 {markup_begin}&quot;{error}&quot;{markup_end} 발생</translation>
     </message>
     <message>
         <location line="-20"/>
@@ -2632,7 +2632,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+56"/>
         <source>Asking for peer counts in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>{time_span} 에 피어 수 물어보기</translation>
+        <translation>{time_span} 후에 피어 수 요청</translation>
     </message>
     <message>
         <location line="+5"/>

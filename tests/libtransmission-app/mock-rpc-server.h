@@ -27,7 +27,7 @@
 
 #include "../libtransmission/loopback-server.h"
 
-// A minimal in-process stand-in for transmission-daemon's RPC endpoint. It does
+// A minimal in-process stand-in for retransmission-daemon's RPC endpoint. It does
 // just enough to exercise an RPC client's remote transport end to end: the
 // CSRF handshake (reply 409 with an TR_PROJ_SHARED_RPC_SESSION_ID_HEADER that the
 // client must echo back), optionally advertising the Tr5 RPC version, followed
@@ -37,8 +37,8 @@ class MockRpcServer
 {
 public:
     explicit MockRpcServer(bool advertise_tr5, bool require_auth = false, std::string body_override = {})
-        : advertise_tr5_{ advertise_tr5 }
-        , require_auth_{ require_auth }
+        : require_auth_{ require_auth }
+        , advertise_tr5_{ advertise_tr5 }
         , body_override_{ std::move(body_override) }
     {
         http_->setHandler([this](evhttp_request* const req) { handle(req); });
@@ -67,6 +67,21 @@ public:
     {
         auto const lock = std::scoped_lock{ mutex_ };
         get_body_ = std::move(body);
+    }
+
+    // From now on, takes only a new session id, as a restarted daemon would.
+    void restart(bool const advertise_tr5)
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        advertise_tr5_ = advertise_tr5;
+        session_id_ = "restarted-session-id";
+    }
+
+    // From now on, answers 409 to every session id, as behind a proxy that drops the header.
+    void reject_session_ids()
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        reject_session_ids_ = true;
     }
 
     // From now on, records each request but answers none, as a server that hangs would.
@@ -110,8 +125,6 @@ public:
 private:
     using Headers = std::vector<std::pair<std::string, std::string>>;
 
-    static auto constexpr SessionId = std::string_view{ "test-session-id" };
-
     void handle(evhttp_request* const req)
     {
         auto* const in_headers = evhttp_request_get_input_headers(req);
@@ -125,6 +138,7 @@ private:
         auto const* const content_type = evhttp_find_header(in_headers, "Content-Type");
         auto const* const user_agent = evhttp_find_header(in_headers, "User-Agent");
         auto const* const authorization = evhttp_find_header(in_headers, "Authorization");
+        auto const* const session_id = evhttp_find_header(in_headers, std::data(TrRpcSessionIdHeader));
 
         auto const lock = std::scoped_lock{ mutex_ };
         bodies_.push_back(std::move(req_body));
@@ -148,9 +162,9 @@ private:
             // challenge with Basic so libcurl knows how to retry with credentials
             auto const headers = Headers{ { "WWW-Authenticate", R"(Basic realm="transmission")" } };
             tr::test::LoopbackServer::reply(req, 401, "Unauthorized", {}, headers);
-        } else if (evhttp_find_header(in_headers, std::data(TrRpcSessionIdHeader)) == nullptr) {
+        } else if (reject_session_ids_ || session_id == nullptr || session_id != session_id_) {
             // CSRF handshake: reject and hand back a session id to retry with.
-            auto headers = Headers{ { std::string{ TrRpcSessionIdHeader }, std::string{ SessionId } } };
+            auto headers = Headers{ { std::string{ TrRpcSessionIdHeader }, session_id_ } };
             if (advertise_tr5_) {
                 headers.emplace_back(TrRpcVersionHeader, TrRpcVersionSemver);
             }
@@ -169,13 +183,15 @@ private:
         }
     }
 
-    bool const advertise_tr5_;
     bool const require_auth_;
 
     mutable std::mutex mutex_;
+    bool advertise_tr5_;
+    std::string session_id_ = "test-session-id";
     std::string body_override_;
     std::optional<std::deque<std::string>> next_bodies_; // nullopt: answers every request
     std::string get_body_;
+    bool reject_session_ids_ = false;
     bool saw_authorization_ = false;
     std::vector<std::string> bodies_;
     std::string content_type_;

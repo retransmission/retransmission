@@ -3,7 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include <cerrno> // ECANCELED
+#include <cerrno> // ECANCELED, EEXIST
 #include <chrono>
 #include <cstddef> // size_t
 #include <string>
@@ -390,6 +390,40 @@ TEST_F(AppTorrentCreatorTest, failsWhenTheTorrentCanNotBeSaved)
     EXPECT_NE(ECANCELED, progress.error.code());
     EXPECT_EQ(1000U, progress.bytes_hashed);
     EXPECT_FALSE(timer_maker_.timers().front()->isRunning());
+}
+
+TEST_F(AppTorrentCreatorTest, neverOverwritesAFileItShares)
+{
+    ASSERT_TRUE(make_file(path("data/alpha"sv)));
+    auto const own_torrent = path("data/data.torrent"sv);
+
+    // nothing to overwrite yet, nor when the same dialog tries again: this torrent doesn't share its own file
+    auto first = TorrentCreator{ path("data"sv), timer_maker_ };
+    for (auto i = 0; i < 2; ++i) {
+        EXPECT_FALSE(first.start(choices_for(path("data"sv)), prefs_));
+        ASSERT_EQ(State::Saved, finish(first, timer_maker_).state);
+    }
+    auto const info = tr_sys_path_get_info(own_torrent);
+    ASSERT_TRUE(info);
+
+    auto timer_maker = tr::test::FakeTimerMaker{};
+    auto second = TorrentCreator{ path("data"sv), timer_maker };
+    ASSERT_EQ(2U, second.builder().file_count());
+    auto n_changes = 0;
+    auto const connection = second.progress_changed.connect_scoped([&n_changes] { ++n_changes; });
+    EXPECT_FALSE(second.start(choices_for(path("data"sv)), prefs_));
+    EXPECT_EQ(State::Failed, second.progress().state);
+    EXPECT_EQ(EEXIST, second.progress().error.code());
+    EXPECT_EQ(1, n_changes);
+    EXPECT_FALSE(timer_maker.timers().front()->isRunning());
+    EXPECT_FALSE(second.should_close_dialog());
+    EXPECT_EQ(info->size, tr_sys_path_get_info(own_torrent)->size);
+
+    // any other .torrent there is replaced
+    ASSERT_TRUE(make_file(path("data.torrent"sv)));
+    EXPECT_FALSE(second.start(choices_for(sandbox_dir()), prefs_));
+    ASSERT_EQ(State::Saved, finish(second, timer_maker).state);
+    EXPECT_TRUE(tr_torrent_metainfo{}.parse_torrent_file(path("data.torrent"sv)));
 }
 
 using AppTorrentCreatorSeedTest = EmbeddedRpcSessionTest<TypedSession>;

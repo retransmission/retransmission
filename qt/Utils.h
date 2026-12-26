@@ -6,6 +6,7 @@
 #pragma once
 
 #include <string_view>
+#include <type_traits> // std::is_floating_point_v
 #include <utility>
 
 #include <QtCore/QCoreApplication> // Q_DECLARE_TR_FUNCTIONS
@@ -70,9 +71,16 @@ public:
     // a window-modal warning on `parent`; `detail` may be empty
     static void showError(QWidget* parent, QString const& text, QString const& detail = {});
 
-    template<typename SpinBox, typename T>
-    static void setRange(SpinBox* const spin_box, tr::app::OptionRange<T> const& range)
+    // a QSpinBox's or QDoubleSpinBox's range, step and decimals
+    template<typename SpinBox>
+    static void setRange(SpinBox* const spin_box, tr::app::OptionRange const& range)
     {
-        spin_box->setRange(range.min, range.max);
+        using Value = decltype(spin_box->value());
+        if constexpr (std::is_floating_point_v<Value>) {
+            // first, as it rounds the range
+            spin_box->setDecimals(range.decimals);
+        }
+        spin_box->setRange(static_cast<Value>(range.min), static_cast<Value>(range.max));
+        spin_box->setSingleStep(static_cast<Value>(range.step));
     }
 };

@@ -210,11 +210,11 @@ msgstr "{current_size} ({percent_done}%)"
 #: ../gtk/DetailsDialog.cc:903
 #, no-c-format
 msgid "{current_size} ({percent_done}% of {percent_available}% available)"
-msgstr "{current_size} ({percent_available}% 中的 {percent_done}% 可用)"
+msgstr "{current_size} (已完成 {percent_done}%，可用 {percent_available}%)"
 
 #: ../gtk/DetailsDialog.cc:913
 msgid "{current_size} ({percent_done}% of {percent_available}% available; {unverified_size} unverified)"
-msgstr "{current_size} ({percent_available}% 中的 {percent_done}% 可用，{unverified_size} 未驗證)"
+msgstr "{current_size} (已完成 {percent_done}%，可用 {percent_available}%，{unverified_size} 未驗證)"
 
 #: ../gtk/DetailsDialog.cc:947
 msgid "{downloaded_size} (+{discarded_size} discarded after failed checksum)"
@@ -230,7 +230,7 @@ msgstr "沒有錯誤"
 
 #: ../gtk/DetailsDialog.cc:1038
 msgid "Never"
-msgstr "永不"
+msgstr "從未"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
@@ -340,17 +340,17 @@ msgstr "網路種子"
 #: ../gtk/DetailsDialog.cc:1774
 msgid "Got a list of {markup_begin}{peer_count:L} peer{markup_end} {time_span_ago}"
 msgid_plural "Got a list of {markup_begin}{peer_count:L} peers{markup_end} {time_span_ago}"
-msgstr[0] "已於 {time_span_ago} 之前取得{markup_begin}{peer_count:L} 個節點{markup_end}的清單"
+msgstr[0] "已於 {time_span_ago}取得{markup_begin}{peer_count:L} 個節點{markup_end}的清單"
 
 #. {markup_begin} and {markup_end} should surround the time_span
 #: ../gtk/DetailsDialog.cc:1786
 msgid "Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry"
-msgstr "在 {time_span_ago} 之前請求節點清單{markup_begin}逾時{markup_end}，正在重試。"
+msgstr "請求節點清單{markup_begin}於 {time_span_ago}逾時{markup_end}；將會重試"
 
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795
 msgid "Got an error '{markup_begin}{error}{markup_end}' {time_span_ago}"
-msgstr "在 {time_span_ago} 之前發生錯誤 '{markup_begin}{error}{markup_end}'"
+msgstr "在 {time_span_ago}發生錯誤 '{markup_begin}{error}{markup_end}'"
 
 #: ../gtk/DetailsDialog.cc:1808
 msgid "No updates scheduled"
@@ -367,11 +367,11 @@ msgstr "已排程請求更多節點"
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
 msgid "Asked for more peers {markup_begin}{time_span_ago}{markup_end}"
-msgstr "已於 {markup_begin}{time_span_ago}{markup_end} 之前請求更多節點"
+msgstr "已於 {markup_begin}{time_span_ago}{markup_end}請求更多節點"
 
 #: ../gtk/DetailsDialog.cc:1856
 msgid "Tracker had {markup_begin}{seeder_count:L} {seeder_or_seeders} and {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
-msgstr "該追蹤器在 {time_span_ago} 前有 {markup_begin}{seeder_count:L} 個 {seeder_or_seeders} 及 {leecher_count:L} 個 {leecher_or_leechers}{markup_end} "
+msgstr "該追蹤器在 {time_span_ago}有 {markup_begin}{seeder_count:L} 個 {seeder_or_seeders} 及 {leecher_count:L} 個 {leecher_or_leechers}{markup_end}"
 
 #: ../gtk/DetailsDialog.cc:1858
 msgid "seeder"
@@ -398,7 +398,7 @@ msgstr "已排程請求節點數量"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
-msgstr "已於 {markup_begin}{time_span_ago}{markup_end} 之前請求節點數量"
+msgstr "已於 {markup_begin}{time_span_ago}{markup_end}請求節點數量"
 
 #: ../gtk/DetailsDialog.cc:2186
 msgid "{torrent_name} - Edit Trackers"
@@ -431,7 +431,7 @@ msgstr[0] "內容 - {torrent_count:L} 個 Torrents"
 
 #: ../gtk/Dialogs.cc:57
 msgid "Remove torrent?"
-msgstr "移除 {count:L} 個 torrents？"
+msgstr "移除 torrent？"
 
 #: ../gtk/Dialogs.cc:57
 msgid "Remove {count:L} torrent?"
@@ -440,7 +440,7 @@ msgstr[0] "移除 {count:L} 個 torrents？"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this torrent's downloaded files?"
-msgstr "刪除這些 {count:L} torrents 已下載的檔案？"
+msgstr "刪除這個 torrent 已下載的檔案？"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
@@ -454,7 +454,7 @@ msgstr[0] "若您將其移除，需要使用 torrent 檔案或磁力連結才能
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "這些 torrents 尚未完成下載。"
+msgstr "這個 torrent 尚未完成下載。"
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
@@ -462,7 +462,7 @@ msgstr "這些 torrents 尚未完成下載。"
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "這些 torrents 已連線到節點。"
+msgstr "這個 torrent 已連線到節點。"
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
@@ -470,7 +470,7 @@ msgstr "這些 torrents 已連線到節點。"
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "這些 torrents 其中有一些已連線到節點。"
+msgstr "這些 torrents 其中有一個已連線到節點。"
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -478,7 +478,7 @@ msgstr "這些 torrents 其中有一些已連線到節點。"
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "這些 torrents 其中有一些尚未完成下載。"
+msgstr "這些 torrents 其中有一個尚未完成下載。"
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."
@@ -564,7 +564,7 @@ msgstr "{disk_space} 可用"
 #: ../gtk/MainWindow.cc:377
 msgid "Showing {visible_count:L} of {count:L} torrent"
 msgid_plural "Showing {visible_count:L} of {count:L} torrents"
-msgstr[0] "正在顯示 {visible_count:L} 中的 {count:L} 個 torrents"
+msgstr[0] "正在顯示 {count:L} 個 torrents 中的 {visible_count:L} 個"
 
 #: ../gtk/MainWindow.cc:385
 msgid ""
@@ -634,7 +634,7 @@ msgstr "下載：{downloaded_size}，上傳：{uploaded_size}"
 #: ../gtk/MainWindow.cc:781
 msgctxt "all-time totals"
 msgid "Down: {downloaded_size}, Up: {uploaded_size}"
-msgstr "下載：{downloaded_size}上傳：{uploaded_size}"
+msgstr "下載：{downloaded_size}，上傳：{uploaded_size}"
 
 #: ../gtk/MakeDialog.cc:194
 msgid "Creating '{path}'"
@@ -1598,7 +1598,7 @@ msgstr "暫停 (_P)"
 
 #: ../gtk/ui/gtk3/MessageLogWindow.ui:96 ../gtk/ui/gtk4/MessageLogWindow.ui:100
 msgid "Level"
-msgstr "階級"
+msgstr "層級"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:7 ../gtk/ui/gtk4/OptionsDialog.ui:5
 msgid "Torrent Options"
@@ -1674,7 +1674,7 @@ msgstr "預定時段 (_S)："
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:260 ../gtk/ui/gtk4/PrefsDialog.ui:167
 msgid "_On days:"
-msgstr "天數 (_O)："
+msgstr "於以下日子 (_O)："
 
 #. Label goes between two time selectors, e.g. "limit speeds from [time] to [time]"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:317 ../gtk/ui/gtk4/PrefsDialog.ui:210
@@ -1684,11 +1684,11 @@ msgstr "到 (_T)"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:395 ../gtk/ui/gtk4/PrefsDialog.ui:262
 msgctxt "Gerund"
 msgid "Adding"
-msgstr "正在加入"
+msgstr "加入"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:409 ../gtk/ui/gtk4/PrefsDialog.ui:274
 msgid "Automatically add torrent files _from:"
-msgstr "自動從以下位置加入 torrent 檔案 (&F)："
+msgstr "自動從以下位置加入 torrent 檔案 (_F)："
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:424 ../gtk/ui/gtk4/PrefsDialog.ui:286
 msgid "Show the Torrent Options _dialog"
@@ -1712,7 +1712,7 @@ msgstr "最大活躍下載數 (_X)："
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "過去 N 分鐘內的下載資料分享為啟用 (_N)："
+msgstr "過去 N 分鐘內有資料傳輸的下載視為活躍 (_N)："
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"
@@ -1720,7 +1720,7 @@ msgstr "未完成"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:650 ../gtk/ui/gtk4/PrefsDialog.ui:463
 msgid "Append \"._part\" to incomplete files' names"
-msgstr "為尚未完成的檔案加上 \".&part\" 副檔名"
+msgstr "為尚未完成的檔案加上 \"._part\" 副檔名"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:667 ../gtk/ui/gtk4/PrefsDialog.ui:477
 msgid "Keep _incomplete torrents in:"
@@ -2055,7 +2055,7 @@ msgstr "因為找不到資料，已暫停 torrent！請確保您的硬碟已連�
 
 #: ../libtransmission/variant-json.cc:257
 msgid "Couldn't parse JSON at position {position} '{text}': {error} ({error_code})"
-msgstr "無法解析 JSON 中的行數 {position} '{text}'：{error} ({error_code})"
+msgstr "無法解析 JSON 中的位置 {position} '{text}'：{error} ({error_code})"
 
 #: ../libtransmission/watchdir-inotify.cc:174 ../libtransmission/watchdir-win32.cc:333
 msgid "Couldn't read filename: {error} ({error_code})"

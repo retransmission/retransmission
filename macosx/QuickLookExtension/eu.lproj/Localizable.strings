@@ -1,20 +1,20 @@
 /* quicklook file header */
-"%lu Files" = "%lu Fitxategiak";
+"%lu Files" = "%lu Fitxategi";
 
 /* quicklook file count */
-"%lu files" = "%lu fitxategiak";
+"%lu files" = "%lu fitxategi";
 
 /* quicklook tracker header */
-"%lu Trackers" = "%lu Aztarnariak";
+"%lu Trackers" = "%lu Aztarnari";
 
 /* quicklook web seed header */
-"%lu Web Seeds" = "%lu Web Igorleak";
+"%lu Web Seeds" = "%lu Web Igorle";
 
 /* quicklook tracker header */
 "1 Tracker" = "Aztarnari 1";
 
 /* quicklook web seed header */
-"1 Web Seed" = "1 Web hazia";
+"1 Web Seed" = "Web Igorle 1";
 
 /* quicklook creation info */
 "Created on %@" = "%@ Sortua ";

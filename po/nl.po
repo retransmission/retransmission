@@ -212,8 +212,8 @@ msgstr[1] "{total_size} in {file_count:L} bestanden"
 #: ../gtk/DetailsDialog.cc:851 ../gtk/MakeDialog.cc:401
 msgid "({piece_count:L} BitTorrent piece @ {piece_size})"
 msgid_plural "({piece_count:L} BitTorrent pieces @ {piece_size})"
-msgstr[0] "({piece_count:L} BitTorrent stukje @ {piece_size})"
-msgstr[1] "({piece_count:L} BitTorrent fragmenten @ {piece_size})"
+msgstr[0] "({piece_count:L} BitTorrent-fragment @ {piece_size})"
+msgstr[1] "({piece_count:L} BitTorrent-fragmenten @ {piece_size})"
 
 #: ../gtk/DetailsDialog.cc:895
 msgid "{current_size} ({percent_done}%)"
@@ -339,7 +339,7 @@ msgstr "Upl."
 
 #: ../gtk/DetailsDialog.cc:1652
 msgid "Client"
-msgstr "Cliënt"
+msgstr "Client"
 
 #: ../gtk/DetailsDialog.cc:1658
 msgid "Flags"
@@ -401,7 +401,7 @@ msgstr[1] "leechers"
 #. {markup_begin} and {markup_end} should surround the error text
 #: ../gtk/DetailsDialog.cc:1869
 msgid "Got a scrape error '{markup_begin}{error}{markup_end}' {time_span_ago}"
-msgstr "Kreeg een scrape fout '{markup_begin}{error}{markup_end}' {time_span_ago}"
+msgstr "Kreeg een scrapefout '{markup_begin}{error}{markup_end}' {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1886
 msgid "Asking for peer counts in {time_span_from_now}"
@@ -413,7 +413,7 @@ msgstr "In de wachtrij om het aantal peers op te vragen"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
-msgstr "Er is een peer telling gevraagd {markup_begin}{time_span_ago}{markup_end}"
+msgstr "Er is een peertelling gevraagd {markup_begin}{time_span_ago}{markup_end}"
 
 #: ../gtk/DetailsDialog.cc:2186
 msgid "{torrent_name} - Edit Trackers"
@@ -429,7 +429,7 @@ msgstr "Verhelp de fouten en probeer het opnieuw."
 
 #: ../gtk/DetailsDialog.cc:2307
 msgid "{torrent_name} - Add Tracker"
-msgstr "{torrent_name} - Tracker teovoegen"
+msgstr "{torrent_name} - Tracker toevoegen"
 
 #: ../gtk/DetailsDialog.cc:2414 ../gtk/ui/gtk3/DetailsDialog.ui:796 ../gtk/ui/gtk4/DetailsDialog.ui:597
 msgid "Trackers"
@@ -453,7 +453,7 @@ msgstr "Torrent verwijderen?"
 msgid "Remove {count:L} torrent?"
 msgid_plural "Remove {count:L} torrents?"
 msgstr[0] "{count:L} torrent verwijderen?"
-msgstr[1] "{count:L}torrents verwijderen?"
+msgstr[1] "{count:L} torrents verwijderen?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this torrent's downloaded files?"
@@ -792,8 +792,8 @@ msgstr "Weekends"
 #: ../gtk/PrefsDialog.cc:567
 msgid "Blocklist has {count:L} entry"
 msgid_plural "Blocklist has {count:L} entries"
-msgstr[0] "zwarte lijst heeft {count:L} regels"
-msgstr[1] "Zwarte lijst heeft {count:L} regel"
+msgstr[0] "Zwarte lijst heeft {count:L} regel"
+msgstr[1] "Zwarte lijst heeft {count:L} regels"
 
 #: ../gtk/PrefsDialog.cc:583
 msgid "Blocklist updated!"
@@ -805,7 +805,7 @@ msgstr "Kon zwarte lijst niet bijwerken"
 
 #: ../gtk/PrefsDialog.cc:595
 msgid "Getting new blocklist…"
-msgstr "Nieuwe blokkadelijst wordt opgehaald…"
+msgstr "Nieuwe zwarte lijst wordt opgehaald…"
 
 #: ../gtk/PrefsDialog.cc:954
 msgctxt "Port test status"
@@ -891,7 +891,7 @@ msgstr "Lokale gegevens verifiëren ({percent_done}% getest)"
 
 #: ../gtk/Torrent.cc:469
 msgid "{current_size} of {complete_size} ({percent_done}%)"
-msgstr "{current_size} of {complete_size} ({percent_done}%)"
+msgstr "{current_size} van {complete_size} ({percent_done}%)"
 
 #: ../gtk/Torrent.cc:480
 msgid "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})"
@@ -919,7 +919,7 @@ msgstr "Onderbroken"
 
 #: ../gtk/Torrent.cc:645
 msgid "Tracker warning: '{warning}'"
-msgstr "Tracker waarschuwing: '{warning}'"
+msgstr "Trackerwaarschuwing: '{warning}'"
 
 #: ../gtk/Torrent.cc:648
 msgid "Tracker Error: '{error}'"
@@ -933,7 +933,7 @@ msgstr "Lokale fout: '{error}'"
 #, no-c-format
 msgid "Downloading metadata from {active_count:L} connected peer ({percent_done}% done)"
 msgid_plural "Downloading metadata from {active_count:L} connected peers ({percent_done}% done)"
-msgstr[0] "Metadata downloaden van {active_count:L} verbonden peers ({percent_done}% gedaan)"
+msgstr[0] "Metadata downloaden van {active_count:L} verbonden peer ({percent_done}% gedaan)"
 msgstr[1] "Metadata downloaden van {active_count:L} verbonden peers ({percent_done}% gedaan)"
 
 #: ../gtk/Torrent.cc:686
@@ -1168,7 +1168,7 @@ msgstr "kB"
 
 #: ../gtk/transmission-gtk.desktop.in:3
 msgid "BitTorrent Client"
-msgstr "BitTorrent-cliënt"
+msgstr "BitTorrent-client"
 
 #: ../gtk/transmission-gtk.desktop.in:4
 msgid "Download and share files over BitTorrent"
@@ -1517,11 +1517,11 @@ msgstr "Algemene _limieten aanhouden"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:903 ../gtk/ui/gtk4/DetailsDialog.ui:676
 msgid "Limit _download speed ({speed_units}):"
-msgstr "Beperk _download snelheid ({speed_units}):"
+msgstr "Beperk _downloadsnelheid ({speed_units}):"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:918 ../gtk/ui/gtk4/DetailsDialog.ui:688
 msgid "Limit _upload speed ({speed_units}):"
-msgstr "Beperk _upload snelheid ({speed_units}):"
+msgstr "Beperk _uploadsnelheid ({speed_units}):"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:935 ../gtk/ui/gtk3/OptionsDialog.ui:143 ../gtk/ui/gtk4/DetailsDialog.ui:700 ../gtk/ui/gtk4/OptionsDialog.ui:87
 msgid "Torrent _priority:"
@@ -1597,7 +1597,7 @@ msgstr "Bron_bestand:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:187 ../gtk/ui/gtk4/MakeDialog.ui:113
 msgid "Piece size:"
-msgstr "fragment grootte:"
+msgstr "Fragmentgrootte:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:231 ../gtk/ui/gtk4/MakeDialog.ui:146
 msgid "Properties"
@@ -1621,7 +1621,7 @@ msgstr "Privétorrent"
 
 #: ../gtk/ui/gtk3/MakeProgressDialog.ui:81 ../gtk/ui/gtk4/MakeProgressDialog.ui:19
 msgid "Creating torrent…"
-msgstr "Torent wordt aangemaakt…"
+msgstr "Torrent wordt aangemaakt…"
 
 #: ../gtk/ui/gtk3/MessageLogWindow.ui:6 ../gtk/ui/gtk4/MessageLogWindow.ui:5
 msgid "Message Log"
@@ -1722,7 +1722,7 @@ msgstr "Op de d_agen:"
 #. Label goes between two time selectors, e.g. "limit speeds from [time] to [time]"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:317 ../gtk/ui/gtk4/PrefsDialog.ui:210
 msgid "_to"
-msgstr "_naar"
+msgstr "t_ot"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:395 ../gtk/ui/gtk4/PrefsDialog.ui:262
 msgctxt "Gerund"
@@ -1809,11 +1809,11 @@ msgstr "V_ersleutelingsmodus:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:950 ../gtk/ui/gtk4/PrefsDialog.ui:687
 msgid "Blocklist"
-msgstr "Blokkadelijst"
+msgstr "Zwarte lijst"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:964 ../gtk/ui/gtk4/PrefsDialog.ui:699
 msgid "Enable _blocklist:"
-msgstr "_Blokkadelijst inschakelen:"
+msgstr "_Zwarte lijst inschakelen:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:979 ../gtk/ui/gtk4/PrefsDialog.ui:712
 msgid "Enable _automatic updates"
@@ -2117,7 +2117,7 @@ msgstr[1] "{file_count:L} bestanden, {total_size}\n"
 #: ../utils/create.cc:247
 msgid "{piece_count:L} piece, {piece_size}\n"
 msgid_plural "{piece_count:L} pieces, {piece_size} each\n"
-msgstr[0] "{piece_count:L} stukje, {piece_size}\n"
+msgstr[0] "{piece_count:L} fragment, {piece_size}\n"
 msgstr[1] "{piece_count:L} fragmenten, {piece_size} elk\n"
 
 #: ../utils/remote.cc:143
@@ -2141,7 +2141,7 @@ msgstr[1] "seconden"
 #: ../utils/remote.cc:149
 msgid "day"
 msgid_plural "days"
-msgstr[0] "dg"
+msgstr[0] "dag"
 msgstr[1] "dagen"
 
 #~ msgid "Couldn't find pending RPC request for tag {tag}"

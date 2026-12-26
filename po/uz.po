@@ -85,7 +85,7 @@ msgstr "Global sozlamalardan foydalanish"
 
 #: ../gtk/DetailsDialog.cc:477
 msgid "Seed regardless of ratio"
-msgstr "Nisbatdan qat’iy nazar tarqatish"
+msgstr "Nisbatdan qat’i nazar tarqatish"
 
 #: ../gtk/DetailsDialog.cc:478
 msgid "Stop seeding at ratio:"
@@ -131,11 +131,11 @@ msgstr "Tugadi"
 
 #: ../gtk/DetailsDialog.cc:545 ../gtk/FilterBar.cc:479 ../gtk/Torrent.cc:428
 msgid "Paused"
-msgstr "Пауза қилинган"
+msgstr "Pauza qilingan"
 
 #: ../gtk/DetailsDialog.cc:566 ../gtk/DetailsDialog.cc:571 ../gtk/DetailsDialog.cc:688
 msgid "N/A"
-msgstr "Мавжуд эмас"
+msgstr "Mavjud emas"
 
 #: ../gtk/DetailsDialog.cc:580 ../gtk/FileList.cc:655
 msgid "Mixed"
@@ -214,7 +214,7 @@ msgstr "Hozir faol"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
-msgstr "Hozir yuklab olish boshlanadi"
+msgstr "Optimistik blokdan chiqarish"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
@@ -226,7 +226,7 @@ msgstr "Agar ruxsat berishsa, biz bu manbadan yuklab olishni boshlaymiz"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
-msgstr "Manba yuklab qo‘yilmoqda"
+msgstr "Manbaga yuklab qo‘yilmoqda"
 
 #: ../gtk/DetailsDialog.cc:1472
 msgid "We would upload to this peer if they asked"
@@ -238,7 +238,7 @@ msgstr "Manba tarqatishga tayyor, ammo biz qiziqmayapmiz"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Biz yuklab olishga tayyormiz, lekin ular qiziqishmayapti"
+msgstr "Biz tarqatishga tayyormiz, lekin ular qiziqishmayapti"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -254,7 +254,7 @@ msgstr "Manba DHT orqali topildi"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
-msgstr "Manba - kituvchi ulanish"
+msgstr "Manba - kiruvchi ulanish"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"
@@ -295,7 +295,7 @@ msgstr "Ular bekor qilishdi"
 
 #: ../gtk/DetailsDialog.cc:1637 ../gtk/DetailsDialog.cc:1715
 msgid "Down"
-msgstr "Pastga"
+msgstr "Yuklab olish"
 
 #: ../gtk/DetailsDialog.cc:1645
 msgid "Up"
@@ -307,7 +307,7 @@ msgstr "Klient"
 
 #: ../gtk/DetailsDialog.cc:1658
 msgid "Flags"
-msgstr "Байроқлар"
+msgstr "Bayroqlar"
 
 #: ../gtk/DetailsDialog.cc:1706
 msgid "Web Seeds"
@@ -431,7 +431,7 @@ msgstr[1] "Bir marta o‘chirilsa, ko‘chirib o‘tkazishlarni davom ettirish t
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "Ushbu torrentlar yuklab olishni tugatishmagan."
+msgstr "Ushbu torrent yuklab olishni tugatmagan."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
@@ -439,7 +439,7 @@ msgstr "Ushbu torrentlar yuklab olishni tugatishmagan."
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "Ushbu torrentlar manbalarga ulangan."
+msgstr "Ushbu torrent manbalarga ulangan."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
@@ -447,7 +447,7 @@ msgstr "Ushbu torrentlar manbalarga ulangan."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "Ushbu torrentlardan ba’zilari manbalarga ulangan."
+msgstr "Ushbu torrentlardan biri manbalarga ulangan."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -455,7 +455,7 @@ msgstr "Ushbu torrentlardan ba’zilari manbalarga ulangan."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "Ushbu torrentlardan ba’zilari yuklab olishni tugatmagan."
+msgstr "Ushbu torrentlardan biri yuklab olishni tugatmagan."
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."
@@ -556,7 +556,7 @@ msgstr "Cheksiz"
 
 #: ../gtk/MainWindow.cc:501
 msgid "Seed Forever"
-msgstr "Doimiy urug‘"
+msgstr "Doimiy tarqatish"
 
 #: ../gtk/MainWindow.cc:540
 msgid "Limit Download Speed"
@@ -568,7 +568,7 @@ msgstr "Yuklash tezligi cheklovi"
 
 #: ../gtk/MainWindow.cc:545
 msgid "Stop Seeding at Ratio"
-msgstr "Nisbatdagi urug‘lashni to‘xtatish"
+msgstr "Belgilangan nisbatda tarqatishni to‘xtatish"
 
 #: ../gtk/MainWindow.cc:585
 msgid "Stop at Ratio ({ratio})"
@@ -731,7 +731,7 @@ msgstr "Har kuni"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "Hafta kunlari"
+msgstr "Ish kunlari"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"
@@ -1097,7 +1097,7 @@ msgstr "BitTorrent mijozi"
 
 #: ../gtk/transmission-gtk.desktop.in:4
 msgid "Download and share files over BitTorrent"
-msgstr "BitTorrent orqail fayllarni yuklab olish va bo‘lishish"
+msgstr "BitTorrent orqali fayllarni yuklab olish va bo‘lishish"
 
 #. Translators: Search terms to find this application. Do NOT translate or localize the semicolons! The list MUST also end with a semicolon!
 #: ../gtk/transmission-gtk.desktop.in:6
@@ -1154,7 +1154,7 @@ msgstr "_Hammasini tanlash"
 
 #: ../gtk/transmission.ui:64
 msgid "Dese_lect All"
-msgstr "Ҳамма белгиланган файлларни бе_кор қилиш"
+msgstr "Barcha tanlovni bekor _qilish"
 
 #: ../gtk/transmission.ui:72
 msgid "_Preferences"
@@ -1194,7 +1194,7 @@ msgstr "Joylovchidan _ko‘proq ulashuvchilarni so‘rash"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
-msgstr "_Yuqoriga ko‘chirish"
+msgstr "Eng _yuqoriga ko‘chirish"
 
 #: ../gtk/transmission.ui:124 ../gtk/transmission.ui:393
 msgid "Move _Up"
@@ -1238,7 +1238,7 @@ msgstr "Fayllarni _o‘chirish va olib tashlash"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
-msgstr "_Yig‘ilgan holat ko‘rish"
+msgstr "_Yig‘ilgan holatda ko‘rish"
 
 #: ../gtk/transmission.ui:189
 msgid "_Toolbar"
@@ -1270,7 +1270,7 @@ msgstr "_Jarayon bo‘yicha taxlash"
 
 #: ../gtk/transmission.ui:223 ../gtk/transmission.ui:330
 msgid "Sort by _Queue"
-msgstr "_So‘rov bo‘yicha taxlash"
+msgstr "Navbat bo‘yicha taxla_sh"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"
@@ -1358,7 +1358,7 @@ msgstr "Yuklab olindi:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:122 ../gtk/ui/gtk4/DetailsDialog.ui:78
 msgid "State:"
-msgstr "Штат:"
+msgstr "Holati:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:134 ../gtk/ui/gtk4/DetailsDialog.ui:88
 msgid "Running time:"
@@ -1374,7 +1374,7 @@ msgstr "So‘nggi faoliyat:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:170 ../gtk/ui/gtk4/DetailsDialog.ui:118
 msgid "Error:"
-msgstr "Хато:"
+msgstr "Xato:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:352 ../gtk/ui/gtk4/DetailsDialog.ui:274
 msgid "Details"
@@ -1434,11 +1434,11 @@ msgstr "Fayllar"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:873 ../gtk/ui/gtk3/PrefsDialog.ui:374 ../gtk/ui/gtk4/DetailsDialog.ui:651 ../gtk/ui/gtk4/PrefsDialog.ui:245
 msgid "Speed"
-msgstr "Тезлиги"
+msgstr "Tezlik"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:887 ../gtk/ui/gtk4/DetailsDialog.ui:663
 msgid "Honor global _limits"
-msgstr "_Global cheklovlarni hurmat qiling"
+msgstr "_Global cheklovlarga rioya qilish"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:903 ../gtk/ui/gtk4/DetailsDialog.ui:676
 msgid "Limit _download speed ({speed_units}):"
@@ -1478,7 +1478,7 @@ msgstr "Tanlamalar"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:20
 msgid "Tracker Announce URLs"
-msgstr "Joylovchi URL manzillarni e’lon qilmoqda"
+msgstr "Trekerning e’lon URL manzillari"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:83 ../gtk/ui/gtk3/MakeDialog.ui:294 ../gtk/ui/gtk4/EditTrackersDialog.ui:32 ../gtk/ui/gtk4/MakeDialog.ui:193
 msgid ""
@@ -1528,7 +1528,7 @@ msgstr "Xossalari"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:249 ../gtk/ui/gtk4/MakeDialog.ui:159
 msgid "_Trackers:"
-msgstr "_Kuzatuvchilar:"
+msgstr "Tre_kerlar:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:312 ../gtk/ui/gtk4/MakeDialog.ui:206
 msgid "Co_mment:"
@@ -1720,11 +1720,11 @@ msgstr ""
 #: ../gtk/ui/gtk3/PrefsDialog.ui:874 ../gtk/ui/gtk4/PrefsDialog.ui:631
 msgctxt "Gerund"
 msgid "Seeding"
-msgstr "Seeding"
+msgstr "Tarqatish"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:896 ../gtk/ui/gtk3/PrefsDialog.ui:1083 ../gtk/ui/gtk4/PrefsDialog.ui:648 ../gtk/ui/gtk4/PrefsDialog.ui:783
 msgid "Privacy"
-msgstr "Maxfiy"
+msgstr "Maxfiylik"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:912 ../gtk/ui/gtk4/PrefsDialog.ui:660
 msgid "_Encryption mode:"
@@ -1748,7 +1748,7 @@ msgstr "_Yangilash"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1106 ../gtk/ui/gtk4/PrefsDialog.ui:801
 msgid "Listening Port"
-msgstr "Port eshitilmoqda"
+msgstr "Tinglash porti"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1122 ../gtk/ui/gtk4/PrefsDialog.ui:813
 msgid "_Port used for incoming connections:"
@@ -1760,7 +1760,7 @@ msgstr "Transmission har safar ishga tushganda _tasodifiy portni tanlasin"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1151 ../gtk/ui/gtk4/PrefsDialog.ui:839
 msgid "Use UPnP or NAT-PMP port _forwarding from my router"
-msgstr "Kompyuterimdan UPnP yoki NAT-PMP yo‘naltirish portidan foydalanish"
+msgstr "Routerimdagi UPnP yoki NAT-PMP port yo‘naltirishidan foydalanish"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1213 ../gtk/ui/gtk4/PrefsDialog.ui:891
 msgid "Te_st Port"
@@ -1800,11 +1800,11 @@ msgstr "_DHT’dan ko‘proq manbalarni topish uchun foydalaning"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1382 ../gtk/ui/gtk4/PrefsDialog.ui:1017
 msgid "DHT is a tool for finding peers without a tracker."
-msgstr "DHT - kuzatgichsiz manbalarni topish uchun vosita."
+msgstr "DHT - trekersiz manbalarni topish uchun vosita."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"
-msgstr "_Mahalliy manbani kashf qilishdan ko‘proq manblarni topishda foydalaning"
+msgstr "_Mahalliy manbani kashf qilishdan ko‘proq manbalarni topishda foydalaning"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."

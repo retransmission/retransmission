@@ -40,27 +40,6 @@ enum class PrefCommit : uint8_t {
     Finished, // text or a path: when its editing finishes, i.e. a pick, Enter, or focus leaving it
 };
 
-struct PrefNumber {
-    double min = 0.0;
-    double max = 0.0;
-    double step = 1.0;
-    int decimals = 0;
-
-    template<typename T>
-    [[nodiscard]] static constexpr PrefNumber from(
-        OptionRange<T> const& range,
-        double const arrow_step,
-        int const n_decimals = 0) noexcept
-    {
-        return {
-            .min = static_cast<double>(range.min),
-            .max = static_cast<double>(range.max),
-            .step = arrow_step,
-            .decimals = n_decimals,
-        };
-    }
-};
-
 enum class PrefGate : uint8_t {
     None,
     RpcServer, // `Session::has_rpc_server_settings()`
@@ -77,13 +56,10 @@ enum class PrefGate : uint8_t {
 struct PrefControl {
     tr_quark key = TR_KEY_NONE;
     PrefCommit commit = PrefCommit::Now;
-    PrefNumber number = {}; // for a number control
+    OptionRange number = {}; // for a number control
     std::array<tr_quark, 2> enabled_by = {}; // enabled iff each of these prefs is true; unused entries are TR_KEY_NONE
     PrefGate gate = PrefGate::None; // and this gate is open
 };
-
-// minutes since midnight, for the alt-speed schedule's start and end
-inline constexpr auto ScheduleTimeNumber = PrefNumber{ .min = 0.0, .max = (24.0 * 60.0) - 1.0, .step = 15.0 };
 
 // a schedule time, in minutes since midnight, as 24-hour "hh:mm"
 [[nodiscard]] std::string schedule_time_text(int minutes);
@@ -209,7 +185,6 @@ public:
 
 private:
     void stage(tr_quark key, std::function<void()> commit_edit);
-    void commit(tr_quark key);
     void on_pref_changed(tr_quark key);
 
     Prefs& prefs_;

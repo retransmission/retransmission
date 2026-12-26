@@ -115,46 +115,65 @@ TEST_F(AppTorrentDetailsTest, pollsTheShownTorrentsStats)
     auto const tag = details.changed.connect_scoped([&fired](DetailsParts const& parts) { fired.push_back(parts); });
 
     timer.fire();
-    // even with no field changed, the parts with text relative to the current time redraw
-    EXPECT_EQ((std::vector{ DetailsParts{ DetailsPart::Info, DetailsPart::Trackers } }), fired);
+    // even with no field changed, a shown part with text relative to the current time redraws
+    EXPECT_EQ((std::vector{ DetailsParts{ DetailsPart::Info } }), fired);
 
-    // until the view says which part it shows, a poll asks for everything
     auto const requests = take_requests(1U);
     ASSERT_EQ(1U, std::size(requests));
-    EXPECT_EQ(field_names(TorrentKeySet::DetailStats), requests.front().fields);
+    EXPECT_EQ(field_names(TorrentKeySet::DetailPollFiles), requests.front().fields);
     EXPECT_EQ((Ids{ 2 }), requests.front().ids);
 }
 
-// the peers and trackers cost the session the most to send, so they wait for their tab
-TEST_F(AppTorrentDetailsTest, pollsThePeersAndTrackersOnlyWhileTheirPartIsShown)
+// the files, peers and trackers cost the session the most to send, so they wait for a tab that shows them
+TEST_F(AppTorrentDetailsTest, pollsOnlyWhatTheShownPartShows)
 {
     auto details = TorrentDetails{ session_, timer_maker_ };
     auto const& timer = *timer_maker_.timers().front();
     details.set_ids({ 2 });
     std::ignore = take_requests(1U);
 
-    details.show_part(DetailsPart::Info);
+    // the polls until now covered these
+    details.show_part(DetailsPart::Files);
+    details.show_part(DetailsPart::Options);
+    EXPECT_TRUE(no_requests());
+
+    for (
+        auto const& [part, keys] : { std::pair{ DetailsPart::Files, TorrentKeySet::DetailPollFiles },
+                                     std::pair{ DetailsPart::Peers, TorrentKeySet::DetailPollPeers },
+                                     std::pair{ DetailsPart::Trackers, TorrentKeySet::DetailPollTrackers } }) {
+        // a part that comes into view gets its data at once
+        details.show_part(part);
+        auto requests = take_requests(1U);
+        ASSERT_EQ(1U, std::size(requests));
+        EXPECT_EQ(field_names(keys), requests.front().fields);
+
+        timer.fire();
+        requests = take_requests(1U);
+        ASSERT_EQ(1U, std::size(requests));
+        EXPECT_EQ(field_names(keys), requests.front().fields);
+    }
+
+    details.show_part(DetailsPart::Options);
     timer.fire();
-    auto requests = take_requests(1U);
+    auto const requests = take_requests(1U);
     ASSERT_EQ(1U, std::size(requests));
     EXPECT_EQ(field_names(TorrentKeySet::DetailPoll), requests.front().fields);
+}
 
-    // a part's tab that comes into view gets its data at once
-    details.show_part(DetailsPart::Peers);
-    requests = take_requests(1U);
-    ASSERT_EQ(1U, std::size(requests));
-    EXPECT_EQ(field_names(TorrentKeySet::DetailPollPeers), requests.front().fields);
+TEST_F(AppTorrentDetailsTest, onlyAShownPartRedrawsAtEachPoll)
+{
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 2 });
 
-    // one request per poll
-    timer.fire();
-    requests = take_requests(1U);
-    ASSERT_EQ(1U, std::size(requests));
-    EXPECT_EQ(field_names(TorrentKeySet::DetailPollPeers), requests.front().fields);
+    auto fired = std::vector<DetailsParts>{};
+    auto const tag = details.changed.connect_scoped([&fired](DetailsParts const& parts) { fired.push_back(parts); });
+    details.show_part(DetailsPart::Options);
+    timer_maker_.timers().front()->fire();
+    EXPECT_TRUE(std::empty(fired));
 
+    // its relative times went stale while it was hidden
     details.show_part(DetailsPart::Trackers);
-    requests = take_requests(1U);
-    ASSERT_EQ(1U, std::size(requests));
-    EXPECT_EQ(field_names(TorrentKeySet::DetailPollTrackers), requests.front().fields);
+    EXPECT_EQ((std::vector{ DetailsParts{ DetailsPart::Trackers } }), fired);
 }
 
 TEST_F(AppTorrentDetailsTest, torrentsAreTheShownOnesInTheList)
@@ -680,6 +699,96 @@ TEST_F(AppTorrentDetailsTest, aLabelsEditSendsNothingOnceNoShownTorrentIsInTheLi
     update_list({}, Ids{ 1 });
     details.set_labels(field, "iso");
     EXPECT_TRUE(no_requests());
+}
+
+// a client's labels field, redrawn as its dialog does
+struct LabelsView {
+    explicit LabelsView(TorrentDetails& details_in)
+        : details{ details_in }
+    {
+    }
+
+    void refresh()
+    {
+        if (details.show_labels(field, text)) {
+            text = field.text();
+        }
+    }
+
+    TorrentDetails& details;
+    LabelsField field;
+    std::string text; // as typed
+
+    sigslot::scoped_connection ids_changed = details.ids_changed.connect_scoped([this] { refresh(); });
+    sigslot::scoped_connection changed = details.changed.connect_scoped([this](DetailsParts const& parts) {
+        if (parts.contains(DetailsPart::Labels)) {
+            refresh();
+        }
+    });
+};
+
+TEST_F(AppTorrentDetailsTest, aRefusedLabelsEditRevertsAndCanBeSentAgain)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv)))));
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    auto view = LabelsView{ details };
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+    EXPECT_EQ("linux", view.text);
+
+    server_.set_body_override(R"({"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"nope"}})");
+    view.text = "linux, iso";
+    details.set_labels(view.field, view.text);
+    EXPECT_TRUE(details.edits_pending(DetailsPart::Labels));
+    update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("bsd"sv))))); // e.g. a poll sent before the edit
+    EXPECT_EQ("linux, iso", view.text);
+    ASSERT_TRUE(loop_.pump_until([&details] { return !details.edits_pending(DetailsPart::Labels); }));
+    EXPECT_EQ("bsd", view.text);
+    std::ignore = take_requests(1U);
+
+    view.text = "linux, iso";
+    details.set_labels(view.field, view.text);
+    EXPECT_EQ("torrent_set", take_requests(1U).front().method);
+}
+
+TEST_F(AppTorrentDetailsTest, labelsChangedElsewhereShowUnlessTheUserHasTyped)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv)))));
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    auto view = LabelsView{ details };
+    details.set_ids({ 1 });
+
+    update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv, "iso"sv)))));
+    EXPECT_EQ("linux, iso", view.text);
+
+    view.text = "linux, iso, ";
+    update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv, "iso"sv)), kv(TR_KEY_name, "alpha"sv))));
+    EXPECT_EQ("linux, iso, ", view.text);
+
+    view.text = "linux, iso, big";
+    update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("bsd"sv)))));
+    EXPECT_EQ("linux, iso, big", view.text);
+
+    view.text = "linux, iso"; // the user takes the typing back
+    view.refresh();
+    EXPECT_EQ("bsd", view.text);
+}
+
+TEST_F(AppTorrentDetailsTest, typedLabelsStayWhenOneOfTheShownTorrentsIsRemoved)
+{
+    update_list(
+        make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv))), make_row(2, kv(TR_KEY_labels, make_list("linux"sv)))));
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    auto view = LabelsView{ details };
+    details.set_ids({ 1, 2 });
+
+    view.text = "linux, iso";
+    update_list({}, Ids{ 2 });
+    EXPECT_EQ("linux, iso", view.text);
+
+    update_list({}, Ids{ 1 });
+    EXPECT_EQ("", view.text);
+    EXPECT_FALSE(view.field.editable());
 }
 
 // The session reads an empty file list as every file, so an edit of no files sends nothing.

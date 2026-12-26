@@ -15,11 +15,11 @@ Visit https://retransmission.org/ for more information.
 
 ## Command line interface notes
 
-Retransmission is fully supported in transmission-remote, the preferred cli client.
+Retransmission is fully supported in retransmission-remote, the preferred cli client.
 
-Three standalone tools to examine, create, and edit .torrent files exist: transmission-show, transmission-create, and transmission-edit, respectively.
+Three standalone tools to examine, create, and edit .torrent files exist: retransmission-show, retransmission-create, and retransmission-edit, respectively.
 
-Prior to development of transmission-remote, the standalone client transmission-cli was created. Limited to a single torrent at a time, transmission-cli is deprecated and exists primarily to support older hardware dependent upon it. In almost all instances, transmission-remote should be used instead.
+Prior to development of retransmission-remote, the standalone client retransmission-cli was created. Limited to a single torrent at a time, retransmission-cli is deprecated and exists primarily to support older hardware dependent upon it. In almost all instances, retransmission-remote should be used instead.
 
 Different distributions may choose to package any or all of these tools in one or more separate packages.
 
@@ -32,8 +32,8 @@ For a more detailed description, and dependencies, visit [How to Build Retransmi
 ### Building a Retransmission release from the command line
 
 ```bash
-$ tar xf transmission-4.1.0.tar.xz
-$ cd transmission-4.1.0
+$ tar xf retransmission-4.2.0.tar.xz
+$ cd retransmission-4.2.0
 # Use -DCMAKE_BUILD_TYPE=RelWithDebInfo to build optimized binary with debug information. (preferred)
 # Use -DCMAKE_BUILD_TYPE=Release to build full optimized binary.
 $ cmake -B build -DCMAKE_BUILD_TYPE=RelWithDebInfo

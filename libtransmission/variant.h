@@ -692,6 +692,10 @@ using Settings = tr_variant::Map;
 
 namespace settings
 {
+// The JSON object that `json` starts with, or empty if there isn't one.
+// Sets `error` unless `json` holds that object and nothing else.
+[[nodiscard]] Settings parse(std::string_view json, tr_error& error);
+// Empty if the file is missing, can't be read, or doesn't start with a JSON object.
 [[nodiscard]] Settings load(std::string_view filename);
 bool save(std::string_view filename, Settings const& settings);
 } // namespace settings

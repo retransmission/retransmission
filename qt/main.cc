@@ -140,7 +140,7 @@ namespace
         return fmt::format("'{:s}' is not a hostname or an IP address", source.host);
     case Problem::BadPort:
         return fmt::format(
-            "The port must be a number from {:d} to {:d}",
+            "The port must be a number from {:.0f} to {:.0f}",
             tr::app::RemoteSessionPortRange.min,
             tr::app::RemoteSessionPortRange.max);
     case Problem::NoUsername:

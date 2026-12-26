@@ -144,7 +144,7 @@ msgstr "Selesai"
 
 #: ../gtk/DetailsDialog.cc:545 ../gtk/FilterBar.cc:479 ../gtk/Torrent.cc:428
 msgid "Paused"
-msgstr "Ditunda"
+msgstr "Dijeda"
 
 #: ../gtk/DetailsDialog.cc:566 ../gtk/DetailsDialog.cc:571 ../gtk/DetailsDialog.cc:688
 msgid "N/A"
@@ -235,7 +235,7 @@ msgstr "Mengunduh dari peer ini"
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
-msgstr "Kita akan mengunduh dari peer ini bila mereka mengijinkan"
+msgstr "Kita akan mengunduh dari peer ini bila mereka mengizinkan"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
@@ -732,7 +732,7 @@ msgstr ""
 
 #: ../gtk/PrefsDialog.cc:314
 msgid "Allow encryption"
-msgstr "Ijinkan enkripsi"
+msgstr "Izinkan enkripsi"
 
 #: ../gtk/PrefsDialog.cc:315
 msgid "Prefer encryption"
@@ -1139,7 +1139,7 @@ msgstr "Buka _URL…"
 
 #: ../gtk/transmission.ui:21 ../gtk/transmission.ui:466
 msgid "Open URL…"
-msgstr "Open URL…"
+msgstr "Buka URL…"
 
 #: ../gtk/transmission.ui:27
 msgid "_New…"
@@ -1151,7 +1151,7 @@ msgstr "Mulai _Semua"
 
 #: ../gtk/transmission.ui:35 ../gtk/transmission.ui:480
 msgid "Start all torrents"
-msgstr "Muali Semua Torrents"
+msgstr "Mulai semua torrent"
 
 #: ../gtk/transmission.ui:40 ../gtk/transmission.ui:473
 msgid "_Pause All"
@@ -1159,7 +1159,7 @@ msgstr "_Istirahat Semua"
 
 #: ../gtk/transmission.ui:41 ../gtk/transmission.ui:474
 msgid "Pause all torrents"
-msgstr "Istirahat Semua Torrents"
+msgstr "Jeda semua torrent"
 
 #: ../gtk/transmission.ui:49 ../gtk/transmission.ui:493
 msgid "_Quit"
@@ -1207,7 +1207,7 @@ msgstr "Mulai torrent sekarang"
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "Tanyakan Penjejak untuk _Peer yang lebih banyak"
+msgstr "Minta lebih banyak _peer dari pelacak"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
@@ -1259,7 +1259,7 @@ msgstr "Tilikan _Kompak"
 
 #: ../gtk/transmission.ui:189
 msgid "_Toolbar"
-msgstr "Bilat Ala_t"
+msgstr "Bilah Ala_t"
 
 #: ../gtk/transmission.ui:193
 msgid "_Filterbar"
@@ -1479,7 +1479,7 @@ msgstr "_Rasio:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1027 ../gtk/ui/gtk4/DetailsDialog.ui:773
 msgid "_Idle:"
-msgstr "_Mengganggur:"
+msgstr "_Menganggur:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1125 ../gtk/ui/gtk4/DetailsDialog.ui:831
 msgid "Peer Connections"
@@ -1662,7 +1662,7 @@ msgstr "_Pada hari:"
 #. Label goes between two time selectors, e.g. "limit speeds from [time] to [time]"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:317 ../gtk/ui/gtk4/PrefsDialog.ui:210
 msgid "_to"
-msgstr "_ke"
+msgstr "h_ingga"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:395 ../gtk/ui/gtk4/PrefsDialog.ui:262
 msgctxt "Gerund"

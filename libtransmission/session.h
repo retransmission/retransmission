@@ -1369,7 +1369,7 @@ private:
         tr_session* session,
         double timeout_secs,
         std::function<void(tr_disk_activity const&)> const& on_progress);
-    friend tr::Settings tr_sessionGetSettings(tr_session const* s);
+    friend tr::Settings tr_sessionGetSettings(tr_session* session);
     friend void tr_sessionLimitSpeed(tr_session* session, tr_direction dir, bool limited);
     friend void tr_sessionReloadBlocklists(tr_session* session);
     friend void tr_sessionSet(tr_session* session, tr::Settings const& settings);

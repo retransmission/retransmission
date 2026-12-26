@@ -342,7 +342,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
-msgstr "S'ha encuat per sol·licitar la obtenció de més clients"
+msgstr "S'ha encuat per sol·licitar l'obtenció de més clients"
 
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
@@ -569,11 +569,11 @@ msgstr "Comparteix per sempre"
 
 #: ../gtk/MainWindow.cc:540
 msgid "Limit Download Speed"
-msgstr "Limit de la velocitat de baixada"
+msgstr "Límit de la velocitat de baixada"
 
 #: ../gtk/MainWindow.cc:541
 msgid "Limit Upload Speed"
-msgstr "Limit de la velocitat de pujada"
+msgstr "Límit de la velocitat de pujada"
 
 #: ../gtk/MainWindow.cc:545
 msgid "Stop Seeding at Ratio"
@@ -1270,7 +1270,7 @@ msgstr "Suprimeix i _esborra els fitxers"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
-msgstr "Visualització _compacte"
+msgstr "Visualització _compacta"
 
 #: ../gtk/transmission.ui:189
 msgid "_Toolbar"
@@ -1572,7 +1572,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:366 ../gtk/ui/gtk4/MakeDialog.ui:252
 msgid "_Private torrent"
-msgstr "Torrent _particular"
+msgstr "Torrent _privat"
 
 #: ../gtk/ui/gtk3/MakeProgressDialog.ui:81 ../gtk/ui/gtk4/MakeProgressDialog.ui:19
 msgid "Creating torrent…"

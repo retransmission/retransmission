@@ -13,7 +13,7 @@ typedef NS_ENUM(NSUInteger, TRMenuItemRole) {
 
 @interface NSMenuItem (NSMenuItemAdditions)
 + (NSMenuItem*)createItemWithTitle:(NSString*)title target:(id)target action:(SEL)action symbolName:(NSString*)symbolName;
-+ (NSMenuItem*)createItemWithTitle:(NSString*)title action:(SEL)action tag:(NSInteger)tag;
++ (NSMenuItem*)createItemWithTitle:(NSString*)title action:(SEL)action identifier:(NSString*)identifier;
 @property(nonatomic) NSString* symbolName;
 @end
 

@@ -62,7 +62,7 @@ msgstr[3] "Nepavyko pridėti sugadintų torentų"
 #: ../gtk/Application.cc:1071
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
-msgstr[0] "Nepavyko pridėti besidubliuojančių torentų"
+msgstr[0] "Nepavyko pridėti besidubliuojančio torento"
 msgstr[1] "Nepavyko pridėti besidubliuojančių torentų"
 msgstr[2] "Nepavyko pridėti besidubliuojančių torentų"
 msgstr[3] "Nepavyko pridėti besidubliuojančių torentų"
@@ -494,7 +494,7 @@ msgstr "Šie torentai prisijungę prie siuntėjų."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "Kai kurie šių torentų prisijungę prie siuntėjų."
+msgstr "Vienas šių torentų prisijungęs prie siuntėjų."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -502,7 +502,7 @@ msgstr "Kai kurie šių torentų prisijungę prie siuntėjų."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "Kai kurie šių torentų dar neatsiųsti."
+msgstr "Vienas šių torentų dar neatsiųstas."
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."
@@ -588,8 +588,8 @@ msgstr "{disk_space} laisva"
 #: ../gtk/MainWindow.cc:377
 msgid "Showing {visible_count:L} of {count:L} torrent"
 msgid_plural "Showing {visible_count:L} of {count:L} torrents"
-msgstr[0] "Rodomas {visible_count:L} iš {count:L} torentų"
-msgstr[1] "Rodomi {visible_count:L} iš {count:L} torentų"
+msgstr[0] "Rodoma {visible_count:L} iš {count:L} torento"
+msgstr[1] "Rodoma {visible_count:L} iš {count:L} torentų"
 msgstr[2] "Rodoma {visible_count:L} iš {count:L} torentų"
 msgstr[3] "Rodoma {visible_count:L} iš {count:L} torentų"
 
@@ -1888,7 +1888,7 @@ msgstr "Pasirinkti _atsitiktinį prievadą kaskart paleidus „Transmission“"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1151 ../gtk/ui/gtk4/PrefsDialog.ui:839
 msgid "Use UPnP or NAT-PMP port _forwarding from my router"
-msgstr "Naudototi _UPnP arba NAT-PMP prievadų persiuntimą maršrutizatoriuje"
+msgstr "Naudoti _UPnP arba NAT-PMP prievadų persiuntimą maršrutizatoriuje"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1213 ../gtk/ui/gtk4/PrefsDialog.ui:891
 msgid "Te_st Port"

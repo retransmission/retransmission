@@ -1,12 +1,12 @@
-"Seeding Limits" = "Aletze-mugak";
+"Seeding Limits" = "Igortze-mugak";
 "Speed" = "Transferentzien abiadura";
 "KB/s" = "KB/s";
 "Ratio:" = "Partekatze-tasa:";
-"Peer Connections" = "Aurreratua";
+"Peer Connections" = "Kideen konexioak";
 "Maximum peers:" = "Gehienezko konexioak";
 "Unlimited" = "Mugagabea";
 "Use Global Settings" = "Ezarpen Globala";
-"Stop Seeding at Ratio" = "Geratu Maila iristean";
+"Stop Seeding at Ratio" = "Gelditu partekatze-tasara iristean";
 "Limit upload speed:" = "Mugatu Igoera:";
 "Limit download speed:" = "Mugatu Deskarga:";
 "Honor global limits" = "Jarraitu transferentzia-muga orokorrekin";

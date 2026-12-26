@@ -221,7 +221,7 @@ msgstr "Aktiv no"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
-msgstr "Optimistisk avkveling"
+msgstr "Optimistisk oppheving av struping"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
@@ -229,7 +229,7 @@ msgstr "Lastar ned frå dene delaren"
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
-msgstr "Me ville lasta ned frå denne delaren om dei lot oss"
+msgstr "Me ville lasta ned frå denne likemannen om han lét oss"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
@@ -241,11 +241,11 @@ msgstr "Me ville lasta opp til denne delaren om dei spurde"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "Likemannen har avkvelt oss, me er ikkje interessert"
+msgstr "Likemannen har slutta å strupe oss, men me er ikkje interesserte"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Me slutta å strupe denne delaren, men dei er ikkje interesserte"
+msgstr "Me slutta å strupe denne likemannen, men han er ikkje interessert"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -472,7 +472,7 @@ msgstr "Ein av desse torrentane er ikkje ferdig nedlasta."
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."
-msgstr "Nokon av desse torrentane er ikkje ferdig nedlasta."
+msgstr "Nokre av desse torrentane er ikkje ferdig nedlasta."
 
 #: ../gtk/Dialogs.cc:120 ../gtk/MessageLogWindow.cc:271 ../gtk/OptionsDialog.cc:370 ../gtk/PathButton.cc:155 ../gtk/StatsDialog.cc:112 ../gtk/ui/gtk3/AddTrackerDialog.ui:20 ../gtk/ui/gtk3/EditTrackersDialog.ui:20 ../gtk/ui/gtk3/MakeProgressDialog.ui:21 ../gtk/ui/gtk3/OptionsDialog.ui:20 ../gtk/ui/gtk3/RelocateDialog.ui:20 ../gtk/ui/gtk3/TorrentUrlChooserDialog.ui:20 ../gtk/ui/gtk4/AddTrackerDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:86 ../gtk/ui/gtk4/MakeProgressDialog.ui:36 ../gtk/ui/gtk4/OptionsDialog.ui:176 ../gtk/ui/gtk4/RelocateDialog.ui:93 ../gtk/ui/gtk4/TorrentUrlChooserDialog.ui:67
 msgid "_Cancel"
@@ -589,11 +589,11 @@ msgstr ""
 
 #: ../gtk/MainWindow.cc:599
 msgid "Total Ratio"
-msgstr "Totaltilhøve"
+msgstr "Totalt delingsforhold"
 
 #: ../gtk/MainWindow.cc:600
 msgid "Session Ratio"
-msgstr "Økttilhøve"
+msgstr "Delingsforhold denne økta"
 
 #: ../gtk/MainWindow.cc:601
 msgid "Total Transfer"
@@ -635,7 +635,7 @@ msgstr ""
 
 #: ../gtk/MakeDialog.cc:386 ../gtk/MakeDialog.cc:552 ../gtk/ui/gtk3/MakeDialog.ui:172 ../gtk/ui/gtk4/MakeDialog.ui:100
 msgid "No source selected"
-msgstr "Inga kjelde veld"
+msgstr "Inga kjelde vald"
 
 #: ../gtk/MessageLogWindow.cc:104
 msgctxt "Logging level"
@@ -1061,7 +1061,7 @@ msgstr "Start minimert i varslingsområdet"
 
 #: ../gtk/main.cc:82
 msgid "Show version number and exit"
-msgstr "Syn versjonnummer og avslutt"
+msgstr "Vis versjonsnummer og avslutt"
 
 #: ../gtk/main.cc:90
 msgid "[torrent files or urls]"
@@ -1812,7 +1812,7 @@ msgstr "Maksimum delarar _per torrent:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1279 ../gtk/ui/gtk4/PrefsDialog.ui:935
 msgid "Maximum peers _overall:"
-msgstr "Maksimum delarar _totalt:"
+msgstr "Maksimum likemenn _totalt:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1342 ../gtk/ui/gtk4/PrefsDialog.ui:985
 msgid "Enable µ_TP for peer communication"
@@ -1924,11 +1924,11 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1817 ../gtk/ui/gtk4/PrefsDialog.ui:1345
 msgid "Addresses:"
-msgstr "Adressar:"
+msgstr "Adresser:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1928 ../gtk/ui/gtk4/PrefsDialog.ui:1433
 msgid "IP addresses may use wildcards, such as 192.168.*.*"
-msgstr "IP-adressar kan bruke jokarar, som 192.168.*.*"
+msgstr "IP-adresser kan bruke jokerteikn, som 192.168.*.*"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1959 ../gtk/ui/gtk4/PrefsDialog.ui:1454
 msgid "Remote"
@@ -1960,11 +1960,11 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:70 ../gtk/ui/gtk4/StatsDialog.ui:20
 msgid "Current Session"
-msgstr "Gjeldane økt"
+msgstr "Gjeldande økt"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:144 ../gtk/ui/gtk3/StatsDialog.ui:304 ../gtk/ui/gtk4/StatsDialog.ui:82 ../gtk/ui/gtk4/StatsDialog.ui:214
 msgid "Ratio:"
-msgstr "Tilhøve:"
+msgstr "Delingsforhold:"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:173 ../gtk/ui/gtk3/StatsDialog.ui:333 ../gtk/ui/gtk4/StatsDialog.ui:107 ../gtk/ui/gtk4/StatsDialog.ui:239
 msgid "Duration:"

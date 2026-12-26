@@ -40,7 +40,7 @@
     <message>
         <location line="+3"/>
         <source>&amp;License</source>
-        <translation>&amp;Licensz</translation>
+        <translation>&amp;Licenc</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -104,7 +104,7 @@
     <message>
         <location line="+4"/>
         <source>{time_span} ago</source>
-        <translation>{time_span} óta</translation>
+        <translation>ennyivel ezelőtt: {time_span}</translation>
     </message>
     <message numerus="yes">
         <location line="+63"/>
@@ -596,7 +596,7 @@
     <message>
         <location line="+3"/>
         <source>Progress</source>
-        <translation>Folyamat</translation>
+        <translation>Készültség</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -860,7 +860,7 @@
     <message>
         <location line="+11"/>
         <source>&amp;Start</source>
-        <translation>&amp;Start</translation>
+        <translation>Indítá&amp;s</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -996,7 +996,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by &amp;Progress</source>
-        <translation>Rendezés &amp;folyamat szerint</translation>
+        <translation>R&amp;endezés készültség szerint</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1036,7 +1036,7 @@
     <message>
         <location line="+8"/>
         <source>&amp;About</source>
-        <translation>A Transmission-&amp;ről</translation>
+        <translation>N&amp;évjegy</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -1348,7 +1348,7 @@
     <message>
         <location line="+4"/>
         <source>{host} last responded {time_span} ago</source>
-        <translation>{host} legutóbb {time_span} válaszolt</translation>
+        <translation>{host} legutóbb ennyivel ezelőtt válaszolt: {time_span}</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -1389,7 +1389,7 @@
     <message>
         <location line="+1"/>
         <source>{total_size} in {files}; {pieces} @ {piece_size}</source>
-        <translation>{total_size} in {files}; {pieces} @ {piece_size}</translation>
+        <translation>{total_size}, {files}; {pieces} @ {piece_size}</translation>
     </message>
     <message>
         <location filename="../MakeDialog.ui" line="+6"/>
@@ -1430,8 +1430,8 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>Ha tartalék webcímet kívánsz hozzáadni, írd azt az elsődleges után vele egy sorba.
-Másik elsődleges webcímet egy üres sor hozzáadása után adhatsz hozzá.</translation>
+        <translation>Ha tartalék webcímet kívánsz hozzáadni, írd azt az elsődleges utáni sorba.
+Másik elsődleges webcímet egy üres sor után adhatsz hozzá.</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1517,7 +1517,7 @@ Másik elsődleges webcímet egy üres sor hozzáadása után adhatsz hozzá.</t
     <message>
         <location filename="../OptionsDialog.ui" line="+35"/>
         <source>&amp;Priority:</source>
-        <translation>&amp;Priorítás:</translation>
+        <translation>&amp;Prioritás:</translation>
     </message>
     <message>
         <location line="+13"/>
@@ -1759,7 +1759,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location filename="../PrefsDialog.cc" line="+180"/>
         <source>Blocklist contains {count:L} rule(s)</source>
         <translation>
-            <numerusform>A blokkolási lista {count:L} szabályt tartalmaz</numerusform>
+            <numerusform>A tiltólista {count:L} szabályt tartalmaz</numerusform>
         </translation>
     </message>
     <message>
@@ -1986,7 +1986,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>LPD is a tool for finding peers on your local network.</source>
-        <translation>Az LDP segít partnereket találni a helyi hálózaton.</translation>
+        <translation>Az LPD segít partnereket találni a helyi hálózaton.</translation>
     </message>
     <message>
         <location line="-239"/>
@@ -1996,7 +1996,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.cc" line="+67"/>
         <source>Select Incomplete Directory</source>
-        <translation>Válassza ki a befejezetlen fájlok könyvtárat</translation>
+        <translation>Válassza ki a befejezetlen fájlok könyvtárát</translation>
     </message>
     <message>
         <location line="-2"/>
@@ -2042,7 +2042,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+96"/>
         <source>&lt;b&gt;Update succeeded!&lt;/b&gt;&lt;p&gt;Blocklist now has {count:L} rule(s).&lt;/p&gt;</source>
         <translation>
-            <numerusform>&lt;b&gt;Frissítés sikeres!&lt;/b&gt;&lt;p&gt;A tiltólista most {count:L} szabályt tartalmaz.</numerusform>
+            <numerusform>&lt;b&gt;Frissítés sikeres!&lt;/b&gt;&lt;p&gt;A tiltólista most {count:L} szabályt tartalmaz.&lt;/p&gt;</numerusform>
         </translation>
     </message>
     <message>
@@ -2533,7 +2533,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+0"/>
         <source>Paused</source>
-        <translation>Szünetelteve</translation>
+        <translation>Szüneteltetve</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -2608,14 +2608,14 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+73"/>
         <source>Asking for peer counts now… &lt;small&gt;{time_span}&lt;/small&gt;</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Ügyfél számok lekérése… &lt;small&gt;{time_span}&lt;/small&gt;</translation>
+        <translation>Partnerszám lekérése… &lt;small&gt;{time_span}&lt;/small&gt;</translation>
     </message>
     <message numerus="yes">
         <location line="-37"/>
         <source>Tracker had{markup_begin} {seeder_count:L} seeder(s){markup_end}</source>
         <extracomment>First part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup</extracomment>
         <translation>
-            <numerusform>A követőnek{markup_begin} {seeder_count:L} megosztója{markup_end} volt</numerusform>
+            <numerusform>A trackernek{markup_begin} {seeder_count:L} megosztója{markup_end} volt</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2623,7 +2623,7 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform>és{markup_begin} {leecher_count:L} leechere{markup_end} volt, ennyivel ezelőtt: {time_span}</numerusform>
+            <numerusform> és{markup_begin} {leecher_count:L} letöltője{markup_end} volt, ennyivel ezelőtt: {time_span}</numerusform>
         </translation>
     </message>
     <message>
@@ -2636,13 +2636,13 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Scrape hiba történt ennyi ideje: {markup_begin}&quot;{error}&quot;{markup_end} {time_span}</translation>
+        <translation>Scrape hiba történt: {markup_begin}&quot;{error}&quot;{markup_end}, ennyivel ezelőtt: {time_span}</translation>
     </message>
     <message>
         <location line="-20"/>
         <source>Asking for more peers now… &lt;small&gt;{time_span}&lt;/small&gt;</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>További ügyfelek lekérése… &lt;small&gt;{time_span}&lt;/small&gt;</translation>
+        <translation>További partnerek kérése… &lt;small&gt;{time_span}&lt;/small&gt;</translation>
     </message>
     <message>
         <location line="+56"/>

@@ -1,6 +1,6 @@
-add_executable(${TR_NAME}-mac MACOSX_BUNDLE)
+add_executable(${TR_PROJ_APPNAME}-mac MACOSX_BUNDLE)
 
-target_sources(${TR_NAME}-mac
+target_sources(${TR_PROJ_APPNAME}-mac
     PRIVATE
         AboutWindowController.h
         AboutWindowController.mm
@@ -137,6 +137,8 @@ target_sources(${TR_NAME}-mac
         ProgressBarView.mm
         ProgressColors.h
         ProgressColors.mm
+        QuickLookController.h
+        QuickLookController.mm
         RpcController.h
         RpcController.mm
         SmallTorrentCell.h
@@ -335,13 +337,13 @@ foreach(LANG ${ENABLED_LINGUAS})
             MACOSX_PACKAGE_LOCATION ${STRINGS_FILES_RESOURCES_DIR})
 endforeach()
 
-target_sources(${TR_NAME}-mac
+target_sources(${TR_PROJ_APPNAME}-mac
     PRIVATE
         ${RESOURCES})
 
 set(SPARKLE_FRAMEWORK ${CMAKE_CURRENT_SOURCE_DIR}/Sparkle.framework)
 
-target_link_libraries(${TR_NAME}-mac
+target_link_libraries(${TR_PROJ_APPNAME}-mac
     PRIVATE
         ${TR_NAME}
         woke::woke
@@ -351,20 +353,20 @@ target_link_libraries(${TR_NAME}-mac
 
 if(NOT CMAKE_GENERATOR STREQUAL Xcode)
     add_custom_command(
-        TARGET ${TR_NAME}-mac
+        TARGET ${TR_PROJ_APPNAME}-mac
         POST_BUILD
-        COMMAND ${CODESIGN_EXECUTABLE} -s - $<TARGET_BUNDLE_DIR:${TR_NAME}-mac>)
+        COMMAND ${CODESIGN_EXECUTABLE} -s - $<TARGET_BUNDLE_DIR:${TR_PROJ_APPNAME}-mac>)
 endif()
 
 set_target_properties(
-    ${TR_NAME}-mac
+    ${TR_PROJ_APPNAME}-mac
     PROPERTIES
         INSTALL_RPATH "@executable_path;@executable_path/../Frameworks"
         MACOSX_BUNDLE_INFO_PLIST ${CMAKE_CURRENT_SOURCE_DIR}/Info.plist.in
         OUTPUT_NAME ${MAC_BUNDLE_NAME})
 
 install(
-    TARGETS ${TR_NAME}-mac
+    TARGETS ${TR_PROJ_APPNAME}-mac
     DESTINATION Applications)
 
 tr_install_web(Applications/${MAC_BUNDLE_NAME}.app/Contents/Resources)

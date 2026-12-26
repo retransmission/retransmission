@@ -215,8 +215,6 @@ inline constexpr auto TransferIndicatorFields = Torrent::shows_speed_fields() |
     Torrent::fields<TR_KEY_is_stalled, TR_KEY_rate_download, TR_KEY_rate_upload, TR_KEY_status>();
 
 inline constexpr auto TorrentProgressFields = Torrent::effective_seed_ratio_fields() |
-    Torrent::have_total_fields() |
-    Torrent::is_seed_fields() |
     Torrent::percent_complete_fields() |
     Torrent::percent_done_fields() |
     Torrent::fields<TR_KEY_upload_ratio, TR_KEY_uploaded_ever>();
