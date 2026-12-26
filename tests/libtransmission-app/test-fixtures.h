@@ -49,7 +49,7 @@ class TransmissionTest : public ::testing::Test
 protected:
     static void SetUpTestSuite()
     {
-        old_locale_ = std::locale{};
+        old_locale = std::locale{};
         tr::app::init();
     }
 
@@ -57,11 +57,11 @@ protected:
     // In a locale that groups digits, gtest death tests fail: they pass line numbers as "2,081".
     static void TearDownTestSuite()
     {
-        tr_locale_set_global(old_locale_);
+        tr_locale_set_global(old_locale);
     }
 
 private:
-    static inline std::locale old_locale_;
+    static inline std::locale old_locale;
 };
 
 // A concrete `tr::app::Prefs` that records the keys its change signal reports,
