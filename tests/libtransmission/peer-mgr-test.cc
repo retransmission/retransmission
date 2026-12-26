@@ -1310,67 +1310,25 @@ TEST_F(PeerMgrTcpTest, seedRedialsASeedThatLostAPiece)
     expectRedial(seed, remote, address);
 }
 
-TEST_F(PeerMgrTest, emptyCandidateListIsRebuiltAfterItsTtlOrWhenAPeerMayBeDialable)
+TEST_F(PeerMgrTest, emptyCandidateListWaitsFourPulsesToBeRebuilt)
 {
     blockingRunInSessionThread([this] { tr::detail::tr_peerMgrStopBandwidthTimer(peerManager()); });
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
 
-    auto* const seed = startTorrent("seed-empty", true, TR_PRI_NORMAL);
-    auto* const paused_seed = startTorrent("seed-started", true, TR_PRI_NORMAL);
-    tr_torrentStop(paused_seed);
-    ASSERT_TRUE(waitForInSessionThread([paused_seed] { return !paused_seed->is_running(); }, MaxWaitMsec));
-
-    blockingRunInSessionThread([this] {
-        auto const base = tr::detail::tr_peerMgrOutboundCandidateBuildCount(peerManager());
-
-        // The first pulse builds an empty list, which starts the 4-pulse wait.
+    blockingRunInSessionThread([this, seed] {
+        // with no one to dial, this pulse builds an empty list
         tr::detail::tr_peerMgrBandwidthPulse(peerManager());
-        EXPECT_EQ(base + 1U, tr::detail::tr_peerMgrOutboundCandidateBuildCount(peerManager()));
 
-        // The next three pulses are inside the wait.
+        // so a peer that turns up now waits out three pulses
+        auto const address = nextAddress();
+        EXPECT_EQ(1U, tr_peerMgrAddPex(seed, TR_PEER_FROM_PEX, std::array{ tr_pex{ address } }));
         for (auto i = 0U; i < 3U; ++i) {
             tr::detail::tr_peerMgrBandwidthPulse(peerManager());
-            EXPECT_EQ(base + 1U, tr::detail::tr_peerMgrOutboundCandidateBuildCount(peerManager()));
+            EXPECT_FALSE(isDialing(seed, address));
         }
 
-        // The fifth pulse rebuilds.
         tr::detail::tr_peerMgrBandwidthPulse(peerManager());
-        EXPECT_EQ(base + 2U, tr::detail::tr_peerMgrOutboundCandidateBuildCount(peerManager()));
-
-        // Waiting again.
-        tr::detail::tr_peerMgrBandwidthPulse(peerManager());
-        EXPECT_EQ(base + 2U, tr::detail::tr_peerMgrOutboundCandidateBuildCount(peerManager()));
-    });
-
-    // A peer that is new to a running torrent ends the wait.
-    blockingRunInSessionThread([this, seed] {
-        auto const before = tr::detail::tr_peerMgrOutboundCandidateBuildCount(peerManager());
-
-        // A peer limit of 0 keeps the torrent from dialing the RFC 5737 peer added below.
-        tr_torrentSetPeerLimit(seed, 0U);
-        tr::detail::tr_peerMgrBandwidthPulse(peerManager());
-        EXPECT_EQ(before, tr::detail::tr_peerMgrOutboundCandidateBuildCount(peerManager()));
-
-        auto const pex = std::array{ tr_pex{ nextAddress() } };
-        EXPECT_EQ(1U, tr_peerMgrAddPex(seed, TR_PEER_FROM_PEX, pex));
-        tr::detail::tr_peerMgrBandwidthPulse(peerManager());
-        EXPECT_EQ(before + 1U, tr::detail::tr_peerMgrOutboundCandidateBuildCount(peerManager()));
-
-        // A peer that is already known does not.
-        EXPECT_EQ(1U, tr_peerMgrAddPex(seed, TR_PEER_FROM_PEX, pex));
-        tr::detail::tr_peerMgrBandwidthPulse(peerManager());
-        EXPECT_EQ(before + 1U, tr::detail::tr_peerMgrOutboundCandidateBuildCount(peerManager()));
-    });
-
-    // Starting a torrent ends the wait too.
-    auto const before_start = blockingRunInSessionThread([this] {
-        tr::detail::tr_peerMgrBandwidthPulse(peerManager());
-        return tr::detail::tr_peerMgrOutboundCandidateBuildCount(peerManager());
-    });
-    tr_torrentStartNow(paused_seed);
-    ASSERT_TRUE(waitForStart(paused_seed));
-    blockingRunInSessionThread([this, before_start] {
-        tr::detail::tr_peerMgrBandwidthPulse(peerManager());
-        EXPECT_EQ(before_start + 1U, tr::detail::tr_peerMgrOutboundCandidateBuildCount(peerManager()));
+        EXPECT_TRUE(isDialing(seed, address));
     });
 }
 

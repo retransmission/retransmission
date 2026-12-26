@@ -772,9 +772,6 @@ void tr_peerMgrRechoke(tr_peerMgr* manager);
 
 // For tests. Runs one bandwidth pulse immediately.
 void tr_peerMgrBandwidthPulse(tr_peerMgr* manager);
-
-// For tests. How many times make_new_peer_connections() has built the candidate list.
-[[nodiscard]] size_t tr_peerMgrOutboundCandidateBuildCount(tr_peerMgr const* manager);
 } // namespace tr::detail
 
 void tr_peerMgrAddIncoming(tr_peerMgr* manager, std::shared_ptr<tr_peer_socket> socket);
