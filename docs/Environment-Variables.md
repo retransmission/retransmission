@@ -1,8 +1,8 @@
 Users can set environmental variables to override Retransmission's default behavior and for debugging.
 
 ## Retransmission-Specific Variables
- * If `RETRANSMISSION_HOME` is set, Retransmission will look there for its settings instead of in the [default location](Configuration-Files.md#Locations). If it is _not_ set, `TRANSMISSION_HOME` is used the same way.
- * If `RETRANSMISSION_WEB_HOME` is set, Retransmission will look there for the [Web Interface](Web-Interface.md) files, such as the JavaScript, HTML, and graphics files. If it is _not_ set, `TRANSMISSION_WEB_HOME` is used the same way.
+ * If `RETRANSMISSION_HOME` is set, Retransmission will look there for its settings instead of in the [default location](Configuration-Files.md#Locations). If it is _not_ set, `TRANSMISSION_HOME` is used the same way. If it is set but empty, the default location is used and `TRANSMISSION_HOME` is ignored.
+ * If `RETRANSMISSION_WEB_HOME` is set, Retransmission will look there for the [Web Interface](Web-Interface.md) files, such as the JavaScript, HTML, and graphics files. If it is _not_ set, `TRANSMISSION_WEB_HOME` is used the same way. If it is set but empty, the default locations are searched and `TRANSMISSION_WEB_HOME` is ignored.
  * If `TR_CURL_SSL_NO_VERIFY` is set, Retransmission will not validate SSL certificate for HTTPS connections when talking to trackers. See CURL's documentation ([CURLOPT_SSL_VERIFYHOST](https://curl.se/libcurl/c/CURLOPT_SSL_VERIFYHOST.html) and [CURLOPT_SSL_VERIFYPEER](https://curl.se/libcurl/c/CURLOPT_SSL_VERIFYPEER.html)) for more details.
  * If `TR_CURL_VERBOSE` is set, debugging information for libcurl will be enabled.  More information about libcurl's debugging mode [is available here](https://curl.haxx.se/libcurl/c/curl_easy_setopt.html#CURLOPTVERBOSE).
  * If `TR_DHT_VERBOSE` is set, Retransmission will log all of the DHT's activities in excruciating detail to standard error.

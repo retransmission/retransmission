@@ -127,6 +127,9 @@ a SIGHUP signal will contact the tracker for more peers.
 .Bl -tag -width Fl
 .It Ev RETRANSMISSION_HOME
 Sets the default config-dir.
+If it is set but empty, the built-in default is used and
+.Ev TRANSMISSION_HOME
+is ignored.
 .It Ev TRANSMISSION_HOME
 Sets the default config-dir if
 .Ev RETRANSMISSION_HOME
