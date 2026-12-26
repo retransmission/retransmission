@@ -434,9 +434,6 @@ void event_callback(evutil_socket_t s, [[maybe_unused]] short type, void* vsessi
         // we can, then send one ACK for each µTP socket that received packet(s).
         tr_utp_issue_deferred_acks(session);
     }
-    // Before the next poll: libevent runs the next pass's socket callbacks before its timers,
-    // so the flush timer would hold these ACKs while another batch is read.
-    session->udp_core_->flush();
 }
 
 [[nodiscard]] std::string display_name(sockaddr const* const to)
@@ -822,11 +819,16 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
     , session_{ session }
     , send_queue4_{ SendQueue::is_available() ? std::make_unique<SendQueue>() : nullptr }
     , send_queue6_{ SendQueue::is_available() ? std::make_unique<SendQueue>() : nullptr }
-    , flush_timer_{ session.timerMaker().create([this] {
-        is_flush_scheduled_ = false;
-        flush();
-    }) }
+    , flush_event_{ event_new(
+          session.event_base(),
+          -1,
+          0,
+          [](evutil_socket_t, short, void* const vself) { static_cast<tr_udp_core*>(vself)->flush(); },
+          this) }
 {
+    // Ahead of RPC (1) and everything else (2), so that it runs next after the callback that activates it.
+    event_priority_set(flush_event_.get(), 0);
+
     if (std::empty(udp_port_)) {
         return;
     }
@@ -953,7 +955,6 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
 
 tr_session::tr_udp_core::~tr_udp_core()
 {
-    flush_timer_.reset();
     flush();
 
     udp6_event_.reset();
@@ -1021,9 +1022,8 @@ void tr_session::tr_udp_core::sendto_soon(
 
     if (queue->add(buf, buflen, to, tolen)) {
         queue->flush(sock);
-    } else if (!is_flush_scheduled_) {
-        is_flush_scheduled_ = true;
-        flush_timer_->start_single_shot(std::chrono::milliseconds::zero());
+    } else {
+        event_active(flush_event_.get(), 0, 0);
     }
 }
 
