@@ -136,6 +136,9 @@ public:
 
     virtual void pulse() = 0;
 
+    // how many blocks could we request from this peer right now?
+    [[nodiscard]] virtual size_t max_available_reqs() const = 0;
+
     virtual void on_torrent_got_metainfo() = 0;
 
     virtual void on_piece_completed(tr_piece_index_t) = 0;

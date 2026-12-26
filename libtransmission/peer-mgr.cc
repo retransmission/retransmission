@@ -407,6 +407,11 @@ public:
             return wishlist_.next(n_wanted_blocks, peer_has_piece);
         }
 
+        [[nodiscard]] auto endgame_blocks() const
+        {
+            return wishlist_.endgame_blocks();
+        }
+
         [[nodiscard]] bool client_has_block(tr_block_index_t const block) const override
         {
             return tor_.has_block_or_pending(block);
@@ -817,6 +822,77 @@ public:
     std::function<tr_port()> const get_client_advertised_port = [this] {
         return tor->session->advertisedPeerPort();
     };
+
+    // Endgame: once every block that a connected peer has is requested, lets a second peer
+    // request each. The first copy wins, and the other request is cancelled.
+    // Webseeds take no part, since HTTP has no cancel.
+    void request_duplicates()
+    {
+        if (!wishlist_controller || tor->session->local_data.admin_op_pending(tor->id())) {
+            return;
+        }
+
+        auto const blocks = wishlist_controller->endgame_blocks();
+        if (std::empty(blocks)) {
+            return;
+        }
+
+        struct Racer {
+            tr_peerMsgs* peer;
+            uint64_t byps;
+            size_t room;
+        };
+
+        auto const now_msec = tr_time_msec();
+        auto racers = std::vector<Racer>{};
+        racers.reserve(std::size(peers));
+        for (auto const& peer : peers) {
+            // up to a second's worth, so that slow peers leave some for fast ones
+            auto const byps = peer->get_piece_speed(now_msec, tr_direction::PeerToClient).base_quantity();
+            auto const max = std::min(
+                peer->max_available_reqs(),
+                std::max(size_t{ 1U }, static_cast<size_t>(byps / TrBlockSize)));
+            auto const n_active = peer->active_requests().count();
+            racers.push_back({ .peer = peer.get(), .byps = byps, .room = max - std::min(max, n_active) });
+        }
+        std::ranges::sort(racers, std::ranges::greater{}, &Racer::byps);
+
+        for (auto const block : blocks) {
+            auto const is_asked = [block](auto const& peer) {
+                return peer->active_requests().test(block);
+            };
+            if (std::ranges::any_of(webseeds, is_asked)) {
+                continue;
+            }
+
+            auto const taker = std::ranges::find_if(racers, [&, piece = tor->block_loc(block).piece](Racer const& racer) {
+                return racer.room != 0U && racer.peer->has_piece(piece) && !is_asked(racer.peer);
+            });
+            if (taker == std::ranges::end(racers)) {
+                continue;
+            }
+
+            auto asked = racers | std::views::filter([&](Racer const& racer) { return is_asked(racer.peer); });
+            if (std::ranges::distance(asked) >= 2) {
+                // Only a much faster peer takes the slowest one's place.
+                // The margin keeps idle peers from trading blocks on noise.
+                static auto constexpr MinMarginByps = uint64_t{ 64U } * 1024U;
+                auto const& slowest = (asked | std::views::reverse).front();
+                if (taker->byps < std::max(slowest.byps * 4U, slowest.byps + MinMarginByps)) {
+                    continue;
+                }
+                slowest.peer->maybe_cancel_block_request(block);
+            } else if (
+                auto const spare = tor->session->spare_request_blocks();
+                spare && *spare < tor->session->request_refill_threshold_blocks()) {
+                continue; // the last of the write budget is for blocks that nobody is sending yet
+            }
+
+            auto const span = tr_block_span_t{ .begin = block, .end = block + 1U };
+            taker->peer->request_blocks(&span, 1U);
+            --taker->room;
+        }
+    }
 
 private:
     void rebuild_webseeds()
@@ -1392,12 +1468,11 @@ void tr_peerMgrFree(tr_peerMgr const* const manager)
  *
  * There are two data structures associated with managing block requests:
  *
- * 1. tr_swarm::active_requests, an opaque class that tracks what requests
- *    we currently have, i.e. which blocks and from which peers.
+ * 1. tr_peer::active_requests(), the blocks that we have requested from a peer.
  *    This is used for cancelling requests that have been waiting
- *    for too long and avoiding duplicate requests.
+ *    for too long and limiting a block to two peers in endgame.
  *
- * 2. tr_swarm::wishlist, a class that tracks the pieces that we want to
+ * 2. tr_swarm::wishlist_controller, a class that tracks the pieces that we want to
  *    request. It's used to decide which blocks to return next when
  *    tr_peerMgrGetNextRequests() is called.
  */
@@ -2952,6 +3027,8 @@ void tr_peerMgr::bandwidth_pulse()
 
     // torrent upkeep
     for (auto* const tor : torrents_) {
+        // after every peer's pulse, so that first copies get the write budget first
+        tor->swarm->request_duplicates();
         tor->do_idle_work();
     }
 

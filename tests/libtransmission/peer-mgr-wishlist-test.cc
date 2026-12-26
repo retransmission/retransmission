@@ -7,6 +7,7 @@
 #include <cstddef> // size_t
 #include <map>
 #include <set>
+#include <vector>
 
 #define LIBTRANSMISSION_PEER_MODULE
 
@@ -243,6 +244,29 @@ TEST_F(PeerMgrWishlistTest, doesNotRequestSameBlockTwice)
     EXPECT_EQ(240U, requested.count());
     EXPECT_EQ(0U, requested.count(0, 10));
     EXPECT_EQ(240U, requested.count(10, 250));
+}
+
+TEST_F(PeerMgrWishlistTest, endgameBlocksAreThoseUnderWayOnceNoneIsLeftToRequest)
+{
+    // nobody has piece 2
+    auto mediator = MockMediator{};
+    mediator.addPiece(0, { .begin = 0, .end = 3 });
+    mediator.addPiece(1, { .begin = 3, .end = 5 });
+    mediator.addPiece(2, { .begin = 5, .end = 7 });
+    mediator.piece_priority_[1] = TR_PRI_HIGH;
+    mediator.piece_replication_[2] = 0U;
+    mediator.client_has_block_ = { 1 };
+    auto wishlist = Wishlist{ mediator };
+
+    wishlist.on_sent_request({ .begin = 0, .end = 4 });
+    EXPECT_TRUE(std::empty(wishlist.endgame_blocks()));
+
+    // most wanted piece first, and each from its end
+    wishlist.on_sent_request({ .begin = 4, .end = 5 });
+    EXPECT_EQ((std::vector<tr_block_index_t>{ 4, 3, 2, 0 }), wishlist.endgame_blocks());
+
+    wishlist.on_got_have(2);
+    EXPECT_TRUE(std::empty(wishlist.endgame_blocks()));
 }
 
 TEST_F(PeerMgrWishlistTest, sequentialDownload)

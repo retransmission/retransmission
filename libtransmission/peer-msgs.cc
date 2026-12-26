@@ -551,6 +551,8 @@ public:
         maybe_send_block_requests();
     }
 
+    [[nodiscard]] size_t max_available_reqs() const override;
+
     void on_piece_completed(tr_piece_index_t piece) override
     {
         client_lost_pieces_.erase(piece);
@@ -597,6 +599,11 @@ public:
         for (auto const *span = block_spans, *span_end = span + n_spans; span != span_end; ++span) {
             auto const [block_begin, block_end] = *span;
             for (auto block = block_begin; block < block_end; ++block) {
+                // In endgame, the block's other requester let go of it.
+                if (active_requests().test(block)) {
+                    continue;
+                }
+
                 // Note that requests can't cross over a piece boundary.
                 // So if a piece isn't evenly divisible by the block size,
                 // we need to split our block request info per-piece chunks.
@@ -729,9 +736,6 @@ private:
             protocol_send_reject(req);
         }
     }
-
-    // how many blocks could we request from this peer right now?
-    [[nodiscard]] size_t max_available_reqs() const;
 
     void update_desired_request_count()
     {
@@ -2128,7 +2132,7 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload, std::unique_
         return { ReadState::Err, len };
     }
 
-    // Drop a late copy, but keep reading.
+    // Drop a late copy, e.g. the losing endgame duplicate, but keep reading.
     // ReadState::Err would leave the messages buffered behind it unread until
     // this peer sends more, which one we have stopped asking may never do.
     if (tor_.has_block_or_pending(block)) {
