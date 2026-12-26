@@ -953,7 +953,7 @@
     <message>
         <location line="+8"/>
         <source>&amp;Preferences</source>
-        <translation>&amp;Egenskaper</translation>
+        <translation>Inst&amp;ällningar</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -1270,7 +1270,7 @@
     <message>
         <location line="+4"/>
         <source>Delete this torrent&apos;s downloaded files?</source>
-        <translation>Ta bort denna torrentens hämtade filer?</translation>
+        <translation>Ta bort denna torrents hämtade filer?</translation>
     </message>
     <message numerus="yes">
         <location line="-4"/>
@@ -1443,7 +1443,7 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>För att lägga till en reserv URL, lägg till den på raden efter den primära URL:en.
+        <translation>För att lägga till en reserv-URL, lägg till den på raden efter den primära URL:en.
 För att lägga till ytterligare en primär URL, lägg till den efter en tom rad.</translation>
     </message>
     <message>
@@ -1510,7 +1510,7 @@ För att lägga till ytterligare en primär URL, lägg till den efter en tom rad
     <message>
         <location line="+22"/>
         <source>&amp;Destination folder:</source>
-        <translation>&amp;Desinationsmapp:</translation>
+        <translation>&amp;Destinationsmapp:</translation>
     </message>
     <message>
         <location filename="../OptionsDialog.cc" line="+49"/>
@@ -1705,7 +1705,7 @@ För att lägga till ytterligare en primär URL, lägg till den efter en tom rad
     <message>
         <location line="+44"/>
         <source>Use UPnP or NAT-PMP port &amp;forwarding from my router</source>
-        <translation>Använd UPnP eller NAT-PMP port &amp;forwarding från min router</translation>
+        <translation>Använd portvidarebe&amp;fordran via UPnP eller NAT-PMP från min router</translation>
     </message>
     <message>
         <location line="+65"/>
@@ -1985,7 +1985,7 @@ Lägg till en ny primär URL genom att lägga till den efter en tom rad.</transl
     <message>
         <location line="-3"/>
         <source>PEX is a tool for exchanging peer lists with the peers you&apos;re connected to.</source>
-        <translation>PEX är ett verktyg för att byta ut jämlikelistor med jämlikar du är ansluten till.</translation>
+        <translation>PEX är ett verktyg för att utbyta jämlikelistor med jämlikar du är ansluten till.</translation>
     </message>
     <message>
         <location line="+13"/>
@@ -2000,7 +2000,7 @@ Lägg till en ny primär URL genom att lägga till den efter en tom rad.</transl
     <message>
         <location line="+13"/>
         <source>Use &amp;Local Peer Discovery to find more peers</source>
-        <translation>Använd &amp;upptäck lokala jämlikar för att hitta fler jämlikar</translation>
+        <translation>Använd lokal jämlike&amp;upptäckt för att hitta fler jämlikar</translation>
     </message>
     <message>
         <location line="-3"/>
@@ -2280,7 +2280,7 @@ Lägg till en ny primär URL genom att lägga till den efter en tom rad.</transl
     <message>
         <location line="+565"/>
         <source>Error Adding Torrent</source>
-        <translation>Fel vi tillägg av torrent</translation>
+        <translation>Fel vid tillägg av torrent</translation>
     </message>
     <message>
         <location line="+38"/>
@@ -2645,8 +2645,8 @@ Lägg till en ny primär URL genom att lägga till den efter en tom rad.</transl
         <source>Tracker had{markup_begin} {seeder_count:L} seeder(s){markup_end}</source>
         <extracomment>First part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup</extracomment>
         <translation>
-            <numerusform>Spårare hade{markup_begin} {seeder_count:L} distributörer{markup_end}</numerusform>
-            <numerusform>Spårare hade{markup_begin} {seeder_count:L} distributörer{markup_end}</numerusform>
+            <numerusform>Spåraren hade{markup_begin} {seeder_count:L} distributör{markup_end}</numerusform>
+            <numerusform>Spåraren hade{markup_begin} {seeder_count:L} distributörer{markup_end}</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2668,7 +2668,7 @@ Lägg till en ny primär URL genom att lägga till den efter en tom rad.</transl
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Fick ett skrapning {markup_begin}&quot;{error}&quot;{markup_end} för {time_span} sedan</translation>
+        <translation>Fick ett skrapningsfel {markup_begin}&quot;{error}&quot;{markup_end} för {time_span} sedan</translation>
     </message>
     <message>
         <location line="-20"/>

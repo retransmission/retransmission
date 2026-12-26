@@ -13,7 +13,7 @@
     <?define PlatformSystemFolder = "SystemFolder" ?>
   <?endif ?>
 
-  <Product Name="$(var.ProductName)" Id="*" UpgradeCode="1FB3C295-9BD4-4248-8C8B-B85CD11FE7C4" Language="1033" Codepage="1252" Version="$(var.TrVersionMsi)" Manufacturer="The $(var.TrAppName) Project">
+  <Product Name="$(var.ProductName)" Id="*" UpgradeCode="E860A89D-037F-4412-B381-4EDE55B93BC7" Language="1033" Codepage="1252" Version="$(var.TrVersionMsi)" Manufacturer="The $(var.TrAppName) Project">
     <Package Id="*" Keywords="Installer" Description="$(var.TrAppName) $(var.TrVersion) Installer" Comments="A Fast, Easy, and Free BitTorrent Client" Manufacturer="The $(var.TrAppName) Project" InstallerVersion="500" InstallScope="perMachine" Languages="1033" Compressed="yes" SummaryCodepage="1252" />
     <MajorUpgrade DowngradeErrorMessage="A later version of [ProductName] is already installed. Setup will now exit." AllowSameVersionUpgrades="yes" />
 
@@ -31,14 +31,6 @@
 
     <Condition Message="This application is only supported on $(var.MinSystemName).">
       <![CDATA[Installed OR $(var.MinSystemCondition)]]>
-    </Condition>
-
-    <Property Id="TRQTWINSTALLDIR" Secure="yes">
-      <RegistrySearch Id="TrQtWRegSearch" Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Transmission-Qt" Name="InstallLocation" Type="directory" Win64="no"/>
-      <RegistrySearch Id="TrQtWRegSearch64" Root="HKLM" Key="SOFTWARE\Microsoft\Windows\CurrentVersion\Uninstall\Transmission-Qt" Name="InstallLocation" Type="directory" Win64="yes"/>
-    </Property>
-    <Condition Message="Another version of Transmission is already installed at &quot;[TRQTWINSTALLDIR]&quot;. Uninstall it first and then try again.">
-      NOT TRQTWINSTALLDIR
     </Condition>
 
     <Property Id="UCRTINSTALLED" Secure="yes">

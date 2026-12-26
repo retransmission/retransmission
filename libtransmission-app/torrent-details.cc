@@ -42,14 +42,13 @@ namespace
     return static_cast<int>(std::min(speed.count(Torrent::Speed::Units::KByps), Max));
 }
 
-// what a poll asks for while the view shows `part`; everything until the view says
-[[nodiscard]] constexpr TorrentKeySet poll_keys(std::optional<DetailsPart> const part) noexcept
+// what a poll asks for while the view shows `part`
+[[nodiscard]] constexpr TorrentKeySet poll_keys(DetailsPart const part) noexcept
 {
-    if (!part) {
-        return TorrentKeySet::DetailStats;
-    }
-
-    switch (*part) {
+    switch (part) {
+    case DetailsPart::Info:
+    case DetailsPart::Files:
+        return TorrentKeySet::DetailPollFiles;
     case DetailsPart::Peers:
         return TorrentKeySet::DetailPollPeers;
     case DetailsPart::Trackers:
@@ -69,6 +68,9 @@ namespace
     if (shows(Torrent::fields<TR_KEY_name>())) {
         parts |= { DetailsPart::Title };
     }
+    if (shows(Torrent::fields<TR_KEY_labels>())) {
+        parts |= { DetailsPart::Labels };
+    }
     if (shows(TorrentInfo::Fields)) {
         parts |= { DetailsPart::Info };
     }
@@ -78,7 +80,7 @@ namespace
     if (shows(Torrent::fields<TR_KEY_peers, TR_KEY_webseeds_ex>())) {
         parts |= { DetailsPart::Peers };
     }
-    if (shows(Torrent::fields<TR_KEY_tracker_stats>())) {
+    if (shows(Torrent::fields<TR_KEY_tracker_list, TR_KEY_tracker_stats>())) {
         parts |= { DetailsPart::Trackers };
     }
     if (shows(Torrent::fields<TR_KEY_files>())) {
@@ -100,20 +102,17 @@ std::string LabelsField::text() const
 
 std::optional<std::vector<std::string>> LabelsField::commit(std::string_view const text)
 {
-    // `editable()`, spelled out so the optional access below is visibly checked
-    if (!labels_ || labels_->mixed) {
+    if (!has_typed(text)) {
         return {};
     }
 
-    // against the held labels as `parse()` reads them, so an untouched field sends
-    // nothing even when a label has surrounding whitespace
-    auto typed = parse(text);
-    if (typed == parse(this->text())) {
-        return {};
-    }
+    labels_ = TorrentLabels{ .labels = parse(text) };
+    return labels_->labels;
+}
 
-    labels_->labels = typed;
-    return typed;
+bool LabelsField::has_typed(std::string_view const text) const
+{
+    return editable() && parse(text) != parse(this->text());
 }
 
 std::vector<std::string> LabelsField::parse(std::string_view text)
@@ -236,15 +235,24 @@ std::optional<TorrentLabels> TorrentDetails::labels() const
 
 void TorrentDetails::set_labels(LabelsField& field, std::string_view const text)
 {
-    auto ids = listed_ids();
-    if (std::empty(ids)) {
+    if (std::empty(listed_ids())) {
         return;
     }
 
     if (auto const labels = field.commit(text)) {
-        // nothing holds for it: the labels field keeps what the user typed
-        std::ignore = session_.set_torrents(std::move(ids), TR_KEY_labels, *labels);
+        set_torrents(TR_KEY_labels, *labels, DetailsPart::Labels);
     }
+}
+
+bool TorrentDetails::show_labels(LabelsField& field, std::string_view const text) const
+{
+    auto labels = this->labels();
+    if (labels && (field.holds(*labels) || field.has_typed(text) || edits_pending(DetailsPart::Labels))) {
+        return false;
+    }
+
+    field.show(std::move(labels));
+    return true;
 }
 
 TorrentDetails::Ids TorrentDetails::listed_ids() const
@@ -262,26 +270,29 @@ TorrentDetails::Ids TorrentDetails::listed_ids() const
 
 void TorrentDetails::show_part(DetailsPart const part)
 {
-    auto const was = std::exchange(shown_part_, part);
-    if (was == part) {
+    auto const old_part = std::exchange(shown_part_, part);
+    if (old_part == part) {
         return;
     }
 
-    // what the poll skipped while the part was hidden
-    if (auto const keys = poll_keys(part); keys != TorrentKeySet::DetailPoll) {
+    // until now, the polls skipped what only this part shows
+    if (auto const keys = poll_keys(part); keys != poll_keys(old_part) && keys != TorrentKeySet::DetailPoll) {
         session_.refresh_torrents(ids_, keys);
     }
+    redraw_times();
 }
 
 void TorrentDetails::poll()
 {
-    if (std::empty(ids_)) {
-        return;
-    }
-
     session_.refresh_torrents(ids_, poll_keys(shown_part_));
+    redraw_times();
+}
 
-    notify(DetailsParts{ DetailsPart::Info, DetailsPart::Trackers });
+void TorrentDetails::redraw_times()
+{
+    if (!std::empty(ids_) && (shown_part_ == DetailsPart::Info || shown_part_ == DetailsPart::Trackers)) {
+        notify(DetailsParts{ shown_part_ });
+    }
 }
 
 void TorrentDetails::on_set_done(Session::Tag const tag)

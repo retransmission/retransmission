@@ -19,7 +19,7 @@
 #include <libtransmission/env.h> // tr_env_key_exists
 #include <libtransmission/macros.h>
 #include <libtransmission/quark.h>
-#include <libtransmission/rpcimpl.h> // JsonRpc::Version, tr_rpc_request_exec
+#include <libtransmission/rpcimpl.h> // JsonRpc::Version, tr_rpc_request_exec_async
 #include <libtransmission/variant.h>
 #include <libtransmission/version.h> // TR_USER_AGENT
 #include <libtransmission/web.h>
@@ -211,26 +211,12 @@ void RpcClient::exec(tr_quark const method, tr_variant::Map args, ResponseFunc o
         if (session_ != nullptr) {
             send_embedded_request(std::move(req), id);
         } else {
-            api_compat::convert(req, network_style_);
-            auto body = tr_variant_serde::json().compact().to_string(req);
-            send_remote_request(std::move(body), id);
+            send_remote_request(std::make_shared<tr_variant const>(std::move(req)), id);
         }
     } catch (...) {
         pending_.erase(id);
         throw;
     }
-}
-
-void RpcClient::exec(tr_quark const method, tr_variant* args, ResponseFunc on_done)
-{
-    if (args != nullptr) {
-        if (auto const* const args_map = args->get_if<tr_variant::Map>()) {
-            exec(method, args_map->clone(), std::move(on_done));
-            return;
-        }
-    }
-
-    exec(method, tr_variant::Map{}, std::move(on_done));
 }
 
 void RpcClient::send_embedded_request(tr_variant&& req, int64_t const id)
@@ -239,10 +225,9 @@ void RpcClient::send_embedded_request(tr_variant&& req, int64_t const id)
         fmt::print("{:s}:{:d} sending req:\n{:s}\n", __FILE__, __LINE__, tr_variant_serde::json().to_string(req));
     }
 
-    // Runs inside this call for a sync method, or later on the libtransmission thread.
+    // Queued, because running the request here would make the UI thread wait for the session lock.
     // `gate` drops the reply if this client is destroyed first.
-    tr_rpc_request_exec(session_, std::move(req), [this, gate = ui_gate_, id](tr_variant response) {
-        api_compat::convert_incoming_data(response);
+    tr_rpc_request_exec_async(session_, std::move(req), [this, gate = ui_gate_, id](tr_variant response) {
         auto result = parse_response_data(response);
 
         // answer() drops the reply to a request that stop() already answered
@@ -250,7 +235,7 @@ void RpcClient::send_embedded_request(tr_variant&& req, int64_t const id)
     });
 }
 
-void RpcClient::send_remote_request(std::string body, int64_t const id)
+void RpcClient::send_remote_request(std::shared_ptr<tr_variant const> req, int64_t const id, bool const is_resend)
 {
     auto const generation = generation_;
     if (fire(data_send_progress, generation)) {
@@ -259,7 +244,7 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
 
     auto options = tr_web::FetchOptions{
         url_,
-        [this, body, generation, id, request = ++request_count_](tr_web::FetchResponse const& response) mutable {
+        [this, req, generation, id, is_resend, request = ++request_count_](tr_web::FetchResponse const& response) {
             // on tr_web's worker thread: parse here, then hop to the UI thread for everything else
             auto const status = response.status;
 
@@ -284,8 +269,9 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
                 [this,
                  generation,
                  id,
+                 is_resend,
                  request,
-                 body = std::move(body),
+                 req,
                  transport_error = std::move(transport_error),
                  new_session_id,
                  is_tr5,
@@ -297,11 +283,10 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
                     }
 
                     auto result = RpcResponse{};
-                    result.http_status = status;
 
                     try {
                         // A 413 first: the server may close the connection on the rest of the upload.
-                        // Take no session id or RPC style: a 413 won't carry the headers below.
+                        // Take no session id or RPC style: a 413 doesn't carry their headers.
                         if (status == 413) {
                             result.error = RequestError{ .kind = RequestError::Kind::RequestTooLarge };
                         } else {
@@ -309,15 +294,15 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
                                 session_id_ = *new_session_id;
                             }
 
-                            if (is_tr5) {
-                                network_style_ = api_compat::Style::Tr5;
-                            }
+                            // once only: behind a proxy that drops our session id, every try gets a 409
+                            if (status == 409 && new_session_id && !is_resend) {
+                                // the server may have been replaced by an older one, which names no RPC version
+                                network_style_ = is_tr5 ? api_compat::Style::Tr5 : api_compat::default_style();
 
-                            if (status == 409 && new_session_id) {
                                 // session id expired; we've captured the new one, so resend.
                                 // The server did answer, so an older request's late error stays stale.
                                 newest_answered_ = std::max(newest_answered_, request);
-                                send_remote_request(std::move(body), id);
+                                send_remote_request(std::move(req), id, /*is_resend=*/true);
                                 return;
                             }
 
@@ -359,7 +344,9 @@ void RpcClient::send_remote_request(std::string body, int64_t const id)
         nullptr,
     };
 
-    options.body = std::move(body); // the closure keeps its own copy, for a resend
+    auto styled = req->clone(); // the closure keeps `req`, for a resend in another style
+    api_compat::convert(styled, network_style_);
+    options.body = tr_variant_serde::json().compact().to_string(styled);
     options.auth_scheme = tr_web::FetchOptions::AuthScheme::Any;
     options.headers.insert_or_assign("Content-Type", "application/json; charset=UTF-8");
     options.headers.insert_or_assign("User-Agent", TR_USER_AGENT);
@@ -386,7 +373,6 @@ RpcResponse RpcClient::parse_response_data(tr_variant& response)
     static auto constexpr HttpOk = 200;
 
     auto ret = RpcResponse{};
-    ret.http_status = HttpOk;
 
     auto* const response_map = response.get_if<tr_variant::Map>();
     auto* const result = response_map != nullptr ? response_map->find_if<tr_variant::Map>(TR_KEY_result) : nullptr;
@@ -410,10 +396,6 @@ RpcResponse RpcClient::parse_response_data(tr_variant& response)
     if (auto* const data = error_map->find_if<tr_variant::Map>(TR_KEY_data)) {
         if (auto const errstr = data->value_if<std::string_view>(TR_KEY_error_string); errstr) {
             error.message = *errstr;
-        }
-
-        if (auto* const data_result = data->find_if<tr_variant::Map>(TR_KEY_result)) {
-            ret.args = std::make_shared<tr_variant>(std::move(*data_result));
         }
     }
 

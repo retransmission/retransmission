@@ -2900,3 +2900,14 @@ void tr_rpc_request_exec(tr_session* session, std::string_view request, tr_rpc_r
 
     callback(build_response(Error::PARSE_ERROR, nullptr, Error::build_data(serde.error_.message(), {})));
 }
+
+void tr_rpc_request_exec_async(tr_session* const session, tr_variant request, tr_rpc_response_func callback)
+{
+    // The session thread's queue holds `std::function`s, which must be copyable. `tr_variant` is move-only.
+    auto shared_request = std::make_shared<tr_variant>(std::move(request));
+
+    session->queue_session_thread(
+        [session, shared_request = std::move(shared_request), callback = std::move(callback)] mutable {
+            tr_rpc_request_exec(session, std::move(*shared_request), std::move(callback));
+        });
+}

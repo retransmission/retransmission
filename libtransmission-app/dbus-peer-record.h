@@ -59,7 +59,7 @@ inline constexpr auto DBusPeerProbeTimeout = std::chrono::seconds{ 3 };
 
 inline constexpr int DBusPeerProbeTimeoutMsec = static_cast<int>(std::chrono::milliseconds{ DBusPeerProbeTimeout }.count());
 
-// Another client running in `config_dir`, or nullopt. `self` is this connection's unique name.
+// A client that may be running in `config_dir`, or nullopt: the caller must check its dir. `self` is this connection's unique name.
 // Uses the dbus-peer record if it names a live connection on this bus; a record that can't be
 // placed on a bus is used only if `probe` finds a client there. Else the well-known name's owner.
 [[nodiscard]] std::optional<DBusPeerRecord> select_dbus_peer(
@@ -87,7 +87,7 @@ protected:
 // the transport's `DBusPeer` for a record, with a call timeout
 using DBusPeerMaker = std::function<std::unique_ptr<DBusPeer>(DBusPeerRecord record, int timeout_msec)>;
 
-// The client running in `config_dir`, as `select_dbus_peer()` selects it, or null when there is none.
+// `select_dbus_peer()`'s client, or null.
 // Its probe asks `make`'s peer for ConfigDir(), waiting `DBusPeerProbeTimeoutMsec`.
 [[nodiscard]] std::unique_ptr<Instance> find_dbus_peer(
     std::string_view config_dir,

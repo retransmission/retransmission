@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdlib> // std::getenv()
+#include <locale>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -20,6 +21,7 @@
 
 #include <libtransmission/file.h>
 #include <libtransmission/macros.h>
+#include <libtransmission/utils.h> // tr_locale_set_global()
 
 #include "libtransmission-app/app.h"
 
@@ -28,8 +30,19 @@ class TransmissionTest : public ::testing::Test
 protected:
     static void SetUpTestSuite()
     {
+        old_locale = std::locale{};
         tr::app::init();
     }
+
+    // Put back the global locale that tr::app::init() replaced, so later suites start in theirs.
+    // In a locale that groups digits, gtest death tests fail: they pass line numbers as "2,081".
+    static void TearDownTestSuite()
+    {
+        tr_locale_set_global(old_locale);
+    }
+
+private:
+    static inline std::locale old_locale;
 };
 
 template<typename... Args>

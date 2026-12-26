@@ -29,7 +29,7 @@ msgstr ""
 
 #: ../cli/cli.cc:94 ../gtk/Utils.cc:114 ../gtk/Utils.cc:119
 msgid "None"
-msgstr "0"
+msgstr "Κανένα"
 
 #: ../cli/cli.cc:99
 msgid "Inf"
@@ -252,7 +252,7 @@ msgstr "Ενεργό τώρα"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
-msgstr "Βελτιωτική απόφραξη"
+msgstr "Αισιόδοξη άρση φραγής"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
@@ -280,7 +280,7 @@ msgstr "Επιτρέπουμε την ανταλλαγή δεδομένων στ
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
-msgstr "Κρυπρογραφημένη σύνδεση"
+msgstr "Κρυπτογραφημένη σύνδεση"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
@@ -403,7 +403,7 @@ msgstr[1] "λήπτες"
 #. {markup_begin} and {markup_end} should surround the error text
 #: ../gtk/DetailsDialog.cc:1869
 msgid "Got a scrape error '{markup_begin}{error}{markup_end}' {time_span_ago}"
-msgstr "Λήφθηκε σφάλμα απόξεσης '{markup_begin}{error}{markup_end}' {time_span_ago}"
+msgstr "Λήφθηκε σφάλμα scrape '{markup_begin}{error}{markup_end}' {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1886
 msgid "Asking for peer counts in {time_span_from_now}"
@@ -483,11 +483,11 @@ msgstr "Δεν έχει ολοκληρωθεί η λήψη αυτών των tor
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "Αυτό το torrent είναι συνδεμένο σε διαμοιραστές."
+msgstr "Αυτό το torrent είναι συνδεδεμένο σε διαμοιραστές."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
-msgstr "Αυτά τα torrents είναι συνδεμένα σε διαμοιραστές."
+msgstr "Αυτά τα torrents είναι συνδεδεμένα σε διαμοιραστές."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
@@ -495,7 +495,7 @@ msgstr "Ένα από αυτά τα torrents είναι συνδεμένo σε �
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
-msgstr "Κάποια από αυτά τα torrents είναι συνδεμένα σε διαμοιραστές."
+msgstr "Κάποια από αυτά τα torrents είναι συνδεδεμένα σε διαμοιραστές."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
@@ -594,7 +594,7 @@ msgid ""
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
 "Απενεργοποίηση Εναλλακτικών Ορίων Ταχύτητας\n"
-" ({download_speed} κάτω, {upload_speed} πάνω)"
+" ({download_speed} λήψη, {upload_speed} αποστολή)"
 
 #: ../gtk/MainWindow.cc:386
 msgid ""
@@ -602,7 +602,7 @@ msgid ""
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
 "Ενεργοποίηση Εναλλακτικών Ορίων Ταχύτητας\n"
-" ({download_speed} κάτω, {upload_speed} πάνω)"
+" ({download_speed} λήψη, {upload_speed} αποστολή)"
 
 #: ../gtk/MainWindow.cc:438
 msgid "Unlimited"
@@ -651,7 +651,7 @@ msgstr "Αναλογία: {ratio}"
 #: ../gtk/MainWindow.cc:773
 msgctxt "current session totals"
 msgid "Down: {downloaded_size}, Up: {uploaded_size}"
-msgstr "Κάτω: {downloaded_size}, Πάνω: {uploaded_size}"
+msgstr "Λήψη: {downloaded_size}, Αποστολή: {uploaded_size}"
 
 #: ../gtk/MainWindow.cc:781
 msgctxt "all-time totals"
@@ -717,7 +717,7 @@ msgstr "Μήνυμα"
 
 #: ../gtk/MessageLogWindow.cc:360
 msgid "Time"
-msgstr "Χρόνος"
+msgstr "Ώρα"
 
 #: ../gtk/Notify.cc:234
 msgid "Open File"
@@ -1090,7 +1090,7 @@ msgstr "Retransmission"
 #. parse the command line
 #: ../gtk/main.cc:79
 msgid "Where to look for configuration files"
-msgstr "Που υπάρχουν τα αρχεία ρυθμίσεων"
+msgstr "Πού βρίσκονται τα αρχεία ρυθμίσεων"
 
 #: ../gtk/main.cc:80
 msgid "Start with all torrents paused"
@@ -1347,7 +1347,7 @@ msgstr "Ταξινόμηση κατά _Πρόοδο"
 
 #: ../gtk/transmission.ui:223 ../gtk/transmission.ui:330
 msgid "Sort by _Queue"
-msgstr "Ταξινόμηση κατά _σειρά"
+msgstr "Ταξινόμη_ση κατά ουρά"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"
@@ -1599,7 +1599,7 @@ msgstr "Α_ρχείο προέλευσης:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:187 ../gtk/ui/gtk4/MakeDialog.ui:113
 msgid "Piece size:"
-msgstr "Μέγεθους κομματιού:"
+msgstr "Μέγεθος κομματιού:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:231 ../gtk/ui/gtk4/MakeDialog.ui:146
 msgid "Properties"
@@ -1631,7 +1631,7 @@ msgstr "Καταγραφή μηνυμάτων"
 
 #: ../gtk/ui/gtk3/MessageLogWindow.ui:26 ../gtk/ui/gtk4/MessageLogWindow.ui:31
 msgid "Save _As"
-msgstr "Αποθήκευση_Ως"
+msgstr "Αποθήκευση _Ως"
 
 #: ../gtk/ui/gtk3/MessageLogWindow.ui:41 ../gtk/ui/gtk4/MessageLogWindow.ui:55
 msgid "Clear"
@@ -1863,7 +1863,7 @@ msgstr "Ενεργοποίηση µ_TP για επικοινωνία διαμο�
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1346 ../gtk/ui/gtk4/PrefsDialog.ui:987
 msgid "µTP is a tool for reducing network congestion."
-msgstr "To µTP είναι ένα εργαλείο μείωσης της συμφόρησης του δικτύου."
+msgstr "Το µTP είναι ένα εργαλείο μείωσης της συμφόρησης του δικτύου."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1360 ../gtk/ui/gtk4/PrefsDialog.ui:1000
 msgid "Use PE_X to find more peers"
@@ -1951,7 +1951,7 @@ msgstr "_Άνοιγμα πελάτη ιστού"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1737 ../gtk/ui/gtk4/PrefsDialog.ui:1277
 msgid "HTTP _port:"
-msgstr "πό_ρτα HTTP:"
+msgstr "Θύ_ρα HTTP:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1749 ../gtk/ui/gtk4/PrefsDialog.ui:1290
 msgid "Use _authentication"
@@ -2096,11 +2096,11 @@ msgstr "Δε βρέθηκαν δεδομένα! Βεβαιωθείτε ότι ο
 
 #: ../libtransmission/torrent.cc:1560
 msgid "Paused torrent as no data was found! Ensure your drives are connected or use \"Set Location\", then use \"Verify Local Data\" again. To re-download, start the torrent."
-msgstr "Παύση torrent καθώς δε βρέθηκαν δεδομένα! Βεβαιωθείτε ότι οι δίσκοι σας είναι συνδεδεμένοι ή χρησιμοποιήστε «Καθορισμός Τοποθεσίας». Για επανακατέβασμα, εκκινήστε το torrent."
+msgstr "Παύση torrent καθώς δε βρέθηκαν δεδομένα! Βεβαιωθείτε ότι οι δίσκοι σας είναι συνδεδεμένοι ή χρησιμοποιήστε «Καθορισμός Τοποθεσίας» και έπειτα χρησιμοποιήστε ξανά «Επαλήθευση Τοπικών Δεδομένων». Για επανακατέβασμα, εκκινήστε το torrent."
 
 #: ../libtransmission/variant-json.cc:257
 msgid "Couldn't parse JSON at position {position} '{text}': {error} ({error_code})"
-msgstr "Αδυναμία προσπέλασης JSON στη θέση {position} '{text}': {error} ({error_code})"
+msgstr "Αδυναμία ανάλυσης JSON στη θέση {position} '{text}': {error} ({error_code})"
 
 #: ../libtransmission/watchdir-inotify.cc:174 ../libtransmission/watchdir-win32.cc:333
 msgid "Couldn't read filename: {error} ({error_code})"

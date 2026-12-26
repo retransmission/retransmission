@@ -6,7 +6,7 @@
     <message>
         <location filename="../AboutDialog.ui" line="+14"/>
         <source>About {appname}</source>
-        <translation>O programu</translation>
+        <translation>O programu {appname}</translation>
     </message>
     <message>
         <location line="+39"/>
@@ -163,7 +163,7 @@
     <message>
         <location line="-28"/>
         <source>Optimistic unchoke</source>
-        <translation>Optimistično zadrževanje</translation>
+        <translation>Optimistično prenehanje zadrževanja</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -173,7 +173,7 @@
     <message>
         <location line="+4"/>
         <source>We would download from this peer if they would let us</source>
-        <translation>Bi prejemal od tega soležnika, če bi nam dovolil</translation>
+        <translation>Od tega soležnika bi prejemali, če bi nam dovolil</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -193,7 +193,7 @@
     <message>
         <location line="+4"/>
         <source>We unchoked this peer, but they&apos;re not interested</source>
-        <translation>Soležnika smo nehali zadrževati, ampak jih to ne zanima</translation>
+        <translation>Soležnika smo nehali zadrževati, ampak ga to ne zanima</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -675,7 +675,7 @@
     <message>
         <location line="-1"/>
         <source>Seeding</source>
-        <translation>Pošiljanje</translation>
+        <translation>Sejanje</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -690,7 +690,7 @@
     <message>
         <location line="+1"/>
         <source>Verifying</source>
-        <translation>V potrjevanju</translation>
+        <translation>Preverjanje</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -1060,7 +1060,7 @@
     <message>
         <location line="+8"/>
         <source>&amp;About</source>
-        <translation>Več o</translation>
+        <translation>O programu</translation>
     </message>
     <message>
         <location line="+11"/>
@@ -1166,7 +1166,7 @@
     <message>
         <location line="+8"/>
         <source>Move &amp;Down</source>
-        <translation>Premakno navzdol</translation>
+        <translation>Premakni navzdol</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1301,9 +1301,9 @@
         <location line="-584"/>
         <source>Showing {visible_count:L} of {count:L} torrent(s)</source>
         <translation>
-            <numerusform>Prikazujem {visible_count:L} od {count:L} torrent</numerusform>
             <numerusform>Prikazujem {visible_count:L} od {count:L} torrenta</numerusform>
-            <numerusform>Prikazujem {visible_count:L} od {count:L} torrente</numerusform>
+            <numerusform>Prikazujem {visible_count:L} od {count:L} torrentov</numerusform>
+            <numerusform>Prikazujem {visible_count:L} od {count:L} torrentov</numerusform>
             <numerusform>Prikazujem {visible_count:L} od {count:L} torrentov</numerusform>
         </translation>
     </message>
@@ -1797,7 +1797,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+109"/>
         <source>Remote</source>
-        <translation>Oddaljno</translation>
+        <translation>Oddaljeno</translation>
     </message>
     <message numerus="yes">
         <location filename="../PrefsDialog.cc" line="+180"/>
@@ -1918,12 +1918,12 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-969"/>
         <source>&amp;Upload:</source>
-        <translation>Poslano:</translation>
+        <translation>Pošiljanje:</translation>
     </message>
     <message>
         <location line="+20"/>
         <source>&amp;Download:</source>
-        <translation>Prejeto;</translation>
+        <translation>Prejemanje:</translation>
     </message>
     <message>
         <location line="+23"/>
@@ -1933,12 +1933,12 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+24"/>
         <source>U&amp;pload:</source>
-        <translation>Poslano:</translation>
+        <translation>Pošiljanje:</translation>
     </message>
     <message>
         <location line="+20"/>
         <source>Do&amp;wnload:</source>
-        <translation>Prejeto:</translation>
+        <translation>Prejemanje:</translation>
     </message>
     <message>
         <location line="+142"/>
@@ -2033,7 +2033,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>LPD is a tool for finding peers on your local network.</source>
-        <translation>LPD je orodje za iskanje več virov na krajevnem omrežju.</translation>
+        <translation>LPD je orodje za iskanje soležnikov na krajevnem omrežju.</translation>
     </message>
     <message>
         <location line="-239"/>
@@ -2089,9 +2089,9 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+96"/>
         <source>&lt;b&gt;Update succeeded!&lt;/b&gt;&lt;p&gt;Blocklist now has {count:L} rule(s).&lt;/p&gt;</source>
         <translation>
-            <numerusform>&lt;b&gt;Posodobitev uspešna!&lt;/b&gt;&lt;p&gt;Seznam blokad ima sedaj eno pravilo. &lt;/p&gt;</numerusform>
-            <numerusform>&lt;b&gt;Posodobitev uspešna!&lt;/b&gt;&lt;p&gt;Seznam blokad ima sedaj {count:L} pravili. &lt;/p&gt;</numerusform>
-            <numerusform>&lt;b&gt;Posodobitev uspešna!&lt;/b&gt;&lt;p&gt;Seznam blokad ima sedaj {count:L} pravil.&lt;/p&gt;</numerusform>
+            <numerusform>&lt;b&gt;Posodobitev uspešna!&lt;/b&gt;&lt;p&gt;Seznam blokad ima sedaj {count:L} pravilo.&lt;/p&gt;</numerusform>
+            <numerusform>&lt;b&gt;Posodobitev uspešna!&lt;/b&gt;&lt;p&gt;Seznam blokad ima sedaj {count:L} pravili.&lt;/p&gt;</numerusform>
+            <numerusform>&lt;b&gt;Posodobitev uspešna!&lt;/b&gt;&lt;p&gt;Seznam blokad ima sedaj {count:L} pravila.&lt;/p&gt;</numerusform>
             <numerusform>&lt;b&gt;Posodobitev uspešna!&lt;/b&gt;&lt;p&gt;Seznam blokad ima sedaj {count:L} pravil.&lt;/p&gt;</numerusform>
         </translation>
     </message>
@@ -2331,7 +2331,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+2"/>
         <source>Unable to add {count:L} duplicate torrent(s)</source>
         <translation>
-            <numerusform>Ni mogoče dodati podvojenega torrenta</numerusform>
+            <numerusform>Ni mogoče dodati {count:L} podvojenega torrenta</numerusform>
             <numerusform>Ni mogoče dodati {count:L} podvojenih torrentov</numerusform>
             <numerusform>Ni mogoče dodati {count:L} podvojenih torrentov</numerusform>
             <numerusform>Ni mogoče dodati {count:L} podvojenih torrentov</numerusform>
@@ -2625,7 +2625,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Queued for seeding</source>
-        <translation>V vrsti za pošiljanje</translation>
+        <translation>V vrsti za sejanje</translation>
     </message>
     <message>
         <location line="+15"/>
@@ -2650,23 +2650,23 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
         <translation>
-            <numerusform>Dobil seznam{markup_begin} {peer_count:L} vira pred{markup_end} {time_span}</numerusform>
-            <numerusform>Dobil seznam{markup_begin} {peer_count:L} virov pred{markup_end} {time_span}</numerusform>
-            <numerusform>Dobil seznam{markup_begin} {peer_count:L} virov pred{markup_end} {time_span}</numerusform>
-            <numerusform>Dobil seznam{markup_begin} {peer_count:L} virov pred{markup_end} {time_span}</numerusform>
+            <numerusform>Dobil seznam{markup_begin} {peer_count:L} soležnika{markup_end} pred {time_span}</numerusform>
+            <numerusform>Dobil seznam{markup_begin} {peer_count:L} soležnikov{markup_end} pred {time_span}</numerusform>
+            <numerusform>Dobil seznam{markup_begin} {peer_count:L} soležnikov{markup_end} pred {time_span}</numerusform>
+            <numerusform>Dobil seznam{markup_begin} {peer_count:L} soležnikov{markup_end} pred {time_span}</numerusform>
         </translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>Zahtevek za seznam soležnikov {markup_begin}se je iztekel pred2 {time_span}; bom kasneje poskusil znova</translation>
+        <translation>Zahtevek za seznam soležnikov {markup_begin}se je iztekel{markup_end} pred {time_span}; bom kasneje poskusil znova</translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Got an error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Zanana napaka {markup_begin}&quot;{error}&quot;{markup_end} pred {time_span}</translation>
+        <translation>Zaznana napaka {markup_begin}&quot;{error}&quot;{markup_end} pred {time_span}</translation>
     </message>
     <message>
         <location line="+12"/>
@@ -2696,8 +2696,8 @@ To add a new primary URL, add it after a blank line.</source>
         <extracomment>First part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup</extracomment>
         <translation>
             <numerusform>Sledilnik je imel{markup_begin} {seeder_count:L} sejalca{markup_end}</numerusform>
-            <numerusform>Sledilnik je imel{markup_begin} {seeder_count:L} sejalcev{markup_end}</numerusform>
-            <numerusform>Sledilnik je imel{markup_begin} {seeder_count:L} sejalcev{markup_end}</numerusform>
+            <numerusform>Sledilnik je imel{markup_begin} {seeder_count:L} sejalca{markup_end}</numerusform>
+            <numerusform>Sledilnik je imel{markup_begin} {seeder_count:L} sejalce{markup_end}</numerusform>
             <numerusform>Sledilnik je imel{markup_begin} {seeder_count:L} sejalcev{markup_end}</numerusform>
         </translation>
     </message>
@@ -2706,10 +2706,10 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform> in{markup_begin} {leecher_count:L} odjemalca pred{markup_end} {time_span}</numerusform>
-            <numerusform> in{markup_begin} {leecher_count:L} odjemalcev pred{markup_end} {time_span}</numerusform>
-            <numerusform> in{markup_begin} {leecher_count:L} odjemalce pred{markup_end} {time_span}</numerusform>
-            <numerusform> in{markup_begin} {leecher_count:L} odjemalcev pred{markup_end} {time_span}</numerusform>
+            <numerusform> in{markup_begin} {leecher_count:L} odjemalca{markup_end} pred {time_span}</numerusform>
+            <numerusform> in{markup_begin} {leecher_count:L} odjemalca{markup_end} pred {time_span}</numerusform>
+            <numerusform> in{markup_begin} {leecher_count:L} odjemalce{markup_end} pred {time_span}</numerusform>
+            <numerusform> in{markup_begin} {leecher_count:L} odjemalcev{markup_end} pred {time_span}</numerusform>
         </translation>
     </message>
     <message>

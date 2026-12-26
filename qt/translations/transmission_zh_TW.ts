@@ -231,13 +231,13 @@
         <location line="+8"/>
         <source>{current_size} of {complete_size} ({percent_done}%)</source>
         <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded and verified data, {complete_size} is overall size of torrent data, {percent_done} is percentage ({current_size}/{complete_size}*100)</extracomment>
-        <translation>{current_size} 之 {complete_size} ({percent_done}%)</translation>
+        <translation>{complete_size} 中的 {current_size} ({percent_done}%)</translation>
     </message>
     <message>
         <location line="+9"/>
         <source>{current_size} of {complete_size} ({percent_done}%), {unverified_size} Unverified</source>
         <extracomment>Text following the &quot;Have:&quot; label in torrent properties dialog; {current_size} is amount of downloaded data (both verified and unverified), {complete_size} is overall size of torrent data, {percent_done} is percentage ({current_size}/{complete_size}*100), {unverified_size} is amount of downloaded but not yet verified data</extracomment>
-        <translation>{current_size} 之 {complete_size} ({percent_done}%)， {unverified_size} 未驗證</translation>
+        <translation>{complete_size} 中的 {current_size} ({percent_done}%)，{unverified_size} 未驗證</translation>
     </message>
     <message>
         <location line="+70"/>
@@ -307,12 +307,12 @@
     <message>
         <location line="+73"/>
         <source>Up</source>
-        <translation>上</translation>
+        <translation>上傳</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>Down</source>
-        <translation>下</translation>
+        <translation>下載</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -1275,14 +1275,14 @@
         <location line="-584"/>
         <source>Showing {visible_count:L} of {count:L} torrent(s)</source>
         <translation>
-            <numerusform>正在顯示 {visible_count:L} 中的 {count:L} 個 torrents</numerusform>
+            <numerusform>正在顯示 {count:L} 個 torrents 中的 {visible_count:L} 個</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location line="+589"/>
         <source>Delete these {count:L} torrent(s)&apos; downloaded files?</source>
         <translation>
-            <numerusform>刪除這些 torrents 已下載的檔案？</numerusform>
+            <numerusform>刪除這 {count:L} 個 torrents 已下載的檔案？</numerusform>
         </translation>
     </message>
     <message>
@@ -1604,7 +1604,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+44"/>
         <source>&amp;On days:</source>
-        <translation>天數 (&amp;O)：</translation>
+        <translation>於以下日子 (&amp;O)：</translation>
     </message>
     <message>
         <location filename="../PrefsDialog.cc" line="+380"/>
@@ -1748,9 +1748,9 @@ To add another primary URL, add it after a blank line.</source>
 
 To add a backup URL, add it on the next line after a primary URL.
 To add a new primary URL, add it after a blank line.</source>
-        <translation>可在所有公共 Torrent 上使用的追蹤器。
+        <translation>可在所有公開 Torrent 上使用的追蹤器。
 
-若要備份 URL，請將它新增到主要 URL 之後的下一行。
+若要新增備用 URL，請將它新增到主要 URL 之後的下一行。
 若要新增主要 URL，請在空白行後新增。</translation>
     </message>
     <message>
@@ -1889,7 +1889,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+24"/>
         <source>U&amp;pload:</source>
-        <translation>上傳 (&amp;U)：</translation>
+        <translation>上傳 (&amp;P)：</translation>
     </message>
     <message>
         <location line="+20"/>
@@ -2069,18 +2069,18 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.ui" line="-323"/>
         <source>Adding</source>
-        <translation>正在加入</translation>
+        <translation>加入</translation>
     </message>
     <message>
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>當停止資料分享時暫停下載 (&amp;N)：</translation>
+        <translation>停止分享資料即視為非活躍 (&amp;N)：</translation>
     </message>
     <message>
         <location line="-123"/>
         <source>Downloading</source>
-        <translation>正在下載</translation>
+        <translation>下載</translation>
     </message>
     <message>
         <location line="+158"/>
@@ -2125,7 +2125,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.cc" line="+114"/>
         <source>Not supported by remote sessions</source>
-        <translation>不支援遠端連線</translation>
+        <translation>遠端工作階段不支援</translation>
     </message>
 </context>
 <context>
@@ -2386,7 +2386,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-100"/>
         <source>Total</source>
-        <translation>總</translation>
+        <translation>總計</translation>
     </message>
     <message numerus="yes">
         <location filename="../StatsDialog.cc" line="+63"/>
@@ -2408,7 +2408,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+9"/>
         <source>{current_size} of {complete_size} ({percent_done}%)</source>
         <extracomment>First part of torrent progress string, {current_size} is how much we&apos;ve got, {complete_size} is how much we&apos;ll have when done, {percent_done} is a percentage of the two</extracomment>
-        <translation>{current_size} 之 {complete_size} ({percent_done}%)</translation>
+        <translation>{complete_size} 中的 {current_size} ({percent_done}%)</translation>
     </message>
     <message>
         <location line="+16"/>
@@ -2594,13 +2594,13 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+12"/>
         <source>No updates scheduled</source>
-        <translation>沒有排定的上傳</translation>
+        <translation>沒有排定的更新</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Asking for more peers in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>將於 {time_span} 內請求更多節點</translation>
+        <translation>將於 {time_span} 後請求更多節點</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -2651,7 +2651,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+56"/>
         <source>Asking for peer counts in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>將於 {time_span} 內請求節點數量</translation>
+        <translation>將於 {time_span} 後請求節點數量</translation>
     </message>
     <message>
         <location line="+5"/>

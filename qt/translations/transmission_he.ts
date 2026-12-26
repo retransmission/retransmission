@@ -35,7 +35,7 @@
     <message>
         <location line="+4"/>
         <source>C&amp;redits</source>
-        <translation>&amp;מזכים</translation>
+        <translation>&amp;תודות</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -45,7 +45,7 @@
     <message>
         <location line="+10"/>
         <source>Credits</source>
-        <translation>מזכים</translation>
+        <translation>תודות</translation>
     </message>
 </context>
 <context>
@@ -85,7 +85,7 @@
     <message>
         <location line="-210"/>
         <source>Finished</source>
-        <translation>הסתיימו</translation>
+        <translation>הסתיים</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -623,7 +623,7 @@
     <message>
         <location line="+1"/>
         <source>Uncheck Selected</source>
-        <translation>סימון הפריטים שנבחרו</translation>
+        <translation>ביטול סימון הפריטים שנבחרו</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -724,7 +724,7 @@
         <source>{days:L} day(s)</source>
         <translation>
             <numerusform>יום</numerusform>
-            <numerusform>יומיים</numerusform>
+            <numerusform>{days:L} ימים</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -732,7 +732,7 @@
         <source>{hours:L} hour(s)</source>
         <translation>
             <numerusform>שעה</numerusform>
-            <numerusform>שעתיים</numerusform>
+            <numerusform>{hours:L} שעות</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -933,7 +933,7 @@
     <message>
         <location line="+5"/>
         <source>&amp;Pause All</source>
-        <translation>ה&amp;שהית הכול</translation>
+        <translation>ה&amp;שהיית הכול</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -1099,7 +1099,7 @@
     <message>
         <location line="+5"/>
         <source>&amp;Change Session…</source>
-        <translation>הח&amp;לפת הפעלה…</translation>
+        <translation>הח&amp;לפת מופע…</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1226,7 +1226,7 @@
     <message>
         <location line="+480"/>
         <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>קובצי טורנט (‎*.torrent);;כל הקבצים (*.*)</translation>
+        <translation>קובצי טורנט (*.torrent);;כל הקבצים (*.*)</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1545,7 +1545,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
         <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>קובצי טורנט (‎*.torrent);;כל הקבצים (*.*)</translation>
+        <translation>קובצי טורנט (*.torrent);;כל הקבצים (*.*)</translation>
     </message>
     <message>
         <location line="+24"/>
@@ -1870,7 +1870,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+367"/>
         <source>Remote Control</source>
-        <translation>שלט רחוק</translation>
+        <translation>שליטה מרחוק</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1950,7 +1950,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+61"/>
         <source>Start &amp;minimized in notification area</source>
-        <translation>התחלה ממו&amp;זערת של אזור הודעות</translation>
+        <translation>התחלה במצב ממו&amp;זער באזור ההודעות</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -2142,7 +2142,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.cc" line="+114"/>
         <source>Not supported by remote sessions</source>
-        <translation>לא נתמך ממופעים המרוחקים</translation>
+        <translation>לא נתמך במופעים מרוחקים</translation>
     </message>
 </context>
 <context>
@@ -2291,8 +2291,8 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+6"/>
         <source>Duplicate Torrent(s)</source>
         <translation>
-            <numerusform>שכפול טורנט</numerusform>
-            <numerusform>שכפול טורנטים</numerusform>
+            <numerusform>טורנט כפול</numerusform>
+            <numerusform>טורנטים כפולים</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2319,7 +2319,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Start &amp;Local Session</source>
-        <translation>התחלת &amp;מופע נוכחי</translation>
+        <translation>התחלת &amp;מופע מקומי</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2412,7 +2412,7 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Started {count:L} time(s)</source>
         <translation>
             <numerusform>התחיל פעם אחת</numerusform>
-            <numerusform>התחיל פעמיים</numerusform>
+            <numerusform>התחיל {count:L} פעמים</numerusform>
         </translation>
     </message>
 </context>
@@ -2535,7 +2535,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+13"/>
         <source>Seeding to {active_count:L} of {connected_count:L} connected peer(s)</source>
         <translation>
-            <numerusform>מתבצעת זריעה ל־עמית מחובר {active_count:L} מתוך {connected_count:L}</numerusform>
+            <numerusform>מתבצעת זריעה ל־{active_count:L} מתוך עמית מחובר {connected_count:L}</numerusform>
             <numerusform>מתבצעת זריעה ל־{active_count:L} מתוך {connected_count:L} עמיתים מחוברים</numerusform>
         </translation>
     </message>
@@ -2610,7 +2610,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>זמן ההמתנה לרשימת העמיתים %פג{markup_end} לפני {time_span}, יתבצע ניסיון חוזר</translation>
+        <translation>זמן ההמתנה לרשימת העמיתים {markup_begin}פג{markup_end} לפני {time_span}, יתבצע ניסיון חוזר</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2654,8 +2654,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform>ו{markup_begin}יונק אחד{markup_end} לפני {time_span}</numerusform>
-            <numerusform>ו־{markup_begin}{leecher_count:L} יונקים{markup_end} לפני {time_span}</numerusform>
+            <numerusform> ו{markup_begin}יונק אחד{markup_end} לפני {time_span}</numerusform>
+            <numerusform> ו־{markup_begin}{leecher_count:L} יונקים{markup_end} לפני {time_span}</numerusform>
         </translation>
     </message>
     <message>

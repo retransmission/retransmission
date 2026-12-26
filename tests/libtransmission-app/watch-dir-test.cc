@@ -207,8 +207,10 @@ TEST_F(AppWatchDirTest, addsTorrentsThereBeforeAndAfterItStarts)
     EXPECT_TRUE(wait_until_added(before));
 
     auto const after = drop(Debian, "after.TORRENT"sv);
+    auto const other = drop(Debian, "other.torrent.old"sv);
     rescan();
     EXPECT_TRUE(wait_until_added(after));
+    EXPECT_TRUE(tr_sys_path_exists(other));
 
     EXPECT_EQ(2U, torrent_count());
 }

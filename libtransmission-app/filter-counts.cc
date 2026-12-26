@@ -193,9 +193,8 @@ void FilterCounts::refresh(bool const modes, bool const sites)
         }
     }
 
-    if (sites) {
-        settle_selected_site(merge_sites());
-    }
+    // even if no site moved: the list may only now have finished loading without the filter's site
+    settle_selected_site(sites && merge_sites());
 
     notifying_ = was_notifying;
 }
@@ -249,9 +248,8 @@ bool FilterCounts::filter_site_gone() const
         return false;
     }
 
-    // Other sites show the trackers have loaded. Without them, an empty list may not have
-    // loaded yet, and a torrent without its info has no trackers yet.
-    return !std::empty(sites_) || (!torrents_.empty() && std::ranges::all_of(torrents_.torrents(), &Torrent::has_name));
+    // a torrent the session hasn't listed yet, or one without its info, may use the site
+    return torrents_.is_loaded() && !torrents_.empty() && std::ranges::all_of(torrents_.torrents(), &Torrent::has_name);
 }
 
 } // namespace tr::app

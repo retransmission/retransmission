@@ -10,6 +10,7 @@
 #include <functional>
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -42,6 +43,7 @@
 #include <libtransmission/session.h>
 #include <libtransmission/torrent.h>
 #include <libtransmission/tr-buffer.h>
+#include <libtransmission/types.h>
 #include <libtransmission/utils.h>
 
 #include "session-fixtures.h"
@@ -261,7 +263,7 @@ protected:
     {
         if (tor != nullptr) {
             tr_torrentStart(tor);
-            EXPECT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, 2000));
+            EXPECT_TRUE(waitForStart(tor));
         }
         return tor;
     }
@@ -334,12 +336,13 @@ protected:
             5000);
     }
 
+    // Connects a peer that sends its handshake and then nothing.
     // Each peer needs its own port, or the peer manager treats it as already connected.
-    void connectPeer(tr_torrent* const tor, bool const remote_is_seed, uint16_t const port = 48000U)
+    void connectSilentPeer(tr_torrent* const tor, uint16_t const port = 48000U)
     {
         if (!blockingRunInSessionThread([tor] { return tor->is_running(); })) {
             tr_torrentStart(tor);
-            ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, 2000));
+            ASSERT_TRUE(waitForStart(tor));
         }
         auto const peer_count = std::size(tr_peerMgrPeerStats(tor)) + 1U;
 
@@ -363,21 +366,43 @@ protected:
         });
         ASSERT_TRUE(
             waitForInSessionThread([tor, peer_count] { return std::size(tr_peerMgrPeerStats(tor)) == peer_count; }, 2000));
+    }
+
+    void connectPeer(tr_torrent* const tor, bool const remote_is_seed, uint16_t const port = 48000U)
+    {
+        connectSilentPeer(tor, port);
+        ASSERT_FALSE(HasFatalFailure());
+        auto const peer_socket = peer_sockets_.back();
 
         // Real peers send their bitfield a round trip after the handshake.
         std::this_thread::sleep_for(300ms);
 
-        auto pieces = tr_bitfield{ tor->piece_count() };
-        if (remote_is_seed) {
-            pieces.set_has_all();
-        }
-        auto const raw = pieces.raw();
-        wire = makeMessage(5U, { reinterpret_cast<char const*>(std::data(raw)), std::size(raw) }); // Bitfield
+        auto wire = makeBitfield(*tor, remote_is_seed);
         if (!remote_is_seed) {
-            wire += makeMessage(2U, {}); // Interested
+            wire += Interested;
         }
         ASSERT_EQ(static_cast<int>(std::size(wire)), send(peer_socket, std::data(wire), std::size(wire), 0));
     }
+
+    // The Bitfield message of a peer that has all of the torrent, or none of it.
+    [[nodiscard]] static std::string makeBitfield(tr_torrent const& tor, bool const has_all)
+    {
+        auto pieces = tr_bitfield{ tor.piece_count() };
+        if (has_all) {
+            pieces.set_has_all();
+        }
+        auto const raw = pieces.raw();
+        return makeMessage(5U, { reinterpret_cast<char const*>(std::data(raw)), std::size(raw) });
+    }
+
+    [[nodiscard]] static auto countPeers(tr_torrent const* const tor, bool tr_peer_stat::* const field)
+    {
+        return std::ranges::count_if(tr_peerMgrPeerStats(tor), [field](auto const& peer) { return peer.*field; });
+    }
+
+    static constexpr auto Interested = "\0\0\0\1\2"sv;
+    static constexpr auto NotInterested = "\0\0\0\1\3"sv;
+    static constexpr auto Unchoke = "\0\0\0\1\1"sv;
 
     // The test's end of each socketpair, oldest first.
     std::vector<tr_socket_t> peer_sockets_;
@@ -393,31 +418,48 @@ protected:
     }
 
     // Connects two downloaders. The first takes the only upload slot.
-    // The unchoke decision is made when Interested arrives, so once both peers
-    // are interested the second one has already been refused the slot.
     void connectSlotHolderAndWaitingPeer(tr_torrent* const tor)
     {
-        connectPeer(tor, false, SlotHolderPort);
+        connectSilentPeerAndWaitingPeer(tor);
         ASSERT_FALSE(HasFatalFailure());
-        ASSERT_TRUE(waitForInSessionThread(
-            [tor] {
-                auto const peers = tr_peerMgrPeerStats(tor);
-                return std::size(peers) == 1U && !peers.front().peer_is_choked;
-            },
-            2000));
-
-        connectPeer(tor, false, WaitingPeerPort);
-        ASSERT_FALSE(HasFatalFailure());
-        ASSERT_TRUE(waitForInSessionThread(
-            [tor] {
-                auto const peers = tr_peerMgrPeerStats(tor);
-                return std::ranges::count_if(peers, [](auto const& peer) { return peer.peer_is_interested; }) == 2;
-            },
-            2000));
+        sendAll(peer_sockets_.front(), Interested);
+        ASSERT_TRUE(waitForInterestedPeers(tor, 2));
     }
 
-    // The timeout is a fraction of the 10 seconds between periodic rechokes.
-    [[nodiscard]] bool waitForWaitingPeerUnchoke(tr_torrent* const tor)
+    // Connects a peer that takes the only upload slot before it says that it's interested,
+    // and another that is interested. Expects the second to get the slot once the first sends `answer`.
+    void expectAnswerFreesSlot(tr_torrent* const tor, std::string_view const answer)
+    {
+        connectSilentPeerAndWaitingPeer(tor);
+        ASSERT_FALSE(HasFatalFailure());
+        sendAll(peer_sockets_.front(), answer);
+        EXPECT_TRUE(waitForWaitingPeerUnchoke(tor));
+    }
+
+    // The silent peer holds the slot for only 3 seconds, so callers have to be done sooner.
+    void connectSilentPeerAndWaitingPeer(tr_torrent* const tor)
+    {
+        connectSilentPeer(tor, SlotHolderPort);
+        ASSERT_FALSE(HasFatalFailure());
+        ASSERT_EQ(0, countPeers(tor, &tr_peer_stat::peer_is_choked));
+
+        connectSilentPeer(tor, WaitingPeerPort);
+        ASSERT_FALSE(HasFatalFailure());
+        sendAll(peer_sockets_.back(), Interested);
+        ASSERT_TRUE(waitForInterestedPeers(tor, 1));
+        ASSERT_EQ(1, countPeers(tor, &tr_peer_stat::peer_is_choked));
+    }
+
+    [[nodiscard]] bool waitForInterestedPeers(tr_torrent const* const tor, int const n_peers)
+    {
+        return waitForInSessionThread(
+            [tor, n_peers] { return countPeers(tor, &tr_peer_stat::peer_is_interested) == n_peers; },
+            2000);
+    }
+
+    // The default timeout is less than the 3 seconds that a silent peer may hold the slot,
+    // and a fraction of the 10 seconds between periodic rechokes.
+    [[nodiscard]] bool waitForWaitingPeerUnchoke(tr_torrent* const tor, std::chrono::milliseconds const timeout = 2s)
     {
         return waitForInSessionThread(
             [tor] {
@@ -426,7 +468,7 @@ protected:
                     return peer.port == WaitingPeerPort && !peer.peer_is_choked;
                 });
             },
-            2000);
+            timeout.count());
     }
 
     static constexpr auto SlotHolderPort = uint16_t{ 48000U };
@@ -456,10 +498,7 @@ protected:
         ASSERT_NE(nullptr, tor_);
         ASSERT_FALSE(tor_->has_piece(0U));
         tr_torrentStart(tor_);
-        // The torrent drops any block that arrives before the start has found its files.
-        ASSERT_TRUE(waitForInSessionThread(
-            [this] { return tor_->is_running() && !session_->local_data.admin_op_pending(tor_->id()); },
-            5000));
+        ASSERT_TRUE(waitForStart(tor_));
 
         io_ = makeIo();
         ASSERT_TRUE(io_);
@@ -711,7 +750,6 @@ TEST_F(PeerMsgsTest, haveWaitsForInterestedMessage)
 
     blockingRunInSessionThread([&msgs] { msgs->set_interested(true); });
     static auto constexpr Have = "\x00\x00\x00\x05\x04\x00\x00\x00\x00"sv;
-    static auto constexpr Interested = "\x00\x00\x00\x01\x02"sv;
     EXPECT_TRUE(waitForInSessionThread(
         [this, &received] {
             receive(received);
@@ -815,14 +853,53 @@ TEST_F(PeerMsgsTest, NewDownloaderIsUnchokedBeforePeriodicRechoke)
 {
     auto* tor = zeroTorrentInit(ZeroTorrentState::Complete);
     ASSERT_NE(nullptr, tor);
-    connectPeer(tor, false);
+
+    // uploads are off when it connects, so it starts choked
+    blockingRunInSessionThread([tor] {
+        tr_torrentUseSpeedLimit(tor, tr_direction::Up, true);
+        tr_torrentSetSpeedLimit_KBps(tor, tr_direction::Up, 0U);
+    });
+    connectSilentPeer(tor);
     ASSERT_FALSE(HasFatalFailure());
+    EXPECT_EQ(1, countPeers(tor, &tr_peer_stat::peer_is_choked));
+
+    blockingRunInSessionThread([tor] { tr_torrentUseSpeedLimit(tor, tr_direction::Up, false); });
+    sendAll(peer_sockets_.back(), Interested);
     EXPECT_TRUE(waitForInSessionThread(
         [tor] {
             auto const peers = tr_peerMgrPeerStats(tor);
             return std::size(peers) == 1U && peers.front().peer_is_interested && !peers.front().peer_is_choked;
         },
         2000));
+}
+
+TEST_F(PeerMsgsTest, newPeerIsUnchokedAfterOurBitfield)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    connectSilentPeer(tor);
+    ASSERT_FALSE(HasFatalFailure());
+    EXPECT_EQ(0, countPeers(tor, &tr_peer_stat::peer_is_choked));
+
+    auto const expected = makeBitfield(*tor, true) + std::string{ Unchoke };
+    auto received = std::string{};
+    EXPECT_TRUE(waitForReceived(peer_sockets_.back(), received, expected));
+    EXPECT_TRUE(received.ends_with(expected));
+
+    // some clients ignore an unchoke that comes before they're interested
+    received.clear();
+    sendAll(peer_sockets_.back(), Interested);
+    EXPECT_TRUE(waitForReceived(peer_sockets_.back(), received, Unchoke));
+    EXPECT_EQ(Unchoke, received);
+}
+
+TEST_F(PeerMsgsTest, newPeerStaysChokedWhileWeHaveNoPieces)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
+    ASSERT_NE(nullptr, tor);
+    connectSilentPeer(tor);
+    ASSERT_FALSE(HasFatalFailure());
+    EXPECT_EQ(1, countPeers(tor, &tr_peer_stat::peer_is_choked));
 }
 
 TEST_F(PeerMsgsTest, handshakeAddressKeysNeedPeerExchange)
@@ -890,11 +967,7 @@ TEST_F(PeerMsgsOneSlotTest, WaitingDownloaderIsUnchokedWhenSlotHolderLosesIntere
     connectSlotHolderAndWaitingPeer(tor);
     ASSERT_FALSE(HasFatalFailure());
 
-    static constexpr auto NotInterested = "\0\0\0\1\3"sv;
-    ASSERT_EQ(
-        static_cast<int>(std::size(NotInterested)),
-        send(peer_sockets_.front(), std::data(NotInterested), std::size(NotInterested), 0));
-
+    sendAll(peer_sockets_.front(), NotInterested);
     EXPECT_TRUE(waitForWaitingPeerUnchoke(tor));
 }
 
@@ -910,6 +983,92 @@ TEST_F(PeerMsgsOneSlotTest, WaitingDownloaderIsUnchokedWhenSlotHolderDisconnects
     peer_sockets_.erase(std::begin(peer_sockets_));
 
     EXPECT_TRUE(waitForWaitingPeerUnchoke(tor));
+}
+
+TEST_F(PeerMsgsOneSlotTest, burstOfNewPeersStaysWithinUploadSlots)
+{
+    static auto constexpr Peers = 5;
+
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    for (auto i = 0; i < Peers; ++i) {
+        connectSilentPeer(tor, static_cast<uint16_t>(SlotHolderPort + i));
+        ASSERT_FALSE(HasFatalFailure());
+    }
+    EXPECT_EQ(Peers - 1, countPeers(tor, &tr_peer_stat::peer_is_choked));
+
+    // the choked peers ask first
+    for (auto const sock : std::views::reverse(peer_sockets_)) {
+        sendAll(sock, Interested);
+    }
+    ASSERT_TRUE(waitForInterestedPeers(tor, Peers));
+    EXPECT_EQ(Peers - 1, countPeers(tor, &tr_peer_stat::peer_is_choked));
+}
+
+TEST_F(PeerMsgsOneSlotTest, silentPeerGivesUpItsSlot)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    connectSilentPeerAndWaitingPeer(tor);
+    ASSERT_FALSE(HasFatalFailure());
+
+    EXPECT_TRUE(waitForWaitingPeerUnchoke(tor, 6s));
+}
+
+TEST_F(PeerMsgsOneSlotTest, rechokeCountsASilentPeersSlot)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    connectSilentPeerAndWaitingPeer(tor);
+    ASSERT_FALSE(HasFatalFailure());
+    connectSilentPeer(tor, WaitingPeerPort + 1U);
+    ASSERT_FALSE(HasFatalFailure());
+    sendAll(peer_sockets_.back(), Interested);
+    ASSERT_TRUE(waitForInterestedPeers(tor, 2));
+    EXPECT_EQ(2, countPeers(tor, &tr_peer_stat::peer_is_choked));
+
+    // the optimistic unchoke is on top of the one slot
+    blockingRunInSessionThread([this] { tr::detail::tr_peerMgrRechoke(peerManager()); });
+    EXPECT_EQ(1, countPeers(tor, &tr_peer_stat::peer_is_choked));
+}
+
+TEST_F(PeerMsgsOneSlotTest, uninterestedPeerGivesUpItsSlot)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    expectAnswerFreesSlot(tor, NotInterested);
+}
+
+TEST_F(PeerMsgsOneSlotTest, seedGivesUpItsSlot)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    expectAnswerFreesSlot(tor, makeBitfield(*tor, true));
+}
+
+TEST_F(PeerMsgsOneSlotTest, peerThatBecomesASeedGivesUpItsSlot)
+{
+    static auto constexpr Have0 = "\0\0\0\5\4\0\0\0\0"sv;
+
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    auto all_but_piece0 = makeBitfield(*tor, true);
+    all_but_piece0[5] = '\x7F'; // the first byte of the bitfield
+    expectAnswerFreesSlot(tor, all_but_piece0 + std::string{ Interested } + std::string{ Have0 });
+}
+
+TEST_F(PeerMsgsOneSlotTest, uploadOnlyPeerGivesUpItsSlot)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    expectAnswerFreesSlot(tor, makeLtepMessage(0U, "d11:upload_onlyi1ee"sv));
+}
+
+TEST_F(PeerMsgsOneSlotTest, interestedUploadOnlyPeerGivesUpItsSlot)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    expectAnswerFreesSlot(tor, makeLtepMessage(0U, "d11:upload_onlyi1ee"sv) + std::string{ Interested });
 }
 
 TEST_F(PeerMsgsTest, firstHandshakeWithoutUploadOnlyClearsAnOlderHint)

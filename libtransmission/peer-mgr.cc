@@ -700,9 +700,12 @@ public:
         }
     }
 
-    // A slot counts as rechokeUploads() counts it: an interested, unchoked peer other
-    // than the optimistic one.
+    // A slot counts as rechokeUploads() counts it: a peer other than the optimistic one
+    // that holds_upload_slot().
     [[nodiscard]] bool has_free_upload_slot() const;
+
+    // Unchokes a peer that just connected if the swarm has a free upload slot and a piece to offer.
+    void unchoke_new_peer(tr_peerMsgs* msgs) const;
 
     // Unchokes a peer that just began to want data if the swarm has a free upload slot.
     // The unchoke locks the peer's choke for MinChokePeriodSec, and rechokeUploads()
@@ -712,6 +715,14 @@ public:
     // Gives a free upload slot to the choked, interested peer that rechokeUploads()
     // would rank first, so a slot its holder gave up is not idle until the periodic rechoke.
     void unchoke_waiting_peer() const;
+
+    // An upload-only peer holds no slot, so another peer can have the one it held.
+    void pass_on_slot_if_upload_only(tr_peerMsgs const* const msgs) const
+    {
+        if (msgs->peer_info->is_upload_only()) {
+            unchoke_waiting_peer();
+        }
+    }
 
     static void peer_callback_bt(tr_peerMsgs* const msgs, tr_peer_event const& event, void* const vs)
     {
@@ -746,6 +757,7 @@ public:
             s->got_have(s->tor, event.pieceIndex);
             s->mark_all_upload_only_flag_dirty();
             s->update_peer_interest(msgs, event.pieceIndex);
+            s->pass_on_slot_if_upload_only(msgs);
             break;
 
         case tr_peer_event::Type::ClientGotDontHave:
@@ -761,6 +773,7 @@ public:
             s->got_have_all(s->tor);
             s->mark_all_upload_only_flag_dirty();
             s->update_peer_interest(msgs);
+            s->pass_on_slot_if_upload_only(msgs);
             break;
 
         case tr_peer_event::Type::ClientGotHaveNone:
@@ -771,6 +784,7 @@ public:
             s->got_bitfield(s->tor, msgs->has());
             s->mark_all_upload_only_flag_dirty();
             s->update_peer_interest(msgs);
+            s->pass_on_slot_if_upload_only(msgs);
             break;
 
         case tr_peer_event::Type::ClientGotInterested:
@@ -783,6 +797,7 @@ public:
 
         case tr_peer_event::Type::ClientGotUploadOnly:
             s->mark_all_upload_only_flag_dirty();
+            s->pass_on_slot_if_upload_only(msgs);
             if (msgs->peer_is_interested()) {
                 s->unchoke_if_slot_free(msgs);
             }
@@ -1734,6 +1749,9 @@ void create_bit_torrent_peer(
 
     TR_ASSERT(swarm->stats.peer_count == swarm->peerCount());
     TR_ASSERT(swarm->stats.peer_from_count[msgs->peer_info->from_first()] <= swarm->stats.peer_count);
+
+    // create() sent our bitfield, which has to come before the unchoke
+    swarm->unchoke_new_peer(msgs.get());
 }
 
 [[nodiscard]] bool is_local_peer_endpoint(tr_session const& session, tr_socket_address const& endpoint)
@@ -2107,9 +2125,21 @@ bool tr_swarm::has_free_upload_slot() const
     }
 
     auto const holds_slot = [this](auto const& peer) {
-        return peer.get() != optimistic && peer->peer_is_interested() && !peer->peer_is_choked();
+        return peer.get() != optimistic && peer->holds_upload_slot();
     };
     return std::cmp_less(std::ranges::count_if(peers, holds_slot), manager->session->uploadSlotsPerTorrent());
+}
+
+void tr_swarm::unchoke_new_peer(tr_peerMsgs* const msgs) const
+{
+    if (msgs->peer_info->is_upload_only() || !has_free_upload_slot()) {
+        return;
+    }
+
+    auto const pieces = std::views::iota(tr_piece_index_t{}, tor->piece_count());
+    if (!tor->has_none() && std::ranges::any_of(pieces, [this](auto const piece) { return tor->has_piece(piece); })) {
+        msgs->unchoke_early();
+    }
 }
 
 void tr_swarm::unchoke_if_slot_free(tr_peerMsgs* const msgs) const
@@ -2540,7 +2570,7 @@ void rechokeUploads(tr_swarm* s, uint64_t const now)
      */
     // A locked peer that stays unchoked holds its slot whatever its rank.
     auto unchoked_interested = static_cast<size_t>(std::ranges::count_if(choked, [](ChokeData const& item) {
-        return item.is_locked_ && !item.is_choked_ && item.is_interested_;
+        return item.is_locked_ && item.msgs_->holds_upload_slot();
     }));
 
     auto checked_choke_count = size_t{ 0U };

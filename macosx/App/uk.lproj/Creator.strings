@@ -3,7 +3,7 @@
 "Private torrent" = "Приватний";
 "Create" = "Створити";
 "Cancel" = "Скасувати";
-"Open when created" = "Відкрити коли створеться";
+"Open when created" = "Відкрити, коли створиться";
 "Creating torrent…" = "Торент-файл створюється...";
 "Each tracker will be placed into its own tier" = "Кожний відстежувач буде розміщено на своєму ярусі";
 "Source:" = "Джерело:";

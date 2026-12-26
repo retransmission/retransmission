@@ -1364,7 +1364,7 @@ msgstr "Agħżel bl-_Isem"
 
 #: ../gtk/transmission.ui:218 ../gtk/transmission.ui:325
 msgid "Sort by _Progress"
-msgstr "Agħżel bill-_Progress"
+msgstr "Issortja skont il-_Progress"
 
 #: ../gtk/transmission.ui:223 ../gtk/transmission.ui:330
 msgid "Sort by _Queue"

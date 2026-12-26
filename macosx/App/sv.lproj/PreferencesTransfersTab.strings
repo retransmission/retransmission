@@ -4,7 +4,7 @@
 "Management" = "Hantering";
 "Save to location:" = "Standardplats:";
 "Settings:" = "Inställningar:";
-"Move torrent file to the Trash" = "Kasta original torrentfiler";
+"Move torrent file to the Trash" = "Flytta torrentfilen till papperskorgen";
 "Automatically add torrent files from:" = "Håll utkik efter torrentfiler i:";
 "Auto add:" = "Lägg till automatiskt:";
 "Keep incomplete files in:" = "Behåll ofullständiga filer i:";
@@ -12,17 +12,17 @@
 "active torrents" = "aktiva överföringar";
 "Stop seeding at ratio:" = "Stoppa distribuering vid kvot:";
 "Limits:" = "Gränser:";
-"Ratio is amount uploaded to amount downloaded" = "Kvoten är det belopp som skickats och det hämtade beloppet";
+"Ratio is amount uploaded to amount downloaded" = "Kvoten är skickad datamängd delad med hämtad datamängd";
 "Download with maximum of:" = "Hämta med maximalt:";
 "Seeding with maximum of:" = "Distribuera med maximalt:";
 "minutes" = "minuter";
-"Torrent is stalled when inactive for:" = "Överföringen stoppas när den är inaktiv i:";
+"Torrent is stalled when inactive for:" = "Överföringen anses avstannad när den varit inaktiv i:";
 "Display a window when opening a torrent file" = "Visa ett fönster när du öppnar en torrentfil";
 "When download completes:" = "När hämtningen är slutförd:";
 "When seeding completes:" = "När distributionen slutförs:";
 "Play sound:" = "Spela ljud:";
 "Start added torrents" = "Starta överföringar när de läggs till";
-"Add window:" = "Lägg till fönster:";
+"Add window:" = "Lägg till-fönster:";
 "Only when there are multiple files" = "Endast när det finns flera filer";
 "Only when adding manually" = "Endast när du lägger till manuellt";
 "Append \".part\" to incomplete files' names" = "Lägg till .part till ofullständiga filer";
@@ -32,4 +32,4 @@
 "Call script:" = "Anropa skript:";
 "Remove from the torrent list when seeding completes" = "Ta bort från överföringslistan när distributionen är klar";
 "Applies to newly added torrents" = "Tillämpas på nyligen tillagda överföringar";
-"Verify data when download completes" = "Verify data when download completes";
+"Verify data when download completes" = "Verifiera data när hämtningen är slutförd";

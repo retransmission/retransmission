@@ -184,12 +184,7 @@ protected:
 
         auto* const tor = createTorrentAndWaitForVerifyDone(&builder);
         tr_torrentStartNow(tor);
-        EXPECT_TRUE(waitFor(
-            [tor]() {
-                auto const lock = tor->unique_lock();
-                return tor->is_running();
-            },
-            MaxWaitMsec));
+        EXPECT_TRUE(waitForStart(tor));
         EXPECT_EQ(finished, tor->is_done());
         return tor;
     }
@@ -524,6 +519,17 @@ protected:
         settings().insert_or_assign(TR_KEY_utp_enabled, false);
         PeerMgrTest::SetUp();
         tr_sessionSetEncryption(session_, TR_CLEAR_PREFERRED);
+    }
+};
+
+// A session whose torrents have one upload slot besides the optimistic one.
+class PeerMgrOneSlotTest : public PeerMgrTest
+{
+protected:
+    void SetUp() override
+    {
+        settings().insert_or_assign(TR_KEY_upload_slots_per_torrent, 1);
+        PeerMgrTest::SetUp();
     }
 };
 
@@ -878,14 +884,47 @@ TEST_F(PeerMgrTcpTest, interestedPeerIsNoLongerARememberedSeed)
     EXPECT_TRUE(waitForUnchoke(download));
 }
 
-TEST_F(PeerMgrTest, peerThatIsNoLongerUploadOnlyIsUnchoked)
+TEST_F(PeerMgrTest, newPeerStaysChokedWhileWeHaveOnlyPartOfAPiece)
+{
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL, false, size_t{ 2U } * TrBlockSize);
+    saveBlock(download, 0U, 0U);
+    EXPECT_TRUE(waitForInSessionThread([download] { return download->has_block(0U); }, MaxWaitMsec));
+
+    std::ignore = connectPeer(download);
+    EXPECT_TRUE(blockingRunInSessionThread([download] { return tr_peerMgrPeerStats(download).front().peer_is_choked; }));
+}
+
+TEST_F(PeerMgrOneSlotTest, peerThatIsNoLongerUploadOnlyIsUnchoked)
 {
     auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
-    auto const remote = connectPeer(seed);
 
+    // A new peer is unchoked if a slot is free, so another peer takes the only one.
+    auto const slot_holder = connectPeer(seed);
+    sendFromPeer(slot_holder, Interested);
+    auto const remote = connectPeer(seed);
     sendFromPeer(remote, makeLtepHandshake("d11:upload_onlyi1ee"sv) + std::string{ Interested });
-    EXPECT_TRUE(waitForInSessionThread([seed] { return tr_peerMgrPeerStats(seed).front().peer_is_interested; }, MaxWaitMsec));
-    EXPECT_TRUE(blockingRunInSessionThread([seed] { return tr_peerMgrPeerStats(seed).front().peer_is_choked; }));
+    EXPECT_TRUE(waitForInSessionThread(
+        [seed] { return std::ranges::all_of(tr_peerMgrPeerStats(seed), &tr_peer_stat::peer_is_interested); },
+        MaxWaitMsec));
+
+    // an upload-only peer doesn't get the slot when it's free again
+    hangUp(slot_holder);
+    EXPECT_TRUE(waitForInSessionThread([seed] { return peerCount(seed) == 1U; }, MaxWaitMsec));
+    auto const is_choked = [seed] {
+        return tr_peerMgrPeerStats(seed).front().peer_is_choked;
+    };
+    EXPECT_TRUE(blockingRunInSessionThread(is_choked));
+
+    // nor when it asks for the free slot
+    auto const says_interested = [this, seed, remote](bool const value) {
+        sendFromPeer(remote, value ? Interested : NotInterested);
+        return waitForInSessionThread(
+            [seed, value] { return tr_peerMgrPeerStats(seed).front().peer_is_interested == value; },
+            MaxWaitMsec);
+    };
+    EXPECT_TRUE(says_interested(false));
+    EXPECT_TRUE(says_interested(true));
+    EXPECT_TRUE(blockingRunInSessionThread(is_choked));
 
     sendFromPeer(remote, makeLtepMessage(UploadOnlyId, "\0"sv));
     EXPECT_TRUE(waitForUnchoke(seed));
@@ -1039,12 +1078,9 @@ TEST_F(PeerMgrTest, onlyThePeerThatAskedIsToldOfAFailedRead)
     sendFromPeer(asks, makeLtepHandshake("d1:md11:lt_donthavei7eee"sv) + std::string{ Interested });
     sendFromPeer(waits, makeLtepHandshake("d1:md11:lt_donthavei7eee"sv) + std::string{ Interested });
     sendFromPeer(unsupported, makeLtepHandshake("d1:v4:TESTe"sv) + std::string{ Interested });
-    auto received = std::string{};
-    EXPECT_TRUE(waitForReceived(asks, received, Unchoke));
-    auto received_by_waiting = std::string{};
-    EXPECT_TRUE(waitForReceived(waits, received_by_waiting, Unchoke));
-    auto received_by_unsupported = std::string{};
-    EXPECT_TRUE(waitForReceived(unsupported, received_by_unsupported, Unchoke));
+    EXPECT_TRUE(waitForInSessionThread(
+        [seed] { return std::ranges::all_of(tr_peerMgrPeerStats(seed), &tr_peer_stat::peer_is_interested); },
+        MaxWaitMsec));
 
     // the file is cut short
     auto const path = tr_pathbuf{ tr_sessionGetDownloadDir(session_), "/seed"sv };
@@ -1053,11 +1089,11 @@ TEST_F(PeerMgrTest, onlyThePeerThatAskedIsToldOfAFailedRead)
     // the reject comes last, so that the peer doesn't ask again
     auto const dont_have = makeLtepMessage(7U, Piece0);
     auto const reject = makeRequest(0U, true);
-    received.clear();
+    auto received = std::string{};
     sendFromPeer(asks, makeRequest(0U));
     EXPECT_TRUE(waitForReceived(asks, received, dont_have + reject));
 
-    received_by_unsupported.clear();
+    auto received_by_unsupported = std::string{};
     sendFromPeer(unsupported, makeRequest(0U));
     EXPECT_TRUE(waitForReceived(unsupported, received_by_unsupported, reject));
     EXPECT_FALSE(received_by_unsupported.contains("\0\0\0\6\24"sv));
@@ -1070,6 +1106,7 @@ TEST_F(PeerMgrTest, onlyThePeerThatAskedIsToldOfAFailedRead)
     EXPECT_FALSE(received.contains(dont_have));
 
     // the peer that wasn't told can still have it
+    auto received_by_waiting = std::string{};
     receiveAtPeer(waits, received_by_waiting);
     EXPECT_FALSE(received_by_waiting.contains(dont_have));
     sendFromPeer(waits, makeRequest(0U));

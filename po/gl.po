@@ -112,11 +112,11 @@ msgstr "Deter a acción de compartir se está inactivo durante N minutos:"
 
 #: ../gtk/DetailsDialog.cc:527 ../gtk/Torrent.cc:431
 msgid "Queued for verification"
-msgstr "Listando para verificación"
+msgstr "Na cola para verificar"
 
 #: ../gtk/DetailsDialog.cc:530
 msgid "Verifying local data"
-msgstr "Verificandor datos locais"
+msgstr "Verificando datos locais"
 
 #: ../gtk/DetailsDialog.cc:533 ../gtk/Torrent.cc:434
 msgid "Queued for download"
@@ -223,7 +223,7 @@ msgstr "Nunca"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
-msgstr "Activar agora"
+msgstr "Activo agora"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
@@ -235,7 +235,7 @@ msgstr "Descargando deste par"
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
-msgstr "Descargariamos deste par se nolo permite"
+msgstr "Descargariamos deste par se nolo permitise"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
@@ -247,7 +247,7 @@ msgstr "Enviaríamos a este par se se nos pide"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "O par permiteo, pero non estamos interesados"
+msgstr "O par permítenos descargar, pero non estamos interesados"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
@@ -308,7 +308,7 @@ msgstr "Cancelaron"
 
 #: ../gtk/DetailsDialog.cc:1637 ../gtk/DetailsDialog.cc:1715
 msgid "Down"
-msgstr "Descargado"
+msgstr "Descarga"
 
 #: ../gtk/DetailsDialog.cc:1645
 msgid "Up"
@@ -386,7 +386,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1893
 msgid "Queued to ask for peer counts"
-msgstr "Na cola para solicitar o recuento de pares"
+msgstr "Na cola para solicitar o reconto de pares"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
@@ -462,7 +462,7 @@ msgstr "Este torrent está conectado aos seus pares."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
-msgstr "Estes torrents estan conectados aos seus pares."
+msgstr "Estes torrents están conectados aos seus pares."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
@@ -470,7 +470,7 @@ msgstr "Un destes torrents está conectado aos seus pares."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
-msgstr "Algun destes torrents están conectados aos seus pares."
+msgstr "Algúns destes torrents están conectados aos seus pares."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
@@ -682,7 +682,7 @@ msgstr "Mensaxe"
 
 #: ../gtk/MessageLogWindow.cc:360
 msgid "Time"
-msgstr "Tempo"
+msgstr "Hora"
 
 #: ../gtk/Notify.cc:234
 msgid "Open File"
@@ -1400,7 +1400,7 @@ msgstr "Descargado:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:122 ../gtk/ui/gtk4/DetailsDialog.ui:78
 msgid "State:"
-msgstr "Rexión:"
+msgstr "Estado:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:134 ../gtk/ui/gtk4/DetailsDialog.ui:88
 msgid "Running time:"
@@ -1464,11 +1464,11 @@ msgstr "_Editar"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:773 ../gtk/ui/gtk4/DetailsDialog.ui:587
 msgid "Show _backup trackers"
-msgstr "Mostrar localizadores de copia de _seguranza"
+msgstr "Mo_strar localizadores de reserva"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:834 ../gtk/ui/gtk4/DetailsDialog.ui:627
 msgid "File listing not available for combined torrent properties"
-msgstr "A lista de ficheiros non está dispoñíbel para combinar as propiedades do torrent"
+msgstr "A lista de ficheiros non está dispoñíbel para as propiedades combinadas de varios torrents"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:851 ../gtk/ui/gtk3/MakeDialog.ui:69 ../gtk/ui/gtk4/DetailsDialog.ui:634 ../gtk/ui/gtk4/MakeDialog.ui:20
 msgid "Files"
@@ -1520,7 +1520,7 @@ msgstr "Opcións"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:20
 msgid "Tracker Announce URLs"
-msgstr "O localizador anunciou os URL"
+msgstr "URL de anuncio dos localizadores"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:83 ../gtk/ui/gtk3/MakeDialog.ui:294 ../gtk/ui/gtk4/EditTrackersDialog.ui:32 ../gtk/ui/gtk4/MakeDialog.ui:193
 msgid ""
@@ -1550,7 +1550,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:85 ../gtk/ui/gtk4/MakeDialog.ui:32
 msgid "Sa_ve to:"
-msgstr "Ga_rdar como:"
+msgstr "Ga_rdar en:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:110 ../gtk/ui/gtk4/MakeDialog.ui:54
 msgid "Source F_older:"
@@ -1753,7 +1753,7 @@ msgstr "Deter a acción de compartir ao acadar a _taxa:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:791 ../gtk/ui/gtk4/PrefsDialog.ui:569
 msgid "Stop seeding if idle for _N minutes:"
-msgstr "Deter a acción de compartir se esta inactivo durante _N minutos:"
+msgstr "Deter a acción de compartir se está inactivo durante _N minutos:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:806 ../gtk/ui/gtk4/PrefsDialog.ui:581
 msgid "Call scrip_t when done seeding:"
@@ -1790,7 +1790,7 @@ msgstr "_Actualizar"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1106 ../gtk/ui/gtk4/PrefsDialog.ui:801
 msgid "Listening Port"
-msgstr "Porto de atención"
+msgstr "Porto de escoita"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1122 ../gtk/ui/gtk4/PrefsDialog.ui:813
 msgid "_Port used for incoming connections:"
@@ -1802,7 +1802,7 @@ msgstr "Escolla un porto aleatorio cada vez que se inicia Transmission"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1151 ../gtk/ui/gtk4/PrefsDialog.ui:839
 msgid "Use UPnP or NAT-PMP port _forwarding from my router"
-msgstr "Use un porto UPnP ou NAT-PMP para  _reenviar desde o meu encamiñador"
+msgstr "Usar o _reenvío de portos UPnP ou NAT-PMP do meu encamiñador"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1213 ../gtk/ui/gtk4/PrefsDialog.ui:891
 msgid "Te_st Port"
@@ -1934,7 +1934,7 @@ msgstr "Enderezos:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1928 ../gtk/ui/gtk4/PrefsDialog.ui:1433
 msgid "IP addresses may use wildcards, such as 192.168.*.*"
-msgstr "Nos enderezos IP poden empregarse comodins como 192.168.*.*"
+msgstr "Nos enderezos IP poden empregarse comodíns como 192.168.*.*"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1959 ../gtk/ui/gtk4/PrefsDialog.ui:1454
 msgid "Remote"
@@ -1958,7 +1958,7 @@ msgstr "_Localización do torrent:"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:111 ../gtk/ui/gtk4/RelocateDialog.ui:55
 msgid "_Move from the current folder"
-msgstr "_Mover cara o cartafol actual"
+msgstr "_Mover desde o cartafol actual"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:128 ../gtk/ui/gtk4/RelocateDialog.ui:68
 msgid "Local data is _already there"

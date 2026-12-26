@@ -1,14 +1,14 @@
 # Gettext builds the desktop file as part of the client, so `all-tests` must build it.
-add_dependencies(all-tests ${TR_NAME}-gtk)
+add_dependencies(all-tests ${TR_PROJ_APPNAME}-gtk)
 
 # The desktop file is data a desktop reads, so no client test can reach it.
 add_test(
     NAME GTK.desktop-file
     COMMAND ${CMAKE_COMMAND}
-        -Ddesktop_file=${CMAKE_BINARY_DIR}/gtk/${TR_NAME}-gtk.desktop
+        -Ddesktop_file=${CMAKE_BINARY_DIR}/gtk/${TR_PROJ_APPNAME}-gtk.desktop
         -Dapp_name=${TR_PROJ_APPNAME_TITLECASE}
         -Dicon_name=${TR_GTK_ICON_NAME}
-        -Dexe=$<TARGET_FILE_BASE_NAME:${TR_NAME}-gtk>
+        -Dexe=$<TARGET_FILE_BASE_NAME:${TR_PROJ_APPNAME}-gtk>
         -Dapp_id=${TR_GTK_APP_ID}
         -Dvalidator=${DESKTOP_FILE_VALIDATE}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/../desktop-file-test.cmake)

@@ -321,6 +321,15 @@ protected:
         return waitFor([this, &test] { return blockingRunInSessionThread(test); }, msec);
     }
 
+    // Waits until `tor`, which someone started, takes peers. It shows as running
+    // sooner, but it hangs up on them until it has looked for its files.
+    [[nodiscard]] bool waitForStart(tr_torrent const* const tor)
+    {
+        return waitForInSessionThread(
+            [this, tor] { return tor->is_running() && !session_->local_data.admin_op_pending(tor->id()); },
+            5000);
+    }
+
     tr_session* session_ = nullptr;
 
     // A new place for tr_torrentSetLocation()'s `setme_state`, set to -1.

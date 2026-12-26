@@ -127,7 +127,7 @@
     <message>
         <location line="+0"/>
         <source>Public torrent</source>
-        <translation>सामान्य टोरेंट</translation>
+        <translation>सार्वजनिक टोरेंट</translation>
     </message>
     <message>
         <location line="+102"/>
@@ -271,7 +271,7 @@
     <message>
         <location line="+1"/>
         <source>Normal</source>
-        <translation>समान्य</translation>
+        <translation>सामान्य</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -834,7 +834,7 @@
     <message>
         <location line="+83"/>
         <source>Statistics</source>
-        <translation>आँकड़ें</translation>
+        <translation>आँकड़े</translation>
     </message>
     <message>
         <location line="+171"/>
@@ -914,7 +914,7 @@
     <message>
         <location line="+11"/>
         <source>&amp;Delete Files and Remove</source>
-        <translation>फाइलें हटाएँ (&amp;D)</translation>
+        <translation>फाइलें मिटाएँ व टोरेंट हटाएँ (&amp;D)</translation>
     </message>
     <message>
         <location line="+3"/>
@@ -970,7 +970,7 @@
     <message>
         <location line="+8"/>
         <source>&amp;Filterbar</source>
-        <translation>अनुक्रम पट्टी (&amp;F)</translation>
+        <translation>फ़िल्टर पट्टी (&amp;F)</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1030,7 +1030,7 @@
     <message>
         <location line="+8"/>
         <source>&amp;Statistics</source>
-        <translation>आँकड़ें (&amp;S)</translation>
+        <translation>आँकड़े (&amp;S)</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -1211,7 +1211,7 @@
         <location line="+26"/>
         <location line="+19"/>
         <source>Ratio: {ratio}</source>
-        <translation>अनुपात : %s</translation>
+        <translation>अनुपात : {ratio}</translation>
     </message>
     <message>
         <location line="-14"/>
@@ -1272,8 +1272,8 @@
         <location line="-4"/>
         <source>Remove {count:L} torrent(s)?</source>
         <translation>
-            <numerusform>%d टोरेंट हटाएँ?</numerusform>
-            <numerusform>%d टोरेंट हटाएँ?</numerusform>
+            <numerusform>{count:L} टोरेंट हटाएँ?</numerusform>
+            <numerusform>{count:L} टोरेंट हटाएँ?</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -1413,7 +1413,7 @@
     <message>
         <location line="+13"/>
         <source>Source f&amp;older:</source>
-        <translation>स्रोत फोल्डर (_o):</translation>
+        <translation>स्रोत फोल्डर (&amp;o):</translation>
     </message>
     <message>
         <location line="+14"/>
@@ -1516,7 +1516,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+1"/>
         <source>Normal</source>
-        <translation>समान्य</translation>
+        <translation>सामान्य</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -1623,12 +1623,12 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location line="+1"/>
         <source>Weekdays</source>
-        <translation>साप्ताहिक दिन</translation>
+        <translation>सप्ताह के कार्यदिवस</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Weekends</source>
-        <translation>सप्ताहंत</translation>
+        <translation>सप्ताहांत</translation>
     </message>
     <message>
         <location line="-235"/>
@@ -1827,7 +1827,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-372"/>
         <source>&amp;to</source>
-        <translation>हेतु (&amp;t)</translation>
+        <translation>से (&amp;t)</translation>
     </message>
     <message>
         <location line="+672"/>
@@ -1938,7 +1938,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+40"/>
         <source>Default Public Trackers</source>
-        <translation>डिफ़ॉल्ट सार्वजानिक ट्रैकर</translation>
+        <translation>डिफ़ॉल्ट सार्वजनिक ट्रैकर</translation>
     </message>
     <message>
         <location line="+61"/>
@@ -2013,7 +2013,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-2"/>
         <source>Select Watch Directory</source>
-        <translation>कार्यरत डायरेक्टरी चुनें</translation>
+        <translation>निगरानी डायरेक्टरी चुनें</translation>
     </message>
     <message>
         <location line="-210"/>
@@ -2356,7 +2356,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../StatsDialog.ui" line="+14"/>
         <source>Statistics</source>
-        <translation>आँकड़ें</translation>
+        <translation>आँकड़े</translation>
     </message>
     <message>
         <location line="+9"/>
@@ -2454,7 +2454,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+38"/>
         <source>Ratio: {ratio}</source>
-        <translation>अनुपात : %s</translation>
+        <translation>अनुपात : {ratio}</translation>
     </message>
     <message>
         <location line="+18"/>
@@ -2503,8 +2503,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Downloading from {active_count:L} of {connected_count:L} connected peer(s)</source>
         <extracomment>First part of phrase &quot;Downloading from ... of ... connected peer(s) and ... web seed(s)&quot;</extracomment>
         <translation>
-            <numerusform>कनेक्ट हो रखें {connected_count:L} पीयर में से {active_count:L} से डाउनलोड जारी</numerusform>
-            <numerusform>कनेक्ट हो रखें {connected_count:L} पीयर में से {active_count:L} से डाउनलोड जारी</numerusform>
+            <numerusform>कनेक्टेड {connected_count:L} पीयर में से {active_count:L} से डाउनलोड जारी</numerusform>
+            <numerusform>कनेक्टेड {connected_count:L} पीयर में से {active_count:L} से डाउनलोड जारी</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -2520,8 +2520,8 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+13"/>
         <source>Seeding to {active_count:L} of {connected_count:L} connected peer(s)</source>
         <translation>
-            <numerusform>कनेक्ट हो रखें {connected_count:L} पीयर में से {active_count:L} को सीड जारी</numerusform>
-            <numerusform>कनेक्ट हो रखें {connected_count:L} पीयर में से {active_count:L} को सीड जारी</numerusform>
+            <numerusform>कनेक्टेड {connected_count:L} पीयर में से {active_count:L} को सीड जारी</numerusform>
+            <numerusform>कनेक्टेड {connected_count:L} पीयर में से {active_count:L} को सीड जारी</numerusform>
         </translation>
     </message>
     <message>
@@ -2639,8 +2639,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform>व{markup_begin} {leecher_count:L} लीचर{markup_end} {time_span} पूर्व</numerusform>
-            <numerusform>व{markup_begin} {leecher_count:L} लीचर{markup_end} {time_span} पूर्व</numerusform>
+            <numerusform> व{markup_begin} {leecher_count:L} लीचर{markup_end} {time_span} पूर्व</numerusform>
+            <numerusform> व{markup_begin} {leecher_count:L} लीचर{markup_end} {time_span} पूर्व</numerusform>
         </translation>
     </message>
     <message>
@@ -2670,7 +2670,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+5"/>
         <source>Queued to ask for peer counts</source>
-        <translation>अधिक पीयर संख्या अनुरोध हेतु पंक्तिबद्ध</translation>
+        <translation>पीयर संख्या अनुरोध हेतु पंक्तिबद्ध</translation>
     </message>
 </context>
 <context>
@@ -2698,7 +2698,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+14"/>
         <source>Also see Default Public Trackers in Edit &gt; Preferences &gt; Network</source>
-        <translation>संपादन &gt; सेटिंग्स &gt; नेटवर्क में डिफ़ॉल्ट सार्वजानिक ट्रैकर देखें</translation>
+        <translation>संपादन &gt; सेटिंग्स &gt; नेटवर्क में डिफ़ॉल्ट सार्वजनिक ट्रैकर देखें</translation>
     </message>
 </context>
 </TS>

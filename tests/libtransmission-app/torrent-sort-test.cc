@@ -173,6 +173,27 @@ TEST_F(AppTorrentSortTest, byProgressComparesMetadataThenCompletionThenSeedProgr
         kv(TR_KEY_seed_ratio_mode, static_cast<int64_t>(TR_RATIOLIMIT_UNLIMITED)),
         kv(TR_KEY_upload_ratio, 5.0));
     EXPECT_EQ(compare_torrents(unlimited, seed_b, SortMode::SortByProgress), std::partial_ordering::greater);
+
+    // and before one that reached it, or whose ratio to reach is 0
+    auto const seeded = make(
+        8,
+        kv(TR_KEY_metadata_percent_complete, 1.0),
+        kv(TR_KEY_total_size, 100),
+        kv(TR_KEY_have_valid, 100),
+        kv(TR_KEY_seed_ratio_mode, static_cast<int64_t>(TR_RATIOLIMIT_SINGLE)),
+        kv(TR_KEY_seed_ratio_limit, 1.0),
+        kv(TR_KEY_upload_ratio, 2.0));
+    auto const zero_limit = make(
+        9,
+        kv(TR_KEY_metadata_percent_complete, 1.0),
+        kv(TR_KEY_total_size, 100),
+        kv(TR_KEY_have_valid, 100),
+        kv(TR_KEY_seed_ratio_mode, static_cast<int64_t>(TR_RATIOLIMIT_SINGLE)),
+        kv(TR_KEY_seed_ratio_limit, 0.0),
+        kv(TR_KEY_upload_ratio, -1.0));
+    EXPECT_EQ(compare_torrents(unlimited, seeded, SortMode::SortByProgress), std::partial_ordering::less);
+    EXPECT_EQ(compare_torrents(seeded, zero_limit, SortMode::SortByProgress), std::partial_ordering::less);
+    EXPECT_EQ(compare_torrents(unlimited, zero_limit, SortMode::SortByProgress), std::partial_ordering::less);
 }
 
 TEST_F(AppTorrentSortTest, byRatioOrdersNoneBelowNumbersBelowInfinite)

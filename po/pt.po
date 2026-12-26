@@ -230,7 +230,7 @@ msgstr "A descarregar deste par"
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
-msgstr "Descarregaríamos deste pare se ele permitisse"
+msgstr "Descarregaríamos deste par se ele permitisse"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
@@ -242,7 +242,7 @@ msgstr "Enviaríamos para este par se ele pedisse"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "O par destrangulou-nos, mas não estamos interessados"
+msgstr "O par desestrangulou-nos, mas não estamos interessados"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
@@ -254,7 +254,7 @@ msgstr "Ligação encriptada"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
-msgstr "O par foi descoberto através da Trocar de Pares (PEX)"
+msgstr "O par foi descoberto através da Troca de Pares (PEX)"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
@@ -303,11 +303,11 @@ msgstr "Eles Cancelaram"
 
 #: ../gtk/DetailsDialog.cc:1637 ../gtk/DetailsDialog.cc:1715
 msgid "Down"
-msgstr "Baixo"
+msgstr "Receção"
 
 #: ../gtk/DetailsDialog.cc:1645
 msgid "Up"
-msgstr "Cima"
+msgstr "Envio"
 
 #: ../gtk/DetailsDialog.cc:1652
 msgid "Client"
@@ -315,11 +315,11 @@ msgstr "Cliente"
 
 #: ../gtk/DetailsDialog.cc:1658
 msgid "Flags"
-msgstr "Bandeiras"
+msgstr "Indicadores"
 
 #: ../gtk/DetailsDialog.cc:1706
 msgid "Web Seeds"
-msgstr "Semeares da web"
+msgstr "Semeadores da web"
 
 #: ../gtk/DetailsDialog.cc:1774
 msgid "Got a list of {markup_begin}{peer_count:L} peer{markup_end} {time_span_ago}"
@@ -1228,7 +1228,7 @@ msgstr "Selecion_ar Tudo"
 
 #: ../gtk/transmission.ui:64
 msgid "Dese_lect All"
-msgstr "Desce_lecionar Tudo"
+msgstr "Desse_lecionar Tudo"
 
 #: ../gtk/transmission.ui:72
 msgid "_Preferences"
@@ -1252,7 +1252,7 @@ msgstr "_Iniciar"
 
 #: ../gtk/transmission.ui:99 ../gtk/transmission.ui:368 ../gtk/ui/gtk3/MainWindow.ui:37 ../gtk/ui/gtk4/MainWindow.ui:42
 msgid "Start torrent"
-msgstr "_Iniciar Torrent"
+msgstr "Iniciar o torrent"
 
 #: ../gtk/transmission.ui:104 ../gtk/transmission.ui:373
 msgid "Start _Now"
@@ -1328,7 +1328,7 @@ msgstr "Barra de E_stado"
 
 #: ../gtk/transmission.ui:203 ../gtk/transmission.ui:310
 msgid "Sort by _Activity"
-msgstr "Ordernar por: _Atividade"
+msgstr "Ordenar por: _Atividade"
 
 #: ../gtk/transmission.ui:208 ../gtk/transmission.ui:315
 msgid "Sort by A_ge"
@@ -1344,15 +1344,15 @@ msgstr "Ordenar por: _Progresso"
 
 #: ../gtk/transmission.ui:223 ../gtk/transmission.ui:330
 msgid "Sort by _Queue"
-msgstr "Ordenar por: _Data"
+msgstr "Or_denar por: Fila"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"
-msgstr "Ordenar por: Percent_agem"
+msgstr "Orden_ar por: Rácio"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"
-msgstr "Ordenar por: Si:ze"
+msgstr "Ordenar por: Tamanho"
 
 #: ../gtk/transmission.ui:238 ../gtk/transmission.ui:345
 msgid "Sort by Stat_e"
@@ -1360,7 +1360,7 @@ msgstr "Ordenar por: _Estado"
 
 #: ../gtk/transmission.ui:243 ../gtk/transmission.ui:350
 msgid "Sort by Time _Left"
-msgstr "Ordenar por: Time_Left"
+msgstr "Ordenar por: _Tempo restante"
 
 #: ../gtk/transmission.ui:250 ../gtk/transmission.ui:357
 msgid "Re_verse Sort Order"
@@ -1496,7 +1496,7 @@ msgstr "_Editar"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:773 ../gtk/ui/gtk4/DetailsDialog.ui:587
 msgid "Show _backup trackers"
-msgstr "Mostrar rastreadores na cópia de segurança"
+msgstr "Mostrar rastreadores de reserva"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:834 ../gtk/ui/gtk4/DetailsDialog.ui:627
 msgid "File listing not available for combined torrent properties"
@@ -1528,7 +1528,7 @@ msgstr "_Prioridade do torrent:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:997 ../gtk/ui/gtk4/DetailsDialog.ui:749
 msgid "Seeding Limits"
-msgstr "Limites de Velocidade"
+msgstr "Limites para semear"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1013 ../gtk/ui/gtk4/DetailsDialog.ui:761
 msgid "_Ratio:"
@@ -1756,7 +1756,7 @@ msgstr "Descarregamentos a partilharem dados nos últimos _X minutos estão ativ
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"
-msgstr "Imcompleto"
+msgstr "Incompleto"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:650 ../gtk/ui/gtk4/PrefsDialog.ui:463
 msgid "Append \"._part\" to incomplete files' names"

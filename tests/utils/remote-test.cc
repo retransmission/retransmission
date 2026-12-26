@@ -41,8 +41,8 @@ namespace
 
 auto constexpr SessionId = "test-session-id"sv;
 
-// A minimal in-process stand-in for transmission-daemon's RPC endpoint. It
-// mimics just enough of the daemon to exercise transmission-remote end to end:
+// A minimal in-process stand-in for retransmission-daemon's RPC endpoint. It
+// mimics just enough of the daemon to exercise retransmission-remote end to end:
 // the CSRF handshake (reply 409 with an TR_PROJ_SHARED_RPC_SESSION_ID_HEADER the
 // client must echo back) followed by a JSON-RPC 2.0 success response that
 // echoes the request's id and carries the `result` object given at construction.

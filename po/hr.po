@@ -107,7 +107,7 @@ msgstr "Dijeli bez obzira na aktivnost"
 
 #: ../gtk/DetailsDialog.cc:496
 msgid "Stop seeding if idle for N minutes:"
-msgstr "Zaustavi dijeljenje pri minuta neaktivnosti:"
+msgstr "Zaustavi dijeljenje nakon N minuta neaktivnosti:"
 
 #: ../gtk/DetailsDialog.cc:527 ../gtk/Torrent.cc:431
 msgid "Queued for verification"
@@ -157,7 +157,7 @@ msgstr "Nema odabranih torrenata"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "Privatno za ovaj pratitelj - DHT i PEX onemogućeno"
+msgstr "Privatno za ovaj pratitelj - DHT i PEX onemogućeni"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"
@@ -325,7 +325,7 @@ msgstr "Oznake"
 
 #: ../gtk/DetailsDialog.cc:1706
 msgid "Web Seeds"
-msgstr "Web djeljitelji"
+msgstr "Web djelitelji"
 
 #: ../gtk/DetailsDialog.cc:1774
 msgid "Got a list of {markup_begin}{peer_count:L} peer{markup_end} {time_span_ago}"
@@ -390,7 +390,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1893
 msgid "Queued to ask for peer counts"
-msgstr "Upit broja točke stavljen u red čekanja"
+msgstr "Upit za broj točaka stavljen u red čekanja"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
@@ -478,7 +478,7 @@ msgstr "Jedan od ovih torrenta je povezan s točkama."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
-msgstr "Neki od ovih torrenta su povezni s točkama."
+msgstr "Neki od ovih torrenta su povezani s točkama."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
@@ -1186,7 +1186,7 @@ msgstr "torrenti;preuzimanje;slanje;dijeli;dijeljenje;"
 
 #: ../gtk/transmission-gtk.desktop.in:20
 msgid "Start Retransmission with All Torrents Paused"
-msgstr "Pokreni Retransmission sa svim torentima pauziranim"
+msgstr "Pokreni Retransmission sa svim torrentima pauziranima"
 
 #: ../gtk/transmission-gtk.desktop.in:24
 msgid "Start Retransmission Minimized"
@@ -1222,7 +1222,7 @@ msgstr "_Pauziraj sve"
 
 #: ../gtk/transmission.ui:41 ../gtk/transmission.ui:474
 msgid "Pause all torrents"
-msgstr "_Pauziraj sve torrente"
+msgstr "Pauziraj sve torrente"
 
 #: ../gtk/transmission.ui:49 ../gtk/transmission.ui:493
 msgid "_Quit"
@@ -1314,7 +1314,7 @@ msgstr "Ukloni torrent"
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
-msgstr "_Obriši i ukloni datoteke"
+msgstr "_Obriši datoteke i ukloni torrent"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
@@ -1565,8 +1565,8 @@ msgid ""
 "To add a backup URL, add it on the next line after a primary URL.\n"
 "To add a new primary URL, add it after a blank line."
 msgstr ""
-"Kako bi dodali pomoćni URL, dodajte ga u redak ispod glavnog URL-a.\n"
-"Kako bi dodali novi glavni URL, dodajte ga nakon praznog retka."
+"Kako biste dodali pomoćni URL, dodajte ga u redak ispod glavnog URL-a.\n"
+"Kako biste dodali novi glavni URL, dodajte ga nakon praznog retka."
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:118 ../gtk/ui/gtk4/EditTrackersDialog.ui:63
 msgid "Also see Default Public Trackers in Edit > Preferences > Network"
@@ -1760,7 +1760,7 @@ msgstr "Na_jviše aktivnih preuzimanja:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "Preuzimanja dijeljenja podataka u zadnjih _N minuta je aktivno:"
+msgstr "Preuzimanja koja su dijelila podatke u zadnjih _N minuta su aktivna:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"
@@ -1793,7 +1793,7 @@ msgstr "Zaustavi dijeljenje pri _omjeru:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:791 ../gtk/ui/gtk4/PrefsDialog.ui:569
 msgid "Stop seeding if idle for _N minutes:"
-msgstr "Zustavi dijeljenje kod _N minuta neaktivnosti:"
+msgstr "Zaustavi dijeljenje _nakon N minuta neaktivnosti:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:806 ../gtk/ui/gtk4/PrefsDialog.ui:581
 msgid "Call scrip_t when done seeding:"
@@ -1842,7 +1842,7 @@ msgstr "Odaberi _naizmjenični ulaz svaki put kad se Transmission pokrene"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1151 ../gtk/ui/gtk4/PrefsDialog.ui:839
 msgid "Use UPnP or NAT-PMP port _forwarding from my router"
-msgstr "Koristi UPnP ili NAT-PMP _proslijeđivanje ulaza od mojeg usmjernika"
+msgstr "Koristi UPnP ili NAT-PMP _prosljeđivanje ulaza od mojeg usmjernika"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1213 ../gtk/ui/gtk4/PrefsDialog.ui:891
 msgid "Te_st Port"

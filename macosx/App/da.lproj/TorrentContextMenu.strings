@@ -1,14 +1,14 @@
 "Pause" = "Pause valgte";
-"Show Inspector" = "Vis Inspector";
+"Show Inspector" = "Vis inspektør";
 "Show in Finder" = "Vis i Finder";
 "Open…" = "Åbn torrent-fil …";
 "Start" = "Genoptag valgte";
 "Remove" = "Fjern";
-"Delete Files and Remove" = "Fjern og slet datafile";
+"Delete Files and Remove" = "Fjern og slet datafiler";
 "Start Now" = "Genoptag valgte straks";
 "Open URL…" = "Åbn torrent-adresse …";
 "Create Torrent File…" = "Opret torrent-fil …";
-"Ask Tracker for More Peers" = "Opdater Tracker";
+"Ask Tracker for More Peers" = "Spørg tracker om flere modparter";
 "Group" = "Gruppe";
 "Save Torrent File As…" = "Arkiver torrent-fil som …";
 "Set Location…" = "Flyt datafil til …";

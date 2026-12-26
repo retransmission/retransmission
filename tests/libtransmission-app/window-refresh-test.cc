@@ -65,15 +65,13 @@ class AppWindowRefreshTest
     , public SessionUnderTest<>
 {
 protected:
-    // lists one torrent for each id, seeding, that may reannounce at `announce_at`
-    void list_torrents(std::vector<tr_torrent_id_t> const& ids, time_t const announce_at = 0)
+    // lists one torrent for each id, seeding, with `n_peers` peers
+    void list_torrents(std::vector<tr_torrent_id_t> const& ids, int64_t const n_peers = 0)
     {
         auto rows = tr_variant::Vector{};
         for (auto const id : ids) {
-            rows.emplace_back(make_row(
-                id,
-                kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_SEED)),
-                kv(TR_KEY_manual_announce_time, static_cast<int64_t>(announce_at))));
+            rows.emplace_back(
+                make_row(id, kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_SEED)), kv(TR_KEY_peers_connected, n_peers)));
         }
         session_.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Complete, std::time(nullptr));
     }
@@ -151,7 +149,7 @@ TEST_F(AppWindowRefreshTest, eachSessionChangeRefreshesTheParts)
         { .signal = session_.source_changed, .parts = { Connection } },
         { .signal = session_.stopped, .parts = { Connection } },
         { .signal = session_.connection_status_changed, .parts = { Connection } },
-        { .signal = session_.stats_updated, .parts = { Status, Actions } },
+        { .signal = session_.stats_updated, .parts = { Status } },
         { .signal = session_.type_changed, .parts = { Actions } },
     });
 
@@ -168,7 +166,7 @@ TEST_F(AppWindowRefreshTest, theTorrentsRefreshTheSpeedsAndTheActions)
     list_torrents({ 1, 2 }); // rows inserted
     EXPECT_EQ(Parts, next_turn());
 
-    list_torrents({ 1, 2 }, std::time(nullptr) + 60); // fields changed
+    list_torrents({ 1, 2 }, 5); // fields changed
     EXPECT_EQ(Parts, next_turn());
 
     // the speeds that the statusbar and the tray show come with the refresh

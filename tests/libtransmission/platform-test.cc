@@ -21,7 +21,6 @@
 #include "session-fixtures.h"
 
 using namespace std::literals;
-using PlatformTest = ::tr::test::SessionTest;
 
 #ifdef __linux__
 namespace
@@ -129,6 +128,36 @@ TEST(MemorySizeTest, isKnown)
 #define unsetenv(key) SetEnvironmentVariableA(key, nullptr)
 #endif
 
+namespace
+{
+// Hides the caller's own folder overrides, which would decide what these tests look up.
+class PlatformTest : public ::tr::test::SessionTest
+{
+protected:
+    void SetUp() override
+    {
+        clearEnv();
+        SessionTest::SetUp();
+    }
+
+    void TearDown() override
+    {
+        SessionTest::TearDown();
+        clearEnv();
+    }
+
+private:
+    static void clearEnv() noexcept
+    {
+        unsetenv("CLUTCH_HOME");
+        unsetenv("RETRANSMISSION_HOME");
+        unsetenv("RETRANSMISSION_WEB_HOME");
+        unsetenv("TRANSMISSION_HOME");
+        unsetenv("TRANSMISSION_WEB_HOME");
+    }
+};
+} // namespace
+
 TEST_F(PlatformTest, defaultDownloadDirXdg)
 {
     setenv("HOME", sandboxDir().c_str(), 1);
@@ -157,13 +186,34 @@ TEST_F(PlatformTest, defaultDownloadDir)
 
 TEST_F(PlatformTest, defaultConfigDirEnv)
 {
+    setenv("RETRANSMISSION_HOME", sandboxDir().c_str(), 1);
+
+    EXPECT_EQ(sandboxDir(), tr::platform::get_default_config_dir("appname"));
+}
+
+TEST_F(PlatformTest, defaultConfigDirEnvFallback)
+{
     setenv("TRANSMISSION_HOME", sandboxDir().c_str(), 1);
 
-    auto const expected = sandboxDir();
-    auto const actual = tr::platform::get_default_config_dir("appname");
-    EXPECT_EQ(expected, actual);
+    EXPECT_EQ(sandboxDir(), tr::platform::get_default_config_dir("appname"));
+}
 
-    unsetenv("TRANSMISSION_HOME");
+TEST_F(PlatformTest, defaultConfigDirEnvPrefersRetransmissionHome)
+{
+    setenv("RETRANSMISSION_HOME", sandboxDir().c_str(), 1);
+    setenv("TRANSMISSION_HOME", "/fallback", 1);
+
+    EXPECT_EQ(sandboxDir(), tr::platform::get_default_config_dir("appname"));
+}
+
+// An empty value is a set one, so it hides the fallback.
+TEST_F(PlatformTest, defaultConfigDirEnvEmptyIsTheBuiltInDefault)
+{
+    auto const expected = tr::platform::get_default_config_dir("appname");
+    setenv("RETRANSMISSION_HOME", "", 1);
+    setenv("TRANSMISSION_HOME", "/fallback", 1);
+
+    EXPECT_EQ(expected, tr::platform::get_default_config_dir("appname"));
 }
 
 #if !defined(__APPLE__) && !defined(_WIN32) && !defined(__HAIKU__)
@@ -181,7 +231,6 @@ TEST_F(PlatformTest, defaultConfigDirXdgConfig)
 
 TEST_F(PlatformTest, defaultConfigDirXdgConfigHome)
 {
-    unsetenv("TRANSMISSION_HOME");
     unsetenv("XDG_CONFIG_HOME");
     auto const home = tr_pathbuf{ sandboxDir(), "/home/user" };
     setenv("HOME", home.c_str(), 1);
@@ -200,17 +249,38 @@ TEST_F(PlatformTest, webClientDirEnvClutch)
     setenv("CLUTCH_HOME", sandboxDir().c_str(), 1);
 
     EXPECT_EQ(sandboxDir(), tr_getWebClientDir(session_));
-
-    unsetenv("CLUTCH_HOME");
 }
 
-TEST_F(PlatformTest, webClientDirEnvTr)
+TEST_F(PlatformTest, webClientDirEnv)
+{
+    setenv("RETRANSMISSION_WEB_HOME", sandboxDir().c_str(), 1);
+
+    EXPECT_EQ(sandboxDir(), tr_getWebClientDir(session_));
+}
+
+TEST_F(PlatformTest, webClientDirEnvFallback)
 {
     setenv("TRANSMISSION_WEB_HOME", sandboxDir().c_str(), 1);
 
     EXPECT_EQ(sandboxDir(), tr_getWebClientDir(session_));
+}
 
-    unsetenv("TRANSMISSION_WEB_HOME");
+TEST_F(PlatformTest, webClientDirEnvPrefersRetransmissionWebHome)
+{
+    setenv("RETRANSMISSION_WEB_HOME", sandboxDir().c_str(), 1);
+    setenv("TRANSMISSION_WEB_HOME", "/fallback", 1);
+
+    EXPECT_EQ(sandboxDir(), tr_getWebClientDir(session_));
+}
+
+// An empty value is a set one, so it hides the fallback.
+TEST_F(PlatformTest, webClientDirEnvEmptyIsTheBuiltInLookup)
+{
+    auto const expected = tr_getWebClientDir(session_);
+    setenv("RETRANSMISSION_WEB_HOME", "", 1);
+    setenv("TRANSMISSION_WEB_HOME", "/fallback", 1);
+
+    EXPECT_EQ(expected, tr_getWebClientDir(session_));
 }
 
 #if !defined(BUILD_MAC_CLIENT) && !defined(_WIN32)

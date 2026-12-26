@@ -452,12 +452,12 @@
     <message>
         <location line="+56"/>
         <source>Show &amp;more details</source>
-        <translation>Tampilan &amp;rincian lebih</translation>
+        <translation>Tampilkan &amp;rincian lebih banyak</translation>
     </message>
     <message>
         <location line="+7"/>
         <source>Show &amp;backup trackers</source>
-        <translation>Tampilan &amp;pelacak cadangan</translation>
+        <translation>Tampilkan &amp;pelacak cadangan</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -512,7 +512,7 @@
     <message>
         <location line="+16"/>
         <source>Seeding Limits</source>
-        <translation>Batas Kirim</translation>
+        <translation>Batas Pembenihan</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -614,17 +614,17 @@
     <message>
         <location filename="../FileTreeView.cc" line="+248"/>
         <source>Check Selected</source>
-        <translation>Periksa Yang Dipilih</translation>
+        <translation>Centang Yang Dipilih</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Uncheck Selected</source>
-        <translation>Jangan Periksa Yang Dipilih</translation>
+        <translation>Hapus Centang Yang Dipilih</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Only Check Selected</source>
-        <translation>Hanya Periksa Yang Dipilih</translation>
+        <translation>Hanya Centang Yang Dipilih</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -663,7 +663,7 @@
     <message>
         <location line="-1"/>
         <source>Seeding</source>
-        <translation>Mengirim</translation>
+        <translation>Membenih</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -870,12 +870,12 @@
     <message>
         <location line="+11"/>
         <source>Ask Tracker for &amp;More Peers</source>
-        <translation>Tanya Pelacak untuk &amp;Rekan Lebih Banyak</translation>
+        <translation>Minta Lebih Banyak &amp;Rekan dari Pelacak</translation>
     </message>
     <message>
         <location line="+3"/>
         <source>Ask tracker for more peers</source>
-        <translation>Tanya pelacak untuk rekan lebih banyak</translation>
+        <translation>Minta lebih banyak rekan dari pelacak</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -1282,7 +1282,7 @@
         <location line="+589"/>
         <source>Delete these {count:L} torrent(s)&apos; downloaded files?</source>
         <translation>
-            <numerusform>Hapus berkas {count:L} yang diunduh torrent ini?</numerusform>
+            <numerusform>Hapus berkas yang diunduh dari {count:L} torrent ini?</numerusform>
         </translation>
     </message>
     <message>
@@ -1308,12 +1308,12 @@
     <message>
         <location line="+4"/>
         <source>This torrent is connected to peers.</source>
-        <translation>Torrent ini tersambung dengan rekan - rekan.</translation>
+        <translation>Torrent ini tersambung dengan rekan-rekan.</translation>
     </message>
     <message>
         <location line="+0"/>
         <source>These torrents are connected to peers.</source>
-        <translation>Torrent ini tersambung dengan rekan - rekan.</translation>
+        <translation>Torrent ini tersambung dengan rekan-rekan.</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1574,7 +1574,7 @@ Untuk menambahkan URL utama, tambahkan setelah baris kosong.</translation>
     <message>
         <location line="+13"/>
         <source>Pass&amp;word:</source>
-        <translation>Kata&amp; Sandi:</translation>
+        <translation>Ka&amp;ta Sandi:</translation>
     </message>
     <message>
         <location line="-53"/>
@@ -1815,7 +1815,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-372"/>
         <source>&amp;to</source>
-        <translation>&amp;ke</translation>
+        <translation>hin&amp;gga</translation>
     </message>
     <message>
         <location line="+672"/>
@@ -1831,7 +1831,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-192"/>
         <source>Te&amp;st Port</source>
-        <translation>Po&amp;rt Uji</translation>
+        <translation>Uji Po&amp;rt</translation>
     </message>
     <message>
         <location line="-86"/>
@@ -2089,7 +2089,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+173"/>
         <source>Stop seeding at &amp;ratio:</source>
-        <translation>Berhenti kirim pada &amp;rasio:</translation>
+        <translation>Berhenti membenih pada &amp;rasio:</translation>
     </message>
     <message>
         <location line="+20"/>
@@ -2505,7 +2505,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-95"/>
         <source>Verifying local data ({percent_done}% tested)</source>
-        <translation>Memeriksa lokal data ({percent_done}% diuji)</translation>
+        <translation>Memeriksa data lokal ({percent_done}% diuji)</translation>
     </message>
     <message>
         <location filename="../Torrent.cc" line="+307"/>
@@ -2520,7 +2520,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Seeding</source>
-        <translation>Mengirim</translation>
+        <translation>Membenih</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -2540,7 +2540,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Queued for seeding</source>
-        <translation>Antri untuk mengirim</translation>
+        <translation>Antri untuk membenih</translation>
     </message>
     <message>
         <location line="+15"/>
@@ -2565,7 +2565,7 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
         <translation>
-            <numerusform>Telah mendapatkan daftar dari{markup_begin} {peer_count:L} rekan{markup_end} {time_span} lalu</numerusform>
+            <numerusform>Telah mendapatkan daftar berisi{markup_begin} {peer_count:L} rekan{markup_end} {time_span} lalu</numerusform>
         </translation>
     </message>
     <message>
@@ -2628,7 +2628,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-24"/>
         <source>Got a scrape error {markup_begin}&quot;{error}&quot;{markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {error} is error message, {time_span} is duration</extracomment>
-        <translation>Mendapat kesalahan gesekan {markup_begin}&quot;{error}&quot;{markup_end} {time_span} lalu</translation>
+        <translation>Mendapat galat scrape {markup_begin}&quot;{error}&quot;{markup_end} {time_span} lalu</translation>
     </message>
     <message>
         <location line="-20"/>
@@ -2640,7 +2640,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+56"/>
         <source>Asking for peer counts in {time_span}</source>
         <extracomment>{time_span} is duration</extracomment>
-        <translation>Meminta untuk jumlah rekan di {time_span}</translation>
+        <translation>Meminta jumlah rekan dalam {time_span}</translation>
     </message>
     <message>
         <location line="+5"/>

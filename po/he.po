@@ -355,7 +355,7 @@ msgstr[3] "התקבלה רשימה של {markup_begin}{peer_count:L} עמיתי�
 #. {markup_begin} and {markup_end} should surround the time_span
 #: ../gtk/DetailsDialog.cc:1786
 msgid "Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry"
-msgstr "הזמן שהוקצה לבקשת עמיתים {markup_begin}פג לפני {time_span_ago}{markup_end}: יתבצע ניסיון חוזר"
+msgstr "הזמן שהוקצה לבקשת רשימת העמיתים {markup_begin}פג {time_span_ago}{markup_end}; יתבצע ניסיון חוזר"
 
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795
@@ -368,7 +368,7 @@ msgstr "אין עדכונים מתוכננים"
 
 #: ../gtk/DetailsDialog.cc:1815
 msgid "Asking for more peers {time_span_from_now}"
-msgstr "עלתה בקשה למשיכת עמיתים נוספים {time_span_from_now}"
+msgstr "תישלח בקשה לעמיתים נוספים {time_span_from_now}"
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
@@ -466,9 +466,9 @@ msgstr "למחוק את הקבצים שהורדו במסגרת הטורנט הז
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
 msgid_plural "Delete these {count:L} torrents' downloaded files?"
-msgstr[0] "למחוק את הקבצים שהתקבלו עבור הטורנט הזה?"
-msgstr[1] "למחוק את {count:L} הקבצים שהורדו במסגרת הטורנטים האלה?"
-msgstr[2] "למחוק את {count:L} הקבצים שהורדו במסגרת הטורנטים האלה?"
+msgstr[0] "למחוק את הקבצים שהורדו במסגרת הטורנט הזה?"
+msgstr[1] "למחוק את הקבצים שהורדו במסגרת {count:L} הטורנטים האלה?"
+msgstr[2] "למחוק את הקבצים שהורדו במסגרת {count:L} הטורנטים האלה?"
 
 #: ../gtk/Dialogs.cc:68
 msgid "Once removed, continuing the transfer will require the torrent file or magnet link."
@@ -496,11 +496,11 @@ msgstr "הטורנטים האלו מחוברים לעמיתים."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "אחד מהטורנטים האלו אינו מחובר לעמיתים."
+msgstr "אחד מהטורנטים האלו מחובר לעמיתים."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
-msgstr "חלק מהטורנטים האלו אינם מחוברים לעמיתים."
+msgstr "חלק מהטורנטים האלו מחוברים לעמיתים."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
@@ -600,7 +600,7 @@ msgid ""
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
 "לחיצה תשבית מגבלות מהירות חלופיות\n"
-"({download_speed}הורדה, {upload_speed} העלאה)"
+"({download_speed} הורדה, {upload_speed} העלאה)"
 
 #: ../gtk/MainWindow.cc:386
 msgid ""
@@ -608,7 +608,7 @@ msgid ""
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
 "לחיצה תפעיל מגבלות מהירות חלופיות\n"
-"({download_speed}הורדה, {upload_speed} העלאה)"
+"({download_speed} הורדה, {upload_speed} העלאה)"
 
 #: ../gtk/MainWindow.cc:438
 msgid "Unlimited"
@@ -666,7 +666,7 @@ msgstr "הורדה: {downloaded_size}, העלאה: {uploaded_size}"
 
 #: ../gtk/MakeDialog.cc:194
 msgid "Creating '{path}'"
-msgstr "‚{path}’ נוצר"
+msgstr "‚{path}’ בתהליך יצירה"
 
 #: ../gtk/MakeDialog.cc:207
 msgid "Created '{path}'"
@@ -687,7 +687,7 @@ msgstr "לא נבחר מקור"
 #: ../gtk/MessageLogWindow.cc:104
 msgctxt "Logging level"
 msgid "Critical"
-msgstr "מהותי"
+msgstr "קריטי"
 
 #: ../gtk/MessageLogWindow.cc:105
 msgctxt "Logging level"
@@ -953,23 +953,23 @@ msgstr[3] "מתבצעת הורדת נתוני על מ־{active_count:L} עמית
 #: ../gtk/Torrent.cc:686
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer and webseed"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers and webseeds"
-msgstr[0] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} עמית מחובר וזורע יעודי"
-msgstr[1] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} עמיתים מחוברים וזורעים יעודיים"
-msgstr[2] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} עמיתים מחוברים וזורעים יעודיים"
-msgstr[3] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} עמיתים מחוברים וזורעים יעודיים"
+msgstr[0] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} עמית מחובר וזורע רשת"
+msgstr[1] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} עמיתים מחוברים וזורעי רשת"
+msgstr[2] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} עמיתים מחוברים וזורעי רשת"
+msgstr[3] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} עמיתים מחוברים וזורעי רשת"
 
 #: ../gtk/Torrent.cc:697
 msgid "Downloading from {active_count:L} webseed"
 msgid_plural "Downloading from {active_count:L} webseeds"
-msgstr[0] "מתבצעת הורדה מזורע יעודי"
-msgstr[1] "מתבצעת הורדה מ־{active_count:L} זורעים יעודיים"
-msgstr[2] "מתבצעת הורדה מ־{active_count:L} זורעים יעודיים"
-msgstr[3] "מתבצעת הורדה מ־{active_count:L} זורעים יעודיים"
+msgstr[0] "מתבצעת הורדה מזורע רשת"
+msgstr[1] "מתבצעת הורדה מ־{active_count:L} זורעי רשת"
+msgstr[2] "מתבצעת הורדה מ־{active_count:L} זורעי רשת"
+msgstr[3] "מתבצעת הורדה מ־{active_count:L} זורעי רשת"
 
 #: ../gtk/Torrent.cc:705
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "מתבצעת הורדה מהעמית המחובר"
+msgstr[0] "מתבצעת הורדה מ־{active_count:L} מתוך עמית מחובר אחד"
 msgstr[1] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} העמיתים המחוברים"
 msgstr[2] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} העמיתים המחוברים"
 msgstr[3] "מתבצעת הורדה מ־{active_count:L} מתוך {connected_count:L} העמיתים המחוברים"
@@ -1146,11 +1146,11 @@ msgstr "איפה לחפש קובצי הגדרות"
 
 #: ../gtk/main.cc:80
 msgid "Start with all torrents paused"
-msgstr "התחלה במצב משהה של כל הטורנטים"
+msgstr "התחלה כשכל הטורנטים מושהים"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"
-msgstr "התחלה ממוזערת של אזור הודעות"
+msgstr "התחלה במצב ממוזער באזור ההודעות"
 
 #: ../gtk/main.cc:82
 msgid "Show version number and exit"
@@ -1555,7 +1555,7 @@ msgstr "הצגת עוקבי _גיבוי"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:834 ../gtk/ui/gtk4/DetailsDialog.ui:627
 msgid "File listing not available for combined torrent properties"
-msgstr "הצגת קבצים אינה זמינים למאפייני טורנטים משולבים"
+msgstr "הצגת קבצים אינה זמינה למאפייני טורנטים משולבים"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:851 ../gtk/ui/gtk3/MakeDialog.ui:69 ../gtk/ui/gtk4/DetailsDialog.ui:634 ../gtk/ui/gtk4/MakeDialog.ui:20
 msgid "Files"
@@ -1591,7 +1591,7 @@ msgstr "י_חס:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1027 ../gtk/ui/gtk4/DetailsDialog.ui:773
 msgid "_Idle:"
-msgstr "בהמ_תנה:"
+msgstr "חוסר פעילו_ת:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1125 ../gtk/ui/gtk4/DetailsDialog.ui:831
 msgid "Peer Connections"
@@ -2144,11 +2144,11 @@ msgstr "לא ניתן להשתמש בנתוני העל מתוך ‚{path}’ ע�
 
 #: ../libtransmission/torrent.cc:168
 msgid "No data found! Ensure your drives are connected or use \"Set Location\". To re-download, use \"Verify Local Data\" and start the torrent afterwards."
-msgstr "לא נמצאו נתונים! נא לוודא שהכוננים שלך מחוברים או להשתמש ב„הגדרות מקום”. כדי להוריד מחדש יש להשתמש ב„אימות נתונים מקומיים” ולאחר מכן להפעיל את הטורנט."
+msgstr "לא נמצאו נתונים! נא לוודא שהכוננים שלך מחוברים או להשתמש ב„הגדרת מיקום”. כדי להוריד מחדש יש להשתמש ב„אימות נתונים מקומיים” ולאחר מכן להפעיל את הטורנט."
 
 #: ../libtransmission/torrent.cc:1560
 msgid "Paused torrent as no data was found! Ensure your drives are connected or use \"Set Location\", then use \"Verify Local Data\" again. To re-download, start the torrent."
-msgstr "הטורנטים מושהים כי לא נמצא נתונים! נא לוודא שהכוננים שלך מחוברים או להשתמש ב„הגדרות מקום”, לאחר מכן להשתמש ב„אימות נתונים מקומיים” שוב. כדי להוריד מחדש, יש להפעיל את הטורנט."
+msgstr "הטורנט הושהה כי לא נמצאו נתונים! נא לוודא שהכוננים שלך מחוברים או להשתמש ב„הגדרת מיקום”, ולאחר מכן להשתמש ב„בדיקת נתונים מקומיים” שוב. כדי להוריד מחדש, יש להפעיל את הטורנט."
 
 #: ../libtransmission/variant-json.cc:257
 msgid "Couldn't parse JSON at position {position} '{text}': {error} ({error_code})"
@@ -2206,7 +2206,7 @@ msgstr[3] "שניות"
 msgid "day"
 msgid_plural "days"
 msgstr[0] "יום"
-msgstr[1] "יומיים"
+msgstr[1] "ימים"
 msgstr[2] "ימים"
 msgstr[3] "ימים"
 

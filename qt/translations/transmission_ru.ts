@@ -160,7 +160,7 @@
     <message>
         <location line="-28"/>
         <source>Optimistic unchoke</source>
-        <translation>Скоро начнётся передача</translation>
+        <translation>Оптимистичная разблокировка</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -530,7 +530,7 @@
     <message>
         <location line="+27"/>
         <source>&amp;Idle:</source>
-        <translation>&amp;Ожидание:</translation>
+        <translation>Пр&amp;остой:</translation>
     </message>
     <message>
         <location line="+36"/>
@@ -956,7 +956,7 @@
     <message>
         <location line="+8"/>
         <source>&amp;Deselect All</source>
-        <translation>&amp;Отменить все</translation>
+        <translation>Снять выд&amp;еление</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1293,7 +1293,7 @@
         <location line="-584"/>
         <source>Showing {visible_count:L} of {count:L} torrent(s)</source>
         <translation>
-            <numerusform>Отображается {visible_count:L} из {count:L} торрентов</numerusform>
+            <numerusform>Отображается {visible_count:L} из {count:L} торрента</numerusform>
             <numerusform>Отображается {visible_count:L} из {count:L} торрентов</numerusform>
             <numerusform>Отображается {visible_count:L} из {count:L} торрентов</numerusform>
         </translation>
@@ -1456,8 +1456,8 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>Чтобы добавить резервный адрес, добавьте его после основного в той же строке.
-Чтобы добавить ещё один основной адрес, добавьте пустую строку, а затем его в новой строке.</translation>
+        <translation>Чтобы добавить резервный адрес, укажите его в строке, следующей за основным адресом.
+Чтобы добавить ещё один основной адрес, укажите его после пустой строки.</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2343,7 +2343,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+7"/>
         <source>Connect to &amp;Remote Session</source>
-        <translation>Подключить к &amp;удалённому сеансу</translation>
+        <translation>Подключиться к &amp;удалённому сеансу</translation>
     </message>
     <message>
         <location line="+7"/>
@@ -2628,9 +2628,9 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
         <translation>
-            <numerusform>Получен список от{markup_begin} {peer_count:L} пира{markup_end} {time_span} тому назад</numerusform>
-            <numerusform>Получен список от{markup_begin} {peer_count:L} пиров{markup_end} {time_span} тому назад</numerusform>
-            <numerusform>Получен список от{markup_begin} {peer_count:L} пиров{markup_end} {time_span} тому назад</numerusform>
+            <numerusform>Получен список из{markup_begin} {peer_count:L} участника{markup_end} {time_span} назад</numerusform>
+            <numerusform>Получен список из{markup_begin} {peer_count:L} участников{markup_end} {time_span} назад</numerusform>
+            <numerusform>Получен список из{markup_begin} {peer_count:L} участников{markup_end} {time_span} назад</numerusform>
         </translation>
     </message>
     <message>

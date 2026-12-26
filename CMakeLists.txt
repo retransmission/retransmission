@@ -35,6 +35,7 @@ list(APPEND CMAKE_MODULE_PATH
 
 set(CMAKE_MACOSX_RPATH ON)
 
+include(CMakeDependentOption)
 include(CheckIncludeFile)
 include(CheckIncludeFiles)
 include(CheckFunctionExists)
@@ -94,6 +95,9 @@ option(ENABLE_WERROR "Treat warnings as errors" OFF)
 option(ENABLE_NLS "Enable native language support" ON)
 tr_auto_option(ENABLE_IPO "Enable interprocedural optimization" AUTO)
 option(INSTALL_DOC "Build/install documentation" ON)
+cmake_dependent_option(INSTALL_TRANSMISSION_SYMLINKS
+    "Also install symlinks from Transmission's program names, e.g. transmission-daemon. Conflicts with Transmission's own packages."
+    OFF "NOT WIN32" OFF)
 tr_auto_option(USE_SYSTEM_DEFAULT "Default value for USE_SYSTEM_* options" AUTO)
 tr_auto_option(RUN_CLANG_TIDY "Run clang-tidy on the code" ${USE_SYSTEM_DEFAULT})
 tr_auto_option(USE_SYSTEM_ARCHIVE "Use system libarchive library" ${USE_SYSTEM_DEFAULT})
@@ -1009,6 +1013,36 @@ set(TR_GTK_APP_ID ${TR_PROJ_APPNAME_RDNS} CACHE INTERNAL "the app id the client 
 set(TR_GTK_ICON_NAME ${TR_PROJ_APPNAME}-gtk)
 set(TR_QT_ICON_NAME ${TR_PROJ_APPNAME}-qt)
 
+# Installs a symlink to FILE, which is installed in DESTINATION, under Transmission's name for it.
+function(tr_install_transmission_symlink FILE DESTINATION)
+    if(NOT INSTALL_TRANSMISSION_SYMLINKS)
+        return()
+    endif()
+
+    string(REPLACE "${TR_PROJ_APPNAME}-" "transmission-" LINK "${FILE}")
+    # A relative link, so that it still works after a DESTDIR install is moved into place.
+    file(CREATE_LINK ${FILE} ${CMAKE_CURRENT_BINARY_DIR}/${LINK} SYMBOLIC)
+    install(
+        FILES ${CMAKE_CURRENT_BINARY_DIR}/${LINK}
+        DESTINATION ${DESTINATION})
+endfunction()
+
+# Installs a program, its man page, and, if INSTALL_TRANSMISSION_SYMLINKS is on, a symlink to each.
+# PROGRAM is both its target's name and its file name.
+function(tr_install_program PROGRAM)
+    install(
+        TARGETS ${PROGRAM}
+        DESTINATION ${CMAKE_INSTALL_BINDIR})
+    tr_install_transmission_symlink(${PROGRAM} ${CMAKE_INSTALL_BINDIR})
+
+    if(INSTALL_DOC)
+        install(
+            FILES ${PROGRAM}.1
+            DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
+        tr_install_transmission_symlink(${PROGRAM}.1 ${CMAKE_INSTALL_MANDIR}/man1)
+    endif()
+endfunction()
+
 # Installs the app's icons into the hicolor theme, renamed to ICON_NAME.
 # Source files are named <theme>_<context>_<size>_transmission<variant>.svg.
 function(tr_install_app_icons ICON_NAME)
@@ -1083,7 +1117,7 @@ if(MSVC AND ENABLE_DAEMON AND ENABLE_QT AND ENABLE_UTILS AND WITH_CRYPTO STREQUA
 endif()
 
 set(CPACK_SOURCE_GENERATOR TXZ)
-set(CPACK_SOURCE_PACKAGE_FILE_NAME "${TR_NAME}-${TR_SEMVER}")
+set(CPACK_SOURCE_PACKAGE_FILE_NAME "${TR_PROJ_APPNAME}-${TR_SEMVER}")
 if(NOT TR_STABLE_RELEASE AND NOT "${TR_VCS_REVISION}" STREQUAL "")
     # https://semver.org/#spec-item-11
     # Build metadata MAY be denoted by appending a plus sign and a series of dot

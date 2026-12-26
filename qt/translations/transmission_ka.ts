@@ -347,7 +347,7 @@
     <message>
         <location line="+6"/>
         <source>Activity</source>
-        <translation>აქტოვპბა</translation>
+        <translation>აქტივობა</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -362,7 +362,7 @@
     <message>
         <location line="+32"/>
         <source>Uploaded:</source>
-        <translation>ატივრთული:</translation>
+        <translation>ატვირთული:</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -377,7 +377,7 @@
     <message>
         <location line="+32"/>
         <source>Running time:</source>
-        <translation>გაშვებული დრო:</translation>
+        <translation>მუშაობის დრო:</translation>
     </message>
     <message>
         <location line="+32"/>
@@ -447,7 +447,7 @@
     <message>
         <location line="+32"/>
         <source>Tracker</source>
-        <translation>აღმნუსხავი</translation>
+        <translation>ტრეკერი</translation>
     </message>
     <message>
         <location line="+56"/>
@@ -477,7 +477,7 @@
     <message>
         <location line="+6"/>
         <source>Honor global &amp;limits</source>
-        <translation>გლობალური &amp;შეზღუდვების პატივისცემა</translation>
+        <translation>გლობალური &amp;შეზღუდვების დაცვა</translation>
     </message>
     <message>
         <location line="+27"/>
@@ -659,7 +659,7 @@
     <message>
         <location line="-1"/>
         <source>Seeding</source>
-        <translation>ატვირთვა</translation>
+        <translation>სიდირება</translation>
     </message>
     <message>
         <location line="+2"/>
@@ -674,7 +674,7 @@
     <message>
         <location line="+1"/>
         <source>Verifying</source>
-        <translation>გადამოწმებული</translation>
+        <translation>გადამოწმება</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -875,7 +875,7 @@
     <message>
         <location line="+3"/>
         <source>Ask tracker for more peers</source>
-        <translation>აღმნუსხავისთვის მეტი პირის მოთხოვნა</translation>
+        <translation>ტრეკერისთვის მეტი პირის მოთხოვნა</translation>
     </message>
     <message>
         <location line="+5"/>
@@ -1284,10 +1284,8 @@
         <location line="+589"/>
         <source>Delete these {count:L} torrent(s)&apos; downloaded files?</source>
         <translation>
-            <numerusform>წაიშალოს ამ {count:L} ტორენტების ჩამოტვირთული ფაილები?
-</numerusform>
-            <numerusform>წაიშალოს ამ {count:L} ტორენტების ჩამოტვირთული ფაილები?
-</numerusform>
+            <numerusform>წაიშალოს ამ {count:L} ტორენტის ჩამოტვირთული ფაილები?</numerusform>
+            <numerusform>წაიშალოს ამ {count:L} ტორენტის ჩამოტვირთული ფაილები?</numerusform>
         </translation>
     </message>
     <message>
@@ -1333,7 +1331,7 @@
     <message>
         <location line="+10"/>
         <source>One of these torrents has not finished downloading.</source>
-        <translation>ერთ-ერთი ტორენტს ჩამოტვირთვა არ დაუსრულებია.</translation>
+        <translation>ერთ-ერთ ტორენტს ჩამოტვირთვა არ დაუსრულებია.</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -1389,10 +1387,8 @@
         <location line="+1"/>
         <source>{piece_count:L} Piece(s)</source>
         <translation>
-            <numerusform>{piece_count:L} ნაწილი
-</numerusform>
-            <numerusform>{piece_count:L} ნაწილი
-</numerusform>
+            <numerusform>{piece_count:L} ნაწილი</numerusform>
+            <numerusform>{piece_count:L} ნაწილი</numerusform>
         </translation>
     </message>
     <message>
@@ -1439,8 +1435,8 @@
         <location line="+23"/>
         <source>To add a backup URL, add it on the line after the primary URL.
 To add another primary URL, add it after a blank line.</source>
-        <translation>თუ მარქაფის URL-ს დამზადება გსურთ, დაამატეთ ის მთავარი URL-ს მოდმევნო ველში.
-სხვა მთავარი URL-ს დასამატებლად, მოათავსეთ ის ცარიელ ველში.</translation>
+        <translation>სარეზერვო URL-ის დასამატებლად, ჩაწერეთ ის მთავარი URL-ის მომდევნო ხაზზე.
+სხვა მთავარი URL-ის დასამატებლად, ჩაწერეთ ის ცარიელი ხაზის შემდეგ.</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1858,7 +1854,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-42"/>
         <source>&amp;Encryption mode:</source>
-        <translation>&amp;დაშიფვირის სახეობა:</translation>
+        <translation>&amp;დაშიფვრის სახეობა:</translation>
     </message>
     <message>
         <location line="+367"/>
@@ -1868,7 +1864,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+6"/>
         <source>Allow &amp;remote access</source>
-        <translation>&amp;დისტანციური წვოდმის დაშვება</translation>
+        <translation>&amp;დისტანციური წვდომის დაშვება</translation>
     </message>
     <message>
         <location line="+20"/>
@@ -1988,7 +1984,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-3"/>
         <source>DHT is a tool for finding peers without a tracker.</source>
-        <translation>DHT ტრეკერის გარეშე მყოფი პირების საპოვნელი ყელსაწყოა.</translation>
+        <translation>DHT ტრეკერის გარეშე პირების საპოვნელი ხელსაწყოა.</translation>
     </message>
     <message>
         <location line="+13"/>
@@ -2071,7 +2067,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location filename="../PrefsDialog.ui" line="-323"/>
         <source>Adding</source>
-        <translation>ემატება</translation>
+        <translation>დამატება</translation>
     </message>
     <message>
         <location line="+117"/>
@@ -2260,7 +2256,7 @@ To add a new primary URL, add it after a blank line.</source>
     </message>
     <message>
         <source>Unable to rename &quot;{old_path}&quot; as &quot;{path}&quot;: {error}.</source>
-        <translation>ვერ მოხერხდა &quot;{old_path}-ის&quot; &quot;{path}&quot;: {error}-ად გადარქმევა.</translation>
+        <translation>ვერ მოხერხდა &quot;{old_path}&quot;-ის &quot;{path}&quot;-ად გადარქმევა: {error}.</translation>
     </message>
     <message>
         <location line="+565"/>
@@ -2595,7 +2591,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+8"/>
         <source>Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>პირების სიის მოთხოვნას {markup_begin}ვადა გაუვიდა{markup_end} {time_span} ს წინ; მოხდება ხელახალი ცდა</translation>
+        <translation>პირების სიის მოთხოვნას {markup_begin}ვადა გაუვიდა{markup_end} {time_span}ს წინ; მოხდება ხელახალი ცდა</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -2639,15 +2635,15 @@ To add a new primary URL, add it after a blank line.</source>
         <source> and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
-            <numerusform>და{markup_begin} {leecher_count:L} ლიჩერი{markup_end} {time_span}ს წინ</numerusform>
-            <numerusform>და{markup_begin} {leecher_count:L} ლიჩერი{markup_end} {time_span}ს წინ</numerusform>
+            <numerusform> და{markup_begin} {leecher_count:L} ლიჩერი{markup_end} {time_span}ს წინ</numerusform>
+            <numerusform> და{markup_begin} {leecher_count:L} ლიჩერი{markup_end} {time_span}ს წინ</numerusform>
         </translation>
     </message>
     <message>
         <location line="+8"/>
         <source>Tracker had {markup_begin}no information{markup_end} on peer counts {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
-        <translation>ტრაკერს {markup_begin}არ გააჩნდა ინფორმაცია{markup_end} პირების რაოდენობაზე {time_span}ს წინ</translation>
+        <translation>ტრეკერს {markup_begin}არ გააჩნდა ინფორმაცია{markup_end} პირების რაოდენობაზე {time_span}ს წინ</translation>
     </message>
     <message>
         <location line="-24"/>

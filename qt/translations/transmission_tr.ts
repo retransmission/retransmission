@@ -143,7 +143,7 @@
     <message>
         <location line="+5"/>
         <source>Created by {creator} on {date}</source>
-        <translation>{creator} tarafından {date} üzerinde oluşturuldu</translation>
+        <translation>{creator} tarafından {date} tarihinde oluşturuldu</translation>
     </message>
     <message>
         <location line="+207"/>
@@ -209,7 +209,7 @@
     <message>
         <location line="+161"/>
         <source>Add tracker announce URLs, one per line:</source>
-        <translation>İzleyici duyuru URL&apos;si ekle:</translation>
+        <translation>Her satıra bir tane olacak şekilde izleyici duyuru URL&apos;leri ekle:</translation>
     </message>
     <message>
         <location line="+37"/>
@@ -302,7 +302,7 @@
     <message>
         <location line="+1"/>
         <source>Stop seeding if idle for:</source>
-        <translation>Eğer şu kadar boşlanırsa gönderimi durdur:</translation>
+        <translation>Şu kadar süre boşta kalırsa göndermeyi durdur:</translation>
     </message>
     <message>
         <location line="+73"/>
@@ -512,7 +512,7 @@
     <message>
         <location line="+16"/>
         <source>Seeding Limits</source>
-        <translation>Yükleme Sınırları</translation>
+        <translation>Gönderme Sınırları</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -614,12 +614,12 @@
     <message>
         <location filename="../FileTreeView.cc" line="+248"/>
         <source>Check Selected</source>
-        <translation>Seçileni Denetle</translation>
+        <translation>Seçilenleri İşaretle</translation>
     </message>
     <message>
         <location line="+1"/>
         <source>Uncheck Selected</source>
-        <translation>Seçileni Denetleme</translation>
+        <translation>Seçilenlerin İşaretini Kaldır</translation>
     </message>
     <message>
         <location line="+1"/>
@@ -1107,7 +1107,7 @@
         <location line="-15"/>
         <source>Choose Session</source>
         <extracomment>Start a local session or connect to a running session</extracomment>
-        <translation>Seçilen Oturum</translation>
+        <translation>Oturum Seç</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -1218,12 +1218,12 @@
     <message>
         <location line="+480"/>
         <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torrent Dosyaları (.torrent);;Tüm Dosyalar(*.*)</translation>
+        <translation>Torrent Dosyaları (*.torrent);;Tüm Dosyalar (*.*)</translation>
     </message>
     <message>
         <location line="+6"/>
         <source>Show &amp;options dialog</source>
-        <translation>&amp;Özellikler iletişim kutusunu göster</translation>
+        <translation>Seçenekler iletişim kutusunu g&amp;öster</translation>
     </message>
     <message>
         <location line="-8"/>
@@ -1268,7 +1268,7 @@
         <location line="-4"/>
         <source>Remove {count:L} torrent(s)?</source>
         <translation>
-            <numerusform>{count:L} torrenti kaldırılsın mı?</numerusform>
+            <numerusform>{count:L} torrent kaldırılsın mı?</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -1532,7 +1532,7 @@ Başka ana URL eklemek için, onu boş bir satırdan sonra ekleyin.</translation
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
         <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torrent Dosyaları (.torrent);;Tüm Dosyalar(*.*)</translation>
+        <translation>Torrent Dosyaları (*.torrent);;Tüm Dosyalar (*.*)</translation>
     </message>
     <message>
         <location line="+24"/>
@@ -1690,7 +1690,7 @@ Başka ana URL eklemek için, onu boş bir satırdan sonra ekleyin.</translation
     <message>
         <location line="+44"/>
         <source>Use UPnP or NAT-PMP port &amp;forwarding from my router</source>
-        <translation>Yönelticimden &amp;yönlendirirken UPnP ya da NAT-PMP bağlantı noktasını kullan</translation>
+        <translation>Yönelticimden UPnP ya da NAT-PMP bağlantı noktası &amp;yönlendirmesini kullan</translation>
     </message>
     <message>
         <location line="+65"/>
@@ -1869,7 +1869,7 @@ Yeni bir birincil URL eklemek için, bunu boş bir satırdan sonra ekleyin.</tra
     <message>
         <location line="+60"/>
         <source>Only allow these IP a&amp;ddresses:</source>
-        <translation>Yalnızca şu IP a&amp;dreslerine izni ver:</translation>
+        <translation>Yalnızca şu IP a&amp;dreslerine izin ver:</translation>
     </message>
     <message>
         <location line="-969"/>
@@ -2075,7 +2075,7 @@ Yeni bir birincil URL eklemek için, bunu boş bir satırdan sonra ekleyin.</tra
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>Veri paylaşımı durduğunda indirme işlemini durdur:</translation>
+        <translation>&amp;Veri paylaşımı durduysa indirme etkin değil:</translation>
     </message>
     <message>
         <location line="-123"/>
@@ -2594,7 +2594,7 @@ Yeni bir birincil URL eklemek için, bunu boş bir satırdan sonra ekleyin.</tra
     <message>
         <location line="+12"/>
         <source>No updates scheduled</source>
-        <translation>Planlanlı güncelleme yok</translation>
+        <translation>Planlanmış güncelleme yok</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -2605,7 +2605,7 @@ Yeni bir birincil URL eklemek için, bunu boş bir satırdan sonra ekleyin.</tra
     <message>
         <location line="+5"/>
         <source>Queued to ask for more peers</source>
-        <translation>Daha çok eş sayısının sorulması için kuyruğa alındı</translation>
+        <translation>Daha çok eş sorulması için kuyruğa alındı</translation>
     </message>
     <message>
         <location line="+73"/>
@@ -2669,7 +2669,7 @@ Yeni bir birincil URL eklemek için, bunu boş bir satırdan sonra ekleyin.</tra
     <message>
         <location line="+6"/>
         <source>Tracker Announce URLs</source>
-        <translation>İzleyici Duyuru URL</translation>
+        <translation>İzleyici Duyuru URL&apos;leri</translation>
     </message>
     <message>
         <location line="+6"/>

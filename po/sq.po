@@ -83,15 +83,15 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:476 ../gtk/DetailsDialog.cc:494
 msgid "Use global settings"
-msgstr "Përdor parametart globalë"
+msgstr "Përdor parametrat globalë"
 
 #: ../gtk/DetailsDialog.cc:477
 msgid "Seed regardless of ratio"
-msgstr "Dërgo pavarësisht nga shkalla"
+msgstr "Dërgo pavarësisht nga raporti"
 
 #: ../gtk/DetailsDialog.cc:478
 msgid "Stop seeding at ratio:"
-msgstr "Ndalo dërgimin në shkallën:"
+msgstr "Ndalo dërgimin në raportin:"
 
 #: ../gtk/DetailsDialog.cc:495
 msgid "Seed regardless of activity"
@@ -99,7 +99,7 @@ msgstr "Dërgo pavarësisht nga veprimtaria"
 
 #: ../gtk/DetailsDialog.cc:496
 msgid "Stop seeding if idle for N minutes:"
-msgstr "Ndalo dërgimin nëse je në pritje për N minuta:"
+msgstr "Ndalo dërgimin nëse torrenti është pa aktivitet për N minuta:"
 
 #: ../gtk/DetailsDialog.cc:527 ../gtk/Torrent.cc:431
 msgid "Queued for verification"
@@ -222,15 +222,15 @@ msgstr "Hapje optimiste"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
-msgstr "Shkarko nga ky shoku"
+msgstr "Duke shkarkuar nga ky shok"
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
-msgstr "Ne duam te shkarkojme nga ky shoku nese ai na ler"
+msgstr "Do të shkarkonim nga ky shok nëse ai do të na lejonte"
 
 #: ../gtk/DetailsDialog.cc:1468
 msgid "Uploading to peer"
-msgstr "Ngarko tek shoku"
+msgstr "Duke ngarkuar tek shoku"
 
 #: ../gtk/DetailsDialog.cc:1472
 msgid "We would upload to this peer if they asked"
@@ -238,15 +238,15 @@ msgstr "Ne do te ngarkojme tek shoku nese na kerkon"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "Një lidhje na kërkon, por ne nuk jemi të interesuar"
+msgstr "Ky shok na ka lejuar të shkarkojmë, por ne nuk jemi të interesuar"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Ne kemi kërkuar lidhjen, por ata nuk janë të interesuar"
+msgstr "Ne i kemi lejuar këtij shoku të shkarkojë, por ai nuk është i interesuar"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
-msgstr "Lidhe e enkryptuar"
+msgstr "Lidhje e kriptuar"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
@@ -299,11 +299,11 @@ msgstr "Ata Anulluan"
 
 #: ../gtk/DetailsDialog.cc:1637 ../gtk/DetailsDialog.cc:1715
 msgid "Down"
-msgstr "Poshtë"
+msgstr "Shkarkim"
 
 #: ../gtk/DetailsDialog.cc:1645
 msgid "Up"
-msgstr "Lart"
+msgstr "Ngarkim"
 
 #: ../gtk/DetailsDialog.cc:1652
 msgid "Client"
@@ -343,7 +343,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
-msgstr "U nis kërkesa për më tepër burime"
+msgstr "Në radhë për të kërkuar më tepër shokë"
 
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
@@ -377,7 +377,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1893
 msgid "Queued to ask for peer counts"
-msgstr "Në pritje për të kërkuar për burime"
+msgstr "Në radhë për të kërkuar numrin e shokëve"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
@@ -481,7 +481,7 @@ msgstr ""
 
 #: ../gtk/Dialogs.cc:121 ../gtk/ui/gtk3/DetailsDialog.ui:729 ../gtk/ui/gtk3/PrefsDialog.ui:1897 ../gtk/ui/gtk4/DetailsDialog.ui:567 ../gtk/ui/gtk4/PrefsDialog.ui:1411
 msgid "_Remove"
-msgstr "Anulo"
+msgstr "_Hiq"
 
 #: ../gtk/FileList.cc:643 ../gtk/Utils.cc:741
 msgid "High"
@@ -525,7 +525,7 @@ msgstr "Të Gjitha"
 
 #: ../gtk/FilterBar.cc:476
 msgid "Active"
-msgstr "Veprues"
+msgstr "Aktivë"
 
 #: ../gtk/FilterBar.cc:481
 msgctxt "Verb"
@@ -586,11 +586,11 @@ msgstr ""
 
 #: ../gtk/MainWindow.cc:599
 msgid "Total Ratio"
-msgstr "Shkalla e Torrentit"
+msgstr "Raporti Total"
 
 #: ../gtk/MainWindow.cc:600
 msgid "Session Ratio"
-msgstr "Shkalla e Seksionit"
+msgstr "Raporti i Sesionit"
 
 #: ../gtk/MainWindow.cc:601
 msgid "Total Transfer"
@@ -598,7 +598,7 @@ msgstr "Transferimet Totale"
 
 #: ../gtk/MainWindow.cc:602
 msgid "Session Transfer"
-msgstr "Transferimet e Seksionit"
+msgstr "Transferimet e Sesionit"
 
 #: ../gtk/MainWindow.cc:767 ../gtk/MainWindow.cc:788 ../gtk/Torrent.cc:450
 msgid "Ratio: {ratio}"
@@ -804,7 +804,7 @@ msgstr ""
 
 #: ../gtk/RelocateDialog.cc:98
 msgid "Couldn't move torrent"
-msgstr "Nuk muda ta lëviz torrentin"
+msgstr "Nuk munda ta lëviz torrentin"
 
 #: ../gtk/RelocateDialog.cc:149
 msgid "This may take a moment…"
@@ -832,7 +832,7 @@ msgstr[1] ""
 
 #: ../gtk/StatsDialog.cc:107
 msgid "Reset your statistics?"
-msgstr "Ti fshij statistikat e tua?"
+msgstr "T'i fshij statistikat e tua?"
 
 #: ../gtk/StatsDialog.cc:113 ../gtk/ui/gtk3/StatsDialog.ui:21 ../gtk/ui/gtk4/StatsDialog.ui:276
 msgid "_Reset"
@@ -840,7 +840,7 @@ msgstr "_Fshiji"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "Këtko statistika janë vetëm për informimin tuaj. Fshirja e tyre nuk ndikon në statistikat e ngarkuara nga gjurmuesit tuaj të BitTorrent."
+msgstr "Këto statistika janë vetëm për informimin tuaj. Fshirja e tyre nuk ndikon në statistikat e regjistruara nga gjurmuesit tuaj të BitTorrent."
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format
@@ -1223,7 +1223,7 @@ msgstr "Nise torrentin tani"
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "Kerkoj Gjurmuesit per _me shume shoke"
+msgstr "Kërkoji gjurmuesit _më shumë shokë"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
@@ -1267,7 +1267,7 @@ msgstr "Largo Torrentin"
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
-msgstr "_Fshij dhe Largoj Fajllat"
+msgstr "_Fshi skedarët dhe hiqe"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
@@ -1307,7 +1307,7 @@ msgstr "Rendite sipas _Magazinës"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"
-msgstr "Klasifiko sipas Shkallë_s"
+msgstr "Klasifiko _sipas Raportit"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"
@@ -1323,7 +1323,7 @@ msgstr "Klasifiko sipas Kohës së _Ngelur"
 
 #: ../gtk/transmission.ui:250 ../gtk/transmission.ui:357
 msgid "Re_verse Sort Order"
-msgstr "Pë_rmbys Rendin e Nisjes"
+msgstr "Pë_rmbys Rendin e Klasifikimit"
 
 #: ../gtk/transmission.ui:259
 msgid "Message _Log"
@@ -1395,7 +1395,7 @@ msgstr "Gjendja:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:134 ../gtk/ui/gtk4/DetailsDialog.ui:88
 msgid "Running time:"
-msgstr "Koha e nisjes:"
+msgstr "Koha e funksionimit:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:146 ../gtk/ui/gtk4/DetailsDialog.ui:98
 msgid "Remaining time:"
@@ -1447,7 +1447,7 @@ msgstr "Shfaq _më tepër detaje"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:652 ../gtk/ui/gtk4/DetailsDialog.ui:512
 msgid "Peers"
-msgstr "Shoket"
+msgstr "Shokët"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:715 ../gtk/ui/gtk4/DetailsDialog.ui:559
 msgid "_Edit"
@@ -1499,7 +1499,7 @@ msgstr "_Duke pritur:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1125 ../gtk/ui/gtk4/DetailsDialog.ui:831
 msgid "Peer Connections"
-msgstr "Lidhjet e shokeve"
+msgstr "Lidhjet e shokëve"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1141 ../gtk/ui/gtk4/DetailsDialog.ui:843
 msgid "_Maximum peers:"
@@ -1678,7 +1678,7 @@ msgstr "_Në ditët:"
 #. Label goes between two time selectors, e.g. "limit speeds from [time] to [time]"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:317 ../gtk/ui/gtk4/PrefsDialog.ui:210
 msgid "_to"
-msgstr "_tek"
+msgstr "deri n_ë"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:395 ../gtk/ui/gtk4/PrefsDialog.ui:262
 msgctxt "Gerund"
@@ -1740,11 +1740,11 @@ msgstr "Kufizimet"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:776 ../gtk/ui/gtk4/PrefsDialog.ui:557
 msgid "Stop seeding at _ratio:"
-msgstr "Ndalo dërgimin në _shkallën:"
+msgstr "Ndalo dërgimin në _raportin:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:791 ../gtk/ui/gtk4/PrefsDialog.ui:569
 msgid "Stop seeding if idle for _N minutes:"
-msgstr "Ndalo dërgimin nëse je në pritje për _N minuta:"
+msgstr "_Ndalo dërgimin nëse torrenti është pa aktivitet për N minuta:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:806 ../gtk/ui/gtk4/PrefsDialog.ui:581
 msgid "Call scrip_t when done seeding:"
@@ -1821,19 +1821,19 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1360 ../gtk/ui/gtk4/PrefsDialog.ui:1000
 msgid "Use PE_X to find more peers"
-msgstr "Përdor PE_X për të gjetur më tepër burime"
+msgstr "Përdor PE_X për të gjetur më tepër shokë"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1364 ../gtk/ui/gtk4/PrefsDialog.ui:1002
 msgid "PEX is a tool for exchanging peer lists with the peers you're connected to."
-msgstr "PEX është një mjet për të shkëmbyer listën e burimeve me burimet me të cilat je lidhur."
+msgstr "PEX është një mjet për të shkëmbyer listat e shokëve me shokët me të cilët je lidhur."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1378 ../gtk/ui/gtk4/PrefsDialog.ui:1015
 msgid "Use _DHT to find more peers"
-msgstr "Përdor _DHT për të gjetur më tepër burime"
+msgstr "Përdor _DHT për të gjetur më tepër shokë"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1382 ../gtk/ui/gtk4/PrefsDialog.ui:1017
 msgid "DHT is a tool for finding peers without a tracker."
-msgstr "DHT është një mjet për të gjetur burime pa një gjurmues."
+msgstr "DHT është një mjet për të gjetur shokë pa një gjurmues."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"
@@ -1885,7 +1885,7 @@ msgstr "Shfaq një njoftim kur torrentët _përfundojnë"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1620 ../gtk/ui/gtk4/PrefsDialog.ui:1198
 msgid "Play a _sound when torrents finish"
-msgstr "Luaj një -zë kur torrentët përfundojnë"
+msgstr "L_uaj një tingull kur torrentët përfundojnë"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1675 ../gtk/ui/gtk4/PrefsDialog.ui:1235
 msgid "Remote Control"
@@ -1957,7 +1957,7 @@ msgstr "Të dhënat lokale janë _tashmë këtu"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:70 ../gtk/ui/gtk4/StatsDialog.ui:20
 msgid "Current Session"
-msgstr "Seksioni i Tanishëm"
+msgstr "Sesioni i Tanishëm"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:144 ../gtk/ui/gtk3/StatsDialog.ui:304 ../gtk/ui/gtk4/StatsDialog.ui:82 ../gtk/ui/gtk4/StatsDialog.ui:214
 msgid "Ratio:"

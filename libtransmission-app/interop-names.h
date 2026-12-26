@@ -7,10 +7,11 @@
 
 #include <string_view>
 
-// A wire contract with Transmission's clients: change a value and they can't find us.
-// This file inventories every shared name. Four more live in `libtransmission/macros.h`, and the
-// config dir lock filename in `libtransmission/config-dir-lock.cc`, because `transmission-cli` and
-// `transmission-daemon` need them and do not link libtransmission-app:
+// Names by which clients on one machine find each other: change a value and other builds can't find us.
+// The D-Bus service, interface and object path are ours alone; Transmission's clients share the rest.
+// Four more live in `libtransmission/macros.h`, and the config dir lock filename in
+// `libtransmission/config-dir-lock.cc`, because `retransmission-cli` and `retransmission-daemon` need
+// them and do not link libtransmission-app:
 //   TR_PROJ_WEB_SERVER_BASE_PATH          the default RPC and web URL prefix
 //   TR_PROJ_SHARED_CONFIG_DIRNAME         the default config dir the clients share
 //   TR_PROJ_SHARED_RPC_SESSION_ID_HEADER  the CSRF header a third-party RPC client sends
@@ -27,7 +28,7 @@
 #define TR_INTEROP_DBUS_INTERFACE_NAME "org.retransmission.Retransmission"
 #define TR_INTEROP_DBUS_OBJECT_PATH "/org/retransmission/Retransmission"
 
-// transmission-qt.idl and dist/msi/components/QtClient.wxs spell it out too; keep in sync
+// transmission-qt.idl spells it out too; keep in sync
 #define TR_INTEROP_COM_CLASS_ID "{0e2c952c-0597-491f-ba26-249d7e6fab49}"
 
 #define TR_INTEROP_METHOD_ADD_METAINFO "AddMetainfo"
@@ -59,8 +60,7 @@ inline constexpr std::string_view ComConfigMonikerPrefix = "Transmission.ConfigD
 // Names and signatures (see DBusIntrospectionXml) are both part of the contract.
 // - AddMetainfo: a URL or magnet link as itself, or a torrent file's contents base64'd
 // - PresentWindow: third-party scripts call it, so its name can't change
-// - PresentWindowWithToken: the caller's activation token; a caller with one tries this first,
-//   falling back to PresentWindow only when this goes unanswered
+// - PresentWindowWithToken: the caller's activation token; for a caller that has one
 // - ConfigDir: the canonical config dir, defined below
 inline constexpr std::string_view MethodAddMetainfo = TR_INTEROP_METHOD_ADD_METAINFO;
 inline constexpr std::string_view MethodPresentWindow = TR_INTEROP_METHOD_PRESENT_WINDOW;

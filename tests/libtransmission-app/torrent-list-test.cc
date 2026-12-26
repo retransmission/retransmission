@@ -607,6 +607,19 @@ TEST_F(AppTorrentListTest, emptyCompleteListRemovesEverything)
     EXPECT_TRUE(list_.empty());
 }
 
+// a remote session's replies can overtake each other
+TEST_F(AppTorrentListTest, completeListKeepsATorrentThatALaterFetchListed)
+{
+    list_.update(make_args(make_list(make_row(1), make_row(2))), Coverage::Complete, Now, 1U);
+    list_.update(make_args(make_list(make_row(3))), Coverage::Partial, Now, 3U);
+
+    list_.update(make_args(make_list(make_row(1))), Coverage::Complete, Now, 2U);
+    EXPECT_EQ((Ids{ 1, 3 }), ids_of(list_));
+
+    list_.update(make_args(make_list(make_row(1))), Coverage::Complete, Now, 4U);
+    EXPECT_EQ((Ids{ 1 }), ids_of(list_));
+}
+
 TEST_F(AppTorrentListTest, partialListKeepsAbsentTorrents)
 {
     seed({ 1, 2, 3 });

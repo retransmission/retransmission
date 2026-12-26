@@ -35,6 +35,7 @@
 #include <libtransmission/quark.h>
 #include <libtransmission/transmission.h>
 #include <libtransmission/rpcimpl.h>
+#include <libtransmission/session.h>
 #include <libtransmission/torrent.h>
 #include <libtransmission/tr-strbuf.h>
 #include <libtransmission/variant.h>
@@ -419,6 +420,32 @@ TEST_F(RpcTest, tagAsyncLegacy)
 
     // cleanup
     tr_torrentRemove(tor, false);
+}
+
+TEST_F(RpcTest, execAsyncRunsRequestsInOrderOnTheSessionThread)
+{
+    auto const expected = std::vector<int64_t>{ 1, 2, 3, 4, 5 };
+
+    auto ids = std::vector<int64_t>{};
+    auto done = std::promise<void>{};
+    for (auto const id : expected) {
+        auto request = tr_variant::Map{ 3U };
+        request.try_emplace(TR_KEY_jsonrpc, JsonRpc::Version);
+        request.try_emplace(TR_KEY_method, tr_variant::unmanaged_string(TR_KEY_session_stats));
+        request.try_emplace(TR_KEY_id, id);
+        tr_rpc_request_exec_async(session_, std::move(request), [this, &expected, &ids, &done](tr_variant const& response) {
+            EXPECT_TRUE(session_->am_in_session_thread());
+
+            auto const* const map = response.get_if<tr_variant::Map>();
+            ids.push_back(map != nullptr ? map->value_if<int64_t>(TR_KEY_id).value_or(-1) : -1);
+            if (std::size(ids) == std::size(expected)) {
+                done.set_value();
+            }
+        });
+    }
+    done.get_future().wait();
+
+    EXPECT_EQ(expected, ids);
 }
 
 TEST_F(RpcTest, NotificationSync)
@@ -1177,7 +1204,7 @@ TEST_F(RpcTest, torrentGetKnownPeersListsConnectedFirst)
 
     // a connected peer: an incoming handshake over a socket pair
     tr_torrentStart(tor);
-    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, 2000));
+    ASSERT_TRUE(waitForStart(tor));
     auto sockets = std::array<evutil_socket_t, 2>{};
     ASSERT_EQ(0, evutil_socketpair(TR_IF_WIN32(AF_INET, AF_UNIX), SOCK_STREAM, 0, std::data(sockets)));
     ASSERT_EQ(0, evutil_make_socket_nonblocking(sockets[0]));

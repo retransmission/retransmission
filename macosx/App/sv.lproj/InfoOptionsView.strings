@@ -2,7 +2,7 @@
 "Speed" = "Överföringsbandbredd";
 "KB/s" = "KB/s";
 "Ratio:" = "Kvot:";
-"Peer Connections" = "Avancerat";
+"Peer Connections" = "Jämlikeanslutningar";
 "Maximum peers:" = "Maximalt antal anslutningar:";
 "Unlimited" = "Obegränsad";
 "Use Global Settings" = "Globala inställningar";

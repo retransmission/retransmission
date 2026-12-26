@@ -1,6 +1,6 @@
 "Upload:" = "Débit de téléversement :";
 "Download:" = "Débit de téléchargement :";
-"KB/s" = "Kb/s";
+"KB/s" = "ko/s";
 "Speed limits:" = "Limites globales de bande passante :";
 "Alternative speed limits:" = "Mode à vitesse limitée :";
 "Override normal speed limits manually or at scheduled times" = "Activée, l’option Limite de vitesse outrepasse les limites globales de bande passante";

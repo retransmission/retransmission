@@ -101,7 +101,7 @@ msgstr "অনুপাত এ সীডিং বন্ধ করুন:"
 
 #: ../gtk/DetailsDialog.cc:495
 msgid "Seed regardless of activity"
-msgstr "বীজ নির্বিশেষে কার্যকলাপ"
+msgstr "কার্যকলাপ নির্বিশেষে সীড করুন"
 
 #: ../gtk/DetailsDialog.cc:496
 msgid "Stop seeding if idle for N minutes:"
@@ -109,7 +109,7 @@ msgstr "N মিনিটের নিষ্ক্রিয়তার জন্�
 
 #: ../gtk/DetailsDialog.cc:527 ../gtk/Torrent.cc:431
 msgid "Queued for verification"
-msgstr "যাচাই এর জন্য সরিবদ্ধ করা হয়েছে"
+msgstr "যাচাইয়ের জন্য সারিবদ্ধ করা হয়েছে"
 
 #: ../gtk/DetailsDialog.cc:530
 msgid "Verifying local data"
@@ -155,7 +155,7 @@ msgstr "কোন টরেন্ট বাছাই করা হয়নি"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "অনুসরনকারীকে গোপন করার জন্য --DHT এবং PEX নিষ্ক্রিয় করুন"
+msgstr "এই ট্র্যাকারের জন্য ব্যক্তিগত -- DHT এবং PEX নিষ্ক্রিয়"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"
@@ -220,7 +220,7 @@ msgstr "কখনই নয়"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
-msgstr "এখনই কার্যকর"
+msgstr "এখন সক্রিয়"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
@@ -228,7 +228,7 @@ msgstr "আশাবাদী unchoke"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
-msgstr "এই পিয়ার থেকে ডাউনলোড করা হচছে"
+msgstr "এই পিয়ার থেকে ডাউনলোড করা হচ্ছে"
 
 #: ../gtk/DetailsDialog.cc:1464
 msgid "We would download from this peer if they would let us"
@@ -244,11 +244,11 @@ msgstr "যদি তারা জিজ্ঞাসা করে আমরা �
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "পিয়ার আমাদের রুদ্ধ করেছে, কিন্তু আমরা আগ্রহী ছিলাম না"
+msgstr "পিয়ার আমাদের অবরোধমুক্ত করেছে, কিন্তু আমরা আগ্রহী নই"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "আমরা এই পিয়ারটি রুদ্ধ করেছি, কিন্তু তারা আগ্রহী নয়"
+msgstr "আমরা এই পিয়ারটিকে অবরোধমুক্ত করেছি, কিন্তু তারা আগ্রহী নয়"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -256,11 +256,11 @@ msgstr "এনক্রিপ্টকৃত সংযোগ"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
-msgstr "পিয়ার বিনিময় (PEX) মাধ্যমে পিয়ার পাওয়া যায়নি"
+msgstr "পিয়ার বিনিময়ের (PEX) মাধ্যমে পিয়ার পাওয়া গেছে"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
-msgstr "পিয়ার DHT মাধ্যমে পাওয়া যায়নি"
+msgstr "DHT-এর মাধ্যমে পিয়ার পাওয়া গেছে"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
@@ -281,11 +281,11 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Dn Reqs"
+msgstr "ডাউনলোড অনুরোধ"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
-msgstr "উপরে অনুরোধ"
+msgstr "আপলোড অনুরোধ"
 
 #: ../gtk/DetailsDialog.cc:1608
 msgid "Dn Blocks"
@@ -305,11 +305,11 @@ msgstr "তারা বাতিল করেছে"
 
 #: ../gtk/DetailsDialog.cc:1637 ../gtk/DetailsDialog.cc:1715
 msgid "Down"
-msgstr "নিচে"
+msgstr "ডাউনলোড"
 
 #: ../gtk/DetailsDialog.cc:1645
 msgid "Up"
-msgstr "উপরে"
+msgstr "আপলোড"
 
 #: ../gtk/DetailsDialog.cc:1652
 msgid "Client"
@@ -349,7 +349,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
-msgstr "আরও পিয়ার সরিবদ্ধের জন্য বলা হচ্ছে"
+msgstr "আরও পিয়ার চাওয়ার জন্য সারিবদ্ধ"
 
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
@@ -383,7 +383,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1893
 msgid "Queued to ask for peer counts"
-msgstr "পিয়ার গণনার জন্য সারিবদ্ধ করতে অনুরোধ করা হয়েছে"
+msgstr "পিয়ার সংখ্যা জানার জন্য সারিবদ্ধ"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
@@ -451,7 +451,7 @@ msgstr "এই টরেন্ট ডাউনলোড শেষ হয়নি�
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
-msgstr "এই টরেন্ট ডাউনলোড শেষ হয়নি।"
+msgstr "এই টরেন্টগুলোর ডাউনলোড শেষ হয়নি।"
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
@@ -459,23 +459,23 @@ msgstr "এই টরেন্ট পীয়ারে সংযুক্ত।"
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
-msgstr "টরেন্ট পীয়ারে সংযুক্ত।"
+msgstr "এই টরেন্টগুলো পিয়ারের সাথে সংযুক্ত।"
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "এই টরেন্টের একটি পিয়ারের সাথে সংযুক্ত রয়েছে।"
+msgstr "এই টরেন্টগুলোর একটি পিয়ারের সাথে সংযুক্ত রয়েছে।"
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
-msgstr "এই টরেন্টের কিছু পিয়ারের সাথে সংযুক্ত রয়েছে।"
+msgstr "এই টরেন্টগুলোর কয়েকটি পিয়ারের সাথে সংযুক্ত রয়েছে।"
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "এই টরেন্টের একটি ডাউনলোড করা শেষ হয়নি।"
+msgstr "এই টরেন্টগুলোর একটির ডাউনলোড শেষ হয়নি।"
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."
-msgstr "এই টরেন্টের কিছু ডাউনলোড করা শেষ হয়নি।"
+msgstr "এই টরেন্টগুলোর কয়েকটির ডাউনলোড শেষ হয়নি।"
 
 #: ../gtk/Dialogs.cc:120 ../gtk/MessageLogWindow.cc:271 ../gtk/OptionsDialog.cc:370 ../gtk/PathButton.cc:155 ../gtk/StatsDialog.cc:112 ../gtk/ui/gtk3/AddTrackerDialog.ui:20 ../gtk/ui/gtk3/EditTrackersDialog.ui:20 ../gtk/ui/gtk3/MakeProgressDialog.ui:21 ../gtk/ui/gtk3/OptionsDialog.ui:20 ../gtk/ui/gtk3/RelocateDialog.ui:20 ../gtk/ui/gtk3/TorrentUrlChooserDialog.ui:20 ../gtk/ui/gtk4/AddTrackerDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:86 ../gtk/ui/gtk4/MakeProgressDialog.ui:36 ../gtk/ui/gtk4/OptionsDialog.ui:176 ../gtk/ui/gtk4/RelocateDialog.ui:93 ../gtk/ui/gtk4/TorrentUrlChooserDialog.ui:67
 msgid "_Cancel"
@@ -536,7 +536,7 @@ msgstr "সক্রিয়"
 #: ../gtk/FilterBar.cc:481
 msgctxt "Verb"
 msgid "Verifying"
-msgstr "প্রমাণ করা"
+msgstr "যাচাই করা হচ্ছে"
 
 #: ../gtk/FilterBar.cc:482 ../gtk/FreeSpaceLabel.cc:58
 msgid "Error"
@@ -584,7 +584,7 @@ msgstr "আপলোডের গতি সীমিত করুন"
 
 #: ../gtk/MainWindow.cc:545
 msgid "Stop Seeding at Ratio"
-msgstr "অনুপাত সীড করা বন্ধ করুন"
+msgstr "অনুপাতে সীড করা বন্ধ করুন"
 
 #: ../gtk/MainWindow.cc:585
 msgid "Stop at Ratio ({ratio})"
@@ -735,7 +735,7 @@ msgstr "এনক্রিপশন অনুমতি"
 
 #: ../gtk/PrefsDialog.cc:315
 msgid "Prefer encryption"
-msgstr "এনক্রিপশন উপস্থাপিত করা"
+msgstr "এনক্রিপশনকে অগ্রাধিকার দিন"
 
 #: ../gtk/PrefsDialog.cc:316
 msgid "Require encryption"
@@ -747,7 +747,7 @@ msgstr "প্রতিদিন"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "সাপ্তাহিক দিন"
+msgstr "কর্মদিবস"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"
@@ -879,7 +879,7 @@ msgstr "অবশিষ্ট সময় অজানা"
 
 #: ../gtk/Torrent.cc:634
 msgid "Stalled"
-msgstr "স্হগিত"
+msgstr "আটকে আছে"
 
 #: ../gtk/Torrent.cc:645
 msgid "Tracker warning: '{warning}'"
@@ -1057,19 +1057,19 @@ msgstr "কনফিগারেশন ফাইল কোথায় অনুস
 
 #: ../gtk/main.cc:80
 msgid "Start with all torrents paused"
-msgstr "সমস্ত স্হগিত টরেন্ট থেকে শুরু করুন"
+msgstr "সব টরেন্ট বিরত রেখে শুরু করুন"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"
-msgstr "বিজ্ঞপ্তি এলাকায় হ্রাস করা শুরু করুন"
+msgstr "বিজ্ঞপ্তি এলাকায় মিনিমাইজ করা অবস্থায় শুরু করুন"
 
 #: ../gtk/main.cc:82
 msgid "Show version number and exit"
-msgstr "সংস্করণ সংখ্যা প্রদর্শন করুন এবং প্রস্হান করুন"
+msgstr "সংস্করণ সংখ্যা প্রদর্শন করুন এবং প্রস্থান করুন"
 
 #: ../gtk/main.cc:90
 msgid "[torrent files or urls]"
-msgstr "[torrent files or urls]"
+msgstr "[টরেন্ট ফাইল বা URL]"
 
 #: ../gtk/main.cc:106
 msgid "Run '{program} --help' to see a full list of available command line options.\n"
@@ -1137,7 +1137,7 @@ msgstr "বিটটরেন্ট ক্লায়েন্ট"
 
 #: ../gtk/transmission-gtk.desktop.in:4
 msgid "Download and share files over BitTorrent"
-msgstr "সমস্ত BitTorrent এ ফাইল ডাউনলোড এবং অংশগ্রহন করুন"
+msgstr "BitTorrent-এর মাধ্যমে ফাইল ডাউনলোড এবং শেয়ার করুন"
 
 #. Translators: Search terms to find this application. Do NOT translate or localize the semicolons! The list MUST also end with a semicolon!
 #: ../gtk/transmission-gtk.desktop.in:6
@@ -1154,7 +1154,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:14 ../gtk/transmission.ui:459 ../gtk/ui/gtk3/MainWindow.ui:21 ../gtk/ui/gtk4/MainWindow.ui:16
 msgid "Open a torrent"
-msgstr "টরেনট খুলুন"
+msgstr "টরেন্ট খুলুন"
 
 #: ../gtk/transmission.ui:19 ../gtk/transmission.ui:464
 msgid "Open _URL…"
@@ -1206,7 +1206,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:84 ../gtk/transmission.ui:295 ../gtk/ui/gtk3/MainWindow.ui:92 ../gtk/ui/gtk4/MainWindow.ui:78
 msgid "Torrent properties"
-msgstr "টরেনট বৈশিষ্ট্যাবলী"
+msgstr "টরেন্ট বৈশিষ্ট্যাবলী"
 
 #: ../gtk/transmission.ui:89 ../gtk/transmission.ui:300
 msgid "Open Fold_er"
@@ -1234,7 +1234,7 @@ msgstr "আরও পিয়ারের জন্য ট্র্যাকার
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
-msgstr "উপরে সরান (_T)"
+msgstr "সবার উপরে সরান (_T)"
 
 #: ../gtk/transmission.ui:124 ../gtk/transmission.ui:393
 msgid "Move _Up"
@@ -1246,7 +1246,7 @@ msgstr "নিচে সরান (_D)"
 
 #: ../gtk/transmission.ui:134 ../gtk/transmission.ui:403
 msgid "Move to _Bottom"
-msgstr "নিচে সরান (_B)"
+msgstr "সবার নিচে সরান (_B)"
 
 #: ../gtk/transmission.ui:141 ../gtk/transmission.ui:410 ../gtk/ui/gtk3/MainWindow.ui:54 ../gtk/ui/gtk4/MainWindow.ui:54
 msgid "_Pause"
@@ -1258,7 +1258,7 @@ msgstr "টরেন্ট বিরতি"
 
 #: ../gtk/transmission.ui:149 ../gtk/transmission.ui:418
 msgid "Set _Location…"
-msgstr "অবস্হান নির্ধারণ করুন (_L)"
+msgstr "অবস্থান নির্ধারণ করুন (_L)…"
 
 #: ../gtk/transmission.ui:153 ../gtk/transmission.ui:422
 msgid "_Verify Local Data"
@@ -1286,7 +1286,7 @@ msgstr "টুলবার(_ট)"
 
 #: ../gtk/transmission.ui:193
 msgid "_Filterbar"
-msgstr "ফিল্টার বারে (_F)"
+msgstr "ফিল্টার বার (_F)"
 
 #: ../gtk/transmission.ui:197
 msgid "_Statusbar"
@@ -1306,7 +1306,7 @@ msgstr "নাম অনুযায়ী সাজান (_N)"
 
 #: ../gtk/transmission.ui:218 ../gtk/transmission.ui:325
 msgid "Sort by _Progress"
-msgstr "সাফল্য অনুসারে সাজাও  (_P)"
+msgstr "অগ্রগতি অনুসারে সাজাও (_P)"
 
 #: ../gtk/transmission.ui:223 ../gtk/transmission.ui:330
 msgid "Sort by _Queue"
@@ -1318,7 +1318,7 @@ msgstr "অনুপাত অনুযায়ী সাজাও (_o)"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"
-msgstr "আকৃতি অনুযায়ী সাজাও (_z)"
+msgstr "আকার অনুযায়ী সাজাও (_z)"
 
 #: ../gtk/transmission.ui:238 ../gtk/transmission.ui:345
 msgid "Sort by Stat_e"
@@ -1362,7 +1362,7 @@ msgstr "বিকল্প গতি সীমা সক্রিয় (_L)"
 
 #: ../gtk/ui/gtk3/AddTrackerDialog.ui:34 ../gtk/ui/gtk3/DetailsDialog.ui:701 ../gtk/ui/gtk3/MakeProgressDialog.ui:51 ../gtk/ui/gtk3/PrefsDialog.ui:1882 ../gtk/ui/gtk4/AddTrackerDialog.ui:75 ../gtk/ui/gtk4/DetailsDialog.ui:551 ../gtk/ui/gtk4/MakeProgressDialog.ui:52 ../gtk/ui/gtk4/PrefsDialog.ui:1403
 msgid "_Add"
-msgstr "সংযুক্ত (_A)"
+msgstr "যোগ করুন (_A)"
 
 #: ../gtk/ui/gtk3/AddTrackerDialog.ui:68 ../gtk/ui/gtk4/AddTrackerDialog.ui:20
 msgid "Tracker"
@@ -1378,7 +1378,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:58 ../gtk/ui/gtk4/DetailsDialog.ui:26
 msgid "Activity"
-msgstr "কার্যকারিতা"
+msgstr "কার্যকলাপ"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:74 ../gtk/ui/gtk4/DetailsDialog.ui:38
 msgid "Torrent size:"
@@ -1466,7 +1466,7 @@ msgstr "ব্যাকআপ ট্র্যাকার প্রদর্শ�
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:834 ../gtk/ui/gtk4/DetailsDialog.ui:627
 msgid "File listing not available for combined torrent properties"
-msgstr "যৌথ টরেন্ট বৈশিেষ্ট্যর জন্য ফাইল তালিকাকরন সহজলভ্য নয়"
+msgstr "যৌথ টরেন্ট বৈশিষ্ট্যের জন্য ফাইল তালিকা সহজলভ্য নয়"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:851 ../gtk/ui/gtk3/MakeDialog.ui:69 ../gtk/ui/gtk4/DetailsDialog.ui:634 ../gtk/ui/gtk4/MakeDialog.ui:20
 msgid "Files"
@@ -1502,7 +1502,7 @@ msgstr "অনুপাত (_R):"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1027 ../gtk/ui/gtk4/DetailsDialog.ui:773
 msgid "_Idle:"
-msgstr "কর্মহীন (_I):"
+msgstr "নিষ্ক্রিয় (_I):"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1125 ../gtk/ui/gtk4/DetailsDialog.ui:831
 msgid "Peer Connections"
@@ -1548,7 +1548,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:85 ../gtk/ui/gtk4/MakeDialog.ui:32
 msgid "Sa_ve to:"
-msgstr "যেখানে সংরক্ষন করা হবে:"
+msgstr "যেখানে সংরক্ষণ করা হবে:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:110 ../gtk/ui/gtk4/MakeDialog.ui:54
 msgid "Source F_older:"
@@ -1751,7 +1751,7 @@ msgstr "অনুপাতে সীডিং বন্ধ করুন (_r):"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:791 ../gtk/ui/gtk4/PrefsDialog.ui:569
 msgid "Stop seeding if idle for _N minutes:"
-msgstr "এন মিনিটের জন্য নিস্ক্রিয় থাকলে সীড করা বন্ধ করুন (_N):"
+msgstr "এন মিনিটের জন্য নিষ্ক্রিয় থাকলে সীড করা বন্ধ করুন (_N):"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:806 ../gtk/ui/gtk4/PrefsDialog.ui:581
 msgid "Call scrip_t when done seeding:"
@@ -1828,11 +1828,11 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1360 ../gtk/ui/gtk4/PrefsDialog.ui:1000
 msgid "Use PE_X to find more peers"
-msgstr "আরও পিয়ার খুঁজতে PE_X ব্যবহার করুন (_X)"
+msgstr "আরও পিয়ার খুঁজতে PE_X ব্যবহার করুন"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1364 ../gtk/ui/gtk4/PrefsDialog.ui:1002
 msgid "PEX is a tool for exchanging peer lists with the peers you're connected to."
-msgstr "আপনি যে পিয়ারের সাথে সংযুক্ত আছেন সেই পিয়ারের সাথে বিনিময়ের জন্য PEX হল একটি টুল।"
+msgstr "আপনি যে পিয়ারগুলোর সাথে সংযুক্ত আছেন তাদের সাথে পিয়ার তালিকা বিনিময়ের জন্য PEX হল একটি টুল।"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1378 ../gtk/ui/gtk4/PrefsDialog.ui:1015
 msgid "Use _DHT to find more peers"
@@ -1840,7 +1840,7 @@ msgstr "আরও পিয়ার খোঁজার জন্য ব্যব�
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1382 ../gtk/ui/gtk4/PrefsDialog.ui:1017
 msgid "DHT is a tool for finding peers without a tracker."
-msgstr "ট্র্যাকার ব্যতীত একটি টুল অনুসন্ধানের জন্য DHT একটি টুল।"
+msgstr "ট্র্যাকার ছাড়াই পিয়ার খুঁজে বের করার জন্য DHT একটি টুল।"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"
@@ -1876,7 +1876,7 @@ msgstr "সুপ্তকরণ সংযত করুন যখন টরে�
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1540 ../gtk/ui/gtk4/PrefsDialog.ui:1138
 msgid "Show {appname} icon in the _notification area"
-msgstr "ঘোষণা ক্ষেত্রে {appname} অইকন প্রদর্শন করুন (_n)"
+msgstr "বিজ্ঞপ্তি এলাকায় {appname} আইকন প্রদর্শন করুন (_n)"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1572 ../gtk/ui/gtk4/PrefsDialog.ui:1158
 msgid "Notification"
@@ -1932,7 +1932,7 @@ msgstr "ঠিকানা:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1928 ../gtk/ui/gtk4/PrefsDialog.ui:1433
 msgid "IP addresses may use wildcards, such as 192.168.*.*"
-msgstr "ওয়াল্ড কার্ডে আইপি এড্রেস ব্যবহার হতে পারে, যেমন ১৯২.১৬৮.*.*"
+msgstr "আইপি ঠিকানায় ওয়াইল্ডকার্ড ব্যবহার করা যেতে পারে, যেমন 192.168.*.*"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1959 ../gtk/ui/gtk4/PrefsDialog.ui:1454
 msgid "Remote"
@@ -1960,7 +1960,7 @@ msgstr "বর্তমান ফোল্ডার থেকে স্থান
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:128 ../gtk/ui/gtk4/RelocateDialog.ui:68
 msgid "Local data is _already there"
-msgstr "স্হানীয় উপাত্ত ইতিমধ্যে সেখানে আছে (_a)"
+msgstr "স্থানীয় উপাত্ত ইতিমধ্যে সেখানে আছে (_a)"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:70 ../gtk/ui/gtk4/StatsDialog.ui:20
 msgid "Current Session"
@@ -1968,7 +1968,7 @@ msgstr "বর্তমান সেশন"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:144 ../gtk/ui/gtk3/StatsDialog.ui:304 ../gtk/ui/gtk4/StatsDialog.ui:82 ../gtk/ui/gtk4/StatsDialog.ui:214
 msgid "Ratio:"
-msgstr "সম্পর্ক"
+msgstr "অনুপাত:"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:173 ../gtk/ui/gtk3/StatsDialog.ui:333 ../gtk/ui/gtk4/StatsDialog.ui:107 ../gtk/ui/gtk4/StatsDialog.ui:239
 msgid "Duration:"

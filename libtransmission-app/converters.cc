@@ -42,35 +42,6 @@ auto constexpr ShowKeys = to_lookup<ShowMode>({
 });
 static_assert(ShowKeys.size() == ShowModeCount);
 
-[[nodiscard]] bool to_show_mode(tr_variant const& src, ShowMode* tgt)
-{
-    static constexpr auto& Keys = ShowKeys;
-
-    if (auto const str = src.value_if<std::string_view>()) {
-        for (auto const& [key, val] : Keys) {
-            if (str == key) {
-                *tgt = val;
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
-
-[[nodiscard]] tr_variant from_show_mode(ShowMode const& src)
-{
-    static constexpr auto& Keys = ShowKeys;
-
-    for (auto const& [key, val] : Keys) {
-        if (src == val) {
-            return tr_variant::unmanaged_string(key);
-        }
-    }
-
-    return from_show_mode(DefaultShowMode);
-}
-
 auto constexpr SortKeys = to_lookup<SortMode>({
     { "sort_by_activity", SortMode::SortByActivity },
     { "sort_by_age", SortMode::SortByAge },
@@ -85,35 +56,6 @@ auto constexpr SortKeys = to_lookup<SortMode>({
 });
 static_assert(SortKeys.size() == SortModeCount);
 
-[[nodiscard]] bool to_sort_mode(tr_variant const& src, SortMode* tgt)
-{
-    static constexpr auto& Keys = SortKeys;
-
-    if (auto const str = src.value_if<std::string_view>()) {
-        for (auto const& [key, val] : Keys) {
-            if (str == key) {
-                *tgt = val;
-                return true;
-            }
-        }
-    }
-
-    return false;
-}
-
-[[nodiscard]] tr_variant from_sort_mode(SortMode const& src)
-{
-    static constexpr auto& Keys = SortKeys;
-
-    for (auto const& [key, val] : Keys) {
-        if (src == val) {
-            return tr_variant::unmanaged_string(key);
-        }
-    }
-
-    return from_sort_mode(DefaultSortMode);
-}
-
 auto constexpr StatsKeys = to_lookup<StatsMode>({
     { "session_ratio", StatsMode::SessionRatio },
     { "session_transfer", StatsMode::SessionTransfer },
@@ -122,12 +64,11 @@ auto constexpr StatsKeys = to_lookup<StatsMode>({
 });
 static_assert(StatsKeys.size() == StatsModeCount);
 
-[[nodiscard]] bool to_stats_mode(tr_variant const& src, StatsMode* tgt)
+template<typename T, size_t N>
+[[nodiscard]] bool to_mode(LookupTable<T, N> const& keys, tr_variant const& src, T* const tgt)
 {
-    static constexpr auto& Keys = StatsKeys;
-
     if (auto const str = src.value_if<std::string_view>()) {
-        for (auto const& [key, val] : Keys) {
+        for (auto const& [key, val] : keys) {
             if (str == key) {
                 *tgt = val;
                 return true;
@@ -138,47 +79,31 @@ static_assert(StatsKeys.size() == StatsModeCount);
     return false;
 }
 
-[[nodiscard]] tr_variant from_stats_mode(StatsMode const& src)
+template<typename T, size_t N>
+[[nodiscard]] tr_variant from_mode(LookupTable<T, N> const& keys, T const src, T const fallback)
 {
-    static constexpr auto& Keys = StatsKeys;
-
-    for (auto const& [key, val] : Keys) {
-        if (src == val) {
+    auto name = std::string_view{};
+    for (auto const& [key, val] : keys) {
+        if (val == src) {
             return tr_variant::unmanaged_string(key);
+        }
+        if (val == fallback) {
+            name = key;
         }
     }
 
-    return from_stats_mode(DefaultStatsMode);
+    return tr_variant::unmanaged_string(name);
 }
 
-[[nodiscard]] bool to_storage(tr_variant const& src, tr::Values::Storage* tgt)
+template<typename T>
+[[nodiscard]] bool to_quantity(tr_variant const& src, T* const tgt, typename T::Units const base_unit)
 {
     if (auto const val = src.value_if<uint64_t>()) {
-        *tgt = tr::Values::Storage{ *val, tr::Values::Storage::Units::Bytes };
+        *tgt = T{ *val, base_unit };
         return true;
     }
 
     return false;
-}
-
-[[nodiscard]] tr_variant from_storage(tr::Values::Storage const& src)
-{
-    return src.base_quantity();
-}
-
-[[nodiscard]] bool to_speed(tr_variant const& src, tr::Values::Speed* tgt)
-{
-    if (auto const val = src.value_if<uint64_t>()) {
-        *tgt = tr::Values::Speed{ *val, tr::Values::Speed::Units::Byps };
-        return true;
-    }
-
-    return false;
-}
-
-[[nodiscard]] tr_variant from_speed(tr::Values::Speed const& src)
-{
-    return src.base_quantity();
 }
 
 } // unnamed namespace
@@ -190,23 +115,34 @@ namespace tr::serializer
 namespace ad = tr::app::detail;
 
 // NOLINTBEGIN(bugprone-macro-parentheses)
-#define TR_DEFINE_APP_CONVERTER(T, to_fn, from_fn) \
+#define TR_DEFINE_MODE_CONVERTER(T, Keys, Fallback) \
     tr_variant Converter<T>::to_variant(T const& src) \
     { \
-        return ad::from_fn(src); \
+        return ad::from_mode(ad::Keys, src, Fallback); \
     } \
-    bool Converter<T>::to_value(tr_variant const& src, T* tgt) \
+    bool Converter<T>::to_value(tr_variant const& src, T* const tgt) \
     { \
-        return ad::to_fn(src, tgt); \
+        return ad::to_mode(ad::Keys, src, tgt); \
+    }
+
+#define TR_DEFINE_QUANTITY_CONVERTER(T, BaseUnit) \
+    tr_variant Converter<T>::to_variant(T const& src) \
+    { \
+        return src.base_quantity(); \
+    } \
+    bool Converter<T>::to_value(tr_variant const& src, T* const tgt) \
+    { \
+        return ad::to_quantity(src, tgt, T::Units::BaseUnit); \
     }
 // NOLINTEND(bugprone-macro-parentheses)
 
-TR_DEFINE_APP_CONVERTER(tr::app::ShowMode, to_show_mode, from_show_mode)
-TR_DEFINE_APP_CONVERTER(tr::app::SortMode, to_sort_mode, from_sort_mode)
-TR_DEFINE_APP_CONVERTER(tr::app::StatsMode, to_stats_mode, from_stats_mode)
-TR_DEFINE_APP_CONVERTER(tr::Values::Storage, to_storage, from_storage)
-TR_DEFINE_APP_CONVERTER(tr::Values::Speed, to_speed, from_speed)
+TR_DEFINE_MODE_CONVERTER(tr::app::ShowMode, ShowKeys, tr::app::DefaultShowMode)
+TR_DEFINE_MODE_CONVERTER(tr::app::SortMode, SortKeys, tr::app::DefaultSortMode)
+TR_DEFINE_MODE_CONVERTER(tr::app::StatsMode, StatsKeys, tr::app::DefaultStatsMode)
+TR_DEFINE_QUANTITY_CONVERTER(tr::Values::Storage, Bytes)
+TR_DEFINE_QUANTITY_CONVERTER(tr::Values::Speed, Byps)
 
-#undef TR_DEFINE_APP_CONVERTER
+#undef TR_DEFINE_MODE_CONVERTER
+#undef TR_DEFINE_QUANTITY_CONVERTER
 
 } // namespace tr::serializer

@@ -129,7 +129,7 @@
     <message>
         <location line="+28"/>
         <source>Private to this tracker -- DHT and PEX disabled</source>
-        <translation>Особисто до цього трекера -- DHT та PEX вимкнено</translation>
+        <translation>Лише для цього трекера — DHT та PEX вимкнено</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -261,9 +261,9 @@
         <source>{minutes:L} minute(s)</source>
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes:L} хвилин(у)</numerusform>
-            <numerusform>{minutes:L} хвилин(у)</numerusform>
-            <numerusform>{minutes:L} хвилин(у)</numerusform>
+            <numerusform>{minutes:L} хвилину</numerusform>
+            <numerusform>{minutes:L} хвилини</numerusform>
+            <numerusform>{minutes:L} хвилин</numerusform>
         </translation>
     </message>
     <message>
@@ -831,7 +831,7 @@
     <message>
         <location line="+11"/>
         <source>Open the torrent&apos;s folder</source>
-        <translation>Відкрити теку з торентами</translation>
+        <translation>Відкрити теку торенту</translation>
     </message>
     <message>
         <location line="-161"/>
@@ -1047,7 +1047,7 @@
     <message>
         <location line="+5"/>
         <source>&amp;Contents</source>
-        <translation>&amp;Вміст</translation>
+        <translation>Зм&amp;іст</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1223,7 +1223,7 @@
         <location line="+26"/>
         <location line="+19"/>
         <source>Ratio: {ratio}</source>
-        <translation>Рейтинг: {ratio}</translation>
+        <translation>Співвідношення: {ratio}</translation>
     </message>
     <message>
         <location line="-14"/>
@@ -1278,14 +1278,14 @@
     <message>
         <location line="+4"/>
         <source>Delete this torrent&apos;s downloaded files?</source>
-        <translation>Вилучити завантажені файли цих торентів?</translation>
+        <translation>Вилучити завантажені файли цього торенту?</translation>
     </message>
     <message numerus="yes">
         <location line="-4"/>
         <source>Remove {count:L} torrent(s)?</source>
         <translation>
             <numerusform>Вилучити {count:L} торент?</numerusform>
-            <numerusform>Вилучити {count:L} торента?</numerusform>
+            <numerusform>Вилучити {count:L} торенти?</numerusform>
             <numerusform>Вилучити {count:L} торентів?</numerusform>
         </translation>
     </message>
@@ -1293,18 +1293,18 @@
         <location line="-584"/>
         <source>Showing {visible_count:L} of {count:L} torrent(s)</source>
         <translation>
-            <numerusform>Відображен {visible_count:L} з {count:L} торентів</numerusform>
-            <numerusform>Відображені {visible_count:L} з {count:L} торентів</numerusform>
-            <numerusform>Відображені {visible_count:L} з {count:L} торентів</numerusform>
+            <numerusform>Відображено {visible_count:L} з {count:L} торента</numerusform>
+            <numerusform>Відображено {visible_count:L} з {count:L} торентів</numerusform>
+            <numerusform>Відображено {visible_count:L} з {count:L} торентів</numerusform>
         </translation>
     </message>
     <message numerus="yes">
         <location line="+589"/>
         <source>Delete these {count:L} torrent(s)&apos; downloaded files?</source>
         <translation>
-            <numerusform>Вилучити завантажени файлы цього {count:L} торенту?</numerusform>
-            <numerusform>Вилучити завантажени файлы цих {count:L} торентів?</numerusform>
-            <numerusform>Вилучити завантажени файлы цих {count:L} торентів?</numerusform>
+            <numerusform>Вилучити завантажені файли цього {count:L} торенту?</numerusform>
+            <numerusform>Вилучити завантажені файли цих {count:L} торентів?</numerusform>
+            <numerusform>Вилучити завантажені файли цих {count:L} торентів?</numerusform>
         </translation>
     </message>
     <message>
@@ -1345,7 +1345,7 @@
     <message>
         <location line="+1"/>
         <source>Some of these torrents are connected to peers.</source>
-        <translation>Деякі із цих торентів підключений до вузлів.</translation>
+        <translation>Деякі із цих торентів підключені до вузлів.</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -1399,7 +1399,7 @@
         <source>{file_count:L} File(s)</source>
         <translation>
             <numerusform>{file_count:L} файл</numerusform>
-            <numerusform>{file_count:L} файла</numerusform>
+            <numerusform>{file_count:L} файли</numerusform>
             <numerusform>{file_count:L} файлів</numerusform>
         </translation>
     </message>
@@ -1687,9 +1687,9 @@ To add another primary URL, add it after a blank line.</source>
         <source>{minutes:L} minute(s)</source>
         <extracomment>Spin box format, &quot;Stop seeding if idle for: [ 5 minutes ]&quot;</extracomment>
         <translation>
-            <numerusform>{minutes:L} хвилин(у) </numerusform>
-            <numerusform>{minutes:L} хвилин(у)</numerusform>
-            <numerusform>{minutes:L} хвилин(у)</numerusform>
+            <numerusform>{minutes:L} хвилину</numerusform>
+            <numerusform>{minutes:L} хвилини</numerusform>
+            <numerusform>{minutes:L} хвилин</numerusform>
         </translation>
     </message>
     <message numerus="yes">
@@ -1697,9 +1697,9 @@ To add another primary URL, add it after a blank line.</source>
         <source>{minutes_ago:L} minute(s) ago</source>
         <extracomment>Spin box format, &quot;Download is inactive if data sharing stopped: [ 5 minutes ago ]&quot;</extracomment>
         <translation>
-            <numerusform> {minutes_ago:L} хвилин(у) тому</numerusform>
-            <numerusform> {minutes_ago:L} хвилин(у) тому</numerusform>
-            <numerusform> {minutes_ago:L}хвилин(у) тому</numerusform>
+            <numerusform>{minutes_ago:L} хвилину тому</numerusform>
+            <numerusform>{minutes_ago:L} хвилини тому</numerusform>
+            <numerusform>{minutes_ago:L} хвилин тому</numerusform>
         </translation>
     </message>
     <message>
@@ -1963,7 +1963,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+61"/>
         <source>Start &amp;minimized in notification area</source>
-        <translation>Запускати зверненим у системний лоток</translation>
+        <translation>Запускати згорнутим у системний лоток</translation>
     </message>
     <message>
         <location line="+10"/>
@@ -2106,7 +2106,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>Завантаження неможливо, якщо обмін даними зупинено:</translation>
+        <translation>Завантаження неактивне, якщо обмін даними зупинено:</translation>
     </message>
     <message>
         <location line="-123"/>
@@ -2315,8 +2315,8 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Unable to add {count:L} duplicate torrent(s)</source>
         <translation>
             <numerusform>Не вдається додати {count:L} дубльований торент</numerusform>
-            <numerusform>Не вдається додати {count:L} дубльованих торенти</numerusform>
-            <numerusform>Не вдається додати {count:L} дубльований(х) торент(ів)</numerusform>
+            <numerusform>Не вдається додати {count:L} дубльовані торенти</numerusform>
+            <numerusform>Не вдається додати {count:L} дубльованих торентів</numerusform>
         </translation>
     </message>
 </context>
@@ -2410,7 +2410,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="-103"/>
         <location line="+129"/>
         <source>Ratio:</source>
-        <translation>Рейтинг:</translation>
+        <translation>Співвідношення:</translation>
     </message>
     <message>
         <location line="-103"/>
@@ -2428,7 +2428,7 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Started {count:L} time(s)</source>
         <translation>
             <numerusform>Запущено {count:L} раз</numerusform>
-            <numerusform>Запущено {count:L} раза</numerusform>
+            <numerusform>Запущено {count:L} рази</numerusform>
             <numerusform>Запущено {count:L} разів</numerusform>
         </translation>
     </message>
@@ -2486,7 +2486,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+38"/>
         <source>Ratio: {ratio}</source>
-        <translation>Рейтинг: {ratio}</translation>
+        <translation>Співвідношення: {ratio}</translation>
     </message>
     <message>
         <location line="+18"/>
@@ -2565,7 +2565,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="-95"/>
         <source>Verifying local data ({percent_done}% tested)</source>
-        <translation>Очікування перевірки локальних даних ({percent_done}% перевірено)</translation>
+        <translation>Перевірка локальних даних ({percent_done}% перевірено)</translation>
     </message>
     <message>
         <location filename="../Torrent.cc" line="+307"/>
@@ -2625,9 +2625,9 @@ To add a new primary URL, add it after a blank line.</source>
         <source>Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago</source>
         <extracomment>{markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration</extracomment>
         <translation>
-            <numerusform>Список вузлів отримано з{markup_begin} {peer_count:L} пірa{markup_end} {time_span} тому</numerusform>
-            <numerusform>Список вузлів отримано з{markup_begin} {peer_count:L} пірів{markup_end} {time_span} тому</numerusform>
-            <numerusform>Список вузлів отримано з{markup_begin} {peer_count:L} пірів{markup_end} {time_span} тому</numerusform>
+            <numerusform>Отримано список із{markup_begin} {peer_count:L} вузла{markup_end} {time_span} тому</numerusform>
+            <numerusform>Отримано список із{markup_begin} {peer_count:L} вузлів{markup_end} {time_span} тому</numerusform>
+            <numerusform>Отримано список із{markup_begin} {peer_count:L} вузлів{markup_end} {time_span} тому</numerusform>
         </translation>
     </message>
     <message>
@@ -2680,7 +2680,7 @@ To add a new primary URL, add it after a blank line.</source>
         <extracomment>Second part of phrase &quot;Tracker had ... seeder(s) and ... leecher(s) ... ago&quot;, {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration; notice that leading space (before &quot;and&quot;) is included here</extracomment>
         <translation>
             <numerusform> і{markup_begin} {leecher_count:L} лічер{markup_end} {time_span} тому</numerusform>
-            <numerusform> і{markup_begin} {leecher_count:L} лічера{markup_end} {time_span} тому</numerusform>
+            <numerusform> і{markup_begin} {leecher_count:L} лічери{markup_end} {time_span} тому</numerusform>
             <numerusform> і{markup_begin} {leecher_count:L} лічерів{markup_end} {time_span} тому</numerusform>
         </translation>
     </message>
@@ -2711,7 +2711,7 @@ To add a new primary URL, add it after a blank line.</source>
     <message>
         <location line="+5"/>
         <source>Queued to ask for peer counts</source>
-        <translation>У черзі на запит кількість вузлів</translation>
+        <translation>У черзі на запит кількості вузлів</translation>
     </message>
 </context>
 <context>

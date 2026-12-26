@@ -286,5 +286,5 @@ TEST_F(GtkSessionTest, sortsANameBeforeTheNamesItBegins)
     auto const sorter = TorrentSorter::create(*prefs_);
     EXPECT_LT(sorter->compare(*Torrent::create(*a), *Torrent::create(*ab)), 0);
 
-    std::setlocale(LC_COLLATE, old_locale.c_str());
+    (void)std::setlocale(LC_COLLATE, old_locale.c_str());
 }

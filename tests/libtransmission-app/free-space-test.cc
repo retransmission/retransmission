@@ -83,7 +83,6 @@ TEST_F(AppFreeSpaceTest, asksWhenThePathIsSetThenAgainAfterAnInterval)
     // a refresh asks without going back to `Asking`
     auto const n_starts = timer().startCount();
     timer().fire();
-    EXPECT_FALSE(timer().isRunning());
     EXPECT_EQ(Status::Known, free_space.status());
     ASSERT_TRUE(loop_.pump_until([this, n_starts] { return timer().startCount() > n_starts; }));
     EXPECT_EQ(Status::Known, free_space.status());

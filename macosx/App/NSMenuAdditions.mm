@@ -15,11 +15,11 @@
     return item;
 }
 
-+ (NSMenuItem*)createItemWithTitle:(NSString*)title action:(SEL)action tag:(NSInteger)tag
++ (NSMenuItem*)createItemWithTitle:(NSString*)title action:(SEL)action identifier:(NSString*)identifier
 {
     NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:title action:action keyEquivalent:@""];
 
-    item.tag = tag;
+    item.identifier = identifier;
 
     return item;
 }

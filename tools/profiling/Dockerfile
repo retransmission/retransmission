@@ -32,10 +32,10 @@ RUN --mount=type=cache,id=retransmission-profile-ccache-${TARGETARCH},target=/ro
     -DENABLE_TESTS=OFF -DENABLE_NLS=OFF -DINSTALL_DOC=OFF \
     -DENABLE_BLOCK_PROFILING=${BLOCK_PROFILING} \
     && cmake --build /build-tree --parallel ${BUILD_JOBS} \
-        --target transmission-daemon transmission-create \
+        --target retransmission-daemon retransmission-create \
     && mkdir -p /build/daemon /build/utils \
-    && cp /build-tree/daemon/transmission-daemon /build/daemon/ \
-    && cp /build-tree/utils/transmission-create /build/utils/ \
+    && cp /build-tree/daemon/retransmission-daemon /build/daemon/ \
+    && cp /build-tree/utils/retransmission-create /build/utils/ \
     && rm -rf /build-tree \
     && ccache --show-stats
 # The swarm rig preloads this into the daemon when a shim setting asks for it.

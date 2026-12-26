@@ -136,12 +136,12 @@ jobs:
           echo
           echo Please undo your changes to these files:
           git diff --exit-code --name-only HEAD^ -- \
-              web/public_html/transmission-app.css \
-              web/public_html/transmission-app.css.LEGAL.txt \
-              web/public_html/transmission-app.css.map \
-              web/public_html/transmission-app.js \
-              web/public_html/transmission-app.js.LEGAL.txt \
-              web/public_html/transmission-app.js.map
+              web/public_html/app.css \
+              web/public_html/app.css.LEGAL.txt \
+              web/public_html/app.css.map \
+              web/public_html/app.js \
+              web/public_html/app.js.LEGAL.txt \
+              web/public_html/app.js.map
 
   update-generated-files:
     runs-on: ubuntu-slim

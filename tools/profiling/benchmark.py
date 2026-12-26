@@ -11,7 +11,7 @@ are removed when the run exits; logs and measurements remain in the output.
 Usage (from the repository root)
 -------------------------------
     mkdir -p .tmp/work
-    python3 tools/profiling/benchmark.py --daemon build/daemon/transmission-daemon --create build/utils/transmission-create --peer-address 192.168.2.21 --work-dir .tmp/work --output .tmp/results/manual-profile
+    python3 tools/profiling/benchmark.py --daemon build/daemon/retransmission-daemon --create build/utils/retransmission-create --peer-address 192.168.2.21 --work-dir .tmp/work --output .tmp/results/manual-profile
     python3 tools/profiling/benchmark.py --help
 
 Use a local non-loopback IPv4 address. Seed/downloader use adjacent peer and RPC
@@ -19,7 +19,7 @@ ports; choose unused pairs with --peer-port and --rpc-port. --disk-io-workers,
 --disk-write-budget-mib, --download-limit-kilobytes-per-second, --encryption,
 --transport, --size-mib, and --piece-size-kib control the workload. CPU affinity is unrestricted
 unless --seed-cpus/--leech-cpus are set.
-Requires built transmission-daemon/transmission-create and Python 3.11+; Linux
+Requires built retransmission-daemon/retransmission-create and Python 3.11+; Linux
 provides the CPU accounting and filesystem details. No third-party Python modules.
 
 Outputs and optional diagnostics
@@ -360,6 +360,13 @@ def thread_report(name, rows):
     return "\n".join(lines)
 
 
+def built_program(build, path):
+    """Find a program in a build directory. Older revisions name their programs transmission-*."""
+    program = build / path
+    older = program.with_name(program.name.replace("retransmission-", "transmission-"))
+    return older if older.exists() and not program.exists() else program
+
+
 def digest(path):
     with path.open("rb") as stream:
         return hashlib.file_digest(stream, "sha256").hexdigest()
@@ -606,8 +613,8 @@ def main():
                         help="Write directly to --output instead of creating a timestamped subdirectory")
     parser.add_argument("--size-mib", type=int, default=1024)
     parser.add_argument("--timeout", type=float, default=180)
-    parser.add_argument("--daemon", type=Path, default=Path("/build/daemon/transmission-daemon"))
-    parser.add_argument("--create", type=Path, default=Path("/build/utils/transmission-create"))
+    parser.add_argument("--daemon", type=Path, default=Path("/build/daemon/retransmission-daemon"))
+    parser.add_argument("--create", type=Path, default=Path("/build/utils/retransmission-create"))
     parser.add_argument("--peer-address", help="Local non-loopback IPv4 (default: resolve container hostname)")
     parser.add_argument("--peer-port", type=int, default=51413, help="Seed peer port; downloader uses the next port")
     parser.add_argument("--rpc-port", type=int, default=19091, help="Seed RPC port; downloader uses the next port")

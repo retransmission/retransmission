@@ -123,7 +123,7 @@
     <message>
         <location line="+28"/>
         <source>Private to this tracker -- DHT and PEX disabled</source>
-        <translation>当前 Tracker 设置为私有 -- DHT 和 PEX 被禁用</translation>
+        <translation>此 Tracker 的私有种子 -- DHT 和 PEX 已禁用</translation>
     </message>
     <message>
         <location line="+0"/>
@@ -154,7 +154,7 @@
     <message>
         <location line="-28"/>
         <source>Optimistic unchoke</source>
-        <translation>开放式unchoke</translation>
+        <translation>乐观取消阻塞</translation>
     </message>
     <message>
         <location line="+4"/>
@@ -981,7 +981,7 @@
     <message>
         <location line="+8"/>
         <source>Sort by A&amp;ge</source>
-        <translation>按创建时间排序(&amp;G)</translation>
+        <translation>按添加时间排序(&amp;G)</translation>
     </message>
     <message>
         <location line="+8"/>
@@ -1532,7 +1532,7 @@ To add another primary URL, add it after a blank line.</source>
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
         <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torrent 文件（*.torrent）；全部文件（*.*）</translation>
+        <translation>Torrent 文件 (*.torrent);;全部文件 (*.*)</translation>
     </message>
     <message>
         <location line="+24"/>
@@ -2075,7 +2075,7 @@ To add a new primary URL, add it after a blank line.</source>
         <location line="+117"/>
         <source>Download is i&amp;nactive if data sharing stopped:</source>
         <extracomment>Please keep this phrase as short as possible, it&apos;s currently the longest and influences dialog width</extracomment>
-        <translation>停止下载，如果上次数据共享在(&amp;N):</translation>
+        <translation>视下载为非活动，若数据共享停止于(&amp;N)：</translation>
     </message>
     <message>
         <location line="-123"/>

@@ -17,10 +17,10 @@
 "Select All" = "Seleccionar todo";
 "View" = "Visualización";
 "Forums" = "Foros de Retransmission";
-"Customize Toolbar…" = "Personalizar barra de tareas...";
+"Customize Toolbar…" = "Personalizar barra de herramientas...";
 "Hide Status Bar" = "Ocultar barra de estado";
 "Check for Update…" = "Actualizar...";
-"Hide Toolbar" = "Ocultar barra de tareas";
+"Hide Toolbar" = "Ocultar barra de herramientas";
 "Torrent" = "Tareas";
 "Pause" = "Detener seleccionados";
 "Start" = "Reanudar seleccionados";
@@ -46,8 +46,8 @@
 "Previous Inspector Tab" = "Pestaña anterior del Inspector";
 "Delete" = "Borrar";
 "Message Log" = "Registro de mensajes";
-"Next Filter Button" = "Campo de búsqueda siguiente";
-"Previous Filter Button" = "Campo de búsqueda anterior";
+"Next Filter Button" = "Botón de filtro siguiente";
+"Previous Filter Button" = "Botón de filtro anterior";
 "Start All Queued Now" = "Reanudar todos en espera";
 "Open URL…" = "Abrir dirección de torrent…";
 "Ask Tracker for More Peers" = "Actualizar tracker";
@@ -55,8 +55,8 @@
 "Set Location…" = "Mover datos a…";
 "Sort Torrents By" = "Ordenar tareas por";
 "Progress" = "Progreso";
-"State" = "Tamaño";
-"Ascending" = "Invertir orden";
+"State" = "Estado";
+"Ascending" = "Ascendente";
 "Date Added" = "Fecha añadido";
 "Queue Order" = "Orden de cola";
 "Name" = "Nombre";

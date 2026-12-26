@@ -19,7 +19,7 @@
 "%@ verified" = "%@ проверено";
 
 /* Status Bar -> speed tooltip */
-"%ld KB/s" = "%ld КБ/s";
+"%ld KB/s" = "%ld КБ/с";
 
 /* Info options -> global setting */
 "%ld minutes" = "%ld мин";
@@ -432,10 +432,10 @@
 "General Info" = "Информация";
 
 /* Status Bar -> speed tooltip */
-"Global download limit" = "Общее ограничене скорости скачивания";
+"Global download limit" = "Общее ограничение скорости скачивания";
 
 /* Status Bar -> speed tooltip */
-"Global upload limit" = "Общее огранчение скорости раздачи";
+"Global upload limit" = "Общее ограничение скорости раздачи";
 
 /* Tracker last announce */
 "got %lu peers" = "%lu пользов.";
@@ -619,7 +619,7 @@
 "Once removed, %@ will no longer attempt to contact it. This cannot be undone." = "%@ не будет пытаться подключиться к трекеру после того, как он будет удален. Это действие невозможно отменить.";
 
 /* Remove trackers alert -> message */
-"Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "%@ не будет пытаться подключиться к трекерам после того, как они будет удален. Это действие невозможно отменить.";
+"Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "%@ не будет пытаться подключиться к трекерам после того, как они будут удалены. Это действие невозможно отменить.";
 
 /* File Outline -> Menu */
 "Only Check Selected" = "Отметить только выбранные";
@@ -837,10 +837,10 @@
 "Seeding Complete" = "Раздача завершена";
 
 /* Torrent -> status string */
-"Seeding to %1$lu of %2$lu peers" = "Раздаю к %1$lu из %2$lu пользователей";
+"Seeding to %1$lu of %2$lu peers" = "Раздаю %1$lu из %2$lu пользователей";
 
 /* Torrent -> status string */
-"Seeding to %u of 1 peer" = "Раздаю к %u из 1 пользователя";
+"Seeding to %u of 1 peer" = "Раздаю %u из 1 пользователя";
 
 /* Create torrent -> location sheet -> button
    Create torrent -> select file
@@ -868,7 +868,7 @@
 "Session Ratio" = "Рейтинг за сессию";
 
 /* Status Bar -> status menu */
-"Session Transfer" = "Роздано за сессию";
+"Session Transfer" = "Передано за сессию";
 
 /* Share toolbar item -> label
    Share toolbar item -> palette label */
@@ -933,7 +933,7 @@
 "The destination directory and root data directory have the same name." = "Выбранная и корневая папки имеют одно и то же имя.";
 
 /* Create torrent -> directory doesn't exist warning -> warning */
-"The directory \"%@\" does not currently exist. Create this directory or choose a different one to create the torrent file." = "Папка «%@» не существует. Создайте папку или выберете другую чтобы создать торрент-файл.";
+"The directory \"%@\" does not currently exist. Create this directory or choose a different one to create the torrent file." = "Папка «%@» не существует. Создайте папку или выберите другую, чтобы создать торрент-файл.";
 
 /* Open duplicate magnet alert -> message */
 "The magnet link  \"%@\" cannot be added because it is a duplicate of an already existing transfer." = "Magnet-ссылка «%@» не может быть добавлена, так как является копией уже существующей раздачи.";
@@ -1043,10 +1043,10 @@
 "Total Ratio" = "Рейтинг за все время";
 
 /* Status Bar -> status menu */
-"Total Transfer" = "Роздано за все время";
+"Total Transfer" = "Передано за всё время";
 
 /* Message window -> level */
-"Trace" = "Отслеживающий";
+"Trace" = "Трассировка";
 
 /* Filter Bar -> filter menu */
 "Tracker" = "Трекер";
@@ -1062,7 +1062,7 @@
 
 /* Inspector -> tab
    Inspector view -> title */
-"Trackers" = "Трекеры\n";
+"Trackers" = "Трекеры";
 
 /* Inspector -> Peers tab -> peers */
 "Transfer Not Active" = "Раздача неактивна";
@@ -1083,7 +1083,7 @@
 "UL" = "Р";
 
 /* Inspector -> Peers tab -> peers */
-"UL to %lu" = "раздаю к %lu";
+"UL to %lu" = "раздаю для %lu";
 
 /* File Outline -> Menu */
 "Uncheck Selected" = "Снять выбор";
@@ -1129,7 +1129,7 @@
 "web seed" = "сайт раздачи";
 
 /* inspector -> web seed table -> header */
-"Web Seeds" = "Cайты раздачи";
+"Web Seeds" = "Сайты раздачи";
 
 /* Groups -> Name */
 "Yellow" = "Желтая";

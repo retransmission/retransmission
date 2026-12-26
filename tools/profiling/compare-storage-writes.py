@@ -5,9 +5,10 @@ Usage (from the repository root)
 -------------------------------
     python3 tools/profiling/compare-storage-writes.py --before-build .tmp/binaries/storage-optimization/before --after-build .tmp/binaries/storage-optimization/vectored --output .tmp/results/storage-study/data/my-comparison --work-dir .tmp/work --peer-address 192.168.2.21
 
-Both directories must contain CMakeCache.txt, daemon/transmission-daemon, and
-utils/transmission-create. Build both before starting; each must have profiling
-OFF and use matching optimization flags. Runs three 4 GiB repeats per variant
+Both directories must contain CMakeCache.txt, daemon/retransmission-daemon, and
+utils/retransmission-create, or an older revision's transmission-* programs. Build
+both before starting; each must have profiling OFF and use matching optimization
+flags. Runs three 4 GiB repeats per variant
 in plaintext and RC4, with two workers, an 8 MiB budget, 256 KiB pieces, and no
 CPU pinning. Variant order alternates between repeats. Requires local sockets,
 free ports 52713/52714 and 19491/19492, Python 3.11+, and readable Linux sysfs
@@ -33,6 +34,8 @@ import statistics
 import subprocess
 import sys
 
+from benchmark import built_program
+
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
@@ -56,7 +59,7 @@ def main():
         # Revisions that predate the option always build without profiling.
         if actual not in (None, "OFF"):
             raise RuntimeError(f"{build}: profiling must be OFF")
-        settings["binary_sha256"][variant] = hashlib.sha256((build / "daemon/transmission-daemon").read_bytes()).hexdigest()
+        settings["binary_sha256"][variant] = hashlib.sha256(built_program(build, "daemon/retransmission-daemon").read_bytes()).hexdigest()
     path = args.output / "settings.json"
     if path.exists() and json.loads(path.read_text()) != settings:
         raise RuntimeError("Study settings or binaries changed; use a new output directory")
@@ -75,8 +78,8 @@ def main():
                     dest.mkdir(parents=True, exist_ok=True)
                     build = builds[variant]
                     command = [sys.executable, str(Path(__file__).with_name("benchmark.py")),
-                               "--daemon", str(build / "daemon/transmission-daemon"),
-                               "--create", str(build / "utils/transmission-create"),
+                               "--daemon", str(built_program(build, "daemon/retransmission-daemon")),
+                               "--create", str(built_program(build, "utils/retransmission-create")),
                                "--output", str(dest.resolve()), "--output-exact", "--work-dir", str(args.work_dir.resolve()),
                                "--size-mib", str(args.size_mib), "--timeout", "600", "--peer-address", args.peer_address,
                                "--peer-port", "52713", "--rpc-port", "19491", "--disk-io-workers", "2",

@@ -205,6 +205,11 @@ auto constexpr MaxIncomingMsgBytes = size_t{ 4U * 1024U * 1024U };
 
 auto constexpr MinChokePeriodSec = time_t{ 10 };
 
+// How long a peer that was unchoked early may hold its upload slot before it says that it's interested.
+// Peers say so a round trip after our bitfield. This allows for a slow link and a lost packet.
+auto constexpr MaxInterestWaitSecs = time_t{ 3 };
+static_assert(MaxInterestWaitSecs < MinChokePeriodSec);
+
 // idle seconds before we send a keepalive
 auto constexpr KeepaliveIntervalSecs = time_t{ 100 };
 
@@ -518,6 +523,17 @@ public:
         return choke_changed_at_ > tr_time() - MinChokePeriodSec;
     }
 
+    void unchoke_early() override
+    {
+        set_choke(false);
+        is_awaiting_interest_ = !peer_is_choked() && !peer_is_interested();
+    }
+
+    [[nodiscard]] bool holds_upload_slot() const noexcept override
+    {
+        return !peer_is_choked() && !peer_info->is_upload_only() && (peer_is_interested() || is_awaiting_interest_);
+    }
+
     void pulse() override;
 
     void request_more_blocks() override
@@ -716,6 +732,7 @@ private:
     void maybe_send_block_requests();
 
     void check_request_timeout(time_t now);
+    void check_interest_wait(time_t now);
 
     [[nodiscard]] constexpr auto client_reqq() const noexcept
     {
@@ -976,6 +993,9 @@ private:
     time_t client_sent_at_ = tr_time();
 
     time_t choke_changed_at_ = 0;
+
+    // set by unchoke_early() until the peer answers or runs out of time
+    bool is_awaiting_interest_ = false;
 
     std::vector<std::pair<tr_block_index_t, time_t>> request_timeouts_;
 
@@ -1910,6 +1930,11 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t const id, MessageReader
 
     case BtPeerMsgs::Interested:
         if (!peer_is_interested()) {
+            is_awaiting_interest_ = false;
+            if (!peer_is_choked()) {
+                // some clients ignore an unchoke that comes before they're interested
+                protocol_send_choke(false);
+            }
             set_peer_interested(true);
             update_active(tr_direction::ClientToPeer);
             if (peer_info->is_seed() && !is_seed()) {
@@ -1923,7 +1948,8 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t const id, MessageReader
         break;
 
     case BtPeerMsgs::NotInterested:
-        if (peer_is_interested()) {
+        if (peer_is_interested() || is_awaiting_interest_) {
+            is_awaiting_interest_ = false;
             set_peer_interested(false);
             update_active(tr_direction::ClientToPeer);
             publish(tr_peer_event::GotNotInterested());
@@ -2404,7 +2430,18 @@ void tr_peerMsgsImpl::pulse()
     update_desired_request_count();
     maybe_send_block_requests();
     maybe_send_metadata_requests(now_sec);
+    check_interest_wait(now_sec);
     fill_output_buffer(now_sec, now_msec);
+}
+
+void tr_peerMsgsImpl::check_interest_wait(time_t const now)
+{
+    // `>` because the clock has whole seconds: the peer gets at least MaxInterestWaitSecs
+    if (is_awaiting_interest_ && now > choke_changed_at_ + MaxInterestWaitSecs) {
+        // as good as a NotInterested: another peer can have the slot
+        is_awaiting_interest_ = false;
+        publish(tr_peer_event::GotNotInterested());
+    }
 }
 
 void tr_peerMsgsImpl::maybe_send_metadata_requests(time_t const now)

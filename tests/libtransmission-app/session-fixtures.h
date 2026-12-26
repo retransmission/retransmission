@@ -184,7 +184,7 @@ private:
 {
     auto promise = std::make_shared<std::promise<tr::app::RpcResponse>>();
     auto fut = promise->get_future();
-    client.exec(method, static_cast<tr_variant*>(nullptr), [promise](tr::app::RpcResponse response) {
+    client.exec(method, tr_variant::Map{}, [promise](tr::app::RpcResponse response) {
         promise->set_value(std::move(response));
     });
     return fut;

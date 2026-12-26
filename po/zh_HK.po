@@ -105,7 +105,7 @@ msgstr "閒置 N 分鐘後停止播種："
 
 #: ../gtk/DetailsDialog.cc:527 ../gtk/Torrent.cc:431
 msgid "Queued for verification"
-msgstr "佇列的驗證"
+msgstr "佇列等候驗證"
 
 #: ../gtk/DetailsDialog.cc:530
 msgid "Verifying local data"
@@ -151,7 +151,7 @@ msgstr "未選取 Torrent"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "將此 tracker 設為私人 -- 停用 DHT 與 PEX"
+msgstr "此追蹤器專用 -- 已停用 DHT 與 PEX"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"
@@ -210,7 +210,7 @@ msgstr "無出錯"
 
 #: ../gtk/DetailsDialog.cc:1038
 msgid "Never"
-msgstr "永不"
+msgstr "從未"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
@@ -238,11 +238,11 @@ msgstr "若對方詢問的話，我們會上傳至該用戶"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "連接點已停止阻擋了，可是我們不感興趣"
+msgstr "用戶已停止阻擋我們，可是我們不感興趣"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "我們停止阻擋此連結點，可是他們不感興趣"
+msgstr "我們停止阻擋此用戶，可是對方不感興趣"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -258,7 +258,7 @@ msgstr "透過 DHT 找到的用戶"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
-msgstr "用戶是指傳入的連線"
+msgstr "此用戶為傳入的連線"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"
@@ -434,7 +434,7 @@ msgstr[0] "一旦移除，若要繼續傳輸將需要有該 torrent 檔案或 ma
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "這些 torrent 尚未完成下載。"
+msgstr "此 torrent 尚未完成下載。"
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
@@ -442,7 +442,7 @@ msgstr "這些 torrent 尚未完成下載。"
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "這些 torrent 已和用戶連接。"
+msgstr "此 torrent 已和用戶連接。"
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
@@ -450,7 +450,7 @@ msgstr "這些 torrent 已和用戶連接。"
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "這些 torrent 其中有些已和用戶連接。"
+msgstr "這些 torrent 其中一個已和用戶連接。"
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -458,11 +458,11 @@ msgstr "這些 torrent 其中有些已和用戶連接。"
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "這些 torrent 其中有些已經完成下載。"
+msgstr "這些 torrent 其中一個尚未完成下載。"
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."
-msgstr "這些 torrent 其中有些已經完成下載。"
+msgstr "這些 torrent 其中有些尚未完成下載。"
 
 #: ../gtk/Dialogs.cc:120 ../gtk/MessageLogWindow.cc:271 ../gtk/OptionsDialog.cc:370 ../gtk/PathButton.cc:155 ../gtk/StatsDialog.cc:112 ../gtk/ui/gtk3/AddTrackerDialog.ui:20 ../gtk/ui/gtk3/EditTrackersDialog.ui:20 ../gtk/ui/gtk3/MakeProgressDialog.ui:21 ../gtk/ui/gtk3/OptionsDialog.ui:20 ../gtk/ui/gtk3/RelocateDialog.ui:20 ../gtk/ui/gtk3/TorrentUrlChooserDialog.ui:20 ../gtk/ui/gtk4/AddTrackerDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:86 ../gtk/ui/gtk4/MakeProgressDialog.ui:36 ../gtk/ui/gtk4/OptionsDialog.ui:176 ../gtk/ui/gtk4/RelocateDialog.ui:93 ../gtk/ui/gtk4/TorrentUrlChooserDialog.ui:67
 msgid "_Cancel"
@@ -1653,7 +1653,7 @@ msgstr "到(_T)"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:395 ../gtk/ui/gtk4/PrefsDialog.ui:262
 msgctxt "Gerund"
 msgid "Adding"
-msgstr "加入中"
+msgstr "加入"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:409 ../gtk/ui/gtk4/PrefsDialog.ui:274
 msgid "Automatically add torrent files _from:"
@@ -1751,7 +1751,7 @@ msgstr "更新(_U)"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1106 ../gtk/ui/gtk4/PrefsDialog.ui:801
 msgid "Listening Port"
-msgstr "正在監聽連接埠"
+msgstr "監聽連接埠"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1122 ../gtk/ui/gtk4/PrefsDialog.ui:813
 msgid "_Port used for incoming connections:"

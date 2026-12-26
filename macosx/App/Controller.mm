@@ -15,6 +15,7 @@
 
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/env.h>
 #include <libtransmission/error.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/string-utils.h>
@@ -36,6 +37,7 @@
 #import "StatsWindowController.h"
 #import "InfoWindowController.h"
 #import "PrefsController.h"
+#import "QuickLookController.h"
 #import "RpcController.h"
 #import "PrefsRemoteTabViewController.h"
 #import "GroupsController.h"
@@ -89,9 +91,8 @@ static NSString* const kGithubURL = @TR_PROJ_URL_GIT;
 static NSString* const kDonateURL = @TR_PROJ_URL_DONATE;
 static NSString* const kHelpURL = @TR_PROJ_URL_HELP;
 
-// Upstream Transmission's bundle ID, and the app name it passes to get_default_config_dir().
+// Upstream Transmission's bundle ID.
 static NSString* const kTransmissionBundleIdentifier = @"org.m0k.transmission";
-static char const* const kTransmissionAppName = "Transmission";
 
 // Set once the first launch has offered the import from Transmission.
 static NSString* const kTransmissionImportOfferedKey = @"TransmissionImportOffered";
@@ -237,7 +238,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, QLPreviewPanelDataSource, QLPreviewPanelDelegate, RpcControllerDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
+@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
 
 @property(nonatomic) NSLayoutConstraint* fMinHeightConstraint;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -276,7 +277,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 
 @property(nonatomic) FilterBarController* fFilterBar;
 
-@property(nonatomic) QLPreviewPanel* fPreviewPanel;
+@property(nonatomic) QuickLookController* fQuickLookController;
 @property(nonatomic) BOOL fQuitting;
 @property(nonatomic) BOOL fQuitRequested;
 @property(nonatomic) BOOL fQuitForTransmission;
@@ -301,9 +302,20 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 
 @end
 
-[[nodiscard]] static NSURL* configFolderURL(std::string_view const appname)
+[[nodiscard]] static NSURL* configFolderURL()
 {
-    return [NSURL fileURLWithPath:@(tr::platform::get_default_config_dir(appname).c_str()) isDirectory:YES];
+    return [NSURL fileURLWithPath:@(tr::platform::get_default_config_dir(TR_PROJ_APPNAME_TITLECASE).c_str()) isDirectory:YES];
+}
+
+// Transmission's support folder, found the way Transmission finds it.
+// get_default_config_dir() would answer with this app's folder when RETRANSMISSION_HOME is set.
+[[nodiscard]] static NSURL* transmissionFolderURL()
+{
+    auto dir = tr_env_get_string("TRANSMISSION_HOME");
+    if (std::empty(dir)) {
+        dir = tr::platform::get_home_dir() + "/Library/Application Support/Transmission";
+    }
+    return [NSURL fileURLWithPath:@(dir.c_str()) isDirectory:YES];
 }
 
 [[nodiscard]] static BOOL isTransmissionRunning()
@@ -332,8 +344,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 // they hold the same transfer, or both add the torrent files that appear in one watch folder.
 [[nodiscard]] static BOOL sharesDownloadsWithTransmission()
 {
-    if ([transferHashPrefixes(configFolderURL(TR_PROJ_APPNAME_TITLECASE))
-            intersectsSet:transferHashPrefixes(configFolderURL(kTransmissionAppName))]) {
+    if ([transferHashPrefixes(configFolderURL()) intersectsSet:transferHashPrefixes(transmissionFolderURL())]) {
         return YES;
     }
 
@@ -407,10 +418,17 @@ static void replaceImportedRPCPassword()
 // Returns NO and sets error if the copy fails, leaving no config folder.
 [[nodiscard]] static BOOL copyTransmissionFolder(NSURL* const transmissionFolder, NSURL* const configFolder, NSError** const error)
 {
-    // Builds the copy aside and moves it into place, so an interrupted copy never looks complete.
     NSFileManager* const fileManager = NSFileManager.defaultManager;
+
+    // RETRANSMISSION_HOME can name a folder whose parent doesn't exist yet.
+    NSURL* const parentFolder = configFolder.URLByDeletingLastPathComponent;
+    if (![fileManager createDirectoryAtURL:parentFolder withIntermediateDirectories:YES attributes:nil error:error]) {
+        return NO;
+    }
+
+    // Builds the copy aside and moves it into place, so an interrupted copy never looks complete.
     NSURL* const scratchFolder = [fileManager URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask
-                                            appropriateForURL:configFolder.URLByDeletingLastPathComponent
+                                            appropriateForURL:parentFolder
                                                        create:YES
                                                         error:error];
     if (scratchFolder == nil) {
@@ -478,11 +496,11 @@ static void replaceImportedRPCPassword()
 // Transmission's own settings and folder are never changed.
 static void offerToImportFromTransmission()
 {
-    // Both folders come from one lookup, so when TRANSMISSION_HOME names a folder for both apps, nothing is copied.
-    NSURL* const transmissionFolder = configFolderURL(kTransmissionAppName);
-    NSURL* const configFolder = configFolderURL(TR_PROJ_APPNAME_TITLECASE);
+    // These are one folder when only TRANSMISSION_HOME is set, and then no transfers are copied.
+    NSURL* const transmissionFolder = transmissionFolderURL();
+    NSURL* const configFolder = configFolderURL();
 
-    // An existing config folder holds this app's own transfers, so it is never replaced.
+    // An existing config folder may hold this app's own transfers, so it is never replaced.
     BOOL const canCopyTransfers = [transmissionFolder checkResourceIsReachableAndReturnError:nil] &&
         ![configFolder checkResourceIsReachableAndReturnError:nil];
     NSUserDefaults* const defaults = NSUserDefaults.standardUserDefaults;
@@ -2566,42 +2584,11 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [history writeToFile:historyFile atomically:YES];
 }
 
-- (void)setSort:(id)sender
+- (void)setSort:(NSMenuItem*)sender
 {
-    SortType sortType;
-    NSMenuItem* senderMenuItem = sender;
-    switch (senderMenuItem.tag) {
-    case SortTagOrder:
-        sortType = SortTypeOrder;
+    SortType const sortType = sender.identifier;
+    if ([sortType isEqualToString:SortTypeOrder]) {
         [self.fDefaults setBool:NO forKey:@"SortReverse"];
-        break;
-    case SortTagDate:
-        sortType = SortTypeDate;
-        break;
-    case SortTagName:
-        sortType = SortTypeName;
-        break;
-    case SortTagProgress:
-        sortType = SortTypeProgress;
-        break;
-    case SortTagState:
-        sortType = SortTypeState;
-        break;
-    case SortTagTracker:
-        sortType = SortTypeTracker;
-        break;
-    case SortTagActivity:
-        sortType = SortTypeActivity;
-        break;
-    case SortTagSize:
-        sortType = SortTypeSize;
-        break;
-    case SortTagETA:
-        sortType = SortTypeETA;
-        break;
-    default:
-        NSAssert1(NO, @"Unknown sort tag received: %ld", senderMenuItem.tag);
-        return;
     }
 
     [self.fDefaults setObject:sortType forKey:@"Sort"];
@@ -3579,85 +3566,17 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)beginPreviewPanelControl:(QLPreviewPanel*)panel
 {
-    self.fPreviewPanel = panel;
-    self.fPreviewPanel.delegate = self;
-    self.fPreviewPanel.dataSource = self;
+    self.fQuickLookController = [[QuickLookController alloc] initWithTableView:self.fTableView infoController:self.fInfoController];
+    panel.delegate = self.fQuickLookController;
+    panel.dataSource = self.fQuickLookController;
 }
 
 - (void)endPreviewPanelControl:(QLPreviewPanel*)panel
 {
-    self.fPreviewPanel = nil;
+    panel.dataSource = nil;
+    panel.delegate = nil;
+    self.fQuickLookController = nil;
     [self.fToolbarController validate];
-}
-
-- (NSArray<Torrent*>*)quickLookableTorrents
-{
-    NSArray* selectedTorrents = self.fTableView.selectedTorrents;
-    NSMutableArray* qlArray = [NSMutableArray arrayWithCapacity:selectedTorrents.count];
-
-    for (Torrent* torrent in selectedTorrents) {
-        if ((torrent.folder || torrent.complete) && torrent.dataLocation) {
-            [qlArray addObject:torrent];
-        }
-    }
-
-    return qlArray;
-}
-
-- (NSInteger)numberOfPreviewItemsInPreviewPanel:(QLPreviewPanel*)panel
-{
-    if (self.fInfoController.canQuickLook) {
-        return self.fInfoController.quickLookURLs.count;
-    } else {
-        return [self quickLookableTorrents].count;
-    }
-}
-
-- (id<QLPreviewItem>)previewPanel:(QLPreviewPanel*)panel previewItemAtIndex:(NSInteger)index
-{
-    if (self.fInfoController.canQuickLook) {
-        return self.fInfoController.quickLookURLs[index];
-    } else {
-        return [self quickLookableTorrents][index];
-    }
-}
-
-- (BOOL)previewPanel:(QLPreviewPanel*)panel handleEvent:(NSEvent*)event
-{
-    /*if ([event type] == NSKeyDown)
-    {
-        [super keyDown: event];
-        return YES;
-    }*/
-
-    return NO;
-}
-
-- (NSRect)previewPanel:(QLPreviewPanel*)panel sourceFrameOnScreenForPreviewItem:(id<QLPreviewItem>)item
-{
-    if (self.fInfoController.canQuickLook) {
-        return [self.fInfoController quickLookSourceFrameForPreviewItem:item];
-    } else {
-        if (!self.fWindow.visible) {
-            return NSZeroRect;
-        }
-
-        NSInteger const row = [self.fTableView rowForItem:item];
-        if (row == -1) {
-            return NSZeroRect;
-        }
-
-        NSRect frame = [self.fTableView iconRectForRow:row];
-
-        if (!NSIntersectsRect(self.fTableView.visibleRect, frame)) {
-            return NSZeroRect;
-        }
-
-        frame.origin = [self.fTableView convertPoint:frame.origin toView:nil];
-        frame = [self.fWindow convertRectToScreen:frame];
-        frame.origin.y -= frame.size.height;
-        return frame;
-    }
 }
 
 #pragma mark - Sharing
@@ -3747,7 +3666,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (BOOL)mainToolbarQuickLookVisible
 {
-    return self.fPreviewPanel != nil;
+    return self.fQuickLookController != nil;
 }
 
 - (BOOL)validateToolbarItem:(NSToolbarItem*)toolbarItem
@@ -3776,41 +3695,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     //enable sort options
     if (action == @selector(setSort:)) {
-        SortType sortType;
-        switch (menuItem.tag) {
-        case SortTagOrder:
-            sortType = SortTypeOrder;
-            break;
-        case SortTagDate:
-            sortType = SortTypeDate;
-            break;
-        case SortTagName:
-            sortType = SortTypeName;
-            break;
-        case SortTagProgress:
-            sortType = SortTypeProgress;
-            break;
-        case SortTagState:
-            sortType = SortTypeState;
-            break;
-        case SortTagTracker:
-            sortType = SortTypeTracker;
-            break;
-        case SortTagActivity:
-            sortType = SortTypeActivity;
-            break;
-        case SortTagSize:
-            sortType = SortTypeSize;
-            break;
-        case SortTagETA:
-            sortType = SortTypeETA;
-            break;
-        default:
-            NSAssert1(NO, @"Unknown sort tag received: %ld", [menuItem tag]);
-            sortType = SortTypeOrder;
-        }
-
-        menuItem.state = [sortType isEqualToString:[self.fDefaults stringForKey:@"Sort"]] ? NSControlStateValueOn : NSControlStateValueOff;
+        BOOL const selected = [menuItem.identifier isEqualToString:[self.fDefaults stringForKey:@"Sort"]];
+        menuItem.state = selected ? NSControlStateValueOn : NSControlStateValueOff;
         return self.fWindow.visible;
     }
 

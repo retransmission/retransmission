@@ -60,7 +60,7 @@ msgstr[1] "نمی‌توان تورنت‌های خراب را افزود"
 #: ../gtk/Application.cc:1071
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
-msgstr[0] "نمی‌توان تورنت‌های تکراری را افزود"
+msgstr[0] "نمی‌توان تورنت تکراری را افزود"
 msgstr[1] "نمی‌توان تورنت‌های تکراری را افزود"
 
 #: ../gtk/Application.cc:1396
@@ -87,7 +87,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:476 ../gtk/DetailsDialog.cc:494
 msgid "Use global settings"
-msgstr "استفاده از تنظمیات عمومی"
+msgstr "استفاده از تنظیمات عمومی"
 
 #: ../gtk/DetailsDialog.cc:477
 msgid "Seed regardless of ratio"
@@ -153,7 +153,7 @@ msgstr "هیچ تورنتی گزیده نشده"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "به صورت خصوصی به این ردیاب -- DHT و PEX غیرفعّال"
+msgstr "خصوصی برای این ردیاب -- DHT و PEX غیرفعّال"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"
@@ -218,7 +218,7 @@ msgstr "هرگز‌"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
-msgstr "فعّال شدن هم‌اکنون"
+msgstr "هم‌اکنون فعّال"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
@@ -254,7 +254,7 @@ msgstr "اتّصال رمزگذاری شده"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
-msgstr "از طریف تبادل جفت پیدا شد"
+msgstr "جفت از طریق تبادل جفت (PEX) پیدا شد"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
@@ -303,11 +303,11 @@ msgstr "لغو کردند"
 
 #: ../gtk/DetailsDialog.cc:1637 ../gtk/DetailsDialog.cc:1715
 msgid "Down"
-msgstr "پایین"
+msgstr "بارگیری"
 
 #: ../gtk/DetailsDialog.cc:1645
 msgid "Up"
-msgstr "بالا"
+msgstr "بارگذاری"
 
 #: ../gtk/DetailsDialog.cc:1652
 msgid "Client"
@@ -445,7 +445,7 @@ msgstr[1] "پس از برداشته شدن، ادامهٔ انتقال، نیا�
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "بارگیری این تورنت‌ها پایان نیافته است."
+msgstr "بارگیری این تورنت پایان نیافته است."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
@@ -453,7 +453,7 @@ msgstr "بارگیری این تورنت‌ها پایان نیافته است."
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "این تورنت‌ها به جفت‌ها وصل هستند."
+msgstr "این تورنت به جفت‌ها وصل است."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
@@ -461,7 +461,7 @@ msgstr "این تورنت‌ها به جفت‌ها وصل هستند."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "برخی از این تورنت‌ها به جفت‌ها وصلند."
+msgstr "یکی از این تورنت‌ها به جفت‌ها وصل است."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -469,7 +469,7 @@ msgstr "برخی از این تورنت‌ها به جفت‌ها وصلند."
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "بارگیری برخی از این تورنت‌ها به پایان نرسیده."
+msgstr "بارگیری یکی از این تورنت‌ها به پایان نرسیده است."
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."
@@ -1228,7 +1228,7 @@ msgstr "اکنون تورنت را شروع کن"
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "درخواست جفت‌ها بیش‌تر از ردیاب"
+msgstr "درخواست جفت‌های بیش‌تر از ردیاب"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
@@ -1372,7 +1372,7 @@ msgstr "نشانی اینترنتی اعلام شده:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:20 ../gtk/ui/gtk3/MakeDialog.ui:20 ../gtk/ui/gtk3/MakeProgressDialog.ui:36 ../gtk/ui/gtk3/PrefsDialog.ui:37 ../gtk/ui/gtk3/StatsDialog.ui:36 ../gtk/ui/gtk4/DetailsDialog.ui:886 ../gtk/ui/gtk4/MakeDialog.ui:277 ../gtk/ui/gtk4/MakeProgressDialog.ui:44 ../gtk/ui/gtk4/PrefsDialog.ui:1484 ../gtk/ui/gtk4/StatsDialog.ui:284
 msgid "_Close"
-msgstr "_ببستن"
+msgstr "_بستن"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:58 ../gtk/ui/gtk4/DetailsDialog.ui:26
 msgid "Activity"
@@ -1476,7 +1476,7 @@ msgstr "سرعت"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:887 ../gtk/ui/gtk4/DetailsDialog.ui:663
 msgid "Honor global _limits"
-msgstr "محدویت‌های عمومی افتخاری"
+msgstr "رعایت کران‌های عمومی"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:903 ../gtk/ui/gtk4/DetailsDialog.ui:676
 msgid "Limit _download speed ({speed_units}):"
@@ -1492,7 +1492,7 @@ msgstr "اولویت تورنت:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:997 ../gtk/ui/gtk4/DetailsDialog.ui:749
 msgid "Seeding Limits"
-msgstr "کران‌های سرعت"
+msgstr "کران‌های دانه‌دهی"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1013 ../gtk/ui/gtk4/DetailsDialog.ui:761
 msgid "_Ratio:"
@@ -1516,7 +1516,7 @@ msgstr "گزینه‌ها"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:20
 msgid "Tracker Announce URLs"
-msgstr "نشانی‌های اینترنتی اعلام شده توسّط ردیاب"
+msgstr "نشانی‌های اینترنتی اعلام به ردیاب"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:83 ../gtk/ui/gtk3/MakeDialog.ui:294 ../gtk/ui/gtk4/EditTrackersDialog.ui:32 ../gtk/ui/gtk4/MakeDialog.ui:193
 msgid ""
@@ -1660,7 +1660,7 @@ msgstr "کران‌های سرعت جایگزین"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
-msgstr "پایمال کردن کران‌های سرعت جایگزین به صورت دستی یا طبق زمان‌بندی"
+msgstr "نادیده گرفتن کران‌های سرعت معمولی به صورت دستی یا طبق زمان‌بندی"
 
 #. Labels a spinbutton for alternate upload speed limits
 #: ../gtk/ui/gtk3/PrefsDialog.ui:216 ../gtk/ui/gtk4/PrefsDialog.ui:130
@@ -1683,7 +1683,7 @@ msgstr "در روزهای:"
 #. Label goes between two time selectors, e.g. "limit speeds from [time] to [time]"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:317 ../gtk/ui/gtk4/PrefsDialog.ui:210
 msgid "_to"
-msgstr "به"
+msgstr "تا"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:395 ../gtk/ui/gtk4/PrefsDialog.ui:262
 msgctxt "Gerund"
@@ -1716,7 +1716,7 @@ msgstr "بیشینهء بارگیری‌های فعّال:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "بارگیری‌هایی که در این _دقیقهٔ اخیر داده‌ای هم‌رسانده‌اند، فعّالند:"
+msgstr "بارگیری‌هایی که در N _دقیقهٔ اخیر داده‌ای هم‌رسانده‌اند، فعّالند:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"
@@ -1842,11 +1842,11 @@ msgstr "‫DHT ابزاری برای یافتن جفت‌ها، بدون یک ر
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"
-msgstr "استفاده از _LDP برای یافتن جفت‌های بیش‌تر"
+msgstr "استفاده از کشف محلّی جفت (_LPD) برای یافتن جفت‌های بیش‌تر"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."
-msgstr "‫LDP ابزاری برای یافتن جفت‌ها روی شبکهٔ محلّی است."
+msgstr "‫LPD ابزاری برای یافتن جفت‌ها روی شبکهٔ محلّی است."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1429 ../gtk/ui/gtk4/PrefsDialog.ui:1051
 msgid "Default Public Trackers"
@@ -1958,7 +1958,7 @@ msgstr "جابه‌جایی از شاخهٔ جاری"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:128 ../gtk/ui/gtk4/RelocateDialog.ui:68
 msgid "Local data is _already there"
-msgstr "داده‌ّای محلّی هم‌اکنون آن‌جا هستند"
+msgstr "داده‌های محلّی هم‌اکنون آن‌جا هستند"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:70 ../gtk/ui/gtk4/StatsDialog.ui:20
 msgid "Current Session"

@@ -745,12 +745,7 @@ protected:
     {
         auto* const tor = makeBudgetTorrent(name, webseed);
         tr_torrentStart(tor);
-        EXPECT_TRUE(waitFor(
-            [tor]() {
-                auto const lock = tor->unique_lock();
-                return tor->is_running();
-            },
-            MaxWaitMsec));
+        EXPECT_TRUE(waitForStart(tor));
         return tor;
     }
 
@@ -833,12 +828,7 @@ protected:
             holder->set_active_requests({ .begin = 0U, .end = BudgetBlocks });
         });
         tr_torrentStart(tor);
-        EXPECT_TRUE(waitFor(
-            [tor]() {
-                auto const lock = tor->unique_lock();
-                return tor->is_running();
-            },
-            MaxWaitMsec));
+        EXPECT_TRUE(waitForStart(tor));
 
         // In one session-thread call, so the webseed's own idle timer cannot request first.
         auto requested = false;
@@ -1483,7 +1473,7 @@ TEST_F(TorrentDiskIoTest, failedWriteStopsTorrent)
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
     auto const block = tor->block_span_for_piece(0).begin;
     startTorrent(tor);
-    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, MaxWaitMsec));
+    ASSERT_TRUE(waitForStart(tor));
 
     blockingRunInSessionThread([tor, block] {
         ASSERT_TRUE(tor->on_block_received(block));
@@ -2348,7 +2338,7 @@ TEST_F(SynchronousDiskIoTest, aVerifyWithoutTheTorrentFileKeepsThePieces)
     };
 
     tr_torrentStart(tor);
-    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, MaxWaitMsec));
+    ASSERT_TRUE(waitForStart(tor));
     blockingRunInSessionThread([tor] { tor->save_resume_file(); });
     ASSERT_EQ(false, read_paused());
     ASSERT_TRUE(tr_sys_path_remove(torrent_file));
@@ -2477,7 +2467,7 @@ TEST_F(SynchronousDiskIoTest, webseedInlineWriteErrorDoesNotUseAfterFree)
     ASSERT_TRUE(tr_sys_dir_create(target, TR_SYS_DIR_CREATE_PARENTS, 0777));
 
     tr_torrentStart(tor);
-    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, MaxWaitMsec));
+    ASSERT_TRUE(waitForStart(tor));
 
     auto webseed = std::unique_ptr<tr_webseed>{};
     auto tag = tor->stopped_.connect_scoped([&webseed](tr_torrent*) { webseed.reset(); });
@@ -2907,12 +2897,7 @@ TEST_F(RequestBudgetTest, peersResumeOnlyAfterReceivedDataIsWritten)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
     tr_torrentStart(tor);
-    ASSERT_TRUE(waitFor(
-        [tor]() {
-            auto const lock = tor->unique_lock();
-            return tor->is_running();
-        },
-        MaxWaitMsec));
+    ASSERT_TRUE(waitForStart(tor));
     tr::detail::set_workers_paused(session_->local_data, true);
     auto& first = addPeer(*tor);
     ASSERT_TRUE(waitFor([this] { return requestCount() >= 32U; }, 15000));
@@ -2952,12 +2937,7 @@ TEST_F(RequestBudgetTest, peersResumeWhenWritesFreePartOfTheBudget)
 {
     auto* const tor = makeBudgetTorrent("refill.bin");
     tr_torrentStart(tor);
-    ASSERT_TRUE(waitFor(
-        [tor]() {
-            auto const lock = tor->unique_lock();
-            return tor->is_running();
-        },
-        MaxWaitMsec));
+    ASSERT_TRUE(waitForStart(tor));
     tr::detail::set_workers_paused(session_->local_data, true);
     auto& first = addPeer(*tor);
     ASSERT_TRUE(waitFor([this]() { return requestCount() >= 32U; }, 15000));
@@ -2998,12 +2978,7 @@ TEST_F(RequestBudgetTest, peersResumeWhenTheDiskQueueDrains)
 {
     auto* const tor = makeBudgetTorrent("drain.bin");
     tr_torrentStart(tor);
-    ASSERT_TRUE(waitFor(
-        [tor]() {
-            auto const lock = tor->unique_lock();
-            return tor->is_running();
-        },
-        MaxWaitMsec));
+    ASSERT_TRUE(waitForStart(tor));
     tr::detail::set_workers_paused(session_->local_data, true);
     auto& first = addPeer(*tor);
     ASSERT_TRUE(waitFor([this]() { return requestCount() >= 32U; }, 15000));
@@ -3027,7 +3002,7 @@ TEST_F(RequestBudgetTest, peersRequestNothingWhileTheTorrentMoves)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
     tr_torrentStart(tor);
-    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->is_running(); }, MaxWaitMsec));
+    ASSERT_TRUE(waitForStart(tor));
 
     // the move waits for a worker...
     tr::detail::set_workers_paused(session_->local_data, true);
@@ -3054,12 +3029,7 @@ TEST_F(RequestBudgetTest, unrequestedBlockIsRefusedWhileTheBudgetIsSpent)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
     tr_torrentStart(tor);
-    ASSERT_TRUE(waitFor(
-        [tor]() {
-            auto const lock = tor->unique_lock();
-            return tor->is_running();
-        },
-        MaxWaitMsec));
+    ASSERT_TRUE(waitForStart(tor));
     tr::detail::set_workers_paused(session_->local_data, true);
     auto& first = addPeer(*tor);
     ASSERT_TRUE(waitFor([this] { return requestCount() >= 32U; }, 15000));
@@ -3495,12 +3465,7 @@ TEST_F(RequestBudgetTest, duplicateWebseedResponseReleasesItsReservation)
     });
     auto* const tor = makeBudgetTorrent("duplicate.bin");
     tr_torrentStart(tor);
-    ASSERT_TRUE(waitFor(
-        [tor]() {
-            auto const lock = tor->unique_lock();
-            return tor->is_running();
-        },
-        MaxWaitMsec));
+    ASSERT_TRUE(waitForStart(tor));
 
     tr::detail::set_workers_paused(session_->local_data, true);
     blockingRunInSessionThread([&] {
@@ -3625,12 +3590,7 @@ TEST_P(WebseedRequestBudgetTest, rangeRequestsResumeAfterTheDiskQueueDrains)
     if (GetParam()) {
         auto* const peer_torrent = makeBudgetTorrent("peer.bin");
         tr_torrentStart(peer_torrent);
-        ASSERT_TRUE(waitFor(
-            [peer_torrent] {
-                auto const lock = peer_torrent->unique_lock();
-                return peer_torrent->is_running();
-            },
-            MaxWaitMsec));
+        ASSERT_TRUE(waitForStart(peer_torrent));
         auto& peer = addPeer(*peer_torrent);
         ASSERT_TRUE(waitFor(
             [&peer, peer_blocks] {

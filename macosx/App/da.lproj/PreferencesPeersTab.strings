@@ -1,6 +1,6 @@
 "Update" = "Opdater";
 "Blocklist:" = "Blokering:";
-"Enable blocklist" = "Forhindre blokerede forbindelser i at få adgang";
+"Enable blocklist" = "Aktivér blokeringsliste";
 "High connection limits might significantly impact system performance" = "Høje forbindelsesbegrænsninger kan have indflydelse på systemydeevnen";
 "Use PEX to find more peers for public torrents" = "Brug peer exchange (PEX) for offentlige torrents";
 "Maximum peers for new torrents:" = "Max antal for nye overførsler:";

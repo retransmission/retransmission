@@ -91,13 +91,13 @@ jobs:
           get_changes daemon     CMakeLists.txt cmake third-party libtransmission daemon
           get_changes any-code   CMakeLists.txt cmake Transmission.xcodeproj libtransmission libtransmission-app cli daemon gtk macosx qt utils tests web third-party
           get_changes our-code   CMakeLists.txt cmake Transmission.xcodeproj libtransmission libtransmission-app cli daemon gtk macosx qt utils tests web
-          get_changes tidy-config daemon/.clang-tidy libtransmission/.clang-tidy libtransmission-app/.clang-tidy gtk/.clang-tidy qt/.clang-tidy tests/libtransmission/.clang-tidy tests/libtransmission-app/.clang-tidy tests/qt/.clang-tidy tests/utils/.clang-tidy utils/.clang-tidy
+          get_changes tidy-config daemon/.clang-tidy libtransmission/.clang-tidy libtransmission-app/.clang-tidy gtk/.clang-tidy qt/.clang-tidy tests/libtransmission/.clang-tidy tests/libtransmission-app/.clang-tidy tests/gtk/.clang-tidy tests/qt/.clang-tidy tests/utils/.clang-tidy utils/.clang-tidy
           # Each tidy cell only checks the directories its regex covers, so it
           # keys off just those sources -- not the wider build deps (a
           # libtransmission-only change has no gtk/qt files to re-check).
           get_changes tidy-core-src libtransmission libtransmission-app tests/libtransmission tests/libtransmission-app
           get_changes tidy-daemon-src daemon
-          get_changes tidy-gtk-src  gtk
+          get_changes tidy-gtk-src  gtk tests/gtk
           get_changes tidy-qt-src   qt tests/qt
           get_changes tidy-utils-src  utils tests/utils
           get_changes dist       dist release
@@ -560,19 +560,19 @@ jobs:
             enable-daemon: false
             enable-gtk: gtk3
             enable-qt: false
-            enable-tests: false
+            enable-tests: true
             enable-utils: false
             enabled: ${{ needs.what-to-make.outputs.tidy-gtk }}
-            regex: 'gtk/.*'
+            regex: '(?:tests/)?gtk/.*'
             runner: ubuntu-26.04
           - toolkit: gtk4
             enable-daemon: false
             enable-gtk: gtk4
             enable-qt: false
-            enable-tests: false
+            enable-tests: true
             enable-utils: false
             enabled: ${{ needs.what-to-make.outputs.tidy-gtk }}
-            regex: 'gtk/.*'
+            regex: '(?:tests/)?gtk/.*'
             runner: ubuntu-26.04 # 24.04 doesn't have GTKMM4_MINIMUM
           - toolkit: qt5
             enable-daemon: false
@@ -1205,7 +1205,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: source-tarball
-          path: obj/transmission*.tar.*
+          path: obj/retransmission*.tar.*
 
   macos-cmake-arm64-tar-26:
     env:
@@ -1257,7 +1257,7 @@ jobs:
         with:
           name: source-tarball
       - name: Extract Source
-        run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+        run: mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
       - name: Configure
@@ -1371,7 +1371,7 @@ jobs:
         with:
           name: source-tarball
       - name: Extract Source
-        run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+        run: mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
       - name: Configure
         run: |
           cmake \
@@ -1447,7 +1447,7 @@ jobs:
         with:
           name: source-tarball
       - name: Extract Source
-        run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+        run: mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
       - name: Install cross-compilation dependencies
         run: |
           set -euxo pipefail
@@ -1650,7 +1650,7 @@ jobs:
         with:
           name: source-tarball
       - name: Extract Source
-        run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+        run: mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
       - name: Configure
         run: |
           cmake \
@@ -1738,7 +1738,7 @@ jobs:
         with:
           name: source-tarball
       - name: Extract Source
-        run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+        run: mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
       - name: Configure
@@ -1899,7 +1899,7 @@ jobs:
         with:
           name: source-tarball
       - name: Extract Source
-        run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+        run: mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
       - name: Configure
@@ -2000,7 +2000,7 @@ jobs:
               yyjson
           run: |
             set -ex
-            mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+            mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
             cmake \
               -S src \
               -B obj \
@@ -2079,7 +2079,7 @@ jobs:
         with:
           name: source-tarball
       - name: Extract Source
-        run: mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+        run: mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
       - name: Setup ccache
         uses: $/.github/actions/setup-ccache
         with:
@@ -2181,7 +2181,7 @@ jobs:
               yyjson
           run: |
             set -ex
-            mkdir src && gtar xf transmission*.tar.* -C src --strip-components 1
+            mkdir src && gtar xf retransmission*.tar.* -C src --strip-components 1
             cmake \
               -S src \
               -B obj \
@@ -2270,7 +2270,7 @@ jobs:
           run: |
             set -ex
             export PATH="/usr/pkg/bin:/usr/pkg/sbin${PATH:+:${PATH}}"
-            mkdir src && tar xf transmission*.tar.* -C src --strip-components 1
+            mkdir src && tar xf retransmission*.tar.* -C src --strip-components 1
             cmake \
               -S src \
               -B obj \

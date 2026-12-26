@@ -1,11 +1,11 @@
 .Dd July 21, 2008
-.Dt TRANSMISSION-DAEMON 1
+.Dt RETRANSMISSION-DAEMON 1
 .Sh NAME
-.Nm transmission-daemon
+.Nm retransmission-daemon
 .Nd a bittorrent client
 .Sh SYNOPSIS
 .Bk -words
-.Nm transmission-daemon
+.Nm retransmission-daemon
 .Fl h
 .Nm
 .Op Fl a Ar x.x.x.x,...
@@ -36,7 +36,7 @@
 .Nm
 is a daemon-based Retransmission session that can be controlled
 via RPC commands from Retransmission's web interface or
-.Xr transmission-remote 1 .
+.Xr retransmission-remote 1 .
 .Sh OPTIONS
 .Bl -tag -width Ds
 .It Fl a Fl -allowed Ar x.x.x.x,...
@@ -55,7 +55,7 @@ Do not watch for new .torrent files.
 .It Fl B Fl -no-blocklist
 Disable blocklists.
 .It Fl d Fl -dump-settings
-Dump transmission-daemon's settings to stderr.
+Dump retransmission-daemon's settings to stderr.
 .It Fl f Fl -foreground
 Run in the foreground and print errors to stderr.
 .It Fl g Fl -config-dir Ar directory
@@ -142,17 +142,25 @@ Name of PID file
 .Bl -tag -width Fl
 .It Ev http_proxy
 libcurl uses this environment variable when performing tracker announces.
-.It Ev TRANSMISSION_HOME
+.It Ev RETRANSMISSION_HOME
 Sets the default config-dir.
+If it is set but empty, the built-in default is used and
+.Ev TRANSMISSION_HOME
+is ignored.
+.It Ev TRANSMISSION_HOME
+Sets the default config-dir if
+.Ev RETRANSMISSION_HOME
+is not set.
 .El
 .Sh FILES
 .Bl -tag -width Ds -compact
 .It ~/.config/transmission-daemon
-The config-dir used when neither
+The config-dir used unless
+.Op Fl g ,
+.Op Ev RETRANSMISSION_HOME ,
+or
 .Op Ev TRANSMISSION_HOME
-nor
-.Op Fl g
-is specified.
+selects another.
 See https://github.com/retransmission/retransmission/blob/main/docs/Configuration-Files.md for more information.
 .El
 .Sh AUTHORS
@@ -164,12 +172,12 @@ See https://github.com/retransmission/retransmission/blob/main/docs/Configuratio
 and
 .An Mike Gelfand .
 .Sh SEE ALSO
-.Xr transmission-create 1 ,
-.Xr transmission-daemon 1 ,
-.Xr transmission-edit 1 ,
-.Xr transmission-gtk 1 ,
-.Xr transmission-qt 1 ,
-.Xr transmission-remote 1 ,
-.Xr transmission-show 1
+.Xr retransmission-create 1 ,
+.Xr retransmission-daemon 1 ,
+.Xr retransmission-edit 1 ,
+.Xr retransmission-gtk 1 ,
+.Xr retransmission-qt 1 ,
+.Xr retransmission-remote 1 ,
+.Xr retransmission-show 1
 .Pp
 https://retransmission.org/
