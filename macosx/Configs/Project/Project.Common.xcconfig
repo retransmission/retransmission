@@ -9,14 +9,16 @@ GCC_C_LANGUAGE_STANDARD = c11
 CLANG_ENABLE_OBJC_ARC = YES
 CLANG_ENABLE_OBJC_WEAK = YES
 
+// Xcode and SDK upgrades can replace compilers and headers at the same paths.
+TR_CORE_DIR = $(CONFIGURATION_TEMP_DIR)/Core/$(ARCHS:identifier)-$(XCODE_PRODUCT_BUILD_VERSION)-$(SDK_PRODUCT_BUILD_VERSION)
+HEADER_SEARCH_PATHS = $(inherited) "$(TR_CORE_DIR)" .
+LIBRARY_SEARCH_PATHS = $(inherited) "$(TR_CORE_DIR)"
+OTHER_CFLAGS = $(inherited) -include "$(TR_CORE_DIR)/CoreConfig.h"
+
 // Info.plist
 INFOPLIST_PREPROCESS = YES
-INFOPLIST_PREFIX_HEADER = libtransmission/version.h
+INFOPLIST_PREFIX_HEADER = $(TR_CORE_DIR)/InfoPlist.h
 INFOPLIST_OTHER_PREPROCESSOR_FLAGS = -traditional
-
-// Preprocessor and compiler flags
-GCC_PREPROCESSOR_DEFINITIONS = BUILD_MAC_CLIENT XCODE_BUILD
-OTHER_CFLAGS = $(inherited) -DFMT_HEADER_ONLY -DWITH_CCRYPTO
 
 // Build and linking
 ALWAYS_SEARCH_USER_PATHS = NO

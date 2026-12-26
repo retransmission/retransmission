@@ -1,4 +1,0 @@
-#include "Base.Lib.xcconfig"
-
-CLANG_ENABLE_OBJC_ARC = NO
-HEADER_SEARCH_PATHS = $(inherited) third-party/libwoke/src third-party/libwoke/include

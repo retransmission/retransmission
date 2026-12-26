@@ -1,0 +1,11 @@
+# Match clang -DNAME and -DNAME=value, including values containing '='.
+file(STRINGS core-definitions.txt definitions)
+set(header "#pragma once\n")
+foreach(definition IN LISTS definitions)
+    if(definition MATCHES "^([^=]+)=(.*)$")
+        string(APPEND header "#define ${CMAKE_MATCH_1} ${CMAKE_MATCH_2}\n")
+    else()
+        string(APPEND header "#define ${definition} 1\n")
+    endif()
+endforeach()
+file(CONFIGURE OUTPUT CoreConfig.h CONTENT "${header}" @ONLY)

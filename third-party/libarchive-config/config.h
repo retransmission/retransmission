@@ -1,11 +1,8 @@
 /*
  * Hand-authored libarchive configuration for the macOS (Darwin) Xcode build.
  *
- * The CMake builds (Linux/Windows/macOS-via-CMake) generate their own per-platform
- * config.h through libarchive's feature detection; this file is used ONLY by the
- * Transmission.xcodeproj "archive" target, which compiles libarchive directly and
- * sets GCC_PREPROCESSOR_DEFINITIONS = HAVE_CONFIG_H=1 with this directory on the
- * header search path.
+ * The native Xcode project uses this header through cmake/XcodeDependencies.cmake.
+ * Standalone CMake builds run libarchive's platform checks instead.
  *
  * It mirrors libarchive's shipped libarchive/config_freebsd.h (a supported,
  * hand-built static config), trimmed to the same minimal feature set the CMake

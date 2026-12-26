@@ -34,9 +34,10 @@ The project also welcomes changes that:
 On macOS, the native app (`Retransmission.app`) and its core engine (`libtransmission`) can be built with Xcode or CMake.
 The CLI tools and daemon are built only with CMake.
 
-If you add or remove core C++ source files, you must update both `libtransmission/CMakeLists.txt` for CMake users and the Xcode project file (`Transmission.xcodeproj`) to keep the macOS application build intact.
+When adding or removing core C++ source files, update `libtransmission/CMakeLists.txt`.
+The native Xcode project uses the same source list.
 
-If you need to add source files but don't have Xcode, a maintainer can help you to update the Xcode project file. See [README.md](README.md) for information on building Retransmission from source.
+See [README.md](README.md) for information on building Retransmission from source.
 
 ## Style
 

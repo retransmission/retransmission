@@ -835,19 +835,71 @@ jobs:
       - name: Remove untrusted pre-tapped Homebrew taps
         run: brew tap | grep -qx 'aws/tap' && brew untap aws/tap || true
       - name: Get Dependencies
-        run: brew install --formulae xcbeautify
+        run: brew install --formulae cmake ninja xcbeautify
       - name: Get Source
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           path: src
           submodules: recursive
           persist-credentials: false
-      - name: Build
-        run: set -o pipefail && xcodebuild -project src/Transmission.xcodeproj -scheme Transmission -configuration 'Release+Asserts' -derivedDataPath pfx ONLY_ACTIVE_ARCH=NO build | xcbeautify --renderer github-actions
+      - name: Build and verify configuration switching
+        run: |
+          set -o pipefail
+          build_xcode() {
+            xcodebuild -project src/Transmission.xcodeproj -scheme Transmission \
+              -derivedDataPath pfx -configuration "$1" ONLY_ACTIVE_ARCH="$2" build \
+              2>&1 | tee "$RUNNER_TEMP/xcode.log" | xcbeautify --renderer github-actions || {
+              local status=$?
+              cat "$RUNNER_TEMP/xcode.log" >&2
+              return "$status"
+            }
+          }
+
+          build_xcode Release+Asserts NO
+          app=pfx/Build/Products/Release+Asserts/Retransmission.app/Contents
+          binary="$app/MacOS/Retransmission"
+          core=(pfx/Build/Intermediates.noindex/Transmission.build/Release+Asserts/Core/*/libtransmission-xcode.a)
+          before=$(stat -f %m "${core[@]}")
+          build_xcode Debug YES
+          build_xcode Release+Asserts NO
+          test "$before" = "$(stat -f %m "${core[@]}")"
+          touch src/third-party/dht/dht.c
+          build_xcode Release+Asserts NO
+          test "$before" != "$(stat -f %m "${core[@]}")"
+          for arch in arm64 x86_64; do
+            lipo "$binary" -verify_arch "$arch"
+            lipo "$app/PlugIns/QuickLookExtension.appex/Contents/MacOS/QuickLookExtension" -verify_arch "$arch"
+          done
+
+          # A client-only definition must invalidate both clients without a clean build.
+          build_xcode Debug YES
+          if grep '^CompileC ' "$RUNNER_TEMP/xcode.log"; then
+            echo "Unexpected client compilation before changing definitions"
+            exit 1
+          fi
+          definitions=src/cmake/XcodeCore.cmake
+          cp "$definitions" "$RUNNER_TEMP/XcodeCore.cmake"
+          trap 'mv "$RUNNER_TEMP/XcodeCore.cmake" "$definitions"' EXIT
+          printf '\ntarget_compile_definitions(${TR_NAME} INTERFACE TR_CLIENT_TEST=1)\n' >> "$definitions"
+          build_xcode Debug YES
+          grep -Fx '#define TR_CLIENT_TEST 1' pfx/Build/Intermediates.noindex/Transmission.build/Debug/Core/*/CoreConfig.h
+          for target in Transmission QuickLookExtension; do
+            grep '^CompileC ' "$RUNNER_TEMP/xcode.log" | grep -F "in target '$target'" > /dev/null
+          done
+          mv "$RUNNER_TEMP/XcodeCore.cmake" "$definitions"
+          trap - EXIT
+
+          # A public header edit must reach a C++ consumer on the first rebuild.
+          header=src/third-party/dht/dht.h
+          cp "$header" "$RUNNER_TEMP/dht.h"
+          trap 'cat "$RUNNER_TEMP/dht.h" > "$header"' EXIT
+          printf '\n#ifdef __cplusplus\n#pragma message("DHT header reached C++")\n#endif\n' >> "$header"
+          build_xcode Debug YES
+          grep -F 'DHT header reached C++' "$RUNNER_TEMP/xcode.log"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
-          path: pfx/Build/Products/**/Retransmission.app*
+          path: pfx/Build/Products/Release+Asserts/Retransmission.app*
 
   macos-cmake-intel-git-15:
     env:
