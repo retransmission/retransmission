@@ -10,6 +10,7 @@
 #include <cstddef>
 #include <cstdint>
 #include <functional> // std::hash
+#include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
@@ -234,6 +235,10 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
             }
             piece_size_ = static_cast<uint32_t>(value);
         } else if (pathIs(InfoKey, LengthKey)) {
+            if (value < 0) {
+                context.error.set(EINVAL, fmt::format("invalid file length: {}", value));
+                return false;
+            }
             length_ = value;
         } else if (pathIs(InfoKey, MetaVersionKey)) {
             // currently unused. TODO support for bittorrent v2
@@ -417,6 +422,11 @@ private:
         if (std::empty(file_subpath_)) {
             context.error.set(EINVAL, fmt::format("invalid path [{:s}]", file_subpath_));
             ok = false;
+        } else if (
+            file_length_ < 0 ||
+            static_cast<uint64_t>(file_length_) > std::numeric_limits<uint64_t>::max() - files_.total_size()) {
+            context.error.set(EINVAL, fmt::format("invalid file length: {}", file_length_));
+            ok = false;
         } else {
             files_.add(file_subpath_, file_length_);
         }
@@ -477,8 +487,8 @@ private:
         // If 'length' is present then the download represents a single file,
         // otherwise it represents a set of files which go in a directory structure.
         // In the single file case, 'length' maps to the length of the file in bytes."
-        if (files_.file_count() == 0 && length_ != 0 && !std::empty(tm_.name_)) {
-            files_.add(tr_torrent_files::sanitize_subpath(tm_.name_), length_);
+        if (files_.file_count() == 0 && length_ > 0 && !std::empty(tm_.name_)) {
+            files_.add(tr_torrent_files::sanitize_subpath(tm_.name_), static_cast<uint64_t>(length_));
         }
 
         if (auto const has_metainfo = tm_.info_dict_size() != 0U; has_metainfo) {

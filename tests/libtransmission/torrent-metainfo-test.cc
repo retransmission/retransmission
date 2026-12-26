@@ -564,4 +564,36 @@ TEST_F(TorrentMetainfoTest, rejectsUnindexableAndInvalidPieceLengths)
     }
 }
 
+TEST_F(TorrentMetainfoTest, rejectsInvalidFileLengths)
+{
+    auto const hash = std::string(std::tuple_size_v<tr_sha1_digest_t>, 'h');
+    static auto constexpr MaxSigned = std::numeric_limits<int64_t>::max();
+
+    auto const negative_single = fmt::format(
+        "d4:infod6:lengthi-1e4:name1:a12:piece lengthi{}e6:pieces20:{:s}ee",
+        TrBlockSize,
+        hash);
+    auto const negative_multi = fmt::format(
+        "d4:infod5:filesld6:lengthi-1e4:pathl1:aeee4:name1:d12:piece lengthi{}e6:pieces20:{:s}ee",
+        TrBlockSize,
+        hash);
+    // 2 * INT64_MAX + (TrBlockSize + 2) == 2^64 + TrBlockSize (wraps to 1 piece in uint64_t)
+    auto const overflowing_multi = fmt::format(
+        "d4:infod5:filesld6:lengthi{}e4:pathl1:aeed6:lengthi{}e4:pathl1:beed6:lengthi{}e4:pathl1:ceee"
+        "4:name1:d12:piece lengthi{}e6:pieces20:{:s}ee",
+        MaxSigned,
+        MaxSigned,
+        TrBlockSize + 2U,
+        TrBlockSize,
+        hash);
+
+    for (auto const& benc : { negative_single, negative_multi, overflowing_multi }) {
+        auto tm = tr_torrent_metainfo{};
+        auto error = tr_error{};
+        EXPECT_FALSE(tm.parse_benc(benc, &error));
+        EXPECT_EQ(EINVAL, error.code());
+        EXPECT_NE(std::string_view::npos, error.message().find("invalid file length"sv)) << error.message();
+    }
+}
+
 } // namespace tr::test
