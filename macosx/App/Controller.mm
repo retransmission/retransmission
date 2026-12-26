@@ -36,6 +36,7 @@
 #import "StatsWindowController.h"
 #import "InfoWindowController.h"
 #import "PrefsController.h"
+#import "QuickLookController.h"
 #import "RpcController.h"
 #import "PrefsRemoteTabViewController.h"
 #import "GroupsController.h"
@@ -237,7 +238,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, QLPreviewPanelDataSource, QLPreviewPanelDelegate, RpcControllerDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
+@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
 
 @property(nonatomic) NSLayoutConstraint* fMinHeightConstraint;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -276,7 +277,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 
 @property(nonatomic) FilterBarController* fFilterBar;
 
-@property(nonatomic) QLPreviewPanel* fPreviewPanel;
+@property(nonatomic) QuickLookController* fQuickLookController;
 @property(nonatomic) BOOL fQuitting;
 @property(nonatomic) BOOL fQuitRequested;
 @property(nonatomic) BOOL fQuitForTransmission;
@@ -3579,85 +3580,17 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)beginPreviewPanelControl:(QLPreviewPanel*)panel
 {
-    self.fPreviewPanel = panel;
-    self.fPreviewPanel.delegate = self;
-    self.fPreviewPanel.dataSource = self;
+    self.fQuickLookController = [[QuickLookController alloc] initWithTableView:self.fTableView infoController:self.fInfoController];
+    panel.delegate = self.fQuickLookController;
+    panel.dataSource = self.fQuickLookController;
 }
 
 - (void)endPreviewPanelControl:(QLPreviewPanel*)panel
 {
-    self.fPreviewPanel = nil;
+    panel.dataSource = nil;
+    panel.delegate = nil;
+    self.fQuickLookController = nil;
     [self.fToolbarController validate];
-}
-
-- (NSArray<Torrent*>*)quickLookableTorrents
-{
-    NSArray* selectedTorrents = self.fTableView.selectedTorrents;
-    NSMutableArray* qlArray = [NSMutableArray arrayWithCapacity:selectedTorrents.count];
-
-    for (Torrent* torrent in selectedTorrents) {
-        if ((torrent.folder || torrent.complete) && torrent.dataLocation) {
-            [qlArray addObject:torrent];
-        }
-    }
-
-    return qlArray;
-}
-
-- (NSInteger)numberOfPreviewItemsInPreviewPanel:(QLPreviewPanel*)panel
-{
-    if (self.fInfoController.canQuickLook) {
-        return self.fInfoController.quickLookURLs.count;
-    } else {
-        return [self quickLookableTorrents].count;
-    }
-}
-
-- (id<QLPreviewItem>)previewPanel:(QLPreviewPanel*)panel previewItemAtIndex:(NSInteger)index
-{
-    if (self.fInfoController.canQuickLook) {
-        return self.fInfoController.quickLookURLs[index];
-    } else {
-        return [self quickLookableTorrents][index];
-    }
-}
-
-- (BOOL)previewPanel:(QLPreviewPanel*)panel handleEvent:(NSEvent*)event
-{
-    /*if ([event type] == NSKeyDown)
-    {
-        [super keyDown: event];
-        return YES;
-    }*/
-
-    return NO;
-}
-
-- (NSRect)previewPanel:(QLPreviewPanel*)panel sourceFrameOnScreenForPreviewItem:(id<QLPreviewItem>)item
-{
-    if (self.fInfoController.canQuickLook) {
-        return [self.fInfoController quickLookSourceFrameForPreviewItem:item];
-    } else {
-        if (!self.fWindow.visible) {
-            return NSZeroRect;
-        }
-
-        NSInteger const row = [self.fTableView rowForItem:item];
-        if (row == -1) {
-            return NSZeroRect;
-        }
-
-        NSRect frame = [self.fTableView iconRectForRow:row];
-
-        if (!NSIntersectsRect(self.fTableView.visibleRect, frame)) {
-            return NSZeroRect;
-        }
-
-        frame.origin = [self.fTableView convertPoint:frame.origin toView:nil];
-        frame = [self.fWindow convertRectToScreen:frame];
-        frame.origin.y -= frame.size.height;
-        return frame;
-    }
 }
 
 #pragma mark - Sharing
@@ -3747,7 +3680,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (BOOL)mainToolbarQuickLookVisible
 {
-    return self.fPreviewPanel != nil;
+    return self.fQuickLookController != nil;
 }
 
 - (BOOL)validateToolbarItem:(NSToolbarItem*)toolbarItem
