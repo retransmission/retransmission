@@ -22,14 +22,10 @@
 #include "libtransmission/transmission.h"
 
 #include "libtransmission/blocklist-download.h"
-#include "libtransmission/error.h"
-#include "libtransmission/file-utils.h" // tr_file_save()
-#include "libtransmission/file.h" // tr_sys_path_remove()
 #include "libtransmission/log.h"
 #include "libtransmission/session.h"
 #include "libtransmission/timer.h"
 #include "libtransmission/tr-assert.h"
-#include "libtransmission/tr-strbuf.h" // tr_pathbuf
 #include "libtransmission/utils.h" // _(), tr_time()
 #include "libtransmission/web-utils.h" // tr_webGetResponseStr()
 #include "libtransmission/web.h"
@@ -323,67 +319,6 @@ void Updater::on_auto_update_timer()
     timer_->start_single_shot(UpdateInterval);
 }
 } // namespace tr::blocklist
-
-// --- tr_session's Updater::Mediator
-
-tr_session::BlocklistMediator::BlocklistMediator(tr_session& session) noexcept
-    : session_{ session }
-{
-}
-
-void tr_session::BlocklistMediator::fetch(tr_web::FetchOptions&& options)
-{
-    session_.fetch(std::move(options));
-}
-
-void tr_session::BlocklistMediator::run_in_session_thread(std::function<void()> func)
-{
-    session_.run_in_session_thread(std::move(func));
-}
-
-tr::TimerMaker& tr_session::BlocklistMediator::timer_maker() noexcept
-{
-    return session_.timerMaker();
-}
-
-[[nodiscard]] time_t tr_session::BlocklistMediator::mtime() const
-{
-    return session_.blocklist_mtime();
-}
-
-std::string tr_session::BlocklistMediator::blocklist_url() const
-{
-    return session_.blocklistUrl();
-}
-
-std::optional<size_t> tr_session::BlocklistMediator::set_blocklist_content(std::string_view content, std::string& error)
-{
-    // tr_blocklistSetContent() needs a source file, so persist the decompressed
-    // content into a tmpfile first, then clean it up.
-    auto const filename = tr_pathbuf{ session_.configDir(), "/blocklist.tmp"sv };
-    if (auto err = tr_error{}; !tr_file_save(filename, content, &err)) {
-        error = fmt::format(
-            fmt::runtime(_("Couldn't save '{path}': {error} ({error_code})")),
-            fmt::arg("path", filename),
-            fmt::arg("error", err.message()),
-            fmt::arg("error_code", err.code()));
-        return std::nullopt;
-    }
-
-    auto const n_rules = tr_blocklistSetContent(&session_, filename);
-    tr_sys_path_remove(filename);
-    return n_rules;
-}
-
-bool tr_session::BlocklistMediator::enabled() const noexcept
-{
-    return session_.blocklist_enabled();
-}
-
-bool tr_session::BlocklistMediator::updates_enabled() const noexcept
-{
-    return session_.blocklist_updates_enabled();
-}
 
 // --- tr_session
 

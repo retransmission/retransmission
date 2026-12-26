@@ -35,6 +35,7 @@ target_sources(libtransmission-test
         inout-test.cc
         ip-cache-test.cc
         json-test.cc
+        local-data-test-utils.h
         local-data-test.cc
         lpd-test.cc
         magnet-metainfo-test.cc
@@ -57,6 +58,7 @@ target_sources(libtransmission-test
         rpc-test.cc
         serializer-tests.cc
         session-alt-speeds-test.cc
+        session-fixtures.h
         session-test.cc
         settings-fixtures.h
         settings-test.cc

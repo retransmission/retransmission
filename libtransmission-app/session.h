@@ -30,16 +30,14 @@
 #include "libtransmission/digest.h" // tr_sha1_digest_t
 #include "libtransmission/quark.h"
 #include "libtransmission/serializer.h"
-#include "libtransmission/transmission.h"
 #include "libtransmission/types.h" // tr_address_type, tr_session_stats
 #include "libtransmission/variant.h"
 
 #include "libtransmission-app/add-data.h"
 #include "libtransmission-app/rpc-client.h"
-#include "libtransmission-app/session-source.h"
-#include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 
+struct tr_disk_activity;
 struct tr_error;
 struct tr_session;
 
@@ -59,7 +57,9 @@ namespace tr::app
 
 class Prefs;
 class SessionPoller;
+struct SessionSource;
 class Toolkit;
+enum class TorrentKeySet : uint8_t;
 class WatchDir;
 
 // a `torrent_get` or `session_get` `fields` list: `keys` as unmanaged strings

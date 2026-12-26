@@ -18,7 +18,7 @@
 #include <libtransmission/platform.h>
 #include <libtransmission/tr-strbuf.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using namespace std::literals;
 

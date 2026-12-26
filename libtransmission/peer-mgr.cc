@@ -135,6 +135,50 @@ using Handshakes = std::map<tr_socket_address, tr_handshake>;
 
 } // anonymous namespace
 
+tr_peer_info::tr_peer_info(
+    tr_socket_address const socket_address,
+    uint8_t const pex_flags,
+    tr_peer_from const from,
+    tr_address const client_external_address,
+    std::function<tr_port()> get_client_advertised_port)
+    : tr_peer_info{ socket_address.address(), pex_flags, from, std::move(get_client_advertised_port) }
+{
+    TR_ASSERT(!std::empty(socket_address.port()));
+    client_external_address_ = client_external_address;
+    set_listen_port(socket_address.port());
+}
+
+tr_peer_info::tr_peer_info(
+    tr_address const address,
+    uint8_t const pex_flags,
+    tr_peer_from const from,
+    std::function<tr_port()> get_client_advertised_port)
+    : listen_socket_address_{ address, tr_port{} }
+    , from_first_{ from }
+    , from_best_{ from }
+    , get_client_advertised_port_{ std::move(get_client_advertised_port) }
+{
+    set_pex_flags(pex_flags);
+}
+
+tr_peer_info::~tr_peer_info()
+{
+    if (!std::empty(listen_socket_address_.port())) {
+        [[maybe_unused]] auto const n_prev = n_known_connectable--;
+        TR_ASSERT(n_prev > 0U);
+    }
+}
+
+bool tr_peer_info::is_dial_unanswered() const noexcept
+{
+    return has_handshake() && !outgoing_handshake_->was_answered();
+}
+
+void tr_peer_info::destroy_handshake() noexcept
+{
+    outgoing_handshake_.reset();
+}
+
 void tr_peer_info::merge(tr_peer_info& that) noexcept
 {
     TR_ASSERT(is_connectable_.value_or(true) || !is_connected());
@@ -1889,6 +1933,19 @@ std::shared_ptr<tr_peer_info> tr_peerMgr::find_unanswered(Dial const& dial) cons
     return peer_info;
 }
 
+void tr_peer_info::start_handshake(tr_peerMgr& mgr, std::shared_ptr<tr_peerIo> peer_io)
+{
+    TR_ASSERT(!outgoing_handshake_);
+    TR_ASSERT(peer_io != nullptr);
+    if (!outgoing_handshake_) {
+        outgoing_handshake_ = std::make_unique<tr_handshake>(
+            &mgr.handshake_mediator_,
+            std::move(peer_io),
+            mgr.session->encryptionMode(),
+            [&mgr](tr_handshake::Result const& result) { return handshake_helpers::on_handshake_done(&mgr, result); });
+    }
+}
+
 void tr_peerMgrAddIncoming(tr_peerMgr* manager, std::shared_ptr<tr_peer_socket> socket)
 {
     using namespace handshake_helpers;
@@ -3234,8 +3291,6 @@ void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_pe
 
 void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
 {
-    using namespace handshake_helpers;
-
     auto const now = tr_time();
     auto* const session = mgr->session;
     auto const peer_supports_utp = peer_info.supports_utp().value_or(true);
@@ -3255,11 +3310,7 @@ void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
         peer_info.set_connectable(false);
         peer_info.on_fruitless_connection();
     } else {
-        peer_info.start_handshake(
-            &mgr->handshake_mediator_,
-            peer_io,
-            session->encryptionMode(),
-            [mgr](tr_handshake::Result const& result) { return on_handshake_done(mgr, result); });
+        peer_info.start_handshake(*mgr, std::move(peer_io));
     }
 
     peer_info.set_connection_attempt_time(now);
@@ -3374,11 +3425,7 @@ void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
 
     // Count the attempt only once its dial starts.
     peer_info->on_holepunch_attempt(unsolicited);
-    peer_info->start_handshake(
-        &s->manager->handshake_mediator_,
-        peer_io,
-        session->encryptionMode(),
-        [mgr = s->manager](tr_handshake::Result const& result) { return on_handshake_done(mgr, result); });
+    peer_info->start_handshake(*s->manager, std::move(peer_io));
 
     peer_info->set_connection_attempt_time(tr_time());
     s->manager->add_dial(*tor, *peer_info);

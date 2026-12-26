@@ -14,6 +14,7 @@
 #include <iterator> // std::back_inserter
 #include <map>
 #include <memory>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -37,6 +38,7 @@
 #include <libtransmission/crypto-utils.h> // tr_rand_obj
 #include <libtransmission/file.h>
 #include <libtransmission/net.h>
+#include <libtransmission/peer-mgr.h> // tr_pex
 #include <libtransmission/quark.h>
 #include <libtransmission/session-thread.h> // for tr_evthread_init();
 #include <libtransmission/timer.h>

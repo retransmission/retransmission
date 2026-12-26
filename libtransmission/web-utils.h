@@ -7,15 +7,14 @@
 
 #include <array>
 #include <cstddef> // std::byte
-#include <cstdint> // uint16_t
 #include <optional>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "libtransmission/digest.h"
 #include "libtransmission/macros.h"
+#include "libtransmission/parsed-url.h"
 
 /** @brief convenience function to determine if an address is an IP address (IPv4 or IPv6) */
 [[nodiscard]] bool tr_addressIsIP(char const* address);
@@ -32,25 +31,6 @@ using tr_address_sort_key = std::array<std::byte, 17>;
 
 /** @brief return true if the url is a [ http, https, ftp, sftp ] url that Transmission understands */
 [[nodiscard]] bool tr_urlIsValid(std::string_view url);
-
-struct tr_url_parsed_t {
-    // http://example.com:80/over/there?name=ferret#nose
-
-    std::string_view scheme; // "http"
-    std::string_view authority; // "example.com:80"
-    std::string_view host; // "example.com"
-    std::string_view host_wo_brackets; // "example.com" ("[::1]" -> "::1")
-    std::string_view sitename; // "example"
-    std::string_view path; // /"over/there"
-    std::string_view query; // "name=ferret"
-    std::string_view fragment; // "nose"
-    std::string_view full; // "http://example.com:80/over/there?name=ferret#nose"
-    uint16_t port = 0;
-
-    // returns a vector of key,val pairs, e.g.
-    // `first=hello&second=world` -> [<"first","hello">,<"second","world">]
-    [[nodiscard]] std::vector<std::pair<std::string_view, std::string_view>> query_entries() const;
-};
 
 [[nodiscard]] std::optional<tr_url_parsed_t> tr_urlParse(std::string_view url TR_LIFETIMEBOUND);
 

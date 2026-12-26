@@ -15,7 +15,7 @@
 #include <libtransmission/variant.h>
 
 #include "settings-fixtures.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using ApiCompatTest = ::tr::test::TransmissionTest;
 using ApiCompatSessionTest = ::tr::test::SessionTest;

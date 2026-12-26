@@ -13,7 +13,6 @@
 #include <sigslot/signal.hpp>
 
 #include <libtransmission/quark.h>
-#include <libtransmission/transmission.h> // tr_torrent_id_t
 #include <libtransmission/types.h> // tr_priority_t
 
 #include "libtransmission-app/file-tree.h"

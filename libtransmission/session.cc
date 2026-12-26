@@ -16,6 +16,7 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -31,11 +32,13 @@
 
 #include "libtransmission/transmission.h"
 
+#include "libtransmission/announcer.h"
 #include "libtransmission/bandwidth.h"
 #include "libtransmission/blocklist-download.h"
 #include "libtransmission/blocklist.h"
 #include "libtransmission/constants.h"
 #include "libtransmission/crypto-utils.h"
+#include "libtransmission/digest.h"
 #include "libtransmission/error.h"
 #include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
@@ -211,6 +214,196 @@ tr_peer_id_t tr_peerIdInit()
 
 // ---
 
+class tr_session::BlocklistMediator final : public tr::blocklist::Updater::Mediator
+{
+public:
+    explicit BlocklistMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    void fetch(tr_web::FetchOptions&& options) override
+    {
+        session_.fetch(std::move(options));
+    }
+
+    void run_in_session_thread(std::function<void()> func) override
+    {
+        session_.run_in_session_thread(std::move(func));
+    }
+
+    [[nodiscard]] time_t mtime() const override
+    {
+        return session_.blocklist_mtime();
+    }
+
+    [[nodiscard]] std::string blocklist_url() const override
+    {
+        return session_.blocklistUrl();
+    }
+
+    [[nodiscard]] std::optional<size_t> set_blocklist_content(std::string_view const content, std::string& error) override
+    {
+        // tr_blocklistSetContent() needs a source file, so persist the decompressed
+        // content into a tmpfile first, then clean it up.
+        auto const filename = tr_pathbuf{ session_.configDir(), "/blocklist.tmp"sv };
+        if (auto err = tr_error{}; !tr_file_save(filename, content, &err)) {
+            error = fmt::format(
+                fmt::runtime(_("Couldn't save '{path}': {error} ({error_code})")),
+                fmt::arg("path", filename),
+                fmt::arg("error", err.message()),
+                fmt::arg("error_code", err.code()));
+            return {};
+        }
+
+        auto const n_rules = tr_blocklistSetContent(&session_, filename);
+        tr_sys_path_remove(filename);
+        return n_rules;
+    }
+
+    [[nodiscard]] bool enabled() const noexcept override
+    {
+        return session_.blocklist_enabled();
+    }
+
+    [[nodiscard]] bool updates_enabled() const noexcept override
+    {
+        return session_.blocklist_updates_enabled();
+    }
+
+    [[nodiscard]] tr::TimerMaker& timer_maker() noexcept override
+    {
+        return session_.timerMaker();
+    }
+
+private:
+    tr_session& session_;
+};
+
+// ---
+
+class tr_session::IPCacheMediator final : public tr_ip_cache::Mediator
+{
+public:
+    explicit IPCacheMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    void fetch(tr_web::FetchOptions&& options) override
+    {
+        session_.fetch(std::move(options));
+    }
+
+    void source_addr_changed(tr_address_type const /*type*/) override
+    {
+        if (auto const& web = session_.web_; web) {
+            web->network_changed();
+        }
+    }
+
+    [[nodiscard]] std::string_view settings_bind_addr(tr_address_type const type) override
+    {
+        switch (type) {
+        case TR_AF_INET:
+            return session_.settings_.bind_address_ipv4;
+        case TR_AF_INET6:
+            return session_.settings_.bind_address_ipv6;
+        default:
+            TR_ASSERT_MSG(false, "Invalid type");
+            return {};
+        }
+    }
+
+    [[nodiscard]] std::span<std::string const> settings_ip_endpoint(tr_address_type const type) noexcept override
+    {
+        switch (type) {
+        case TR_AF_INET:
+            return session_.settings_.ip_endpoint_ipv4;
+        case TR_AF_INET6:
+            return session_.settings_.ip_endpoint_ipv6;
+        default:
+            TR_ASSERT_MSG(false, "Invalid type");
+            return {};
+        }
+    }
+
+    [[nodiscard]] tr::TimerMaker& timer_maker() override
+    {
+        return session_.timerMaker();
+    }
+
+private:
+    tr_session& session_;
+};
+
+// ---
+
+class tr_session::AnnouncerUdpMediator final : public tr_announcer_udp::Mediator
+{
+public:
+    explicit AnnouncerUdpMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    ~AnnouncerUdpMediator() noexcept override = default;
+
+    void sendto(void const* const buf, size_t const buflen, sockaddr const* const addr, socklen_t const addrlen) override
+    {
+        session_.udp_core_->sendto(buf, buflen, addr, addrlen);
+    }
+
+    [[nodiscard]] std::optional<tr_address> announce_ip() const override
+    {
+        if (!session_.useAnnounceIP()) {
+            return {};
+        }
+
+        return tr_address::from_string(session_.announceIP());
+    }
+
+private:
+    tr_session& session_;
+};
+
+// ---
+
+class tr_session::DhtMediator final : public tr_dht::Mediator
+{
+public:
+    explicit DhtMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    ~DhtMediator() noexcept override = default;
+
+    [[nodiscard]] std::vector<tr_torrent_id_t> torrents_allowing_dht() const override;
+
+    [[nodiscard]] tr_sha1_digest_t torrent_info_hash(tr_torrent_id_t id) const override;
+
+    [[nodiscard]] std::string_view config_dir() const override
+    {
+        return session_.config_dir_;
+    }
+
+    [[nodiscard]] bool may_write_config_dir() const override
+    {
+        return session_.mayWriteConfigDir();
+    }
+
+    [[nodiscard]] tr::TimerMaker& timer_maker() override
+    {
+        return session_.timerMaker();
+    }
+
+    void add_pex(tr_sha1_digest_t const& info_hash, std::span<tr_pex const> pex) override;
+
+private:
+    tr_session& session_;
+};
+
 std::vector<tr_torrent_id_t> tr_session::DhtMediator::torrents_allowing_dht() const
 {
     auto ids = std::vector<tr_torrent_id_t>{};
@@ -226,7 +419,7 @@ std::vector<tr_torrent_id_t> tr_session::DhtMediator::torrents_allowing_dht() co
     return ids;
 }
 
-tr_sha1_digest_t tr_session::DhtMediator::torrent_info_hash(tr_torrent_id_t id) const
+tr_sha1_digest_t tr_session::DhtMediator::torrent_info_hash(tr_torrent_id_t const id) const
 {
     if (auto const* const tor = session_.torrents().get(id); tor != nullptr) {
         return tor->info_hash();
@@ -244,6 +437,48 @@ void tr_session::DhtMediator::add_pex(tr_sha1_digest_t const& info_hash, std::sp
 
 // ---
 
+class tr_session::PortForwardingMediator final : public tr_port_forwarding::Mediator
+{
+public:
+    explicit PortForwardingMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    [[nodiscard]] tr_address incoming_peer_address() const override
+    {
+        return session_.bind_address(TR_AF_INET);
+    }
+
+    [[nodiscard]] tr_port advertised_peer_port() const override
+    {
+        return session_.advertisedPeerPort();
+    }
+
+    [[nodiscard]] tr_port local_peer_port() const override
+    {
+        return session_.localPeerPort();
+    }
+
+    [[nodiscard]] tr::TimerMaker& timer_maker() override
+    {
+        return session_.timerMaker();
+    }
+
+    void on_port_forwarded(tr_port const public_port) override
+    {
+        if (session_.advertised_peer_port_ != public_port) {
+            session_.advertised_peer_port_ = public_port;
+            session_.onAdvertisedPeerPortChanged();
+        }
+    }
+
+private:
+    tr_session& session_;
+};
+
+// ---
+
 std::string tr_session::QueueMediator::store_filename(tr_torrent_id_t id) const
 {
     auto const* const tor = session_.torrents().get(id);
@@ -251,6 +486,44 @@ std::string tr_session::QueueMediator::store_filename(tr_torrent_id_t id) const
 }
 
 // ---
+
+class tr_session::LpdMediator final : public tr_lpd::Mediator
+{
+public:
+    explicit LpdMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    [[nodiscard]] tr_address bind_address(tr_address_type const type) const override
+    {
+        return session_.bind_address(type);
+    }
+
+    [[nodiscard]] tr_port port() const override
+    {
+        return session_.advertisedPeerPort();
+    }
+
+    [[nodiscard]] bool allowsLPD() const override
+    {
+        return session_.allowsLPD();
+    }
+
+    [[nodiscard]] tr::TimerMaker& timerMaker() override
+    {
+        return session_.timerMaker();
+    }
+
+    [[nodiscard]] std::vector<TorrentInfo> torrents() const override;
+
+    bool onPeerFound(std::string_view info_hash_str, tr_address address, tr_port port) override;
+
+    void setNextAnnounceTime(std::string_view info_hash_str, time_t announce_after) override;
+
+private:
+    tr_session& session_;
+};
 
 bool tr_session::LpdMediator::onPeerFound(std::string_view info_hash_str, tr_address address, tr_port port)
 {
@@ -424,6 +697,34 @@ tr_session::BoundSocket::~BoundSocket()
     if (is_valid_socket(socket_)) {
         tr_net_close_socket(socket_);
         socket_ = TR_BAD_SOCKET;
+    }
+}
+
+bool tr_session::has_ip_protocol(tr_address_type const type) const noexcept
+{
+    return ip_cache_->has_ip_protocol(type);
+}
+
+std::optional<tr_address> tr_session::global_address(tr_address_type const type) const noexcept
+{
+    return ip_cache_->global_addr(type);
+}
+
+bool tr_session::set_global_address(tr_address const& addr) noexcept
+{
+    return ip_cache_->set_global_addr(addr);
+}
+
+std::optional<tr_address> tr_session::source_address(tr_address_type const type) const noexcept
+{
+    return ip_cache_->source_addr(type);
+}
+
+// NOLINTNEXTLINE(readability-make-member-function-const)
+void tr_session::maybe_add_dht_node(tr_address const& addr, tr_port const port)
+{
+    if (dht_) {
+        dht_->maybe_add_node(addr, port);
     }
 }
 
@@ -943,7 +1244,7 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
     // section needs to happen here after the peer port settings changes
     if (auto const& val = new_settings.lpd_enabled; force || val != old_settings.lpd_enabled) {
         if (val) {
-            lpd_ = tr_lpd::create(lpd_mediator_, event_base());
+            lpd_ = tr_lpd::create(*lpd_mediator_, event_base());
         } else {
             lpd_.reset();
         }
@@ -952,7 +1253,7 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
     if (!new_settings.dht_enabled) {
         dht_.reset();
     } else if (force || !dht_ || port_changed || addr_changed || new_settings.dht_enabled != old_settings.dht_enabled) {
-        dht_ = tr_dht::create(dht_mediator_, advertisedPeerPort(), udp_core_->socket4(), udp_core_->socket6());
+        dht_ = tr_dht::create(*dht_mediator_, advertisedPeerPort(), udp_core_->socket4(), udp_core_->socket6());
     }
 
     if (auto const& val = new_settings.sleep_per_seconds_during_verify;
@@ -2038,6 +2339,36 @@ bool tr_session::useRpcWhitelist() const
     return this->rpc_server_->is_whitelist_enabled();
 }
 
+size_t tr_session::get_anti_brute_force_limit() const
+{
+    return rpc_server_->get_anti_brute_force_limit();
+}
+
+void tr_session::set_anti_brute_force_limit(size_t const limit)
+{
+    rpc_server_->set_anti_brute_force_limit(limit);
+}
+
+bool tr_session::is_anti_brute_force_enabled() const
+{
+    return rpc_server_->is_anti_brute_force_enabled();
+}
+
+void tr_session::set_anti_brute_force_enabled(bool const enabled)
+{
+    rpc_server_->set_anti_brute_force_enabled(enabled);
+}
+
+size_t tr_session::get_max_request_body_size() const noexcept
+{
+    return rpc_server_->get_max_request_body_size();
+}
+
+void tr_session::set_max_request_body_size(size_t const max_request_body_size)
+{
+    rpc_server_->set_max_request_body_size(max_request_body_size);
+}
+
 void tr_sessionSetRPCEnabled(tr_session* session, bool is_enabled)
 {
     TR_ASSERT(session != nullptr);
@@ -2444,10 +2775,22 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     , session_thread_{ tr_session_thread::create() }
     , timer_maker_{ std::make_unique<tr::EvTimerMaker>(event_base()) }
     , settings_{ settings }
+    , close_phase_{ tr_close_phase::None }
     , session_id_{ tr_time }
     , open_files_{ std::make_unique<tr_open_files>() }
+    , port_forwarding_mediator_{ std::make_unique<PortForwardingMediator>(*this) }
+    , port_forwarding_{ tr_port_forwarding::create(*port_forwarding_mediator_) }
     , remove_func{ std::move(func) }
+    , ip_cache_mediator_{ std::make_unique<IPCacheMediator>(*this) }
+    , ip_cache_{ tr_ip_cache::create(*ip_cache_mediator_) }
+    , blocklist_mediator_{ std::make_unique<BlocklistMediator>(*this) }
+    , blocklist_updater_{ std::make_unique<tr::blocklist::Updater>(*blocklist_mediator_) }
     , peer_mgr_{ tr_peerMgrNew(this), &tr_peerMgrFree }
+    , lpd_mediator_{ std::make_unique<LpdMediator>(*this) }
+    , announcer_udp_mediator_{ std::make_unique<AnnouncerUdpMediator>(*this) }
+    , dht_mediator_{ std::make_unique<DhtMediator>(*this) }
+    , announcer_udp_{ tr_announcer_udp::create(*announcer_udp_mediator_) }
+    , announcer_{ tr_announcer::create(this, *announcer_udp_) }
     , rpc_server_{ std::make_unique<tr_rpc_server>(this, tr_rpc_server::Settings{ settings }) }
     , now_timer_{ timer_maker_->create([this] { on_now_timer(); }) }
     , automatic_write_budget_{ tr::detail::write_budget_for_memory(tr::platform::get_memory_size()) }
@@ -2472,6 +2815,16 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
                 "overwrite each other's settings, resume files and stats.",
                 fmt::arg("path", config_dir_)));
     }
+}
+
+bool tr_session::isClosing() const noexcept
+{
+    return close_phase_ != tr_close_phase::None;
+}
+
+void tr_session::setTorrentsLoadedTime() noexcept
+{
+    torrents_loaded_time_ = tr_time();
 }
 
 tr_session::~tr_session()

@@ -25,9 +25,9 @@
 #include "libtransmission/digest.h"
 #include "libtransmission/error.h"
 #include "libtransmission/torrent-files.h"
-#include "libtransmission/transmission.h"
 #include "libtransmission/types.h"
 
+struct tr_disk_activity;
 class tr_open_files;
 class tr_sha1;
 

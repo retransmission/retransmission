@@ -24,7 +24,7 @@
 #include <libtransmission/torrent.h>
 #include <libtransmission/tr-strbuf.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 namespace
 {

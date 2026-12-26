@@ -31,7 +31,7 @@
 #include "libtransmission-app/torrent-keys.h"
 
 #include "../libtransmission/fake-timer.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 namespace
 {

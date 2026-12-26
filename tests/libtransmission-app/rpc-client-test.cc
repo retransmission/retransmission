@@ -36,7 +36,7 @@
 
 #include "../libtransmission/loopback-server.h"
 #include "mock-rpc-server.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 namespace api_compat = tr::api_compat;
 using tr::app::RequestError;

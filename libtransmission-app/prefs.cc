@@ -31,6 +31,12 @@ void remove_transient_keys(tr::Settings& settings)
 
 } // namespace
 
+AppPrefs::AppPrefs()
+    : dir_watch_{ tr::platform::get_download_dir() }
+    , open_dialog_folder_{ tr::platform::get_home_dir() }
+{
+}
+
 SessionPrefs::SessionPrefs()
 {
     tr::serializer::load(tr_sessionGetDefaultSettings(), *this);

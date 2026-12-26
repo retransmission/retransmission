@@ -36,7 +36,6 @@
 #include "libtransmission/bitfield.h"
 #include "libtransmission/block-info.h"
 #include "libtransmission/completion.h"
-#include "libtransmission/crypto-utils.h" // tr_rand_obj()
 #include "libtransmission/file-piece-map.h"
 #include "libtransmission/local-data.h"
 #include "libtransmission/log.h"
@@ -53,6 +52,7 @@ class tr_swarm;
 struct tr_error;
 struct tr_torrent;
 struct tr_torrent_announcer;
+struct tr_tracker_event;
 
 namespace tr
 {
@@ -168,11 +168,7 @@ struct tr_torrent {
 
     // ---
 
-    explicit tr_torrent(tr_torrent_metainfo&& tm)
-        : metainfo_{ std::move(tm) }
-        , completion_{ this, &metainfo_.block_info() }
-    {
-    }
+    explicit tr_torrent(tr_torrent_metainfo&& tm);
 
     void set_location(std::string_view location, bool move_from_old_path, int volatile* setme_state);
 
@@ -1556,7 +1552,7 @@ private:
     tr_piece_index_t verify_checked_pieces_ = 0;
     double seed_ratio_ = 0.0;
 
-    tr_announce_key_t announce_key_ = tr_rand_obj<tr_announce_key_t>();
+    tr_announce_key_t announce_key_;
 
     tr_torrent_id_t unique_id_ = 0;
 

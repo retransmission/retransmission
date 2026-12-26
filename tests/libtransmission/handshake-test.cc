@@ -46,7 +46,7 @@
 #include <libtransmission/types.h>
 
 #include "fake-timer.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using namespace std::literals;
 

@@ -1773,7 +1773,7 @@ public:
     std::map<CURL*, uint64_t /*tr_time_msec()*/> paused_easy_handles;
 };
 
-std::optional<std::string_view> tr_web::FetchResponse::header(std::string_view const name) const
+std::optional<std::string_view> tr_web_fetch_response::header(std::string_view const name) const
 {
     if (auto const iter = headers.find(tr_strlower(name)); iter != std::end(headers)) {
         return iter->second;

@@ -30,6 +30,8 @@
 
 #include <gtest/gtest.h>
 
+#include <libtransmission/transmission.h>
+
 #include <libtransmission/bitfield.h>
 #include <libtransmission/block-data.h>
 #include <libtransmission/block-info.h>
@@ -49,6 +51,7 @@
 #include <libtransmission/types.h>
 #include <libtransmission/utils-ev.h>
 
+#include "local-data-test-utils.h"
 #include "test-fixtures.h"
 
 using namespace std::literals;
