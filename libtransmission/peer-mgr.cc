@@ -859,20 +859,6 @@ private:
         }
     }
 
-    static void maybe_send_cancel_request(tr_peer* peer, tr_block_index_t block, tr_peer const* muted)
-    {
-        if (peer != nullptr && peer != muted) {
-            peer->maybe_cancel_block_request(block);
-        }
-    }
-
-    void cancel_all_requests_for_block(tr_block_index_t block, tr_peer const* no_notify)
-    {
-        for (auto const& peer : peers) {
-            maybe_send_cancel_request(peer.get(), block, no_notify);
-        }
-    }
-
     void mark_all_upload_only_flag_dirty() noexcept
     {
         pool_is_all_upload_only_.reset();
@@ -1022,7 +1008,9 @@ private:
                 // data we have until tr_torrent::on_block_written() runs.
                 auto* const tor = s->tor;
                 auto const loc = tor->piece_loc(event.pieceIndex, event.offset);
-                s->cancel_all_requests_for_block(loc.block, peer);
+                for (auto const& other : s->peers) {
+                    other->maybe_cancel_block_request(loc.block);
+                }
                 peer->blame.set(loc.piece);
                 s->got_block(tor, loc.block);
             }
