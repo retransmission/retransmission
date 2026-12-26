@@ -245,11 +245,6 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic) SPUStandardUpdaterController* fUpdaterController;
 @property(nonatomic, readonly) TorrentTableView* fTableView;
 
-@property(nonatomic, readonly) NSButton* fActionButton;
-@property(nonatomic, readonly) NSButton* fSpeedLimitButton;
-@property(nonatomic, readonly) NSButton* fClearCompletedButton;
-@property(nonatomic, readonly) NSTextField* fTotalTorrentsField;
-
 @property(nonatomic, readonly) tr_session* fLib;
 @property(nonatomic, readonly) RpcController* fRpcController;
 
@@ -292,7 +287,6 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic) URLSheetWindowController* fUrlSheetController;
 
 @property(nonatomic) BOOL fGlobalPopoverShown;
-@property(nonatomic) NSView* fPositioningView;
 
 @property(nonatomic) BOOL fQueueOrderRefreshPending;
 
@@ -717,42 +711,9 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     return self.fMainView.tableView;
 }
 
-- (NSButton*)fActionButton
-{
-    return self.fMainView.globalActionsButton;
-}
-
-- (NSButton*)fSpeedLimitButton
-{
-    return self.fMainView.speedLimitButton;
-}
-
-- (NSButton*)fClearCompletedButton
-{
-    return self.fMainView.clearCompletedButton;
-}
-
-- (NSTextField*)fTotalTorrentsField
-{
-    return self.fMainView.totalTorrentsField;
-}
-
 - (void)bindInterfaceActions
 {
     self.fTableView.dataSource = self;
-
-    self.fActionButton.target = self;
-    self.fActionButton.action = @selector(showGlobalPopover:);
-
-    self.fSpeedLimitButton.target = self;
-    self.fSpeedLimitButton.action = @selector(speedLimitChanged:);
-
-    self.fClearCompletedButton.target = self;
-    self.fClearCompletedButton.action = @selector(clearCompleted:);
-
-    [self.fSpeedLimitButton bind:NSValueBinding toObject:NSUserDefaultsController.sharedUserDefaultsController
-                     withKeyPath:@"values.SpeedLimit"
-                         options:nil];
 
     self.fTableView.fController = self;
 }
@@ -762,7 +723,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     self.fToolbarController = [[MainToolbarController alloc] initWithDelegate:self];
     self.fWindow.toolbar = self.fToolbarController.toolbar;
     self.fWindow.toolbarStyle = NSWindowToolbarStyleUnified;
-    self.fWindow.titleVisibility = NSWindowTitleHidden;
+    self.fWindow.titleVisibility = NSWindowTitleVisible;
+    self.fWindow.title = NSLocalizedString(@"Torrents", "TorrentsList -> window title");
 
     self.fWindow.delegate = self; //do manually to avoid placement issue
 
@@ -783,24 +745,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     //self.fTableView.usesAlternatingRowBackgroundColors = !small;
 
     self.fWindow.movableByWindowBackground = YES;
-
-    self.fTotalTorrentsField.cell.backgroundStyle = NSBackgroundStyleRaised;
-
-    self.fActionButton.toolTip = NSLocalizedString(@"Shortcuts for changing global settings.", "Main window -> 1st bottom left button (action) tooltip");
-    if (@available(macOS 26.0, *)) {
-        NSLayoutConstraint* constraint = [self.fActionButton.leadingAnchor constraintEqualToAnchor:self.fActionButton.superview.leadingAnchor
-                                                                                          constant:16.0];
-        constraint.priority = NSLayoutPriorityRequired;
-        constraint.active = YES;
-    }
-
-    self.fSpeedLimitButton.toolTip = NSLocalizedString(
-        @"Override normal speed limits manually or at scheduled times",
-        "Main window -> 2nd bottom left button (turtle) tooltip");
-
-    self.fClearCompletedButton.toolTip = NSLocalizedString(
-        @"Remove all torrents that have completed seeding.",
-        "Main window -> 3rd bottom left button (remove all) tooltip");
 
     [self.fTableView registerForDraggedTypes:@[ kTorrentTableViewDataType ]];
     [self.fWindow registerForDraggedTypes:@[ NSPasteboardTypeFileURL, NSPasteboardTypeURL ]];
@@ -2281,14 +2225,10 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 
     CGFloat dlRate = 0.0, ulRate = 0.0;
-    BOOL anyCompleted = NO;
-
     for (Torrent* torrent in self.fTorrents) {
         //pull the upload and download speeds - most consistent by using current stats
         dlRate += torrent.downloadRate;
         ulRate += torrent.uploadRate;
-
-        anyCompleted |= torrent.finishedSeeding;
     }
 
     BOOL const anyActive = tr_sessionIsBusy(self.fLib);
@@ -2300,8 +2240,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             self.fQueueOrderRefreshPending = NO;
 
             [self.fStatusBar updateWithDownload:dlRate upload:ulRate];
-
-            self.fClearCompletedButton.hidden = !anyCompleted;
         }
 
         //update non-constant parts of info window
@@ -2347,7 +2285,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
                                                          totalTorrentsString];
     }
 
-    self.fTotalTorrentsField.stringValue = totalTorrentsString;
+    self.fWindow.subtitle = totalTorrentsString;
 }
 
 #pragma mark - UNUserNotificationCenterDelegate
@@ -3125,19 +3063,24 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     popover.contentViewController = viewController;
     popover.delegate = self;
 
-    NSView* senderView = sender;
-    CGFloat width = NSWidth(senderView.frame);
-
-    if (NSMinX(self.fWindow.frame) < width || NSMaxX(self.fWindow.screen.visibleFrame) - NSMinX(self.fWindow.frame) < width * 2) {
-        // Ugly hack to hide NSPopover arrow.
-        self.fPositioningView = [[NSView alloc] initWithFrame:senderView.bounds];
-        self.fPositioningView.identifier = @"positioningView";
-        [senderView addSubview:self.fPositioningView];
-        [popover showRelativeToRect:self.fPositioningView.bounds ofView:self.fPositioningView preferredEdge:NSMaxYEdge];
-        self.fPositioningView.bounds = NSOffsetRect(self.fPositioningView.bounds, 0, NSHeight(self.fPositioningView.bounds));
-    } else {
-        [popover showRelativeToRect:senderView.bounds ofView:senderView preferredEdge:NSMaxYEdge];
+    if (@available(macOS 14.0, *)) {
+        if ([sender isKindOfClass:NSToolbarItem.class]) {
+            [popover showRelativeToToolbarItem:sender];
+            return;
+        }
     }
+
+    if ([sender isKindOfClass:NSView.class]) {
+        NSView* anchorView = (NSView*)sender;
+        [popover showRelativeToRect:anchorView.bounds ofView:anchorView preferredEdge:NSMinYEdge];
+        return;
+    }
+
+    // Fallback for overflow menu ( macOS 12–13 )
+    NSView* contentView = self.fWindow.contentView;
+    CGFloat const top = NSMaxY(contentView.bounds) - contentView.safeAreaInsets.top;
+    NSRect anchorRect = NSMakeRect(NSMaxX(contentView.bounds) - 1, top - 1, 1, 1);
+    [popover showRelativeToRect:anchorRect ofView:contentView preferredEdge:NSMinYEdge];
 }
 
 //don't show multiple popovers when clicking the gear button repeatedly
@@ -3148,7 +3091,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)popoverDidClose:(NSNotification*)notification
 {
-    [self.fPositioningView removeFromSuperview];
     self.fGlobalPopoverShown = NO;
 }
 
@@ -3201,6 +3143,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     [self.fDefaults setBool:isLimited forKey:@"SpeedLimit"];
     [self.fStatusBar updateSpeedFieldsToolTips];
+    [self.fToolbarController validate];
 
     if (![dict[@"ByUser"] boolValue]) {
         NSString* title = isLimited ? NSLocalizedString(@"Alternative Speed Limits Enabled", "notification title") :
@@ -3748,6 +3691,11 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 - (BOOL)mainToolbarQuickLookVisible
 {
     return self.fPreviewPanel != nil;
+}
+
+- (BOOL)mainToolbarSpeedLimitEnabled
+{
+    return [self.fDefaults boolForKey:@"SpeedLimit"];
 }
 
 - (BOOL)validateToolbarItem:(NSToolbarItem*)toolbarItem

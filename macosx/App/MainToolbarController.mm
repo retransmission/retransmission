@@ -17,6 +17,9 @@ static ToolbarItemIdentifier const ToolbarItemIdentifierPauseResumeSelected = @"
 static ToolbarItemIdentifier const ToolbarItemIdentifierFilter = @"Toolbar Toggle Filter";
 static ToolbarItemIdentifier const ToolbarItemIdentifierQuickLook = @"Toolbar QuickLook";
 static ToolbarItemIdentifier const ToolbarItemIdentifierShare = @"Toolbar Share";
+static ToolbarItemIdentifier const ToolbarItemIdentifierGlobalActionsPopover = @"Toolbar Global Actions Popover";
+static ToolbarItemIdentifier const ToolbarItemIdentifierSpeedLimits = @"Toolbar Speed Limits";
+static ToolbarItemIdentifier const ToolbarItemIdentifierClearCompleted = @"Toolbar Clear Completed";
 
 typedef NS_ENUM(NSUInteger, ToolbarGroupTag) { //
     ToolbarGroupTagPause = 0,
@@ -49,6 +52,18 @@ typedef NS_ENUM(NSUInteger, ToolbarGroupTag) { //
     [self.toolbar validateVisibleItems];
 }
 
+#pragma mark - Computed properties
+
+- (BOOL)mainToolbarHasCompletedTorrents
+{
+    for (Torrent* torrent in self.delegate.mainToolbarAllTorrents) {
+        if (torrent.finishedSeeding) {
+            return YES;
+        }
+    }
+    return NO;
+}
+
 #pragma mark - Toolbar
 
 - (NSToolbarItem*)toolbarItemWithIdentifier:(NSString*)identifier
@@ -71,7 +86,47 @@ typedef NS_ENUM(NSUInteger, ToolbarGroupTag) { //
 
 - (NSToolbarItem*)toolbar:(NSToolbar*)toolbar itemForItemIdentifier:(NSString*)ident willBeInsertedIntoToolbar:(BOOL)flag
 {
-    if ([ident isEqualToString:ToolbarItemIdentifierCreate]) {
+    if ([ident isEqualToString:ToolbarItemIdentifierGlobalActionsPopover]) {
+        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
+
+        item.label = NSLocalizedString(@"Show global settings", "Global settings toolbar item -> label");
+        item.paletteLabel = NSLocalizedString(@"Show global settings", "Global settings toolbar item -> palette label");
+        item.toolTip = NSLocalizedString(@"Shortcuts for changing global settings.", "Global settings toolbar item -> tooltip");
+        if (@available(macOS 14.0, *)) {
+            item.image = [NSImage imageWithSystemSymbolName:@"gear" accessibilityDescription:nil];
+            item.action = @selector(showGlobalPopover:);
+            item.autovalidates = NO;
+        } else {
+            NSButton* button = [NSButton buttonWithImage:[NSImage imageWithSystemSymbolName:@"gear" accessibilityDescription:nil]
+                                                  target:self.delegate
+                                                  action:@selector(showGlobalPopover:)];
+            button.bezelStyle = NSBezelStyleTexturedRounded;
+            button.accessibilityLabel = item.label;
+            item.view = button;
+        }
+
+        return item;
+    } else if ([ident isEqualToString:ToolbarItemIdentifierSpeedLimits]) {
+        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
+
+        item.label = NSLocalizedString(@"Speed Limit", "Speed limit toolbar item -> label");
+        item.paletteLabel = NSLocalizedString(@"Speed Limit", "Speed limit toolbar item -> palette label");
+        item.toolTip = NSLocalizedString(@"Override normal speed limits manually or at scheduled times", "Speed limit toolbar item -> tooltip");
+        item.image = [NSImage imageWithSystemSymbolName:@"tortoise.fill" accessibilityDescription:nil];
+        item.action = @selector(toggleSpeedLimit:);
+
+        return item;
+    } else if ([ident isEqualToString:ToolbarItemIdentifierClearCompleted]) {
+        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
+
+        item.label = NSLocalizedString(@"Clear Completed", "Clear completed toolbar item -> label");
+        item.paletteLabel = NSLocalizedString(@"Clear Completed", "Clear completed toolbar item -> palette label");
+        item.toolTip = NSLocalizedString(@"Remove all torrents that have completed seeding.", "Clear completed toolbar item -> tooltip");
+        item.image = [NSImage imageWithSystemSymbolName:@"arrow.3.trianglepath" accessibilityDescription:nil];
+        item.action = @selector(clearCompleted:);
+
+        return item;
+    } else if ([ident isEqualToString:ToolbarItemIdentifierCreate]) {
         NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
 
         item.label = NSLocalizedString(@"Create", "Create toolbar item -> label");
@@ -257,8 +312,11 @@ typedef NS_ENUM(NSUInteger, ToolbarGroupTag) { //
         ToolbarItemIdentifierQuickLook,
         ToolbarItemIdentifierFilter,
         ToolbarItemIdentifierInfo,
+        ToolbarItemIdentifierGlobalActionsPopover,
+        ToolbarItemIdentifierSpeedLimits,
+        ToolbarItemIdentifierClearCompleted,
         NSToolbarSpaceItemIdentifier,
-        NSToolbarFlexibleSpaceItemIdentifier
+        NSToolbarFlexibleSpaceItemIdentifier,
     ];
 }
 
@@ -271,6 +329,8 @@ typedef NS_ENUM(NSUInteger, ToolbarGroupTag) { //
         NSToolbarSpaceItemIdentifier,
         ToolbarItemIdentifierPauseResumeAll,
         NSToolbarFlexibleSpaceItemIdentifier,
+        ToolbarItemIdentifierGlobalActionsPopover,
+        NSToolbarSpaceItemIdentifier,
         ToolbarItemIdentifierShare,
         ToolbarItemIdentifierQuickLook,
         ToolbarItemIdentifierFilter,
@@ -337,6 +397,15 @@ typedef NS_ENUM(NSUInteger, ToolbarGroupTag) { //
         group.subitems[ToolbarGroupTagResume].enabled = canResumeSelected;
 
         return canPauseSelected || canResumeSelected;
+    }
+
+    if ([ident isEqualToString:ToolbarItemIdentifierSpeedLimits]) {
+        toolbarItem.image = [self toolbarSymbol:@"tortoise.fill" active:self.delegate.mainToolbarSpeedLimitEnabled];
+        return YES;
+    }
+
+    if ([ident isEqualToString:ToolbarItemIdentifierClearCompleted]) {
+        return self.mainToolbarHasCompletedTorrents;
     }
 
     //set info item
