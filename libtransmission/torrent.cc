@@ -1863,7 +1863,7 @@ bool tr_torrent::is_piece_hash(tr_piece_index_t const piece, std::optional<tr_sh
 {
     auto const& hashes = metainfo_.piece_hashes();
     TR_ASSERT(hashes);
-    return hash && hashes && *hash == (*hashes)[piece];
+    return hash && hashes && piece < std::size(*hashes) && *hash == (*hashes)[piece];
 }
 
 // A seed with every piece checked needs no hash until its next verify,
