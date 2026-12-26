@@ -1151,7 +1151,6 @@ protected:
             for (int n = 0; n < 3; ++n) {
                 udpCore()->sendto_soon(std::data(buf), std::size(buf), reinterpret_cast<sockaddr const*>(&to), sizeof(to));
             }
-            udpCore()->flush();
         });
         for (int n = 0; n < 3; ++n) {
             auto buf = std::array<uint8_t, 65536>{};
@@ -1407,7 +1406,7 @@ TEST_F(UdpTest, sendsMoreDatagramsThanTheQueueHolds)
     auto addr = sockaddr_in{};
     ASSERT_NO_FATAL_FAILURE(bindReceiver(rx_, addr));
 
-    // Two full queues and two more: two flushes while adding, then one by the flush timer.
+    // Two full queues and two more: two flushes while adding, then one by the flush event.
     static auto constexpr Count = size_t{ (64U * 2U) + 2U };
     blockingRunInSessionThread([&] {
         for (size_t i = 0; i < Count; ++i) {
@@ -1426,6 +1425,21 @@ TEST_F(UdpTest, sendsMoreDatagramsThanTheQueueHolds)
         ASSERT_EQ(100, n) << "datagram " << i << ": " << tr_net_strerror(sockerrno);
         EXPECT_EQ(static_cast<uint8_t>(i), buf[0]) << "datagram " << i << " arrived out of order";
     }
+}
+
+// What one callback queues goes out before the next callback runs, even one that is already due.
+TEST_F(UdpTest, sendsQueuedDatagramsBeforeTheNextCallback)
+{
+    auto const receiver = LoopbackReceiver{ "127.0.0.1"sv };
+    ASSERT_TRUE(receiver.ok());
+
+    auto buf = std::array<char, 100>{};
+    auto received = std::promise<std::optional<size_t>>{};
+    session_->queue_session_thread([&] {
+        session_->queue_session_thread([&] { received.set_value(receiver.receive(buf, 2s)); });
+        udpCore()->sendto_soon(std::data(buf), std::size(buf), receiver.addr(), receiver.addrLen());
+    });
+    EXPECT_EQ(std::size(buf), received.get_future().get());
 }
 
 // A datagram the kernel refuses is dropped alone: the datagrams queued before and after it arrive.
