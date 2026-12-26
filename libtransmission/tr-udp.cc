@@ -831,114 +831,64 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
         return;
     }
 
-    // keeps the smallest known size: every µTP connection may use either socket
-    auto const note_buffers = [this](int const size) {
+    for (auto const type : { TR_AF_INET, TR_AF_INET6 }) {
+        auto const sock = session_.has_ip_protocol(type) ? socket(tr_ip_protocol_to_af(type), SOCK_DGRAM, 0) : TR_BAD_SOCKET;
+        if (!is_valid_socket(sock)) {
+            continue;
+        }
+
+        (void)evutil_make_listen_socket_reuseable(static_cast<evutil_socket_t>(sock));
+        if (type == TR_AF_INET6) {
+            (void)tr_make_listen_socket_ipv6only(static_cast<evutil_socket_t>(sock));
+        }
+
+        auto const protocol = tr_ip_protocol_to_sv(type);
+        auto const addr = session_.bind_address(type);
+        auto const [ss, sslen] = tr_socket_address::to_sockaddr(addr, udp_port_);
+        auto const nonblocking = evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(sock)) == 0;
+
+        if (!nonblocking || bind(sock, reinterpret_cast<sockaddr const*>(&ss), sslen) != 0) {
+            auto const error_code = errno;
+            tr_logAddWarn(
+                fmt::format(
+                    fmt::runtime(
+                        nonblocking ? "Couldn't bind {protocol} socket {address}: {error} ({error_code})" :
+                                      "Couldn't make {protocol} socket non-blocking {address}: {error} ({error_code})"),
+                    fmt::arg("protocol", protocol),
+                    fmt::arg("address", tr_socket_address::display_name(addr, udp_port_)),
+                    fmt::arg("error", tr_strerror(error_code)),
+                    fmt::arg("error_code", error_code)));
+
+            tr_net_close_socket(sock);
+            continue;
+        }
+
+        tr_logAddInfo(fmt::format("Bound UDP {:s} address {:s}", protocol, tr_socket_address::display_name(addr, udp_port_)));
+        session_.setSocketDiffServ(sock, type);
+
+        // keeps the smallest known size: every µTP connection may use either socket
+        auto const size = set_socket_buffers(sock, session_.allowsUTP());
         if (size > 0 && (receive_buffer_ == 0 || size < receive_buffer_)) {
             receive_buffer_ = size;
         }
-    };
 
-    if (!session.has_ip_protocol(TR_AF_INET)) {
-        // no IPv4; do nothing
-    } else if (tr_socket_t const sock = socket(PF_INET, SOCK_DGRAM, 0); is_valid_socket(sock)) {
-        (void)evutil_make_listen_socket_reuseable(static_cast<evutil_socket_t>(sock));
-
-        auto const addr = session_.bind_address(TR_AF_INET);
-        auto const [ss, sslen] = tr_socket_address::to_sockaddr(addr, udp_port_);
-
-        if (evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(sock)) != 0) {
-            auto const error_code = errno;
-            tr_logAddWarn(
-                fmt::format(
-                    "Couldn't make IPv4 socket non-blocking {address}: {error} ({error_code})",
-                    fmt::arg("address", tr_socket_address::display_name(addr, udp_port_)),
-                    fmt::arg("error", tr_strerror(error_code)),
-                    fmt::arg("error_code", error_code)));
-
-            tr_net_close_socket(sock);
-        } else if (bind(sock, reinterpret_cast<sockaddr const*>(&ss), sslen) != 0) {
-            auto const error_code = errno;
-            tr_logAddWarn(
-                fmt::format(
-                    "Couldn't bind IPv4 socket {address}: {error} ({error_code})",
-                    fmt::arg("address", tr_socket_address::display_name(addr, udp_port_)),
-                    fmt::arg("error", tr_strerror(error_code)),
-                    fmt::arg("error_code", error_code)));
-
-            tr_net_close_socket(sock);
-        } else {
-            tr_logAddInfo(fmt::format("Bound UDP IPv4 address {:s}", tr_socket_address::display_name(addr, udp_port_)));
-            session_.setSocketDiffServ(sock, TR_AF_INET);
-            note_buffers(set_socket_buffers(sock, session_.allowsUTP()));
-            enable_receive_coalescing(sock);
-            if (send_queue4_) {
-                send_queue4_->enable_segmentation(sock);
-            }
-            udp4_socket_ = sock;
-#ifdef UDP_COALESCED_INFO
-            wsa_recvmsg4_ = find_wsa_recvmsg(sock);
-#endif
-            udp4_event_.reset(
-                tr::evhelpers::event_new_pri2(
-                    session_.event_base(),
-                    static_cast<evutil_socket_t>(udp4_socket_),
-                    EV_READ | EV_PERSIST,
-                    event_callback,
-                    &session_));
-            event_add(udp4_event_.get(), nullptr);
+        enable_receive_coalescing(sock);
+        if (auto const& queue = type == TR_AF_INET ? send_queue4_ : send_queue6_) {
+            queue->enable_segmentation(sock);
         }
-    }
-
-    if (!session.has_ip_protocol(TR_AF_INET6)) {
-        // no IPv6; do nothing
-    } else if (tr_socket_t const sock = socket(PF_INET6, SOCK_DGRAM, 0); is_valid_socket(sock)) {
-        (void)evutil_make_listen_socket_reuseable(static_cast<evutil_socket_t>(sock));
-        (void)tr_make_listen_socket_ipv6only(static_cast<evutil_socket_t>(sock));
-
-        auto const addr = session_.bind_address(TR_AF_INET6);
-        auto const [ss, sslen] = tr_socket_address::to_sockaddr(addr, udp_port_);
-
-        if (evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(sock)) != 0) {
-            auto const error_code = errno;
-            tr_logAddWarn(
-                fmt::format(
-                    "Couldn't make IPv6 socket non-blocking {address}: {error} ({error_code})",
-                    fmt::arg("address", tr_socket_address::display_name(addr, udp_port_)),
-                    fmt::arg("error", tr_strerror(error_code)),
-                    fmt::arg("error_code", error_code)));
-
-            tr_net_close_socket(sock);
-        } else if (bind(sock, reinterpret_cast<sockaddr const*>(&ss), sslen) != 0) {
-            auto const error_code = errno;
-            tr_logAddWarn(
-                fmt::format(
-                    "Couldn't bind IPv6 socket {address}: {error} ({error_code})",
-                    fmt::arg("address", tr_socket_address::display_name(addr, udp_port_)),
-                    fmt::arg("error", tr_strerror(error_code)),
-                    fmt::arg("error_code", error_code)));
-
-            tr_net_close_socket(sock);
-        } else {
-            tr_logAddInfo(fmt::format("Bound UDP IPv6 address {:s}", tr_socket_address::display_name(addr, udp_port_)));
-            session_.setSocketDiffServ(sock, TR_AF_INET6);
-            note_buffers(set_socket_buffers(sock, session_.allowsUTP()));
-            enable_receive_coalescing(sock);
-            if (send_queue6_) {
-                send_queue6_->enable_segmentation(sock);
-            }
-            udp6_socket_ = sock;
+        (type == TR_AF_INET ? udp4_socket_ : udp6_socket_) = sock;
 #ifdef UDP_COALESCED_INFO
-            wsa_recvmsg6_ = find_wsa_recvmsg(sock);
+        (type == TR_AF_INET ? wsa_recvmsg4_ : wsa_recvmsg6_) = find_wsa_recvmsg(sock);
 #endif
-            udp6_event_.reset(
-                tr::evhelpers::event_new_pri2(
-                    session_.event_base(),
-                    static_cast<evutil_socket_t>(udp6_socket_),
-                    EV_READ | EV_PERSIST,
-                    event_callback,
-                    &session_));
-            event_add(udp6_event_.get(), nullptr);
-        }
+        auto& event = type == TR_AF_INET ? udp4_event_ : udp6_event_;
+        event.reset(
+            tr::evhelpers::event_new_pri2(
+                session_.event_base(),
+                static_cast<evutil_socket_t>(sock),
+                EV_READ | EV_PERSIST,
+                event_callback,
+                &session_));
+        event_add(event.get(), nullptr);
     }
 
     if (!is_valid_socket(udp4_socket_) && !is_valid_socket(udp6_socket_)) {
