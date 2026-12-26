@@ -614,7 +614,6 @@ public:
             if (std::empty(peers)) {
                 update_is_active();
             }
-            invalidate_outbound_candidates();
             TR_ASSERT(stats.peer_count == peerCount());
             unchoke_waiting_peer();
         }
@@ -622,14 +621,9 @@ public:
 
     void remove_all_peers()
     {
-        if (std::empty(peers)) {
-            return;
-        }
-
         auto tmp = Peers{};
         std::swap(tmp, peers);
         update_is_active();
-        invalidate_outbound_candidates();
         for (auto const& peer : tmp) {
             remove_peer(peer);
         }
@@ -666,7 +660,6 @@ public:
         TR_ASSERT(from < TR_PEER_FROM_N_TYPES);
 
         auto peer_info = get_existing_peer_info(socket_address);
-        auto const is_new = !peer_info;
         if (peer_info) {
             peer_info->found_at(from);
             peer_info->set_pex_flags(flags);
@@ -685,9 +678,6 @@ public:
         }
 
         mark_all_upload_only_flag_dirty();
-        if (is_new && is_running && !(tor->is_done() && peer_info->is_upload_only())) {
-            invalidate_outbound_candidates();
-        }
 
         return peer_info;
     }
@@ -996,9 +986,6 @@ private:
     // An active swarm has peers, or webseeds that its running torrent may still download from.
     // The pulses skip the others. Call when any of that may have changed.
     void update_is_active();
-
-    // Call when a peer may have become dialable: see tr_peerMgr::invalidate_outbound_candidates().
-    void invalidate_outbound_candidates() const;
 
     void rebuild_webseeds()
     {
@@ -1439,20 +1426,6 @@ public:
         ++n_unsolicited_punches_;
     }
 
-    // Ends the wait that follows an empty list of candidates. Call when a peer may have become
-    // dialable: one is new, its torrent started, or a peer or a dial left one of its torrent's slots.
-    void invalidate_outbound_candidates()
-    {
-        auto const lock = unique_lock();
-        outbound_candidates_ttl_pulses_ = 0U;
-    }
-
-    [[nodiscard]] size_t outbound_candidate_build_count() const
-    {
-        auto const lock = unique_lock();
-        return outbound_candidate_build_count_;
-    }
-
     tr_session* const session;
     tr_torrents& torrents_;
     tr::Blocklists const& blocklists_;
@@ -1537,9 +1510,6 @@ private:
     // How many more pulses make_new_peer_connections() waits before it rebuilds an empty list.
     size_t outbound_candidates_ttl_pulses_ = 0U;
 
-    // For tests. How many times make_new_peer_connections() has built the list.
-    size_t outbound_candidate_build_count_ = 0U;
-
     // Our dials, oldest first, some of them over.
     std::deque<Dial> dials_;
 
@@ -1565,11 +1535,6 @@ void tr_swarm::update_is_active()
         manager->active_swarms_.push_back(this);
     }
     tor->bandwidth().set_active(is_active);
-}
-
-void tr_swarm::invalidate_outbound_candidates() const
-{
-    manager->invalidate_outbound_candidates();
 }
 
 // --- tr_peer virtual functions
@@ -1930,7 +1895,7 @@ void create_bit_torrent_peer(
 }
 
 /* FIXME: this is kind of a mess. */
-[[nodiscard]] bool finish_handshake(tr_peerMgr* const manager, tr_handshake::Result const& result)
+[[nodiscard]] bool on_handshake_done(tr_peerMgr* const manager, tr_handshake::Result const& result)
 {
     auto const lock = manager->unique_lock();
 
@@ -2063,16 +2028,6 @@ void create_bit_torrent_peer(
     create_bit_torrent_peer(*tor, result.io, std::move(info), result.peer_id.value_or(tr_peer_id_t{}));
 
     return true;
-}
-
-[[nodiscard]] bool on_handshake_done(tr_peerMgr* const manager, tr_handshake::Result const& result)
-{
-    auto const was_dial = !result.io->is_incoming();
-    auto const has_peer = finish_handshake(manager, result);
-    if (was_dial && !has_peer) {
-        manager->invalidate_outbound_candidates(); // the dial's slot in its torrent is free again
-    }
-    return has_peer;
 }
 } // namespace handshake_helpers
 } // namespace
@@ -2313,7 +2268,6 @@ void tr_swarm::on_torrent_started()
     auto const lock = unique_lock();
     is_running = true;
     update_is_active();
-    invalidate_outbound_candidates();
 }
 
 void tr_swarm::on_torrent_stopped()
@@ -3636,8 +3590,7 @@ void tr_peerMgr::make_new_peer_connections()
     auto const n_budget = MaxConnectionsPerPulse - std::min(n_unsolicited_punches_, MaxConnectionsPerPulse);
     n_unsolicited_punches_ = 0U;
 
-    // An empty list waits as long to be rebuilt as a full one would take to be used up,
-    // unless invalidate_outbound_candidates() ends the wait.
+    // An empty list waits as long to be rebuilt as a full one would take to be used up.
     auto& candidates = outbound_candidates_;
     if (std::empty(candidates)) {
         if (outbound_candidates_ttl_pulses_ > 0U) {
@@ -3646,7 +3599,6 @@ void tr_peerMgr::make_new_peer_connections()
         }
 
         get_peer_candidates(*session, torrents_, active_swarms_, candidates);
-        ++outbound_candidate_build_count_;
         if (std::empty(candidates)) {
             outbound_candidates_ttl_pulses_ = OutboundCandidatesTtlPulses - 1U;
             return;
@@ -3708,11 +3660,6 @@ bool tr::detail::tr_peerMgrHasWishlist(tr_torrent const* const tor)
 {
     auto const lock = tor->swarm->unique_lock();
     return tor->swarm->wishlist_controller != nullptr;
-}
-
-size_t tr::detail::tr_peerMgrOutboundCandidateBuildCount(tr_peerMgr const* const manager)
-{
-    return manager->outbound_candidate_build_count();
 }
 
 void HandshakeMediator::set_utp_failed(tr_sha1_digest_t const& info_hash, tr_socket_address const& socket_address)
