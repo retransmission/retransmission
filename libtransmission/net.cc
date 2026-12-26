@@ -138,25 +138,29 @@ void tr_netSetDiffServ([[maybe_unused]] tr_socket_t s, [[maybe_unused]] int tos,
     }
 }
 
-std::optional<tr_socket_option> tr_net_dont_fragment_option(int const family)
+std::optional<tr_socket_option> tr_net_dont_fragment_option(int const family, bool const on)
 {
     if (family == AF_INET) {
 #if defined(IP_MTU_DISCOVER) && defined(IP_PMTUDISC_PROBE)
         // Linux. PROBE, unlike DO, ignores a learnt path MTU: probing above it is the point.
-        return tr_socket_option{ .level = IPPROTO_IP, .name = IP_MTU_DISCOVER, .value = IP_PMTUDISC_PROBE };
+        return tr_socket_option{ .level = IPPROTO_IP,
+                                 .name = IP_MTU_DISCOVER,
+                                 .value = on ? IP_PMTUDISC_PROBE : IP_PMTUDISC_DONT };
 #elif defined(IP_DONTFRAG)
         // Here and for IP_DONTFRAGMENT, IPv4 don't-fragment also obeys a learnt path MTU, as Linux's DO does:
         // a probe above a stale, too-low one fails with EMSGSIZE until the kernel's entry expires.
-        return tr_socket_option{ .level = IPPROTO_IP, .name = IP_DONTFRAG, .value = 1 };
+        return tr_socket_option{ .level = IPPROTO_IP, .name = IP_DONTFRAG, .value = on ? 1 : 0 };
 #elif defined(IP_DONTFRAGMENT)
         // Windows. Its IP_MTU_DISCOVER has PROBE, but as enumerators, which the first #if can't see.
-        return tr_socket_option{ .level = IPPROTO_IP, .name = IP_DONTFRAGMENT, .value = 1 };
+        return tr_socket_option{ .level = IPPROTO_IP, .name = IP_DONTFRAGMENT, .value = on ? 1 : 0 };
 #endif
     } else {
 #if defined(IPV6_MTU_DISCOVER) && defined(IPV6_PMTUDISC_PROBE)
-        return tr_socket_option{ .level = IPPROTO_IPV6, .name = IPV6_MTU_DISCOVER, .value = IPV6_PMTUDISC_PROBE };
+        return tr_socket_option{ .level = IPPROTO_IPV6,
+                                 .name = IPV6_MTU_DISCOVER,
+                                 .value = on ? IPV6_PMTUDISC_PROBE : IPV6_PMTUDISC_DONT };
 #elif defined(IPV6_DONTFRAG)
-        return tr_socket_option{ .level = IPPROTO_IPV6, .name = IPV6_DONTFRAG, .value = 1 };
+        return tr_socket_option{ .level = IPPROTO_IPV6, .name = IPV6_DONTFRAG, .value = on ? 1 : 0 };
 #endif
     }
 

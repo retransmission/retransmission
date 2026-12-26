@@ -6,6 +6,7 @@
 #include <chrono>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 
 #ifdef _WIN32
 #include <ws2tcpip.h> // IP_MTU, IPV6_MTU
@@ -68,8 +69,10 @@ void tr_utp_send_to(
     socklen_t const tolen,
     uint32_t const flags)
 {
-    // libutp sets UTP_UDP_DONTFRAG on its MTU probes
-    ss->udp_core_->sendto_soon(buf, buflen, to, tolen, (flags & UTP_UDP_DONTFRAG) != 0);
+    // UTP_UDP_DONTFRAG marks an MTU probe; UTP_UDP_FRAGMENT, a packet built before the path narrowed
+    auto const is_probe = (flags & UTP_UDP_DONTFRAG) != 0;
+    auto const dont_fragment = is_probe || (flags & UTP_UDP_FRAGMENT) != 0 ? std::optional{ is_probe } : std::nullopt;
+    ss->udp_core_->sendto_soon(buf, buflen, to, tolen, dont_fragment);
 }
 
 namespace

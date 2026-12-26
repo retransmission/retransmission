@@ -516,8 +516,8 @@ struct tr_socket_option {
 
 // How a UDP socket of `family` sends with don't-fragment set, so a datagram larger than the path allows
 // is dropped instead of fragmented; nullopt where the system has no such option. libutp's MTU search
-// needs that from its probes (RFC 8899, Datagram PLPMTUD).
-[[nodiscard]] std::optional<tr_socket_option> tr_net_dont_fragment_option(int family);
+// needs that from its probes (RFC 8899, Datagram PLPMTUD). With `on` false, how it lets every datagram fragment.
+[[nodiscard]] std::optional<tr_socket_option> tr_net_dont_fragment_option(int family, bool on = true);
 
 /**
  * @brief get a human-representable string representing the network error.
