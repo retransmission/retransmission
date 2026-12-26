@@ -15,6 +15,7 @@
 
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/env.h>
 #include <libtransmission/error.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/string-utils.h>
@@ -90,9 +91,8 @@ static NSString* const kGithubURL = @TR_PROJ_URL_GIT;
 static NSString* const kDonateURL = @TR_PROJ_URL_DONATE;
 static NSString* const kHelpURL = @TR_PROJ_URL_HELP;
 
-// Upstream Transmission's bundle ID, and the app name it passes to get_default_config_dir().
+// Upstream Transmission's bundle ID.
 static NSString* const kTransmissionBundleIdentifier = @"org.m0k.transmission";
-static char const* const kTransmissionAppName = "Transmission";
 
 // Set once the first launch has offered the import from Transmission.
 static NSString* const kTransmissionImportOfferedKey = @"TransmissionImportOffered";
@@ -302,9 +302,20 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 
 @end
 
-[[nodiscard]] static NSURL* configFolderURL(std::string_view const appname)
+[[nodiscard]] static NSURL* configFolderURL()
 {
-    return [NSURL fileURLWithPath:@(tr::platform::get_default_config_dir(appname).c_str()) isDirectory:YES];
+    return [NSURL fileURLWithPath:@(tr::platform::get_default_config_dir(TR_PROJ_APPNAME_TITLECASE).c_str()) isDirectory:YES];
+}
+
+// Transmission's support folder, found the way Transmission finds it.
+// get_default_config_dir() would answer with this app's folder when RETRANSMISSION_HOME is set.
+[[nodiscard]] static NSURL* transmissionFolderURL()
+{
+    auto dir = tr_env_get_string("TRANSMISSION_HOME");
+    if (std::empty(dir)) {
+        dir = tr::platform::get_home_dir() + "/Library/Application Support/Transmission";
+    }
+    return [NSURL fileURLWithPath:@(dir.c_str()) isDirectory:YES];
 }
 
 [[nodiscard]] static BOOL isTransmissionRunning()
@@ -333,8 +344,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 // they hold the same transfer, or both add the torrent files that appear in one watch folder.
 [[nodiscard]] static BOOL sharesDownloadsWithTransmission()
 {
-    if ([transferHashPrefixes(configFolderURL(TR_PROJ_APPNAME_TITLECASE))
-            intersectsSet:transferHashPrefixes(configFolderURL(kTransmissionAppName))]) {
+    if ([transferHashPrefixes(configFolderURL()) intersectsSet:transferHashPrefixes(transmissionFolderURL())]) {
         return YES;
     }
 
@@ -408,10 +418,17 @@ static void replaceImportedRPCPassword()
 // Returns NO and sets error if the copy fails, leaving no config folder.
 [[nodiscard]] static BOOL copyTransmissionFolder(NSURL* const transmissionFolder, NSURL* const configFolder, NSError** const error)
 {
-    // Builds the copy aside and moves it into place, so an interrupted copy never looks complete.
     NSFileManager* const fileManager = NSFileManager.defaultManager;
+
+    // RETRANSMISSION_HOME can name a folder whose parent doesn't exist yet.
+    NSURL* const parentFolder = configFolder.URLByDeletingLastPathComponent;
+    if (![fileManager createDirectoryAtURL:parentFolder withIntermediateDirectories:YES attributes:nil error:error]) {
+        return NO;
+    }
+
+    // Builds the copy aside and moves it into place, so an interrupted copy never looks complete.
     NSURL* const scratchFolder = [fileManager URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask
-                                            appropriateForURL:configFolder.URLByDeletingLastPathComponent
+                                            appropriateForURL:parentFolder
                                                        create:YES
                                                         error:error];
     if (scratchFolder == nil) {
@@ -479,11 +496,11 @@ static void replaceImportedRPCPassword()
 // Transmission's own settings and folder are never changed.
 static void offerToImportFromTransmission()
 {
-    // Both folders come from one lookup, so when TRANSMISSION_HOME names a folder for both apps, nothing is copied.
-    NSURL* const transmissionFolder = configFolderURL(kTransmissionAppName);
-    NSURL* const configFolder = configFolderURL(TR_PROJ_APPNAME_TITLECASE);
+    // These are one folder when only TRANSMISSION_HOME is set, and then no transfers are copied.
+    NSURL* const transmissionFolder = transmissionFolderURL();
+    NSURL* const configFolder = configFolderURL();
 
-    // An existing config folder holds this app's own transfers, so it is never replaced.
+    // An existing config folder may hold this app's own transfers, so it is never replaced.
     BOOL const canCopyTransfers = [transmissionFolder checkResourceIsReachableAndReturnError:nil] &&
         ![configFolder checkResourceIsReachableAndReturnError:nil];
     NSUserDefaults* const defaults = NSUserDefaults.standardUserDefaults;

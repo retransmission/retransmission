@@ -234,7 +234,7 @@ std::string get_default_config_dir(std::string_view appname)
         appname = TR_PROJ_APPNAME_TITLECASE;
     }
 
-    if (auto dir = tr_env_get_string("TRANSMISSION_HOME"sv); !std::empty(dir)) {
+    if (auto dir = tr_env_get_string("RETRANSMISSION_HOME"sv, tr_env_get_string("TRANSMISSION_HOME"sv)); !std::empty(dir)) {
         return dir;
     }
 
@@ -315,7 +315,8 @@ std::string tr_getWebClientDir([[maybe_unused]] tr_session const* session)
         return dir;
     }
 
-    if (auto dir = tr_env_get_string("TRANSMISSION_WEB_HOME"sv); !std::empty(dir)) {
+    if (auto dir = tr_env_get_string("RETRANSMISSION_WEB_HOME"sv, tr_env_get_string("TRANSMISSION_WEB_HOME"sv));
+        !std::empty(dir)) {
         return dir;
     }
 

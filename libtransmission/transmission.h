@@ -32,10 +32,12 @@ struct tr_torrent_metainfo;
 namespace tr::platform
 {
 
-// return the env var 'TRANSMISSION_HOME' if it is set.
-// otherwise, return `${HOME}/Library/Application Support/${appname}` on macOS
-// otherwise, return `${FOLDERID_LocalAppData}/${appname}` on Windows
-// otherwise, return `${XDG_CONFIG_HOME:-{$HOME}/.config}/${appname}`
+// return the env var 'RETRANSMISSION_HOME' if it is set.
+// otherwise, return the env var 'TRANSMISSION_HOME' if it is set.
+// otherwise, or if the value found is empty,
+//   return `${HOME}/Library/Application Support/${appname}` on macOS
+//   return `${FOLDERID_LocalAppData}/${appname}` on Windows
+//   return `${XDG_CONFIG_HOME:-{$HOME}/.config}/${appname}` elsewhere
 [[nodiscard]] std::string get_default_config_dir(std::string_view appname);
 
 // return the env var 'XDG_DOWNLOAD_DIR' if it is set and exists.

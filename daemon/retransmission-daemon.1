@@ -142,17 +142,25 @@ Name of PID file
 .Bl -tag -width Fl
 .It Ev http_proxy
 libcurl uses this environment variable when performing tracker announces.
-.It Ev TRANSMISSION_HOME
+.It Ev RETRANSMISSION_HOME
 Sets the default config-dir.
+If it is set but empty, the built-in default is used and
+.Ev TRANSMISSION_HOME
+is ignored.
+.It Ev TRANSMISSION_HOME
+Sets the default config-dir if
+.Ev RETRANSMISSION_HOME
+is not set.
 .El
 .Sh FILES
 .Bl -tag -width Ds -compact
 .It ~/.config/transmission-daemon
-The config-dir used when neither
+The config-dir used unless
+.Op Fl g ,
+.Op Ev RETRANSMISSION_HOME ,
+or
 .Op Ev TRANSMISSION_HOME
-nor
-.Op Fl g
-is specified.
+selects another.
 See https://github.com/retransmission/retransmission/blob/main/docs/Configuration-Files.md for more information.
 .El
 .Sh AUTHORS

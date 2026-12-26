@@ -33,7 +33,7 @@ If you want to swap between the two applications, all you have to do is pass in 
 
 ### Overriding the Defaults
 
-The per-user configuration folder's location can be overridden by setting `TRANSMISSION_HOME` and/or other [environment variables](Environment-Variables.md).
+The per-user configuration folder's location can be overridden by setting `RETRANSMISSION_HOME` and/or other [environment variables](Environment-Variables.md).
 
 ## Files
 The configuration folder typically has the following files:
