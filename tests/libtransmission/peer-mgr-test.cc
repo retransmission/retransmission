@@ -1349,5 +1349,38 @@ TEST_F(PeerMgrTest, peersAreDialedOnEveryFourthPulseAllAtOnce)
     });
 }
 
+TEST_F(PeerMgrTest, trackerPeersOfADownloadAreDialedOnTheNextPulse)
+{
+    auto* const download = startTorrent("download", false, TR_PRI_NORMAL);
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+
+    blockingRunInSessionThread([this, download, seed] {
+        auto* const mgr = peerManager();
+        tr::detail::tr_peerMgrStopBandwidthTimer(mgr);
+        auto const add_peer = [this](tr_torrent* const tor, tr_peer_from const from) {
+            auto const address = nextAddress();
+            EXPECT_EQ(1U, tr_peerMgrAddPex(tor, from, std::array{ tr_pex{ address } }));
+            return address;
+        };
+
+        // pulse until a dial pass, so that the next one is four pulses away
+        auto const first = add_peer(download, TR_PEER_FROM_LPD);
+        for (auto i = 0U; i < 4U && !isDialing(download, first); ++i) {
+            tr::detail::tr_peerMgrBandwidthPulse(mgr);
+        }
+        ASSERT_TRUE(isDialing(download, first));
+
+        // a seed's tracker peers wait for it
+        auto const seeds_peer = add_peer(seed, TR_PEER_FROM_TRACKER);
+        tr::detail::tr_peerMgrBandwidthPulse(mgr);
+        EXPECT_FALSE(isDialing(seed, seeds_peer));
+
+        // a download's don't
+        auto const downloads_peer = add_peer(download, TR_PEER_FROM_TRACKER);
+        tr::detail::tr_peerMgrBandwidthPulse(mgr);
+        EXPECT_TRUE(isDialing(download, downloads_peer));
+    });
+}
+
 } // namespace
 } // namespace tr::test

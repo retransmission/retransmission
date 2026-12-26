@@ -1293,6 +1293,12 @@ public:
         ++n_unsolicited_punches_;
     }
 
+    // Makes the next pulse's make_new_peer_connections() dial.
+    constexpr void dial_on_next_pulse() noexcept
+    {
+        n_pulses_since_dial_pass_ = PulsesPerDialPass;
+    }
+
     void bandwidth_pulse();
 
     tr_session* const session;
@@ -1958,6 +1964,11 @@ size_t tr_peerMgrAddPex(tr_torrent* tor, tr_peer_from from, std::span<tr_pex con
             s->ensure_info_exists(p.socket_address, p.flags, from);
             ++n_used;
         }
+    }
+
+    // A new download gets its first peers from its tracker, and a dial pass may be 2 s away.
+    if (from == TR_PEER_FROM_TRACKER && n_used != 0U && is_downloading(*tor)) {
+        s->manager->dial_on_next_pulse();
     }
 
     return n_used;
