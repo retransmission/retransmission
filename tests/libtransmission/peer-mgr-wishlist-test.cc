@@ -1077,59 +1077,6 @@ TEST_F(PeerMgrWishlistTest, gotDontHaveDecrementsReplication)
     }
 }
 
-TEST_F(PeerMgrWishlistTest, gotChokeResetsRequestedBlocks)
-{
-    auto const get_spans = [](size_t n_wanted) {
-        auto mediator = MockMediator{};
-
-        // setup: three pieces, all missing
-        mediator.block_span_[0] = { .begin = 0, .end = 100 };
-        mediator.block_span_[1] = { .begin = 100, .end = 200 };
-        mediator.block_span_[2] = { .begin = 200, .end = 300 };
-
-        // peers has all pieces
-        mediator.piece_replication_[0] = 2;
-        mediator.piece_replication_[1] = 2;
-        mediator.piece_replication_[2] = 2;
-
-        // and we want everything
-        for (tr_piece_index_t i = 0; i < mediator.piece_count(); ++i) {
-            mediator.client_wants_piece_.insert(i);
-        }
-
-        // allow the wishlist to build its cache
-        auto wishlist = Wishlist{ mediator };
-
-        // we have active requests to the first 250 blocks
-        wishlist.on_sent_request(tr_block_span_t{ .begin = 0, .end = 250 });
-
-        // a peer sent a "Choke" message, which cancels some active requests
-        tr_bitfield requested{ 300 };
-        requested.set_span(0, 10);
-        wishlist.on_got_choke(requested);
-
-        return wishlist.next(n_wanted, PeerHasAllPieces);
-    };
-
-    // wishlist only picks blocks with no active requests, which are
-    // [0, 10) and [250, 300).
-    // NB: when all other things are equal in the wishlist, pieces are
-    // picked at random so this test -could- pass even if there's a bug.
-    // So test several times to shake out any randomness
-    static auto constexpr NumRuns = 1000;
-    for (int run = 0; run < NumRuns; ++run) {
-        auto const spans = get_spans(300);
-        auto requested = tr_bitfield{ 300 };
-        for (auto const& [begin, end] : spans) {
-            requested.set_span(begin, end);
-        }
-        EXPECT_EQ(60U, requested.count());
-        EXPECT_EQ(10U, requested.count(0, 10));
-        EXPECT_EQ(0U, requested.count(10, 250));
-        EXPECT_EQ(50U, requested.count(250, 300));
-    }
-}
-
 TEST_F(PeerMgrWishlistTest, requestsSentBeforeTheWishlistExistedAreNotRepeated)
 {
     auto mediator = MockMediator{};
@@ -1359,63 +1306,6 @@ TEST_F(PeerMgrWishlistTest, gotRejectResortsPiece)
         }
         EXPECT_EQ(1U, requested.count());
         EXPECT_TRUE(requested.test((expected_piece * 100U) + 50U));
-    }
-}
-
-TEST_F(PeerMgrWishlistTest, sentCancelResetsBlocks)
-{
-    auto const get_spans = [](size_t n_wanted) {
-        auto mediator = MockMediator{};
-
-        // setup: three pieces, all missing
-        mediator.block_span_[0] = { .begin = 0, .end = 100 };
-        mediator.block_span_[1] = { .begin = 100, .end = 200 };
-        mediator.block_span_[2] = { .begin = 200, .end = 300 };
-
-        // peers has all pieces
-        mediator.piece_replication_[0] = 2;
-        mediator.piece_replication_[1] = 2;
-        mediator.piece_replication_[2] = 2;
-
-        // and we want everything
-        for (tr_piece_index_t i = 0; i < mediator.piece_count(); ++i) {
-            mediator.client_wants_piece_.insert(i);
-        }
-
-        // allow the wishlist to build its cache
-        auto wishlist = Wishlist{ mediator };
-
-        // we have active requests to the first 250 blocks
-        wishlist.on_sent_request(tr_block_span_t{ .begin = 0, .end = 250 });
-
-        // we sent some "Cancel" messages
-        auto cancelled_bitfield = tr_bitfield{ 300 };
-        for (tr_block_index_t i = 0, n = tr_rand_int(250U); i <= n; ++i) {
-            auto const block = tr_rand_int(250U);
-            cancelled_bitfield.set(block);
-            wishlist.on_sent_cancel(block);
-        }
-
-        return std::pair{ wishlist.next(n_wanted, PeerHasAllPieces), std::move(cancelled_bitfield) };
-    };
-
-    // wishlist only picks blocks with no active requests, which are
-    // [250, 300) and some other random blocks.
-    // NB: when all other things are equal in the wishlist, pieces are
-    // picked at random so this test -could- pass even if there's a bug.
-    // So test several times to shake out any randomness
-    static auto constexpr NumRuns = 1000;
-    for (int run = 0; run < NumRuns; ++run) {
-        auto const [spans, expected] = get_spans(300);
-        auto requested = tr_bitfield{ 300 };
-        for (auto const& [begin, end] : spans) {
-            requested.set_span(begin, end);
-        }
-        EXPECT_EQ(50U + expected.count(), requested.count());
-        EXPECT_EQ(50U, requested.count(250, 300));
-        for (tr_block_index_t i = 0; i < 250; ++i) {
-            EXPECT_EQ(expected.test(i), requested.test(i));
-        }
     }
 }
 

@@ -485,10 +485,18 @@ public:
         }
     }
 
+    // Forgets a request that won't be answered, so that its block is offered to peers again.
+    void release_request(tr_block_index_t const block)
+    {
+        if (active_requests().test(block)) {
+            unset_active_request(block);
+            publish(tr_peer_event::GotRejected(tor_.block_info(), block));
+        }
+    }
+
     void cancel_block_request(tr_block_index_t block)
     {
-        unset_active_request(block);
-        publish(tr_peer_event::SentCancel(tor_.block_info(), block));
+        release_request(block);
         protocol_send_cancel(peer_request::from_block(tor_, block));
     }
 
@@ -1480,10 +1488,7 @@ void tr_peerMsgsImpl::parse_lt_donthave(MessageReader& payload)
     // One without it drops them silently, as when it chokes us.
     if (!io_->supports_fext()) {
         for (auto [block, end] = tor_.block_span_for_piece(piece); block < end; ++block) {
-            if (active_requests().test(block)) {
-                unset_active_request(block);
-                publish(tr_peer_event::GotRejected(tor_.block_info(), block));
-            }
+            release_request(block);
         }
     }
 
@@ -1913,9 +1918,9 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t const id, MessageReader
         set_client_choked(true);
 
         if (!fext) {
-            publish(tr_peer_event::GotChoke());
-            clear_active_requests();
-            request_timeouts_.clear();
+            for (auto const& [block, timeout] : std::exchange(request_timeouts_, {})) {
+                release_request(block);
+            }
         }
 
         update_active(tr_direction::PeerToClient);
@@ -2202,13 +2207,8 @@ bool tr_peerMsgsImpl::client_got_block(std::unique_ptr<tr::LocalData::BlockData>
     if (!tor_.on_block_received(block)) {
         // The torrent can't take the block now (e.g. a move or rename is pending).
         // Release the request so it doesn't hold write budget until timeout, and
-        // reject missing blocks so the wishlist requests them again once idle.
-        if (active_requests().test(block)) {
-            unset_active_request(block);
-            if (!tor_.has_block_or_pending(block)) {
-                publish(tr_peer_event::GotRejected(tor_.block_info(), block));
-            }
-        }
+        // so that a missing block is requested again once idle.
+        release_request(block);
         return true;
     }
 

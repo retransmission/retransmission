@@ -48,7 +48,6 @@ public:
     enum class Type : uint8_t {
         // Unless otherwise specified, all events are for BT peers only
         ClientGotBlock, // applies to webseed too
-        ClientGotChoke,
         ClientGotPieceData, // applies to webseed too
         ClientGotAllowedFast,
         ClientGotSuggest,
@@ -62,7 +61,6 @@ public:
         ClientGotInterested,
         ClientGotNotInterested,
         ClientGotUploadOnly,
-        ClientSentCancel,
         ClientSentPieceData,
         ClientSentRequest,
         ClientStaleBitfield,
@@ -98,13 +96,6 @@ public:
         auto event = tr_peer_event{};
         event.type = Type::ClientGotBitfield;
         event.bitfield = bitfield;
-        return event;
-    }
-
-    [[nodiscard]] constexpr static auto GotChoke() noexcept
-    {
-        auto event = tr_peer_event{};
-        event.type = Type::ClientGotChoke;
         return event;
     }
 
@@ -168,6 +159,7 @@ public:
         return event;
     }
 
+    // A request was let go without an answer: rejected, cancelled, or dropped by a choke.
     [[nodiscard]] constexpr static auto GotRejected(tr_block_info const& block_info, tr_block_index_t block) noexcept
     {
         auto event = BlockEvent(block_info, block);
@@ -187,13 +179,6 @@ public:
     {
         auto event = tr_peer_event{};
         event.type = Type::ClientGotUploadOnly;
-        return event;
-    }
-
-    [[nodiscard]] constexpr static auto SentCancel(tr_block_info const& block_info, tr_block_index_t block) noexcept
-    {
-        auto event = BlockEvent(block_info, block);
-        event.type = Type::ClientSentCancel;
         return event;
     }
 

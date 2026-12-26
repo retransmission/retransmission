@@ -379,8 +379,6 @@ public:
                       [this](tr_torrent*, tr_bitfield const& bitfield) { wishlist_.on_got_bitfield(bitfield); }),
                   swarm_.got_block.connect_scoped(
                       [this](tr_torrent*, tr_block_index_t block) { wishlist_.on_got_block(block); }),
-                  swarm_.got_choke.connect_scoped(
-                      [this](tr_torrent*, tr_bitfield const& bitfield) { wishlist_.on_got_choke(bitfield); }),
                   swarm_.got_dont_have.connect_scoped(
                       [this](tr_torrent*, tr_piece_index_t piece) { wishlist_.on_got_dont_have(piece); }),
                   swarm_.got_have.connect_scoped([this](tr_torrent*, tr_piece_index_t piece) { wishlist_.on_got_have(piece); }),
@@ -392,8 +390,6 @@ public:
                   tor_.priority_changed_.connect_scoped([this](tr_torrent*, std::span<tr_file_index_t const>, tr_priority_t) {
                       wishlist_.on_priority_changed();
                   }),
-                  swarm_.sent_cancel.connect_scoped(
-                      [this](tr_torrent*, tr_peer*, tr_block_index_t block) { wishlist_.on_sent_cancel(block); }),
                   swarm_.sent_request.connect_scoped(
                       [this](tr_torrent*, tr_peer*, tr_block_span_t block_span) { wishlist_.on_sent_request(block_span); }),
                   swarm_.stale_bitfield.connect_scoped(
@@ -482,7 +478,7 @@ public:
         tr_torrent& tor_;
         tr_swarm& swarm_;
         Wishlist wishlist_;
-        std::array<sigslot::scoped_connection, 17U> signal_tags_; // depends-on: wishlist_
+        std::array<sigslot::scoped_connection, 15U> signal_tags_; // depends-on: wishlist_
     };
 
     [[nodiscard]] auto unique_lock() const
@@ -688,14 +684,6 @@ public:
         auto const lock = s->unique_lock();
 
         switch (event.type) {
-        case tr_peer_event::Type::ClientSentCancel:
-            {
-                auto* const tor = s->tor;
-                auto const loc = tor->piece_loc(event.pieceIndex, event.offset);
-                s->sent_cancel(tor, msgs, loc.block);
-            }
-            break;
-
         case tr_peer_event::Type::ClientSentPieceData:
             {
                 auto* const tor = s->tor;
@@ -763,10 +751,6 @@ public:
             s->stale_bitfield(s->tor, msgs->has());
             break;
 
-        case tr_peer_event::Type::ClientGotChoke:
-            s->got_choke(s->tor, msgs->active_requests());
-            break;
-
         case tr_peer_event::Type::ClientGotPort:
             // We have 2 cases:
             // 1. We don't know the listening port of this peer (i.e. incoming connection and first time ClientGotPort)
@@ -802,12 +786,10 @@ public:
     sigslot::signal<tr_torrent*, tr_bitfield const& /*bitfield*/, tr_bitfield const& /*active requests*/> peer_disconnect;
     sigslot::signal<tr_torrent*, tr_bitfield const&> got_bitfield;
     sigslot::signal<tr_torrent*, tr_block_index_t> got_block;
-    sigslot::signal<tr_torrent*, tr_bitfield const&> got_choke;
     sigslot::signal<tr_torrent*, tr_piece_index_t> got_dont_have;
     sigslot::signal<tr_torrent*, tr_piece_index_t> got_have;
     sigslot::signal<tr_torrent*> got_have_all;
     sigslot::signal<tr_torrent*, tr_peer*, tr_block_index_t> got_reject;
-    sigslot::signal<tr_torrent*, tr_peer*, tr_block_index_t> sent_cancel;
     sigslot::signal<tr_torrent*, tr_peer*, tr_block_span_t> sent_request;
     sigslot::signal<tr_torrent*, tr_bitfield const&> stale_bitfield;
 
