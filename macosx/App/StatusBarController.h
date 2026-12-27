@@ -12,6 +12,4 @@ struct tr_session;
 
 - (void)updateWithDownload:(CGFloat)dlRate upload:(CGFloat)ulRate;
 
-- (void)updateSpeedFieldsToolTips;
-
 @end

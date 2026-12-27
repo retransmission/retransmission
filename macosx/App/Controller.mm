@@ -3203,7 +3203,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 - (void)speedLimitChanged:(id)sender
 {
     tr_sessionUseAltSpeed(self.fLib, [self.fDefaults boolForKey:@"SpeedLimit"]);
-    [self.fStatusBar updateSpeedFieldsToolTips];
 }
 
 - (void)altSpeedToggledCallbackIsLimited:(NSDictionary*)dict
@@ -3211,7 +3210,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     BOOL const isLimited = [dict[@"Active"] boolValue];
 
     [self.fDefaults setBool:isLimited forKey:@"SpeedLimit"];
-    [self.fStatusBar updateSpeedFieldsToolTips];
 
     if (![dict[@"ByUser"] boolValue]) {
         NSString* title = isLimited ? NSLocalizedString(@"Alternative Speed Limits Enabled", "notification title") :
