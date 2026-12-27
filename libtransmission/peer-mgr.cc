@@ -838,26 +838,41 @@ public:
             return;
         }
 
+        // Speed margin for replacing a slow requester, and floor for the 2 s allowance.
+        // Keeps idle peers from trading blocks on noise.
+        static auto constexpr MinMarginByps = uint64_t{ 64U } * 1024U;
+
         struct Racer {
             tr_peerMsgs* peer;
             uint64_t byps;
-            size_t room;
+            size_t n_active;
+            size_t max_takeover;
+            size_t max_copy;
         };
 
         auto const now_msec = tr_time_msec();
         auto racers = std::vector<Racer>{};
         racers.reserve(std::size(peers));
         for (auto const& peer : peers) {
-            // up to a second's worth, so that slow peers leave some for fast ones
+            // 1 s of requests leaves blocks for faster peers; fast peers get 2 s
+            // for second copies so a long round-trip doesn't run them dry.
             auto const byps = peer->get_piece_speed(now_msec, tr_direction::PeerToClient).base_quantity();
-            auto const max = std::min(
-                peer->max_available_reqs(),
-                std::max(size_t{ 1U }, static_cast<size_t>(byps / TrBlockSize)));
-            auto const n_active = peer->active_requests().count();
-            racers.push_back({ .peer = peer.get(), .byps = byps, .room = max - std::min(max, n_active) });
+            auto const max_reqs = uint64_t{ peer->max_available_reqs() };
+            auto const max_takeover = static_cast<size_t>(std::min(max_reqs, std::max(uint64_t{ 1U }, byps / TrBlockSize)));
+            auto const max_copy = byps >= MinMarginByps ? static_cast<size_t>(std::min(max_reqs, byps / (TrBlockSize / 2U))) :
+                                                          max_takeover;
+            racers.push_back(
+                {
+                    .peer = peer.get(),
+                    .byps = byps,
+                    .n_active = peer->active_requests().count(),
+                    .max_takeover = max_takeover,
+                    .max_copy = max_copy,
+                });
         }
         std::ranges::sort(racers, std::ranges::greater{}, &Racer::byps);
 
+        auto const threshold = tor->session->request_refill_threshold_blocks();
         for (auto const block : blocks) {
             auto const is_asked = [block](auto const& peer) {
                 return peer->active_requests().test(block);
@@ -866,32 +881,41 @@ public:
                 continue;
             }
 
-            auto const taker = std::ranges::find_if(racers, [&, piece = tor->block_loc(block).piece](Racer const& racer) {
-                return racer.room != 0U && racer.peer->has_piece(piece) && !is_asked(racer.peer);
-            });
-            if (taker == std::ranges::end(racers)) {
-                continue;
-            }
-
-            auto asked = racers | std::views::filter([&](Racer const& racer) { return is_asked(racer.peer); });
-            if (std::ranges::distance(asked) >= 2) {
-                // Only a much faster peer takes the slowest one's place.
-                // The margin keeps idle peers from trading blocks on noise.
-                static auto constexpr MinMarginByps = uint64_t{ 64U } * 1024U;
-                auto const& slowest = (asked | std::views::reverse).front();
-                if (taker->byps < std::max(slowest.byps * 4U, slowest.byps + MinMarginByps)) {
+            Racer const* slowest = nullptr;
+            auto is_full = false;
+            for (auto const& racer : racers | std::views::reverse) {
+                if (!is_asked(racer.peer)) {
                     continue;
                 }
-                slowest.peer->maybe_cancel_block_request(block);
-            } else if (
-                auto const spare = tor->session->spare_request_blocks();
-                spare && *spare < tor->session->request_refill_threshold_blocks()) {
+                if (slowest != nullptr) {
+                    is_full = true;
+                    break;
+                }
+                slowest = &racer;
+            }
+
+            auto const spare = tor->session->spare_request_blocks();
+            if (!is_full && spare && *spare < threshold) {
                 continue; // the last of the write budget is for blocks that nobody is sending yet
             }
 
+            auto const min_byps = is_full ? std::max(slowest->byps * 4U, slowest->byps + MinMarginByps) : uint64_t{};
+            auto const piece = tor->block_loc(block).piece;
+            auto eligible = racers | std::views::take_while([min_byps](Racer const& racer) { return racer.byps >= min_byps; });
+            auto const taker = std::ranges::find_if(eligible, [&](Racer const& racer) {
+                auto const max = is_full ? racer.max_takeover : racer.max_copy;
+                return racer.n_active < max && racer.peer->has_piece(piece) && !is_asked(racer.peer);
+            });
+            if (taker == std::ranges::end(eligible)) {
+                continue;
+            }
+
+            if (is_full) {
+                slowest->peer->maybe_cancel_block_request(block);
+            }
             auto const span = tr_block_span_t{ .begin = block, .end = block + 1U };
             taker->peer->request_blocks(&span, 1U);
-            --taker->room;
+            ++taker->n_active;
         }
     }
 
@@ -1254,6 +1278,7 @@ public:
         bandwidth_timer_->stop();
     }
 
+    void bandwidth_pulse();
     void rechoke_pulse() const;
 
     // The peers and webseeds sending to us over all torrents, and how fast they deliver. Peer
@@ -1350,7 +1375,6 @@ private:
     // it alone: it is over, was answered, or is a downloading torrent's.
     [[nodiscard]] std::shared_ptr<tr_peer_info> find_unanswered(Dial const& dial) const;
 
-    void bandwidth_pulse();
     void make_new_peer_connections();
     void peer_info_pulse();
     void reconnect_pulse();
@@ -2997,6 +3021,11 @@ void tr_peerMgrRefillRequests(tr_peerMgr* const manager, std::span<tr_torrent_id
 void tr::detail::tr_peerMgrStopBandwidthTimer(tr_peerMgr* const manager)
 {
     manager->stop_bandwidth_timer();
+}
+
+void tr::detail::tr_peerMgrBandwidthPulse(tr_peerMgr* const manager)
+{
+    manager->bandwidth_pulse();
 }
 
 void tr::detail::tr_peerMgrRechoke(tr_peerMgr* const manager)

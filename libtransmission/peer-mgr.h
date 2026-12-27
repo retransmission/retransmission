@@ -785,6 +785,9 @@ namespace tr::detail
 // sends new requests.
 void tr_peerMgrStopBandwidthTimer(tr_peerMgr* manager);
 
+// For tests. Does now what the periodic bandwidth pulse does.
+void tr_peerMgrBandwidthPulse(tr_peerMgr* manager);
+
 // For tests. Does now what the periodic rechoke does.
 void tr_peerMgrRechoke(tr_peerMgr* manager);
 
