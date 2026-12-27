@@ -1,6 +1,0 @@
-#include "Base.Lib.xcconfig"
-
-CLANG_WARN_UNREACHABLE_CODE = NO
-GCC_WARN_64_TO_32_BIT_CONVERSION = NO
-HEADER_SEARCH_PATHS = third-party/libarchive-config third-party/libarchive/libarchive
-OTHER_CFLAGS = -DHAVE_CONFIG_H
