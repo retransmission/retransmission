@@ -515,8 +515,12 @@ struct tr_socket_address {
 // it has none, and on platforms that can't bind to an interface
 [[nodiscard]] std::optional<tr_address> tr_net_interface_gateway(tr_interface_binding const& binding);
 
-// true when the bound interface has an IPv4 address
-[[nodiscard]] bool tr_net_interface_has_ipv4(tr_interface_binding const& binding);
+// The MTU of the bound interface. A socket bound to it sends through it, whatever
+// route the table has for the peer. nullopt on platforms that can't bind to an interface.
+[[nodiscard]] std::optional<uint32_t> tr_net_interface_mtu(tr_interface_binding const& binding);
+
+// the bound interface's first IPv4 address; nullopt when it has none
+[[nodiscard]] std::optional<tr_address> tr_net_interface_ipv4(tr_interface_binding const& binding);
 
 // false, with sockerrno set, when `binding` refuses the socket or the OS does
 [[nodiscard]] bool tr_netSetSocketInterface(tr_socket_t sock, tr_address_type type, tr_interface_binding const& binding);

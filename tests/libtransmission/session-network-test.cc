@@ -490,4 +490,28 @@ TEST_F(SessionTest, dialsKnownPeersRightAfterBlocked)
     EXPECT_TRUE(blockingRunInSessionThread([tor] { return tor->is_running(); }));
 }
 
+#if defined(__APPLE__) && defined(WITH_UTP)
+// The socket is held to the interface, whatever route the table has for the peer. A Mac
+// has a gif0, unused, with an MTU under Ethernet's.
+TEST_F(SessionTest, utpProbesUpToTheBoundInterfaceMtu)
+{
+    if (!tr_net_dont_fragment_option(AF_INET) || tr_interface_binding::resolve("gif0").refuses_sockets()) {
+        GTEST_SKIP() << "needs don't-fragment probes and a gif0";
+    }
+
+    tr_sessionSetBindInterface(session_, "gif0");
+
+    auto const [ss, sslen] = tr_socket_address::to_sockaddr(*tr_address::from_string("203.0.113.1"sv), tr_port::from_host(9));
+    auto const* const to = reinterpret_cast<sockaddr const*>(&ss);
+    auto const ceiling = blockingRunInSessionThread([this, to, sslen] {
+        auto* const sock = utp_create_socket(session_->utp_context);
+        utp_connect(sock, to, sslen);
+        auto const ret = utp_get_stats(sock)->mtu_ceiling;
+        utp_close(sock);
+        return ret;
+    });
+    EXPECT_EQ(1280U - 28U, ceiling); // less the IPv4 and UDP headers
+}
+#endif
+
 } // namespace tr::test

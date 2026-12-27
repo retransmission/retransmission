@@ -1092,7 +1092,7 @@ TEST_F(NetTest, interfaceGatewayIsItsRouter)
 {
     EXPECT_FALSE(tr_net_interface_gateway(tr_interface_binding::resolve("lo0"sv)));
     auto const binding = tr_interface_binding::resolve("en0"sv);
-    if (!tr_net_interface_has_ipv4(binding)) {
+    if (!tr_net_interface_ipv4(binding)) {
         GTEST_SKIP() << "en0 has no IPv4 address";
     }
     auto const gateway = tr_net_interface_gateway(binding);
@@ -1101,14 +1101,14 @@ TEST_F(NetTest, interfaceGatewayIsItsRouter)
 }
 #endif
 
-TEST_F(NetTest, interfaceHasIpv4)
+TEST_F(NetTest, interfaceIpv4)
 {
     for (auto const name : { ""sv, "blocked"sv, "tr-no-such-interface"sv }) {
-        EXPECT_FALSE(tr_net_interface_has_ipv4(tr_interface_binding::resolve(name))) << '"' << name << '"';
+        EXPECT_FALSE(tr_net_interface_ipv4(tr_interface_binding::resolve(name))) << '"' << name << '"';
     }
 
 #if defined(__APPLE__)
-    EXPECT_TRUE(tr_net_interface_has_ipv4(tr_interface_binding::resolve("lo0"sv)));
+    EXPECT_EQ(tr_address::from_string("127.0.0.1"sv), tr_net_interface_ipv4(tr_interface_binding::resolve("lo0"sv)));
 #endif
 }
 

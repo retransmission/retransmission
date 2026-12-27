@@ -9,6 +9,7 @@
 #include <array>
 #include <cerrno>
 #include <cstddef>
+#include <cstdint>
 #include <cstring>
 #include <memory>
 #include <optional>
@@ -25,6 +26,7 @@
 #include <net/if.h>
 #ifdef __APPLE__
 #include <net/route.h>
+#include <sys/ioctl.h>
 #include <sys/sysctl.h>
 #endif
 #endif
@@ -49,21 +51,21 @@ tr_interface_binding tr_interface_binding::resolve(std::string_view const name)
     return { .kind = index != 0U ? Kind::Interface : Kind::Unavailable, .name = std::string{ name }, .index = index };
 }
 
-bool tr_net_interface_has_ipv4([[maybe_unused]] tr_interface_binding const& binding)
+std::optional<tr_address> tr_net_interface_ipv4([[maybe_unused]] tr_interface_binding const& binding)
 {
 #ifndef _WIN32
     struct ifaddrs* ifa = nullptr;
     if (binding.kind != tr_interface_binding::Kind::Interface || getifaddrs(&ifa) != 0) {
-        return false;
+        return {};
     }
     auto const ifa_uniq = std::unique_ptr<ifaddrs, void (*)(struct ifaddrs*)>{ ifa, freeifaddrs };
     for (; ifa != nullptr; ifa = ifa->ifa_next) {
         if (ifa->ifa_addr != nullptr && ifa->ifa_addr->sa_family == AF_INET && ifa->ifa_name == binding.name) {
-            return true;
+            return tr_socket_address::from_sockaddr(ifa->ifa_addr)->address();
         }
     }
 #endif
-    return false;
+    return {};
 }
 
 std::optional<tr_address> tr_net_interface_gateway([[maybe_unused]] tr_interface_binding const& binding)
@@ -111,6 +113,29 @@ std::optional<tr_address> tr_net_interface_gateway([[maybe_unused]] tr_interface
         }
 
         offset += header.rtm_msglen;
+    }
+#endif
+    return {};
+}
+
+std::optional<uint32_t> tr_net_interface_mtu([[maybe_unused]] tr_interface_binding const& binding)
+{
+#ifdef __APPLE__
+    if (binding.kind != tr_interface_binding::Kind::Interface) {
+        return {};
+    }
+
+    auto const sock = socket(AF_INET, SOCK_DGRAM, 0);
+    if (!is_valid_socket(sock)) {
+        return {};
+    }
+
+    auto request = ifreq{};
+    binding.name.copy(static_cast<char*>(request.ifr_name), sizeof(request.ifr_name) - 1U);
+    auto const ok = ioctl(sock, SIOCGIFMTU, &request) == 0;
+    tr_net_close_socket(sock);
+    if (ok) {
+        return static_cast<uint32_t>(request.ifr_mtu);
     }
 #endif
     return {};

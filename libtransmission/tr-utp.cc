@@ -144,8 +144,14 @@ void utp_on_accept(tr_session* const session, UTPSocket* const utp_sock)
 
 [[nodiscard]] uint64_t utp_get_udp_mtu(tr_session const* const session, utp_callback_arguments* const args)
 {
-    // Ask the socket for its address: bind_address() can have changed since it was bound.
     auto const is_ipv6 = args->address->sa_family == AF_INET6;
+    // below the protocol's minimum the value is not an MTU, as in utp_route_udp_mtu()
+    if (auto const link_mtu = tr_net_interface_mtu(session->interface_binding());
+        link_mtu && *link_mtu >= (is_ipv6 ? 1280U : 68U)) {
+        return tr_utp_udp_mtu(args->address->sa_family, *link_mtu);
+    }
+
+    // Ask the socket for its address: bind_address() can have changed since it was bound.
     auto const& core = *session->udp_core_;
     auto ss = sockaddr_storage{};
     auto* const from = reinterpret_cast<sockaddr*>(&ss);
