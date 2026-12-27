@@ -1,0 +1,12 @@
+The retransmission-daemon service starts when you install this package and at
+each boot. Its settings and downloads are in
+
+  /var/lib/retransmission-daemon/.config/transmission-daemon/settings.json
+  /var/lib/retransmission-daemon/Downloads
+
+Stop the service before you edit settings.json, because the daemon writes that
+file when it stops. Set a password before you let other computers in with
+"rpc-whitelist".
+
+Transmission's daemon uses the same ports. To run both, change "rpc-port" and
+"peer-port" for one of them.

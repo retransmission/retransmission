@@ -1,0 +1,3 @@
+usr/bin/retransmission-daemon
+usr/lib/systemd/system/retransmission-daemon.service
+usr/share/man/man1/retransmission-daemon.1
