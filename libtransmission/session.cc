@@ -32,7 +32,6 @@
 #include "libtransmission/transmission.h"
 
 #include "libtransmission/bandwidth.h"
-#include "libtransmission/blocklist-download.h"
 #include "libtransmission/blocklist.h"
 #include "libtransmission/constants.h"
 #include "libtransmission/crypto-utils.h"
@@ -40,6 +39,7 @@
 #include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
 #include "libtransmission/ip-cache.h"
+#include "libtransmission/list-download.h"
 #include "libtransmission/log.h"
 #include "libtransmission/macros.h"
 #include "libtransmission/net.h"
@@ -473,6 +473,7 @@ tr::Settings tr_sessionGetSettings(tr_session* const session)
     auto settings_promise = std::promise<tr::Settings>{};
     auto settings_future = settings_promise.get_future();
     session->run_in_session_thread([session, &settings_promise] {
+        auto const lock = session->unique_lock();
         auto settings = tr::serializer::save(
             session->settings_,
             session->alt_speeds_.settings(),
@@ -807,7 +808,8 @@ void tr_session::initImpl(init_data& data)
     tr_logSetQueueEnabled(data.message_queuing_enabled);
 
     blocklists_.load(blocklist_dir_, blocklist_enabled());
-    blocklist_updater_->update_timer();
+
+    load_downloaded_default_trackers();
 
     tr_logAddInfo(
         fmt::format(
@@ -892,13 +894,32 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
         ip_cache_->update_addr(TR_AF_INET6);
     }
 
-    if (auto const& val = new_settings.default_trackers_str; force || val != old_settings.default_trackers_str) {
-        setDefaultTrackers(val);
+    auto const manual_trackers_changed = force || new_settings.default_trackers_str != old_settings.default_trackers_str;
+    if (manual_trackers_changed) {
+        manual_default_trackers_.parse(new_settings.default_trackers_str);
+    }
+
+    if (manual_trackers_changed || new_settings.default_trackers_url_enabled != old_settings.default_trackers_url_enabled) {
+        rebuild_default_trackers();
+    }
+
+    if (force || new_settings.default_trackers_url != old_settings.default_trackers_url ||
+        new_settings.default_trackers_url_enabled != old_settings.default_trackers_url_enabled ||
+        new_settings.default_trackers_updates_enabled != old_settings.default_trackers_updates_enabled) {
+        on_default_trackers_settings_changed();
     }
 
     bool const utp_changed = new_settings.utp_enabled != old_settings.utp_enabled;
 
-    set_blocklist_enabled(new_settings.blocklist_enabled);
+    if (force || new_settings.blocklist_enabled != old_settings.blocklist_enabled) {
+        blocklist().set_enabled(new_settings.blocklist_enabled);
+    }
+
+    if (force || new_settings.blocklist_enabled != old_settings.blocklist_enabled ||
+        new_settings.blocklist_url != old_settings.blocklist_url ||
+        new_settings.blocklist_updates_enabled != old_settings.blocklist_updates_enabled) {
+        on_blocklist_settings_changed();
+    }
 
     auto local_peer_port = force && settings_.peer_port_random_on_start ? randomPort() : new_settings.peer_port;
     bool port_changed = false;
@@ -1479,9 +1500,10 @@ void tr_session::closeImplPart1(std::promise<void>* const closed_promise, std::c
     save_timer_.reset();
     queue_timer_.reset();
     now_timer_.reset();
-    // before rpc_server_: ~Updater answers pending blocklist_update requests,
+    // before rpc_server_: ~Updater answers pending list update requests, e.g. blocklist_update,
     // and answering one from an HTTP client writes to an evhttp request that rpc_server_ owns.
     blocklist_updater_.reset();
+    default_trackers_updater_.reset();
     rpc_server_.reset();
     dht_.reset();
     lpd_.reset();
@@ -1917,15 +1939,54 @@ void tr_sessionSetCompleteVerifyEnabled(tr_session* session, bool enabled)
 
 // ---
 
-void tr_session::setDefaultTrackers(std::string_view trackers)
+void tr_session::setDefaultTrackers(std::string_view const trackers)
 {
-    auto const oldval = default_trackers_;
+    auto const lock = unique_lock();
+    if (settings_.default_trackers_str == trackers) {
+        return;
+    }
 
     settings_.default_trackers_str = trackers;
-    default_trackers_.parse(trackers);
+    if (manual_default_trackers_.parse(trackers)) {
+        rebuild_default_trackers();
+    }
+}
 
-    // if the list changed, update all the public torrents
-    if (default_trackers_ != oldval) {
+std::string tr_session::downloaded_default_trackers_filename() const
+{
+    return std::string{ tr_pathbuf{ configDir(), "/default-trackers.txt"sv }.sv() };
+}
+
+void tr_session::load_downloaded_default_trackers()
+{
+    auto const filename = downloaded_default_trackers_filename();
+    if (auto content = std::vector<char>{}; tr_file_read_optional(filename, content)) {
+        downloaded_default_trackers_.parse_lenient({ std::data(content), std::size(content) });
+        if (auto const info = tr_sys_path_get_info(filename)) {
+            downloaded_default_trackers_mtime_ = info->last_modified_at;
+        }
+    }
+}
+
+void tr_session::set_downloaded_default_trackers(tr_announce_list&& trackers, time_t const mtime)
+{
+    auto const lock = unique_lock();
+    downloaded_default_trackers_ = std::move(trackers);
+    downloaded_default_trackers_mtime_ = mtime;
+    rebuild_default_trackers();
+}
+
+void tr_session::rebuild_default_trackers()
+{
+    // Downloaded trackers come second so manual ones keep their tiers.
+    auto trackers = std::empty(manual_default_trackers_) && default_trackers_url_enabled() ? downloaded_default_trackers_ :
+                                                                                             manual_default_trackers_;
+    if (!std::empty(manual_default_trackers_) && default_trackers_url_enabled()) {
+        trackers.add(downloaded_default_trackers_);
+    }
+
+    if (trackers != default_trackers_) {
+        default_trackers_ = std::move(trackers);
         for (auto* const tor : torrents()) {
             if (tor->is_public()) {
                 announcer_->resetTorrent(tor);
@@ -1984,10 +2045,11 @@ size_t tr_blocklistGetRuleCount(tr_session const* session)
     return session->blocklists_.num_rules();
 }
 
-bool tr_blocklistIsEnabled(tr_session const* session)
+bool tr_blocklistIsEnabled(tr_session const* const session)
 {
     TR_ASSERT(session != nullptr);
 
+    auto const lock = session->unique_lock();
     return session->blocklist_enabled();
 }
 
@@ -2016,8 +2078,11 @@ void tr_blocklistSetURL(tr_session* session, std::string_view const url)
     session->setBlocklistUrl(url);
 }
 
-std::string tr_blocklistGetURL(tr_session const* session)
+std::string tr_blocklistGetURL(tr_session const* const session)
 {
+    TR_ASSERT(session != nullptr);
+
+    auto const lock = session->unique_lock();
     return session->blocklistUrl();
 }
 

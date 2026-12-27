@@ -40,12 +40,12 @@
 #include "libtransmission/announce-list.h"
 #include "libtransmission/announcer.h"
 #include "libtransmission/bandwidth.h"
-#include "libtransmission/blocklist-download.h"
 #include "libtransmission/blocklist.h"
 #include "libtransmission/config-dir-lock.h"
 #include "libtransmission/converters.h"
 #include "libtransmission/digest.h"
 #include "libtransmission/ip-cache.h"
+#include "libtransmission/list-download.h"
 #include "libtransmission/local-data.h"
 #include "libtransmission/net.h" // for tr_port, tr_tos_t
 #include "libtransmission/port-forwarding.h"
@@ -366,23 +366,6 @@ private:
         tr_session& session_;
     };
 
-    class BlocklistMediator final : public tr::blocklist::Updater::Mediator
-    {
-    public:
-        explicit BlocklistMediator(tr_session& session) noexcept;
-        void fetch(tr_web::FetchOptions&& options) override;
-        void run_in_session_thread(std::function<void()> func) override;
-        [[nodiscard]] time_t mtime() const override;
-        [[nodiscard]] std::string blocklist_url() const override;
-        [[nodiscard]] std::optional<size_t> set_blocklist_content(std::string_view content, std::string& error) override;
-        [[nodiscard]] bool enabled() const noexcept override;
-        [[nodiscard]] bool updates_enabled() const noexcept override;
-        [[nodiscard]] tr::TimerMaker& timer_maker() noexcept override;
-
-    private:
-        tr_session& session_;
-    };
-
     // UDP connectivity used for the DHT and µTP
     class tr_udp_core
     {
@@ -613,12 +596,77 @@ public:
         return settings().default_trackers_str;
     }
 
+    // defaultTrackersStr()'s trackers, plus downloaded_default_trackers() while default_trackers_url_enabled()
     [[nodiscard]] constexpr auto const& defaultTrackers() const noexcept
     {
         return default_trackers_;
     }
 
     void setDefaultTrackers(std::string_view trackers);
+
+    [[nodiscard]] constexpr auto const& default_trackers_url() const noexcept
+    {
+        return settings().default_trackers_url;
+    }
+
+    void set_default_trackers_url(std::string_view const url)
+    {
+        auto const lock = unique_lock();
+        if (settings_.default_trackers_url != url) {
+            settings_.default_trackers_url = url;
+            on_default_trackers_settings_changed();
+        }
+    }
+
+    [[nodiscard]] constexpr auto default_trackers_url_enabled() const noexcept
+    {
+        return settings().default_trackers_url_enabled;
+    }
+
+    void set_default_trackers_url_enabled(bool const enabled)
+    {
+        auto const lock = unique_lock();
+        if (settings_.default_trackers_url_enabled != enabled) {
+            settings_.default_trackers_url_enabled = enabled;
+            rebuild_default_trackers();
+            on_default_trackers_settings_changed();
+        }
+    }
+
+    [[nodiscard]] constexpr auto default_trackers_updates_enabled() const noexcept
+    {
+        return settings().default_trackers_updates_enabled;
+    }
+
+    void set_default_trackers_updates_enabled(bool const enabled)
+    {
+        auto const lock = unique_lock();
+        if (settings_.default_trackers_updates_enabled != enabled) {
+            settings_.default_trackers_updates_enabled = enabled;
+            on_default_trackers_settings_changed();
+        }
+    }
+
+    [[nodiscard]] constexpr auto const& downloaded_default_trackers() const noexcept
+    {
+        return downloaded_default_trackers_;
+    }
+
+    [[nodiscard]] std::string downloaded_default_trackers_filename() const;
+
+    // When the downloaded default trackers were last updated, or 0 if never.
+    [[nodiscard]] time_t downloaded_default_trackers_mtime() const
+    {
+        auto const lock = unique_lock();
+        return downloaded_default_trackers_mtime_;
+    }
+
+    void set_downloaded_default_trackers(tr_announce_list&& trackers, time_t mtime);
+
+    [[nodiscard]] tr::list_download::Updater* default_trackers_updater() noexcept
+    {
+        return default_trackers_updater_.get();
+    }
 
     // incomplete dir
 
@@ -671,11 +719,14 @@ public:
         return blocklists_;
     }
 
-    void set_blocklist_enabled(bool is_enabled)
+    void set_blocklist_enabled(bool const is_enabled)
     {
-        settings_.blocklist_enabled = is_enabled;
-        blocklist().set_enabled(is_enabled);
-        on_blocklist_settings_changed();
+        auto const lock = unique_lock();
+        if (settings_.blocklist_enabled != is_enabled) {
+            settings_.blocklist_enabled = is_enabled;
+            blocklist().set_enabled(is_enabled);
+            on_blocklist_settings_changed();
+        }
     }
 
     [[nodiscard]] auto blocklist_enabled() const noexcept
@@ -688,10 +739,13 @@ public:
         return settings().blocklist_url;
     }
 
-    void setBlocklistUrl(std::string_view url)
+    void setBlocklistUrl(std::string_view const url)
     {
-        settings_.blocklist_url = url;
-        on_blocklist_settings_changed();
+        auto const lock = unique_lock();
+        if (settings_.blocklist_url != url) {
+            settings_.blocklist_url = url;
+            on_blocklist_settings_changed();
+        }
     }
 
     [[nodiscard]] auto blocklist_updates_enabled() const noexcept
@@ -699,10 +753,13 @@ public:
         return settings().blocklist_updates_enabled;
     }
 
-    void set_blocklist_updates_enabled(bool enabled)
+    void set_blocklist_updates_enabled(bool const enabled)
     {
-        settings_.blocklist_updates_enabled = enabled;
-        on_blocklist_settings_changed();
+        auto const lock = unique_lock();
+        if (settings_.blocklist_updates_enabled != enabled) {
+            settings_.blocklist_updates_enabled = enabled;
+            on_blocklist_settings_changed();
+        }
     }
 
     // When the primary blocklist file was last updated, or 0 if never.
@@ -711,7 +768,7 @@ public:
         return blocklists_.mtime();
     }
 
-    [[nodiscard]] tr::blocklist::Updater* blocklist_updater() noexcept
+    [[nodiscard]] tr::list_download::Updater* blocklist_updater() noexcept
     {
         return blocklist_updater_.get();
     }
@@ -1334,8 +1391,12 @@ private:
         return queueStalledEnabled() ? static_cast<time_t>(queueStalledMinutes()) * 60 : std::numeric_limits<time_t>::max();
     }
 
-    // (Re)arm or disarm the auto-update timer after a blocklist setting changes.
+    // (Re)arm or disarm the auto-update timer after a list's settings change.
     void on_blocklist_settings_changed();
+    void on_default_trackers_settings_changed();
+
+    void load_downloaded_default_trackers();
+    void rebuild_default_trackers();
 
     static void onIncomingPeerConnection(tr_socket_t fd, void* vsession);
 
@@ -1500,6 +1561,9 @@ private:
     time_t torrents_loaded_time_ = 0;
 
     tr_announce_list default_trackers_;
+    tr_announce_list manual_default_trackers_;
+    tr_announce_list downloaded_default_trackers_;
+    time_t downloaded_default_trackers_mtime_ = 0;
 
     tr_session_id session_id_;
 
@@ -1570,10 +1634,7 @@ private:
     std::unique_ptr<tr_web> web_ = tr_web::create(this->web_mediator_);
 
     // depends-on: settings_, session_thread_, timer_maker_, blocklists_, web_, config_dir_
-    BlocklistMediator blocklist_mediator_{ *this };
-
-    // depends-on: blocklist_mediator_
-    std::unique_ptr<tr::blocklist::Updater> blocklist_updater_ = std::make_unique<tr::blocklist::Updater>(blocklist_mediator_);
+    std::unique_ptr<tr::list_download::Updater> blocklist_updater_ = tr::list_download::make_blocklist_updater(*this);
 
     // depends-on: timer_maker_, blocklists_, top_bandwidth_, utp_context, torrents_, web_
     std::unique_ptr<struct tr_peerMgr, void (*)(struct tr_peerMgr const*)> peer_mgr_;
@@ -1601,6 +1662,10 @@ public:
     std::unique_ptr<tr_dht> dht_;
 
 private:
+    // depends-on: settings_, session_thread_, timer_maker_, web_, config_dir_, torrents_, announcer_
+    std::unique_ptr<tr::list_download::Updater> default_trackers_updater_ = tr::list_download::make_default_trackers_updater(
+        *this);
+
     // depends-on: session_thread_, timer_maker_, settings_, torrents_, web_
     std::unique_ptr<tr_rpc_server> rpc_server_;
 

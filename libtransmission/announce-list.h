@@ -121,11 +121,17 @@ public:
      * On a line it can't take, it leaves the list as it was, names that line in `error`, and returns false.
      */
     bool parse(std::string_view text, ParseError* error = nullptr);
+
+    // Like parse(), skipping lines it can't add (e.g. unsupported protocols in published lists).
+    // If `max_trackers` is set and the list exceeds it, leaves the list unchanged and returns false.
+    bool parse_lenient(std::string_view text, std::optional<size_t> max_trackers = std::nullopt);
     [[nodiscard]] std::string to_string() const;
 
     [[nodiscard]] static std::optional<std::string> announce_to_scrape(std::string_view announce);
 
 private:
+    bool parse_impl(std::string_view text, ParseError* error, bool skip_unaddable, std::optional<size_t> max_trackers);
+
     [[nodiscard]] tr_variant to_tiers_variant() const;
 
     [[nodiscard]] tr_tracker_tier_t get_tier(tr_tracker_tier_t tier, tr_url_parsed_t const& announce) const;

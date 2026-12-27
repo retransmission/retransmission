@@ -600,15 +600,18 @@ protected:
         return std::ranges::find(after, tor->id()) != std::ranges::end(after);
     }
 
-    // Runs `func` on the session thread and waits for it to finish and returns the result.
+    // Runs `func` on `session`'s thread and waits for it to finish and returns the result.
     template<typename Func>
-    [[nodiscard]] auto blockingRunInSessionThread(Func&& func, std::chrono::milliseconds const msec = 5s)
+    [[nodiscard]] static auto blockingRunInSessionThread(
+        tr_session* const session,
+        Func&& func,
+        std::chrono::milliseconds const msec = 5s)
     {
         using Result = decltype(func());
 
         auto task = std::make_shared<std::packaged_task<Result()>>(std::forward<Func>(func));
         auto future = task->get_future();
-        session_->run_in_session_thread([task] { (*task)(); });
+        session->run_in_session_thread([task] { (*task)(); });
         auto const status = future.wait_for(msec);
         EXPECT_EQ(status, std::future_status::ready);
         if (status != std::future_status::ready) {
@@ -617,10 +620,17 @@ protected:
         return future.get();
     }
 
+    // Runs `func` on the session thread and waits for it to finish and returns the result.
     template<typename Func>
-    [[nodiscard]] auto blockingRunInSessionThread(Func&& func, std::chrono::milliseconds::rep const msec)
+    [[nodiscard]] auto blockingRunInSessionThread(Func&& func, std::chrono::milliseconds const msec = 5s) const
     {
-        return blockingRunInSessionThread(std::forward<Func>(func), std::chrono::milliseconds{ msec });
+        return blockingRunInSessionThread(session_, std::forward<Func>(func), msec);
+    }
+
+    template<typename Func>
+    [[nodiscard]] auto blockingRunInSessionThread(Func&& func, std::chrono::milliseconds::rep const msec) const
+    {
+        return blockingRunInSessionThread(session_, std::forward<Func>(func), std::chrono::milliseconds{ msec });
     }
 
     // Waits for `test` to hold, checking it on the session thread,

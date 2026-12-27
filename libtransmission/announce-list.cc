@@ -251,6 +251,20 @@ void tr_announce_list::add_to_map(tr_variant::Map& setme) const
 
 bool tr_announce_list::parse(std::string_view const text, ParseError* const error)
 {
+    return parse_impl(text, error, false, std::nullopt);
+}
+
+bool tr_announce_list::parse_lenient(std::string_view const text, std::optional<size_t> const max_trackers)
+{
+    return parse_impl(text, nullptr, true, max_trackers);
+}
+
+bool tr_announce_list::parse_impl(
+    std::string_view const text,
+    ParseError* const error,
+    bool const skip_unaddable,
+    std::optional<size_t> const max_trackers)
+{
     auto scratch = tr_announce_list{};
 
     auto current_tier = tr_tracker_tier_t{ 0 };
@@ -273,8 +287,11 @@ bool tr_announce_list::parse(std::string_view const text, ParseError* const erro
                 current_tier_size = 0;
             }
         } else if (auto const kind = scratch.try_add(line, current_tier); !kind) {
+            if (max_trackers && std::size(scratch) > *max_trackers) {
+                return false;
+            }
             ++current_tier_size;
-        } else {
+        } else if (!skip_unaddable) {
             if (error != nullptr) {
                 *error = ParseError{
                     .line = line_number,

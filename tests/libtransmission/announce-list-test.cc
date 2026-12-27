@@ -500,6 +500,38 @@ TEST_F(AnnounceListTest, parseDuplicateUrl)
         error);
 }
 
+TEST_F(AnnounceListTest, parseLenientSkipsUnaddableLinesAndReplaces)
+{
+    auto constexpr Text =
+        "https://www.example.com/a/announce\n"
+        "\n"
+        "wss://www.example.com/b/announce\n"
+        "\n"
+        "# comment\n"
+        "\n"
+        "udp://www.example.com:6969/c/announce\n"
+        "\n"
+        "https://www.example.com/a/announce\n"sv;
+
+    auto announce_list = tr_announce_list{};
+    EXPECT_FALSE(announce_list.parse(Text));
+    EXPECT_TRUE(announce_list.parse_lenient(Text));
+
+    EXPECT_EQ("https://www.example.com/a/announce\n\nudp://www.example.com:6969/c/announce\n"sv, announce_list.to_string());
+    ASSERT_EQ(2U, std::size(announce_list));
+    EXPECT_EQ(0U, announce_list.at(0).tier);
+    EXPECT_EQ(1U, announce_list.at(1).tier);
+
+    // max_trackers rejects lists past the cap while leaving existing trackers intact
+    EXPECT_FALSE(announce_list.parse_lenient(Text, 1U));
+    EXPECT_EQ(2U, std::size(announce_list));
+    EXPECT_TRUE(announce_list.parse_lenient(Text, 2U));
+    EXPECT_EQ(2U, std::size(announce_list));
+
+    EXPECT_TRUE(announce_list.parse_lenient("<html>503</html>\n"sv));
+    EXPECT_TRUE(std::empty(announce_list));
+}
+
 TEST_F(AnnounceListTest, addAnnounceListWithSingleTracker)
 {
     auto constexpr Trackers =

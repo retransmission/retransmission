@@ -53,14 +53,14 @@
     [self startDownload];
 }
 
-- (void)didFinishDownload:(tr_blocklist_update_result const&)result
+- (void)didFinishDownload:(tr_list_update_result const&)result
 {
-    tr_blocklist_update_status const status = result.status;
+    tr_list_update_status const status = result.status;
     NSString* const error = result.message.empty() ? nil : @(result.message.c_str());
 
     [self.fProgressBar stopAnimation:nil];
 
-    if (status == tr_blocklist_update_status::Ok) {
+    if (status == tr_list_update_status::Ok) {
         [self.fAlert.window.sheetParent endSheet:self.fAlert.window returnCode:NSModalResponseOK];
     } else {
         self.fError = error ?: NSLocalizedString(@"Couldn't update blocklist", @"Blocklist -> message");
@@ -77,7 +77,7 @@
     // Take the result by value: a block captures a C++ reference by address,
     // and libtransmission destroys the result when this callback returns.
     __weak BlocklistDownloaderViewController* weakSelf = self;
-    tr_blocklistUpdate(self.fSessionHandle, [weakSelf](tr_blocklist_update_result result) {
+    tr_blocklistUpdate(self.fSessionHandle, [weakSelf](tr_list_update_result result) {
         dispatch_async(dispatch_get_main_queue(), ^{
             [weakSelf didFinishDownload:result];
         });
