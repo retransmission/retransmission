@@ -12,6 +12,8 @@
 #import "AutoImportController.h"
 #import "NSURLAdditions.h"
 
+static void* const kAutoImportKVOContext = (void*)&kAutoImportKVOContext;
+
 @interface AutoImportController ()
 
 @property(nonatomic, readonly) NSUserDefaults* fDefaults;
@@ -20,6 +22,8 @@
 @property(nonatomic) NSMutableSet<NSString*>* fAutoImportedNames;
 @property(nonatomic) NSTimer* fAutoImportTimer;
 @property(nonatomic, readonly) NSMutableDictionary<NSString*, NSDate*>* fRetryDates;
+@property(nonatomic) BOOL fObservingDefaults;
+@property(nonatomic) BOOL fPendingChangeAutoImport;
 
 @end
 
@@ -38,17 +42,63 @@
 
 - (void)dealloc
 {
+    if (_fObservingDefaults) {
+        for (NSString* key in [self observedDefaultsKeys]) {
+            [_fDefaults removeObserver:self forKeyPath:key context:kAutoImportKVOContext];
+        }
+    }
+
     [_fAutoImportTimer invalidate];
     if (_fAutoImportSource != nil) {
         dispatch_source_cancel(_fAutoImportSource);
     }
 }
 
+- (NSArray<NSString*>*)observedDefaultsKeys
+{
+    return @[ @"AutoImport", @"AutoImportDirectory" ];
+}
+
+- (void)observeValueForKeyPath:(NSString*)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id>*)change
+                       context:(void*)context
+{
+    if (context != kAutoImportKVOContext) {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
+    }
+
+    __weak __auto_type weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        __strong __auto_type strongSelf = weakSelf;
+        if (strongSelf == nil || strongSelf.fPendingChangeAutoImport) {
+            return;
+        }
+
+        strongSelf.fPendingChangeAutoImport = YES;
+        dispatch_async(dispatch_get_main_queue(), ^{
+            __strong __auto_type innerSelf = weakSelf;
+            if (innerSelf == nil) {
+                return;
+            }
+            innerSelf.fPendingChangeAutoImport = NO;
+            [innerSelf changeAutoImport];
+        });
+    });
+}
+
 - (void)start
 {
-    NSNotificationCenter* nc = NSNotificationCenter.defaultCenter;
-    [nc addObserver:self selector:@selector(changeAutoImport:) name:@"AutoImportSettingChange" object:nil];
-    [nc addObserver:self selector:@selector(beginCreateFile:) name:@"BeginCreateTorrentFile" object:nil];
+    if (!self.fObservingDefaults) {
+        for (NSString* key in [self observedDefaultsKeys]) {
+            [self.fDefaults addObserver:self forKeyPath:key options:NSKeyValueObservingOptionNew context:kAutoImportKVOContext];
+        }
+        self.fObservingDefaults = YES;
+    }
+
+    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(beginCreateFile:) name:@"BeginCreateTorrentFile"
+                                             object:nil];
 
     [self startAutoImportWatcher];
     [self handleAutoImportDirectoryChange];
@@ -72,7 +122,7 @@
     }
 }
 
-- (void)changeAutoImport:(NSNotification*)notification
+- (void)changeAutoImport
 {
     if (self.fAutoImportTimer.valid) {
         [self.fAutoImportTimer invalidate];
