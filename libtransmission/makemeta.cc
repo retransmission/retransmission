@@ -342,7 +342,8 @@ std::string tr_metainfo_builder::benc(tr_error* error) const
 
 bool tr_metainfo_builder::save(std::string_view filename, tr_error* error) const
 {
-    return tr_file_save(filename, benc(error), error);
+    auto const content = benc(error);
+    return !std::empty(content) && tr_file_save(filename, content, error);
 }
 
 uint32_t tr_metainfo_builder::default_piece_size(uint64_t total_size) noexcept
