@@ -12,6 +12,7 @@
 #include <array>
 #include <atomic>
 #include <cstddef> // for size_t
+#include <ctime> // for time_t
 #include <memory>
 
 #include "libtransmission/bep55-holepunch.h"
@@ -130,7 +131,11 @@ public:
     // Whether the peer counts toward the upload slot limit: it's unchoked, and it's interested or,
     // after unchoke_early(), may be about to say so. Other unchoked peers use no slot, and
     // neither do upload-only peers: they don't download, and a rechoke chokes them.
+    // Nor does a peer that has stopped requesting.
     [[nodiscard]] virtual bool holds_upload_slot() const noexcept = 0;
+
+    // how long since the peer connected, got or sent piece data, or had a new reason to request some
+    [[nodiscard]] virtual time_t idle_secs(time_t now) const noexcept = 0;
 
     virtual void set_interested(bool client_is_interested) = 0;
 

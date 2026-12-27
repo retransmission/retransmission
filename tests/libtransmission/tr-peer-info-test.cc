@@ -283,3 +283,32 @@ TEST_F(PeerInfoTest, peerThatNeverAnswersKeepsTheLongestWait)
         EXPECT_TRUE(info.reconnect_interval_has_passed(DialedAt + TwoHours, torrent_is_downloading));
     }
 }
+
+TEST_F(PeerInfoTest, peerThatWantedNothingIsTurnedAwayLongerEachTime)
+{
+    auto closed_at = time_t{ 1000000 };
+    auto info = std::make_unique<tr_peer_info>(tr_address{}, 0, TR_PEER_FROM_PEX, [] { return tr_port{}; });
+    EXPECT_FALSE(info->is_turned_away(closed_at));
+
+    for (auto const wait : { 120, 480, 1920, 7200, 7200 }) {
+        // The peer comes back from another port, so we know it only after a merge.
+        auto returned = std::make_unique<tr_peer_info>(tr_address{}, 0, TR_PEER_FROM_INCOMING, [] { return tr_port{}; });
+        returned->set_connected(closed_at - 60);
+        returned->merge(*info);
+        info = std::move(returned);
+        info->on_wanted_nothing();
+        EXPECT_FALSE(info->is_turned_away(closed_at)) << "it's still connected";
+
+        info->set_connected(closed_at, false);
+        EXPECT_TRUE(info->is_turned_away(closed_at + wait - 1));
+        EXPECT_FALSE(info->is_turned_away(closed_at + wait));
+
+        // A downloading torrent may have a use for the peer.
+        EXPECT_EQ(closed_at + wait, info->next_connection_attempt_time(closed_at, false));
+        EXPECT_EQ(closed_at, info->next_connection_attempt_time(closed_at, true));
+        closed_at += wait + 60;
+    }
+
+    info->on_wanted_something();
+    EXPECT_FALSE(info->is_turned_away(closed_at));
+}

@@ -383,7 +383,10 @@ public:
             return {};
         }
 
-        return std::max(connection_attempted_at_, connection_changed_at_) + get_reconnect_interval_secs(now, downloading);
+        // only a downloading torrent has a use for a peer that wants nothing
+        auto const turn_away_secs = downloading ? time_t{} : turn_away_secs_;
+        return std::max(connection_attempted_at_, connection_changed_at_) +
+            std::max(get_reconnect_interval_secs(now, downloading), turn_away_secs);
     }
 
     [[nodiscard]] constexpr bool has_transferred_piece_data() const noexcept
@@ -395,15 +398,6 @@ public:
     [[nodiscard]] auto reconnect_interval_has_passed(time_t const now, bool const downloading) const noexcept
     {
         return now >= next_connection_attempt_time(now, downloading);
-    }
-
-    [[nodiscard]] constexpr std::optional<time_t> idle_secs(time_t now) const noexcept
-    {
-        if (!is_connected_) {
-            return {};
-        }
-
-        return now - std::max(piece_data_at_, connection_changed_at_);
     }
 
     [[nodiscard]] auto is_inactive(time_t const now) const noexcept
@@ -423,6 +417,24 @@ public:
     [[nodiscard]] constexpr auto fruitless_connection_count() const noexcept
     {
         return num_consecutive_fruitless_;
+    }
+
+    // --- a peer that a seed closes for holding an unchoke without requesting anything
+
+    constexpr void on_wanted_nothing() noexcept
+    {
+        turn_away_secs_ = std::clamp(turn_away_secs_ * 4, time_t{ 60 * 2 }, time_t{ 60 * 120 });
+    }
+
+    constexpr void on_wanted_something() noexcept
+    {
+        turn_away_secs_ = {};
+    }
+
+    // whether it's too soon for a seed to take the peer back
+    [[nodiscard]] constexpr bool is_turned_away(time_t const now) const noexcept
+    {
+        return !is_connected_ && now < connection_changed_at_ + turn_away_secs_;
     }
 
     // ---
@@ -624,6 +636,7 @@ private:
     time_t connection_attempted_at_ = {};
     time_t connection_changed_at_ = {};
     time_t piece_data_at_ = {};
+    time_t turn_away_secs_ = {}; // how long a seed leaves the peer alone after closing it
 
     mutable std::optional<bool> blocklisted_;
     std::optional<bool> is_connectable_;
