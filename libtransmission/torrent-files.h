@@ -8,6 +8,7 @@
 #include <cstddef>
 #include <cstdint> // uint64_t
 #include <functional>
+#include <limits>
 #include <memory>
 #include <optional>
 #include <set>
@@ -110,7 +111,8 @@ public:
         auto const ret = static_cast<tr_file_index_t>(std::size(paths_));
         paths_.emplace_back(path);
         sizes_.push_back(file_size);
-        total_size_ += file_size;
+        total_size_ = file_size > std::numeric_limits<uint64_t>::max() - total_size_ ? std::numeric_limits<uint64_t>::max() :
+                                                                                       total_size_ + file_size;
         return ret;
     }
 

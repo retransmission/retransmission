@@ -5,7 +5,9 @@
 
 #pragma once
 
+#include <algorithm> // std::min
 #include <cstdint> // uint32_t, uint64_t
+#include <limits>
 
 #include "libtransmission/constants.h"
 #include "libtransmission/types.h"
@@ -19,6 +21,12 @@ public:
     tr_block_info(uint64_t const total_size_in, uint32_t const piece_size_in) noexcept
     {
         init_sizes(total_size_in, piece_size_in);
+    }
+
+    // The largest torrent whose blocks and pieces can all be indexed.
+    [[nodiscard]] static constexpr uint64_t max_total_size(uint32_t const piece_size) noexcept
+    {
+        return uint64_t{ std::numeric_limits<tr_block_index_t>::max() } * std::min(piece_size, TrBlockSize);
     }
 
     [[nodiscard]] constexpr auto block_count() const noexcept

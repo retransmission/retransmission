@@ -4,7 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
-#include <cerrno> // for ENOENT
+#include <cerrno> // for ECANCELED, EFBIG, ENOENT
 #include <cmath>
 #include <ctime> // time()
 #include <iterator>
@@ -122,7 +122,7 @@ tr_metainfo_builder::tr_metainfo_builder(std::string_view single_file_or_parent_
     : top_{ single_file_or_parent_directory }
 {
     files_ = findFiles(tr_sys_path_dirname(top_), tr_sys_path_basename(top_));
-    block_info_ = tr_block_info{ files_.total_size(), default_piece_size(files_.total_size()) };
+    set_piece_size(default_piece_size(total_size()));
 }
 
 bool tr_metainfo_builder::set_piece_size(uint32_t piece_size) noexcept
@@ -131,7 +131,9 @@ bool tr_metainfo_builder::set_piece_size(uint32_t piece_size) noexcept
         return false;
     }
 
-    block_info_ = tr_block_info{ files_.total_size(), piece_size };
+    // files too big for one torrent have a piece size but no pieces
+    auto const is_too_big = total_size() > tr_block_info::max_total_size(piece_size);
+    block_info_ = tr_block_info{ is_too_big ? 0U : total_size(), piece_size };
     return true;
 }
 
@@ -149,6 +151,11 @@ tr_metainfo_builder::Checksums tr_metainfo_builder::blocking_make_checksums(
 
     if (files.total_size() == 0U) {
         result.error.set(ENOENT, "zero-length torrents are not allowed"sv);
+        return result;
+    }
+
+    if (files.total_size() > tr_block_info::max_total_size(block_info.piece_size())) {
+        result.error.set(EFBIG, "torrent size exceeds maximum supported size"sv);
         return result;
     }
 
