@@ -874,6 +874,15 @@ public:
 
         auto const threshold = tor->session->request_refill_threshold_blocks();
         for (auto const block : blocks) {
+            auto const spare = tor->session->spare_request_blocks();
+            auto const allow_copy = !spare || *spare >= threshold;
+            if (!std::ranges::any_of(racers, [allow_copy](Racer const& racer) {
+                    return allow_copy ? racer.n_active < racer.max_copy :
+                                        (racer.n_active < racer.max_takeover && racer.byps >= MinMarginByps);
+                })) {
+                break;
+            }
+
             auto const is_asked = [block](auto const& peer) {
                 return peer->active_requests().test(block);
             };
@@ -894,8 +903,7 @@ public:
                 slowest = &racer;
             }
 
-            auto const spare = tor->session->spare_request_blocks();
-            if (!is_full && spare && *spare < threshold) {
+            if (!is_full && !allow_copy) {
                 continue; // the last of the write budget is for blocks that nobody is sending yet
             }
 
