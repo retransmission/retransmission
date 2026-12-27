@@ -25,6 +25,7 @@ class QRect;
 class QSpinBox;
 class QWidget;
 
+// NOLINTNEXTLINE(readability-identifier-naming): libtransmission struct
 struct tr_announce_parse_error;
 
 class Utils
