@@ -224,12 +224,12 @@ jobs:
 
             2. Invoke the `code-review` skill with the arguments `xhigh ${{ github.event.pull_request.number }}` and wait for its findings. Do not pass `--comment`; step 3 posts the findings. Then check the changes for security yourself, treating everything that comes from peers, trackers, web seeds, the DHT, torrent files, magnet links, and RPC clients as hostile: lengths and indices that can overflow or run past a buffer, objects used after they are freed, file names that can escape the download directory, memory or work a remote party can make unbounded, and RPC requests that skip authentication or host checks.
 
-            If the PR changes user-interface code under `macosx/`, also review it as a macOS AppKit (Objective-C++) and Apple Human Interface Guidelines reviewer:
+            If the PR changes user-interface code under `macosx/`, also review it as an Apple Human Interface Guidelines and macOS UI reviewer, for both AppKit and SwiftUI. The app is AppKit in Objective-C++ today; hold SwiftUI code to the same rules:
 
-            - AppKit and the guidelines: look for private API and workarounds that depend on it, controls that no longer behave like native ones, and outdated UI patterns that have a native replacement. When the PR moves old UI to a modern pattern, check that the result follows the guidelines.
-            - Accessibility: look for new or changed controls that lack a label, role, value, or place in the keyboard focus order. Report only what AppKit does not already provide.
+            - Native UI and the guidelines: look for private API and workarounds that depend on it, controls that no longer behave like native ones, and outdated UI patterns that have a native replacement. When the PR moves old UI to a modern pattern, check that the result follows the guidelines.
+            - Accessibility: look for new or changed controls that lack a label, role, value, or place in the keyboard focus order. Report only what the framework does not already provide.
             - Supported versions: the app must keep working on the version that `MACOS_SUPPORT_MINIMUM` names in CMakeLists.txt. The guidelines describe the newest macOS, so check when an API was introduced before recommending it. Never ask for a change that requires a newer macOS than the minimum; suggest newer API only as an addition behind `@available`.
-            - Direction: app logic is moving out of the clients into the shared libtransmission-app, first for Qt and GTK and later for macOS (issues 82 and 83). Never suggest a change that works against that, such as building more app logic on Cocoa-only API.
+            - Direction: app logic is moving out of the clients into the shared libtransmission-app, first for Qt and GTK and later for macOS (issues 82 and 83). Never suggest a change that works against that, such as building more app logic on Apple-only API.
 
             Cite the Apple documentation page behind each of these findings. Those pages need JavaScript, so read them as JSON from `https://developer.apple.com/tutorials/data/<path>.json` and cite the normal page. In the JSON, the macOS entry of `metadata.platforms` gives the version that introduced an API as `introducedAt`; long-standing API has none there. A finding that rests only on private API or on the direction rule needs no citation.
 
