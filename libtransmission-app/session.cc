@@ -132,6 +132,17 @@ auto constexpr NotRespondingAfter = 2min;
         relative_path);
 }
 
+[[nodiscard]] constexpr std::optional<Session::ListKind> list_kind_for_url(tr_quark const key) noexcept
+{
+    for (auto const kind : Session::ListKinds) {
+        if (Session::list_keys(kind).url == key) {
+            return kind;
+        }
+    }
+
+    return {};
+}
+
 } // namespace
 
 namespace
@@ -443,7 +454,7 @@ void Session::stop_session()
     adds_in_flight_ = 0U;
     set_add_fetches_in_flight(0U); // nothing from before the stop will end one
     port_test_pending_.fill(false);
-    auto const blocklist_was_pending = std::exchange(blocklist_update_pending_, false);
+    auto const prev_updates = std::exchange(list_updates_, {});
     torrent_edits_ = {};
     session_edits_ = {};
     session_sets_in_flight_.clear();
@@ -473,8 +484,10 @@ void Session::stop_session()
     set_session_type({});
     forget_recent_paths();
     clear_caches();
-    if (blocklist_was_pending) {
-        blocklist_update_changed();
+    for (auto const kind : ListKinds) {
+        if (prev_updates[static_cast<size_t>(kind)].pending) {
+            list_update_changed(kind);
+        }
     }
     stats_ = {};
     cumulative_stats_ = {};
@@ -1421,32 +1434,54 @@ Session::Type Session::probe_session_type(std::string_view const id)
     return probed_id_->type;
 }
 
-void Session::update_blocklist()
+void Session::update_list(ListKind const kind)
 {
-    if (blocklist_update_pending_ || shutting_down_) {
+    if (list_update_pending(kind) || shutting_down_) {
         return;
     }
 
-    set_blocklist_update_pending(true);
-    send_for_session(TR_KEY_blocklist_update, {}, [this](RpcResponse const& response) {
-        set_blocklist_update_pending(false);
+    auto const alive = std::weak_ptr{ session_alive_ };
+    set_list_update_pending(kind, true);
+    if (alive.expired() || shutting_down_) {
+        return;
+    }
+
+    // Wait for any in-flight URL change to reach the session first so a remote
+    // daemon fetches the URL just saved rather than the previous one.
+    if (pending_session_sets(list_keys(kind).url) > 0U) {
+        list_updates_[static_cast<size_t>(kind)].waiting_for_url = true;
+        return;
+    }
+
+    send_list_update(kind);
+}
+
+void Session::send_list_update(ListKind const kind)
+{
+    auto const keys = list_keys(kind);
+    send_for_session(keys.update_method, {}, [this, kind, size_key = keys.size](RpcResponse const& response) {
+        auto const alive = std::weak_ptr{ session_alive_ };
+        set_list_update_pending(kind, false);
+        if (alive.expired() || shutting_down_) {
+            return;
+        }
 
         auto const* const args = response.result_map();
-        auto const rule_count = args != nullptr ? args->value_if<int64_t>(TR_KEY_blocklist_size) : std::nullopt;
-        if (!rule_count) {
-            blocklist_update_failed(response.error);
+        auto const count = args != nullptr ? args->value_if<int64_t>(size_key) : std::nullopt;
+        if (!count || *count < 0) {
+            list_update_failed(kind, response.error);
             return;
         }
 
         refresh_session_info();
-        blocklist_updated(*rule_count);
+        list_updated(kind, *count);
     });
 }
 
-void Session::set_blocklist_update_pending(bool const pending)
+void Session::set_list_update_pending(ListKind const kind, bool const pending)
 {
-    if (std::exchange(blocklist_update_pending_, pending) != pending) {
-        blocklist_update_changed();
+    if (std::exchange(list_updates_[static_cast<size_t>(kind)].pending, pending) != pending) {
+        list_update_changed(kind);
     }
 }
 
@@ -1475,9 +1510,11 @@ void Session::clear_session_info()
 {
     session_version_.clear();
     probed_id_.reset();
-    if (blocklist_info_ != BlocklistInfo{}) {
-        blocklist_info_ = {};
-        blocklist_info_changed();
+    for (auto const kind : ListKinds) {
+        if (auto& info = list_info_[static_cast<size_t>(kind)]; info != ListInfo{}) {
+            info = {};
+            list_info_changed(kind);
+        }
     }
 }
 
@@ -1565,19 +1602,62 @@ void Session::sync_pref_to_session(tr_quark const key)
 
     default:
         {
+            if (!rpc_.is_started()) {
+                return;
+            }
+
+            auto const list_kind = list_kind_for_url(key);
+            auto seq = uint64_t{ 0U };
+            if (list_kind) {
+                auto& state = list_updates_[static_cast<size_t>(*list_kind)];
+                seq = ++state.latest_url_seq;
+                state.latest_url_error.reset();
+            }
+
             auto params = tr_variant::Map{ 1U };
             params.insert_or_assign(key, prefs_.get<tr_variant>(key));
             session_sets_in_flight_.push_back(key);
             session_edits_.on_sent();
-            send_for_session(TR_KEY_session_set, std::move(params), [this, key](RpcResponse const& response) {
+            send_for_session(TR_KEY_session_set, std::move(params), [this, key, list_kind, seq](RpcResponse const& response) {
                 // one entry per request: another set of the same key may still be in flight
                 if (auto const iter = std::ranges::find(session_sets_in_flight_, key);
                     iter != std::end(session_sets_in_flight_)) {
                     session_sets_in_flight_.erase(iter);
                 }
 
+                auto const alive = std::weak_ptr{ session_alive_ };
                 if (auto const refusal = session_edits_.on_reply(response)) {
                     session_set_failed(*refusal);
+                    if (alive.expired() || shutting_down_) {
+                        return;
+                    }
+                }
+
+                if (!list_kind) {
+                    return;
+                }
+
+                auto& state = list_updates_[static_cast<size_t>(*list_kind)];
+                if (seq == state.latest_url_seq) {
+                    state.latest_url_error = response.error;
+                }
+
+                if (pending_session_sets(key) > 0U) {
+                    return;
+                }
+
+                auto const error = std::exchange(state.latest_url_error, {});
+                if (!std::exchange(state.waiting_for_url, false)) {
+                    return;
+                }
+
+                if (error) {
+                    set_list_update_pending(*list_kind, false);
+                    if (!alive.expired() && !shutting_down_) {
+                        list_update_failed(*list_kind, error);
+                    }
+                } else {
+                    send_list_update(*list_kind);
                 }
             });
         }
@@ -1615,19 +1695,26 @@ void Session::import_session_settings(tr_variant::Map const& settings)
         }
     }
 
-    auto blocklist = blocklist_info_;
-    if (auto const size = settings.value_if<int64_t>(TR_KEY_blocklist_size)) {
-        blocklist.rule_count = size;
-    }
-
-    if (auto const date = settings.value_if<int64_t>(TR_KEY_blocklist_date)) {
-        blocklist.updated = *date == 0 ? BlocklistInfo::Updated::Never : BlocklistInfo::Updated::At;
-        blocklist.updated_at = std::chrono::sys_seconds{ std::chrono::seconds{ *date } };
-    }
-
-    if (blocklist != blocklist_info_) {
-        blocklist_info_ = blocklist;
-        blocklist_info_changed();
+    for (auto const kind : ListKinds) {
+        auto const keys = list_keys(kind);
+        auto& current = list_info_[static_cast<size_t>(kind)];
+        auto next = current;
+        if (auto const size = settings.value_if<int64_t>(keys.size)) {
+            next.count = *size < 0 ? std::nullopt : size;
+        }
+        if (auto const date = settings.value_if<int64_t>(keys.date)) {
+            next.updated_at = {};
+            if (*date > 0) {
+                next.updated = ListInfo::Updated::At;
+                next.updated_at = std::chrono::sys_seconds{ std::chrono::seconds{ *date } };
+            } else {
+                next.updated = *date == 0 ? ListInfo::Updated::Never : ListInfo::Updated::Unknown;
+            }
+        }
+        if (next != current) {
+            current = next;
+            list_info_changed(kind);
+        }
     }
 
     import_recent_paths(settings);

@@ -28,11 +28,10 @@
 
 #include "libtransmission-app/option-ranges.h"
 #include "libtransmission-app/prefs.h"
+#include "libtransmission-app/session.h"
 
 namespace tr::app
 {
-
-class Session;
 
 enum class PrefCommit : uint8_t {
     Now, // each change is a choice: a check, a combo
@@ -140,12 +139,12 @@ public:
     // `is_supported()` and every `enabled_by` pref; also off for the peer port during a port test
     [[nodiscard]] bool is_enabled(tr_quark key) const;
 
-    // the blocklist URL's control is enabled, `typed_url` is a URL, and no update is pending;
-    // `enabled_changed` fires for `TR_KEY_blocklist_url` whenever this may change other than by `typed_url`
-    [[nodiscard]] bool can_update_blocklist(std::string_view typed_url) const;
+    // the list URL's control is enabled, `typed_url` is a URL, and no update is pending;
+    // `enabled_changed` fires for that list's URL key whenever this may change other than by `typed_url`
+    [[nodiscard]] bool can_update_list(Session::ListKind kind, std::string_view typed_url) const;
 
-    // Updates the blocklist from the URL the user typed, which commits first: the session uses its own.
-    void update_blocklist();
+    // Updates a list from the URL the user typed, which commits first: the session uses its own.
+    void update_list(Session::ListKind kind);
 
     // Tests the peer port that the user chose, which commits first: the session tests its own.
     void test_port();
@@ -197,7 +196,7 @@ private:
 
     sigslot::scoped_connection prefs_connection_;
     sigslot::scoped_connection stopping_connection_;
-    sigslot::scoped_connection blocklist_update_connection_;
+    sigslot::scoped_connection list_update_connection_;
     sigslot::scoped_connection port_test_connection_;
     sigslot::scoped_connection type_changed_connection_;
 };

@@ -147,6 +147,16 @@ constexpr auto PrefControls = std::array{
     PrefControl{ .key = TR_KEY_dht_enabled },
     PrefControl{ .key = TR_KEY_lpd_enabled },
     PrefControl{ .key = TR_KEY_default_trackers, .commit = PrefCommit::Finished },
+    PrefControl{ .key = TR_KEY_default_trackers_url_enabled },
+    PrefControl{
+        .key = TR_KEY_default_trackers_url,
+        .commit = PrefCommit::Finished,
+        .enabled_by = { TR_KEY_default_trackers_url_enabled },
+    },
+    PrefControl{
+        .key = TR_KEY_default_trackers_updates_enabled,
+        .enabled_by = { TR_KEY_default_trackers_url_enabled },
+    },
 
     // Desktop
     PrefControl{ .key = TR_KEY_inhibit_desktop_hibernation, .gate = PrefGate::InhibitSleep },
@@ -263,8 +273,8 @@ PrefsForm::PrefsForm(Prefs& prefs, Session& session, tr::TimerMaker& timer_maker
     prefs_connection_ = prefs_.observe_changes([this](tr_quark const key) { on_pref_changed(key); });
     // the last moment to send the session what the user typed for it
     stopping_connection_ = session.stopping.connect_scoped([this] { commit_all(); });
-    blocklist_update_connection_ = session.blocklist_update_changed.connect_scoped(
-        [this] { enabled_changed(TR_KEY_blocklist_url); });
+    list_update_connection_ = session.list_update_changed.connect_scoped(
+        [this](Session::ListKind const kind) { enabled_changed(Session::list_keys(kind).url); });
     port_test_connection_ = session.port_test_changed.connect_scoped([this] { enabled_changed(TR_KEY_peer_port); });
     // every gate but the tray icon's asks the session's type
     type_changed_connection_ = session.type_changed.connect_scoped([this] {
@@ -325,15 +335,15 @@ bool PrefsForm::is_enabled(tr_quark const key) const
     return is_supported(key) && prefs_allow(prefs_, control(key));
 }
 
-bool PrefsForm::can_update_blocklist(std::string_view const typed_url) const
+bool PrefsForm::can_update_list(Session::ListKind const kind, std::string_view const typed_url) const
 {
-    return !session_.blocklist_update_pending() && is_enabled(TR_KEY_blocklist_url) && tr_urlIsValid(typed_url);
+    return !session_.list_update_pending(kind) && is_enabled(Session::list_keys(kind).url) && tr_urlIsValid(typed_url);
 }
 
-void PrefsForm::update_blocklist()
+void PrefsForm::update_list(Session::ListKind const kind)
 {
-    finish(TR_KEY_blocklist_url);
-    session_.update_blocklist();
+    finish(Session::list_keys(kind).url);
+    session_.update_list(kind);
 }
 
 void PrefsForm::test_port()

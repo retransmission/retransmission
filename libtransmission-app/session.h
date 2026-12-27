@@ -531,21 +531,63 @@ public:
         return session_version_;
     }
 
-    // Asks the session to download its blocklist, unless an update is pending already.
-    // One of the two signals below answers each update sent, unless the session stops first,
-    // which ends the update unreported. A success also refreshes the session info, for the new size and date.
-    void update_blocklist();
+    enum class ListKind : uint8_t {
+        Blocklist,
+        DefaultTrackers,
+    };
+    static constexpr auto ListKinds = std::array{ ListKind::Blocklist, ListKind::DefaultTrackers };
 
-    [[nodiscard]] constexpr bool blocklist_update_pending() const noexcept
+    struct ListKeys {
+        tr_quark enabled = TR_KEY_NONE;
+        tr_quark url = TR_KEY_NONE;
+        tr_quark updates_enabled = TR_KEY_NONE;
+        tr_quark update_method = TR_KEY_NONE;
+        tr_quark size = TR_KEY_NONE;
+        tr_quark date = TR_KEY_NONE;
+    };
+
+    [[nodiscard]] static constexpr ListKeys list_keys(ListKind const kind) noexcept
     {
-        return blocklist_update_pending_;
+        switch (kind) {
+        case ListKind::Blocklist:
+            return {
+                .enabled = TR_KEY_blocklist_enabled,
+                .url = TR_KEY_blocklist_url,
+                .updates_enabled = TR_KEY_blocklist_updates_enabled,
+                .update_method = TR_KEY_blocklist_update,
+                .size = TR_KEY_blocklist_size,
+                .date = TR_KEY_blocklist_date,
+            };
+        case ListKind::DefaultTrackers:
+            return {
+                .enabled = TR_KEY_default_trackers_url_enabled,
+                .url = TR_KEY_default_trackers_url,
+                .updates_enabled = TR_KEY_default_trackers_updates_enabled,
+                .update_method = TR_KEY_default_trackers_update,
+                .size = TR_KEY_default_trackers_size,
+                .date = TR_KEY_default_trackers_date,
+            };
+        }
+
+        return {};
     }
 
-    // when `blocklist_update_pending()` changes: before the signal that answers the update, or as the session stops
-    sigslot::signal<> blocklist_update_changed;
+    // Asks the session to download a list, unless an update for it is pending already.
+    // One of the two signals below answers each update sent, unless the session stops first,
+    // which ends the update unreported. A success also refreshes the session info, for the new size and date.
+    void update_list(ListKind kind);
 
-    sigslot::signal<int64_t /*rule_count*/> blocklist_updated;
-    sigslot::signal<std::optional<RequestError> const& /*why, unless the reply just lacked the count*/> blocklist_update_failed;
+    [[nodiscard]] constexpr bool list_update_pending(ListKind const kind) const noexcept
+    {
+        return list_updates_[static_cast<size_t>(kind)].pending;
+    }
+
+    // when `list_update_pending(kind)` changes: before the signal that answers the update, or as the session stops
+    sigslot::signal<ListKind> list_update_changed;
+
+    sigslot::signal<ListKind, int64_t /*count*/> list_updated;
+    sigslot::signal<ListKind, std::optional<RequestError> const& /*why, unless the reply just lacked the count*/>
+        list_update_failed;
 
     enum class PortStatus : uint8_t {
         Unknown,
@@ -647,33 +689,33 @@ public:
 
     // Copies `settings` into Prefs without echoing them back to the session.
     // Skips a key with a `session_set` of ours in flight: a `session_get` sent before it has the old value.
-    // Also refreshes the blocklist info, recent paths, and an embedded session's bound peer port.
+    // Also refreshes the downloaded lists' info, recent paths, and an embedded session's bound peer port.
     // A recent list `settings` lacks is one the session doesn't report, so it is empty.
     void import_session_settings(tr_variant::Map const& settings);
 
     // `on_link` runs on the UI thread, and not at all when the reply has no link, e.g. once the torrent is gone
     void fetch_magnet_link(tr_torrent_id_t id, std::function<void(std::string_view)> on_link);
 
-    struct BlocklistInfo {
+    struct ListInfo {
         enum class Updated : uint8_t {
             Unknown, // the session hasn't said, which daemons older than 4.2 never do
             Never,
             At, // `updated_at`
         };
 
-        std::optional<int64_t> rule_count; // nullopt until the session reports it
+        std::optional<int64_t> count; // nullopt until the session reports it
         Updated updated = Updated::Unknown;
         std::chrono::sys_seconds updated_at;
 
-        [[nodiscard]] bool operator==(BlocklistInfo const&) const noexcept = default;
+        [[nodiscard]] bool operator==(ListInfo const&) const noexcept = default;
     };
 
-    [[nodiscard]] constexpr BlocklistInfo const& blocklist_info() const noexcept
+    [[nodiscard]] constexpr ListInfo const& list_info(ListKind const kind) const noexcept
     {
-        return blocklist_info_;
+        return list_info_[static_cast<size_t>(kind)];
     }
 
-    sigslot::signal<> blocklist_info_changed;
+    sigslot::signal<ListKind> list_info_changed;
 
     [[nodiscard]] std::optional<tr::Settings> embedded_settings() const;
 
@@ -779,7 +821,8 @@ private:
     void update_connection_status();
 
     void on_port_tested(tr_address_type ip_protocol, RpcResponse const& response);
-    void set_blocklist_update_pending(bool pending);
+    void send_list_update(ListKind kind);
+    void set_list_update_pending(ListKind kind, bool pending);
     void update_sleep_inhibit();
     void update_nap_inhibit();
     void sync_pref_to_session(tr_quark key);
@@ -805,7 +848,7 @@ private:
     std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator_;
     woke::SleepInhibitor sleep_inhibitor_;
     woke::NapInhibitor nap_inhibitor_;
-    BlocklistInfo blocklist_info_;
+    std::array<ListInfo, std::size(ListKinds)> list_info_;
     std::optional<Type> session_type_;
 
     struct ProbedId {
@@ -814,9 +857,16 @@ private:
     };
     std::optional<ProbedId> probed_id_;
 
+    struct ListUpdateState {
+        bool pending = false;
+        bool waiting_for_url = false;
+        uint64_t latest_url_seq = 0U;
+        std::optional<RequestError> latest_url_error;
+    };
+
     std::array<PortStatus, NUM_TR_AF_INET_TYPES> port_status_ = {};
     std::array<bool, NUM_TR_AF_INET_TYPES> port_test_pending_ = {};
-    bool blocklist_update_pending_ = false;
+    std::array<ListUpdateState, std::size(ListKinds)> list_updates_ = {};
     tr_session_stats stats_ = {};
     tr_session_stats cumulative_stats_ = {};
     std::string session_version_;

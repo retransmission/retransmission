@@ -22,7 +22,6 @@
 #include <fmt/format.h>
 
 #include <QtCore/QCoreApplication> // Q_DECLARE_TR_FUNCTIONS
-#include <QtCore/QDateTime>
 #include <QtCore/QItemSelectionModel>
 #include <QtCore/QList>
 #include <QtCore/QSignalBlocker>
@@ -276,19 +275,6 @@ void setCheck(QCheckBox* const check, std::optional<bool> const value, OptionSpi
     }
 
     return lines.join(QLatin1Char('\n'));
-}
-
-// `t` as a local date and time, or nullopt for 0 or a time that QDateTime cannot hold.
-// Qt 5's `fromSecsSinceEpoch()` multiplies by 1000 unchecked, so huge times are rejected first.
-[[nodiscard]] std::optional<QString> dateTimeString(time_t const t)
-{
-    if (t > 0 && std::cmp_less_equal(t, std::numeric_limits<qint64>::max() / 1000)) {
-        if (auto const dt = QDateTime::fromSecsSinceEpoch(t); dt.isValid()) {
-            return dt.toString();
-        }
-    }
-
-    return {};
 }
 
 } // namespace
@@ -775,7 +761,7 @@ void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
     ui_.originValueLabel->setText(info->origin ? originString(*info->origin) : mixed);
     ui_.locationValueLabel->setText(info->location ? Utils::qstringFromUtf8(*info->location) : mixed);
 
-    ui_.addedValueLabel->setText(info->added ? dateTimeString(*info->added).value_or(tr("N/A")) : mixed);
+    ui_.addedValueLabel->setText(info->added ? Formatter::dateTimeToString(*info->added).value_or(tr("N/A")) : mixed);
 }
 
 // `setPlainText()` resets the scroll position and the selection, and normalizes line
@@ -865,7 +851,7 @@ QString DetailsDialog::originString(tr::app::TorrentInfo::Origin const& origin)
 
     switch (origin.phrase) {
     case Phrase::CreatedByOn:
-        if (auto const date = dateTimeString(origin.date)) {
+        if (auto const date = Formatter::dateTimeToString(origin.date)) {
             return TR_FORMAT("Created by {creator} on {date}", fmt::arg("creator", origin.creator), fmt::arg("date", *date));
         }
         [[fallthrough]];
@@ -874,7 +860,7 @@ QString DetailsDialog::originString(tr::app::TorrentInfo::Origin const& origin)
         return TR_FORMAT("Created by {creator}", fmt::arg("creator", origin.creator));
 
     case Phrase::CreatedOn:
-        if (auto const date = dateTimeString(origin.date)) {
+        if (auto const date = Formatter::dateTimeToString(origin.date)) {
             return TR_FORMAT("Created on {date}", fmt::arg("date", *date));
         }
         break;

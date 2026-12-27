@@ -3,7 +3,10 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm>
 #include <array>
+#include <cstdint> // int64_t
+#include <limits>
 #include <memory>
 #include <utility>
 #include <vector>
@@ -28,6 +31,7 @@
 #include <libtransmission/transmission.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/types.h> // tr_sched_day
+#include <libtransmission/variant.h>
 
 #include "PathButton.h"
 #include <libtransmission-app/prefs.h>
@@ -115,27 +119,34 @@ private slots:
         QCOMPARE(client.prefs.get<int>(TR_KEY_alt_speed_time_day), Days);
     }
 
-    // Each blocklist label stays hidden until the session reports its value.
+    // Each list label stays hidden until the session reports its value.
     // stop() hides them again, because the next session hasn't reported yet.
-    void blocklist_labels_show_only_reported_info()
+    void list_labels_show_only_reported_info()
     {
         auto client = TestClient{ sandboxDir() };
 
         auto dialog = PrefsDialog{ client.session, client.prefs };
-        auto const& status_label = child<QLabel>(dialog, QStringLiteral("blocklistStatusLabel"));
-        auto const& date_label = child<QLabel>(dialog, QStringLiteral("blocklistDateLabel"));
+        auto const labels = std::array{
+            &child<QLabel>(dialog, QStringLiteral("blocklistStatusLabel")),
+            &child<QLabel>(dialog, QStringLiteral("blocklistDateLabel")),
+            &child<QLabel>(dialog, QStringLiteral("defaultTrackersStatusLabel")),
+            &child<QLabel>(dialog, QStringLiteral("defaultTrackersDateLabel")),
+        };
 
         // isHidden(), not isVisible(): the dialog itself is never shown.
-        QVERIFY(status_label.isHidden());
-        QVERIFY(date_label.isHidden());
+        auto const all_hidden = [&labels] {
+            return std::ranges::all_of(labels, &QWidget::isHidden);
+        };
+        auto const none_hidden = [&labels] {
+            return std::ranges::none_of(labels, &QWidget::isHidden);
+        };
+        QVERIFY(all_hidden());
 
         client.session.refresh_session_info();
-        QVERIFY(QTest::qWaitFor([&status_label] { return !status_label.isHidden(); }, 10000));
-        QVERIFY(!date_label.isHidden());
+        QVERIFY(QTest::qWaitFor(none_hidden, 10000));
 
         client.session.stop();
-        QVERIFY(status_label.isHidden());
-        QVERIFY(date_label.isHidden());
+        QVERIFY(all_hidden());
     }
 
     // The stop ends the update unreported, so nothing else would end the box's wait.
@@ -244,12 +255,14 @@ private slots:
         client.prefs.set(TR_KEY_speed_limit_up_enabled, false);
         client.prefs.set(TR_KEY_watch_dir_enabled, false);
         client.prefs.set(TR_KEY_show_notification_area_icon, false);
+        client.prefs.set(TR_KEY_default_trackers_url_enabled, false);
 
         auto dialog = PrefsDialog{ client.session, client.prefs };
 
         auto constexpr Pairs = std::array{
             std::pair{ "uploadSpeedLimitCheck", "uploadSpeedLimitSpin" },
             std::pair{ "watchDirCheck", "watchDirButton" },
+            std::pair{ "defaultTrackersUrlCheck", "defaultTrackersUrlEdit" },
         };
         for (auto const& [check_name, dependent_name] : Pairs) {
             auto& check = child<QCheckBox>(dialog, QString::fromUtf8(check_name));
@@ -361,6 +374,23 @@ private slots:
         QTRY_VERIFY(time_edit.hasFocus());
 
         dialog.reset();
+    }
+
+    // Out-of-range remote timestamps must hide the date label rather than overflowing or rendering an empty date.
+    void out_of_range_list_date_hides_date_label()
+    {
+        auto client = TestClient{ sandboxDir() };
+        auto dialog = PrefsDialog{ client.session, client.prefs };
+        auto const& date_label = child<QLabel>(dialog, QStringLiteral("defaultTrackersDateLabel"));
+
+        auto settings = tr_variant::Map{ 1U };
+        settings.insert_or_assign(TR_KEY_default_trackers_date, std::numeric_limits<int64_t>::max());
+        client.session.import_session_settings(settings);
+        QVERIFY(date_label.isHidden());
+
+        settings.insert_or_assign(TR_KEY_default_trackers_date, int64_t{ 1700000000 });
+        client.session.import_session_settings(settings);
+        QVERIFY(!date_label.isHidden());
     }
 };
 } // namespace

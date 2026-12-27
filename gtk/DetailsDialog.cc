@@ -55,7 +55,6 @@
 #include <gtkmm/treerowreference.h>
 #include <gtkmm/treeview.h>
 
-#include <glibmm/datetime.h>
 #include <glibmm/i18n.h>
 #include <glibmm/markup.h>
 #include <glibmm/quark.h>
@@ -547,19 +546,6 @@ void gtr_text_buffer_set_text(Glib::RefPtr<Gtk::TextBuffer> const& b, Glib::ustr
     }
 }
 
-[[nodiscard]] std::optional<Glib::ustring> format_local_time(time_t const t, char const* const format)
-{
-    if (t > 0) {
-        if (auto const dt = Glib::DateTime::create_now_local(t); dt.gobj() != nullptr) {
-            if (auto formatted = dt.format(format); !formatted.empty()) {
-                return formatted;
-            }
-        }
-    }
-
-    return {};
-}
-
 [[nodiscard]] Glib::ustring errorString(tr::app::TorrentInfo::Error const& error)
 {
     return error.status ? ::Torrent::get_status_text(*error.status) : Glib::ustring{ _("No errors") };
@@ -650,7 +636,7 @@ void gtr_text_buffer_set_text(Glib::RefPtr<Gtk::TextBuffer> const& b, Glib::ustr
 
     switch (origin.phrase) {
     case Phrase::CreatedByOn:
-        if (auto const date = format_local_time(origin.date, "%x")) {
+        if (auto const date = gtr_format_local_time(origin.date, "%x")) {
             return fmt::format(
                 fmt::runtime(_("Created by {creator} on {date}")),
                 fmt::arg("creator", origin.creator),
@@ -662,7 +648,7 @@ void gtr_text_buffer_set_text(Glib::RefPtr<Gtk::TextBuffer> const& b, Glib::ustr
         return fmt::format(fmt::runtime(_("Created by {creator}")), fmt::arg("creator", origin.creator));
 
     case Phrase::CreatedOn:
-        if (auto const date = format_local_time(origin.date, "%x")) {
+        if (auto const date = gtr_format_local_time(origin.date, "%x")) {
             return fmt::format(fmt::runtime(_("Created on {date}")), fmt::arg("date", *date));
         }
         break;
@@ -734,7 +720,7 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
             *info->is_private ? _("Private to this tracker -- DHT and PEX disabled") : _("Public torrent"));
     }
 
-    gtr_label_set_text(*added_lb_, info->added ? format_local_time(*info->added, "%c").value_or(_("N/A")) : mixed);
+    gtr_label_set_text(*added_lb_, info->added ? gtr_format_local_time(*info->added, "%c").value_or(_("N/A")) : mixed);
     gtr_label_set_text(*origin_lb_, info->origin ? originString(*info->origin) : mixed);
     gtr_text_buffer_set_text(comment_buffer_, info->comment ? Glib::ustring{ std::string{ *info->comment } } : mixed);
     gtr_label_set_text(*destination_lb_, info->location ? Glib::ustring{ std::string{ *info->location } } : mixed);

@@ -31,6 +31,7 @@
 #include <giomm/file.h>
 
 #include <glibmm/convert.h>
+#include <glibmm/datetime.h>
 #include <glibmm/error.h>
 #include <glibmm/exceptionhandler.h>
 #include <glibmm/i18n.h>
@@ -243,6 +244,19 @@ std::string tr_format_time_left(int64_t const seconds)
         return fmt::format(
             fmt::runtime(ngettext("{seconds_left:L} second left", "{seconds_left:L} seconds left", plural)),
             fmt::arg("seconds_left", count));
+    }
+
+    return {};
+}
+
+std::optional<Glib::ustring> gtr_format_local_time(int64_t const timestamp, char const* const format)
+{
+    if (timestamp > 0) {
+        if (auto const dt = Glib::DateTime::create_now_local(timestamp); dt.gobj() != nullptr) {
+            if (auto formatted = dt.format(format); !formatted.empty()) {
+                return formatted;
+            }
+        }
     }
 
     return {};

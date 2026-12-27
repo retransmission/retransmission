@@ -6,6 +6,11 @@
 #include "Formatter.h"
 
 #include <cstdint>
+#include <limits>
+#include <optional>
+#include <utility> // std::cmp_less_equal()
+
+#include <QtCore/QDateTime>
 
 #include <libtransmission/values.h>
 
@@ -69,6 +74,18 @@ QString Formatter::timeToString(int64_t const seconds)
 
     case Unit::Days:
         return TR_FORMAT_N("{days:L} day(s)", duration.count, fmt::arg("days", duration.count));
+    }
+
+    return {};
+}
+
+std::optional<QString> Formatter::dateTimeToString(int64_t const seconds)
+{
+    // Qt 5's `fromSecsSinceEpoch()` multiplies by 1000 unchecked, so huge times are rejected first.
+    if (seconds > 0 && std::cmp_less_equal(seconds, std::numeric_limits<qint64>::max() / 1000)) {
+        if (auto const dt = QDateTime::fromSecsSinceEpoch(seconds); dt.isValid()) {
+            return dt.toString(Qt::TextDate);
+        }
     }
 
     return {};

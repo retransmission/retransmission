@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint> // int64_t
+#include <optional>
 
 #include <QtCore/QCoreApplication> // Q_DECLARE_TR_FUNCTIONS
 #include <QtCore/QString>
@@ -24,4 +25,6 @@ public:
     [[nodiscard]] static QString storageToString(int64_t bytes);
     [[nodiscard]] static QString storageToString(uint64_t bytes);
     [[nodiscard]] static QString timeToString(int64_t seconds);
+    // `seconds` as a local date and time, or nullopt for non-positive values or times QDateTime cannot hold.
+    [[nodiscard]] static std::optional<QString> dateTimeToString(int64_t seconds);
 };

@@ -37,7 +37,6 @@
 #include <gtkmm/widget.h>
 
 #include <glibmm/date.h>
-#include <glibmm/datetime.h>
 #include <glibmm/i18n.h>
 #include <glibmm/main.h>
 #include <glibmm/ustring.h>
@@ -92,6 +91,8 @@ void PrefsDialog::Impl::response_cb(int response)
 namespace
 {
 
+class ListSection;
+
 class PageBase : public Gtk::Box
 {
 public:
@@ -104,12 +105,7 @@ public:
     PageBase(PageBase const&) = delete;
     PageBase& operator=(PageBase&&) = delete;
     PageBase& operator=(PageBase const&) = delete;
-    ~PageBase() override
-    {
-        for (auto& tag : focus_tags_) {
-            tag.disconnect();
-        }
-    }
+    ~PageBase() override;
 
     // each `bind_*()` control edits its pref through the form, which refreshes it whenever the pref changes,
     // here or elsewhere; each follows its enable rule
@@ -119,6 +115,7 @@ public:
     Gtk::TextView* bind_text_view(Glib::ustring const& name, tr_quark key);
     Gtk::SpinButton* bind_time_spin(Glib::ustring const& name, tr_quark key);
     Gtk::ComboBox* bind_week_combo(Glib::ustring const& name, tr_quark key);
+    void bind_list_section(tr::app::Session::ListKind kind);
 
     // a choice from `items`, each a label and its pref value as an `int`
     template<typename T>
@@ -210,23 +207,10 @@ private:
     Glib::RefPtr<Gtk::Builder> const builder_;
     tr::app::Session& core_;
     std::shared_ptr<tr::app::PrefsForm> const form_;
+    std::unique_ptr<ListSection> list_section_;
     tr::app::PrefsFormBinder binder_{ *form_ };
     std::vector<sigc::connection> focus_tags_;
 };
-
-PageBase::PageBase(
-    BaseObjectType* cast_item,
-    Glib::RefPtr<Gtk::Builder> const& builder,
-    tr::app::Session& core,
-    std::shared_ptr<tr::app::PrefsForm> const& form)
-    : Gtk::Box(cast_item)
-    , builder_(builder)
-    , core_(core)
-    , form_(form)
-{
-    // hidden, e.g. as the dialog closes or the app quits: the user's pending edits reach the session now
-    signal_unmap().connect([this] { form_->commit_all(); });
-}
 
 void PageBase::follow_enabled(Gtk::Widget& widget, tr_quark const key)
 {
@@ -410,147 +394,187 @@ void bind_desktop_page(PageBase& page)
     page.bind_check_button("ding_no_torrent_finish_check", TR_KEY_torrent_complete_sound_enabled);
 }
 
-class PrivacyPage : public PageBase
+class ListSection
 {
-    static auto constexpr BlocklistUpdateResultDisplayTimeoutInSeconds = 3U;
+    static auto constexpr ResultDisplayTimeoutInSeconds = 3U;
 
 public:
-    PrivacyPage(
-        BaseObjectType* cast_item,
-        Glib::RefPtr<Gtk::Builder> const& builder,
-        tr::app::Session& core,
-        std::shared_ptr<tr::app::PrefsForm> const& form);
-    PrivacyPage(PrivacyPage&&) = delete;
-    PrivacyPage(PrivacyPage const&) = delete;
-    PrivacyPage& operator=(PrivacyPage&&) = delete;
-    PrivacyPage& operator=(PrivacyPage const&) = delete;
-    ~PrivacyPage() override;
+    ListSection(PageBase& page, tr::app::Session::ListKind const kind)
+        : page_(page)
+        , kind_(kind)
+    {
+        auto const keys = tr::app::Session::list_keys(kind_);
+        auto const is_blocklist = kind_ == tr::app::Session::ListKind::Blocklist;
+
+        update_button_ = page.get_widget<Gtk::Button>(
+            is_blocklist ? "update_blocklist_button" : "update_default_trackers_button");
+        label_ = page.get_widget<Gtk::Label>(is_blocklist ? "blocklist_stats_label" : "default_trackers_stats_label");
+        date_label_ = page.get_widget<Gtk::Label>(is_blocklist ? "blocklist_date_label" : "default_trackers_date_label");
+        url_entry_ = page.bind_entry(is_blocklist ? "blocklist_url_entry" : "default_trackers_url_entry", keys.url);
+
+        page.bind_check_button(is_blocklist ? "blocklist_check" : "default_trackers_url_check", keys.enabled);
+        page.bind_check_button(
+            is_blocklist ? "blocklist_autoupdate_check" : "default_trackers_autoupdate_check",
+            keys.updates_enabled);
+        page.follow_enabled(*label_, keys.url);
+        page.follow_enabled(*date_label_, keys.url);
+
+        auto const refresh_button = [this] {
+            update_button_->set_sensitive(page_.form().can_update_list(kind_, url_entry_->get_text().raw()));
+        };
+        page.binder().follow_state(keys.url, [refresh_button](tr::app::ControlState const& /*state*/) { refresh_button(); });
+        url_changed_tag_ = url_entry_->signal_changed().connect(refresh_button);
+        update_clicked_tag_ = update_button_->signal_clicked().connect([this, is_blocklist] {
+            showing_update_status_ = true;
+            gtr_label_set_text(*label_, is_blocklist ? _("Getting new blocklist…") : _("Getting new tracker list…"));
+            label_->set_visible(true);
+            result_tag_.disconnect();
+            page_.form().update_list(kind_);
+        });
+
+        auto& core = page.core();
+        updated_tag_ = core.list_updated.connect_scoped(
+            [this, is_blocklist](tr::app::Session::ListKind const k, int64_t const /*count*/) {
+                if (k == kind_) {
+                    show_result(is_blocklist ? _("Blocklist updated!") : _("Tracker list updated!"));
+                }
+            });
+        failed_tag_ = core.list_update_failed.connect_scoped(
+            [this, is_blocklist](tr::app::Session::ListKind const k, std::optional<tr::app::RequestError> const& error) {
+                if (k != kind_) {
+                    return;
+                }
+                auto const* const fmt_str = is_blocklist ? _("Couldn't update blocklist: {error}") :
+                                                           _("Couldn't update tracker list: {error}");
+                auto const* const fallback = is_blocklist ? _("Couldn't update blocklist") : _("Couldn't update tracker list");
+                show_result(
+                    error ?
+                        Glib::ustring{ fmt::format(fmt::runtime(fmt_str), fmt::arg("error", gtr_request_error_text(*error))) } :
+                        Glib::ustring{ fallback });
+            });
+        info_tag_ = core.list_info_changed.connect_scoped([this](tr::app::Session::ListKind const k) {
+            if (k == kind_) {
+                on_info();
+            }
+        });
+        stopped_tag_ = core.stopped.connect_scoped([this] {
+            result_tag_.disconnect();
+            if (std::exchange(showing_update_status_, false)) {
+                on_info();
+            }
+        });
+        on_info();
+    }
+
+    ListSection(ListSection&&) = delete;
+    ListSection(ListSection const&) = delete;
+    ListSection& operator=(ListSection&&) = delete;
+    ListSection& operator=(ListSection const&) = delete;
+
+    ~ListSection()
+    {
+        url_changed_tag_.disconnect();
+        update_clicked_tag_.disconnect();
+        result_tag_.disconnect();
+    }
 
 private:
-    void onBlocklistInfo();
-    void onBlocklistUpdateFailed(std::optional<tr::app::RequestError> const& error);
-    void showBlocklistUpdateResult(Glib::ustring const& text);
-    void onBlocklistUpdate();
-    void onSessionStopped();
-    void refresh_update_button();
+    // Each label stays hidden until the session reports its value; the size label also shows a manual update's progress.
+    void on_info()
+    {
+        using Updated = tr::app::Session::ListInfo::Updated;
+        auto const& info = page_.core().list_info(kind_);
+        auto const is_blocklist = kind_ == tr::app::Session::ListKind::Blocklist;
 
-private:
-    Gtk::Button* updateBlocklistButton_ = nullptr;
-    Gtk::Label* label_ = nullptr;
-    Gtk::Label* date_label_ = nullptr;
-    Gtk::Entry* url_entry_ = nullptr;
+        if (!showing_update_status_) {
+            label_->set_visible(info.count.has_value());
+            if (info.count) {
+                auto const n = gtr_plural_count(*info.count);
+                auto const* const fmt_str = is_blocklist ?
+                    ngettext("Blocklist has {count:L} entry", "Blocklist has {count:L} entries", n) :
+                    ngettext("Tracker list has {count:L} tracker", "Tracker list has {count:L} trackers", n);
+                gtr_label_set_text(*label_, fmt::format(fmt::runtime(fmt_str), fmt::arg("count", *info.count)));
+            }
+        }
 
-    // True while label_ shows a manual update's progress or result instead of the rule count.
-    bool showing_update_status_ = false;
-
-    sigslot::scoped_connection blocklist_updated_tag_;
-    sigslot::scoped_connection blocklist_update_failed_tag_;
-    sigslot::scoped_connection blocklist_info_tag_;
-    sigslot::scoped_connection stopped_tag_;
-    sigc::connection blocklist_update_result_tag_;
-};
-
-// Each label stays hidden until the session reports its value; the size label also shows a manual update's progress.
-void PrivacyPage::onBlocklistInfo()
-{
-    using Updated = tr::app::Session::BlocklistInfo::Updated;
-    auto const& info = core().blocklist_info();
-
-    if (!showing_update_status_) {
-        auto const rule_count = info.rule_count;
-        label_->set_visible(rule_count.has_value());
-        if (rule_count) {
-            gtr_label_set_text(
-                *label_,
-                fmt::format(
-                    fmt::runtime(ngettext(
-                        "Blocklist has {count:L} entry",
-                        "Blocklist has {count:L} entries",
-                        static_cast<size_t>(*rule_count))),
-                    fmt::arg("count", *rule_count)));
+        auto date_text = std::optional<Glib::ustring>{};
+        if (info.updated == Updated::Never) {
+            date_text = is_blocklist ? _("Blocklist has never been updated") : _("Tracker list has never been updated");
+        } else if (info.updated == Updated::At) {
+            if (auto const formatted = gtr_format_local_time(info.updated_at.time_since_epoch().count())) {
+                auto const* const fmt_str = is_blocklist ? _("Blocklist last updated {date}") :
+                                                           _("Tracker list last updated {date}");
+                date_text = fmt::format(fmt::runtime(fmt_str), fmt::arg("date", *formatted));
+            }
+        }
+        date_label_->set_visible(date_text.has_value());
+        if (date_text) {
+            gtr_label_set_text(*date_label_, *date_text);
         }
     }
 
-    date_label_->set_visible(info.updated != Updated::Unknown);
-    if (info.updated == Updated::Unknown) {
-        return;
+    void show_result(Glib::ustring const& text)
+    {
+        showing_update_status_ = true;
+        gtr_label_set_text(*label_, text);
+        label_->set_visible(true);
+
+        result_tag_.disconnect();
+        result_tag_ = Glib::signal_timeout().connect_seconds(
+            [this] {
+                showing_update_status_ = false;
+                on_info();
+                return false;
+            },
+            ResultDisplayTimeoutInSeconds);
     }
 
-    gtr_label_set_text(
-        *date_label_,
-        info.updated == Updated::Never ?
-            _("Blocklist has never been updated") :
-            fmt::format(
-                fmt::runtime(_("Blocklist last updated {date}")),
-                fmt::arg("date", Glib::DateTime::create_now_local(info.updated_at.time_since_epoch().count()).format("%c"))));
-}
+    PageBase& page_;
+    tr::app::Session::ListKind const kind_;
+    Gtk::Button* update_button_ = nullptr;
+    Gtk::Label* label_ = nullptr;
+    Gtk::Label* date_label_ = nullptr;
+    Gtk::Entry* url_entry_ = nullptr;
+    bool showing_update_status_ = false;
 
-PrivacyPage::~PrivacyPage()
-{
-    blocklist_update_result_tag_.disconnect();
-}
+    sigslot::scoped_connection updated_tag_;
+    sigslot::scoped_connection failed_tag_;
+    sigslot::scoped_connection info_tag_;
+    sigslot::scoped_connection stopped_tag_;
+    sigc::connection url_changed_tag_;
+    sigc::connection update_clicked_tag_;
+    sigc::connection result_tag_;
+};
 
-void PrivacyPage::onBlocklistUpdateFailed(std::optional<tr::app::RequestError> const& error)
-{
-    showBlocklistUpdateResult(
-        error ? fmt::format(
-                    fmt::runtime(_("Couldn't update blocklist: {error}")),
-                    fmt::arg("error", gtr_request_error_text(*error))) :
-                _("Couldn't update blocklist"));
-}
-
-// shows `text` for a while, then the blocklist info again
-void PrivacyPage::showBlocklistUpdateResult(Glib::ustring const& text)
-{
-    showing_update_status_ = true;
-    label_->set_text(text);
-
-    blocklist_update_result_tag_ = Glib::signal_timeout().connect_seconds(
-        [this] {
-            showing_update_status_ = false;
-            onBlocklistInfo();
-            return false;
-        },
-        BlocklistUpdateResultDisplayTimeoutInSeconds);
-}
-
-void PrivacyPage::onBlocklistUpdate()
-{
-    showing_update_status_ = true;
-    label_->set_text(_("Getting new blocklist…"));
-    label_->set_visible(true);
-    blocklist_update_result_tag_.disconnect();
-
-    form().update_blocklist();
-}
-
-// The stop ends an update unreported, and a result shown is the stopped session's.
-void PrivacyPage::onSessionStopped()
-{
-    blocklist_update_result_tag_.disconnect();
-    if (std::exchange(showing_update_status_, false)) {
-        onBlocklistInfo();
-    }
-}
-
-// follows the URL as typed, before it commits
-void PrivacyPage::refresh_update_button()
-{
-    updateBlocklistButton_->set_sensitive(form().can_update_blocklist(url_entry_->get_text().raw()));
-}
-
-PrivacyPage::PrivacyPage(
+PageBase::PageBase(
     BaseObjectType* cast_item,
     Glib::RefPtr<Gtk::Builder> const& builder,
     tr::app::Session& core,
     std::shared_ptr<tr::app::PrefsForm> const& form)
-    : PageBase(cast_item, builder, core, form)
-    , updateBlocklistButton_(get_widget<Gtk::Button>("update_blocklist_button"))
-    , label_(get_widget<Gtk::Label>("blocklist_stats_label"))
-    , date_label_(get_widget<Gtk::Label>("blocklist_date_label"))
-    , url_entry_(bind_entry("blocklist_url_entry", TR_KEY_blocklist_url))
+    : Gtk::Box(cast_item)
+    , builder_(builder)
+    , core_(core)
+    , form_(form)
 {
-    bind_enum_combo<tr_encryption_mode>(
+    // hidden, e.g. as the dialog closes or the app quits: the user's pending edits reach the session now
+    signal_unmap().connect([this] { form_->commit_all(); });
+}
+
+PageBase::~PageBase()
+{
+    for (auto& tag : focus_tags_) {
+        tag.disconnect();
+    }
+}
+
+void PageBase::bind_list_section(tr::app::Session::ListKind const kind)
+{
+    list_section_ = std::make_unique<ListSection>(*this, kind);
+}
+
+void bind_privacy_page(PageBase& page)
+{
+    page.bind_enum_combo<tr_encryption_mode>(
         "encryption_mode_combo",
         TR_KEY_encryption,
         {
@@ -558,23 +582,7 @@ PrivacyPage::PrivacyPage(
             { _("Prefer encryption"), TR_ENCRYPTION_PREFERRED },
             { _("Require encryption"), TR_ENCRYPTION_REQUIRED },
         });
-
-    bind_check_button("blocklist_check", TR_KEY_blocklist_enabled);
-    bind_check_button("blocklist_autoupdate_check", TR_KEY_blocklist_updates_enabled);
-    follow_enabled(*label_, TR_KEY_blocklist_url);
-    follow_enabled(*date_label_, TR_KEY_blocklist_url);
-
-    updateBlocklistButton_->signal_clicked().connect([this] { onBlocklistUpdate(); });
-    binder().follow_state(TR_KEY_blocklist_url, [this](tr::app::ControlState const& /*state*/) { refresh_update_button(); });
-    url_entry_->signal_changed().connect([this] { refresh_update_button(); });
-
-    blocklist_updated_tag_ = core.blocklist_updated.connect_scoped(
-        [this](int64_t const /*rule_count*/) { showBlocklistUpdateResult(_("Blocklist updated!")); });
-    blocklist_update_failed_tag_ = core.blocklist_update_failed.connect_scoped(
-        [this](std::optional<tr::app::RequestError> const& error) { onBlocklistUpdateFailed(error); });
-    blocklist_info_tag_ = core.blocklist_info_changed.connect_scoped(&PrivacyPage::onBlocklistInfo, this);
-    stopped_tag_ = core.stopped.connect_scoped(&PrivacyPage::onSessionStopped, this);
-    onBlocklistInfo();
+    page.bind_list_section(tr::app::Session::ListKind::Blocklist);
 }
 
 class RemotePage : public PageBase
@@ -892,6 +900,7 @@ NetworkPage::NetworkPage(
     bind_check_button("enable_dht_check", TR_KEY_dht_enabled);
     bind_check_button("enable_lpd_check", TR_KEY_lpd_enabled);
     bind_text_view("default_trackers_view", TR_KEY_default_trackers);
+    bind_list_section(tr::app::Session::ListKind::DefaultTrackers);
 }
 
 } // namespace
@@ -932,7 +941,7 @@ PrefsDialog::Impl::Impl(
     bind_speed_page(page("speed_page_layout"));
     bind_downloading_page(page("downloading_page_layout"));
     bind_seeding_page(page("seeding_page_layout"));
-    gtr_get_widget_derived<PrivacyPage>(builder, "privacy_page_layout", core, form_);
+    bind_privacy_page(page("privacy_page_layout"));
     gtr_get_widget_derived<NetworkPage>(builder, "network_page_layout", core, form_);
     bind_desktop_page(page("desktop_page_layout"));
     gtr_get_widget_derived<RemotePage>(builder, "remote_page_layout", core, form_);

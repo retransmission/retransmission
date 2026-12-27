@@ -93,6 +93,7 @@ template<std::integral T>
 [[nodiscard]] std::string tr_format_time_ago(int64_t seconds);
 [[nodiscard]] std::string tr_format_time_from_now(int64_t seconds);
 [[nodiscard]] std::string tr_format_time_left(int64_t seconds);
+[[nodiscard]] std::optional<Glib::ustring> gtr_format_local_time(int64_t timestamp, char const* format = "%c");
 
 using TrObjectSignalNotifyCallback = void(Glib::RefPtr<Glib::ObjectBase const> const&);
 

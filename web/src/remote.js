@@ -43,7 +43,7 @@ export class Remote {
     this._controller = controller;
   }
 
-  sendRequest(data, callback, context) {
+  sendRequest(data, callback, context, on_error) {
     const headers = new Headers();
     headers.append('cache-control', 'no-cache');
     headers.append('content-type', 'application/json');
@@ -90,7 +90,7 @@ export class Remote {
           case Remote._SessionHeader:
             // copy the session header and try again
             this._session_id = error.header;
-            this.sendRequest(data, callback, context);
+            this.sendRequest(data, callback, context, on_error);
             return;
           case Remote._RequestBodyTooLarge:
             this._connection_alert = new AlertDialog({
@@ -98,6 +98,7 @@ export class Remote {
               message: `Consider raising '${RPC._MaxRequestBodySize}' in the server settings.`,
             });
             this._controller.setCurrentPopup(this._connection_alert);
+            on_error?.(error);
             return;
         }
 
@@ -110,6 +111,7 @@ export class Remote {
             'Could not connect to the server. You may need to reload the page to reconnect.',
         });
         this._controller.setCurrentPopup(this._connection_alert);
+        on_error?.(error);
       });
   }
 
@@ -318,24 +320,41 @@ export class Remote {
       this._controller.refreshTorrents();
     });
   }
-  savePrefs(params) {
+  savePrefs(params, callback, on_error, reload = true) {
     const o = {
       jsonrpc: RPC._JsonRpcVersion,
       method: 'session_set',
       params,
     };
-    this.sendRequest(o, () => {
-      this._controller.loadDaemonPrefs();
-    });
+    this.sendRequest(
+      o,
+      () => {
+        if (reload) {
+          this._controller.loadDaemonPrefs();
+        }
+        callback?.();
+      },
+      null,
+      on_error,
+    );
   }
-  updateBlocklist() {
-    const o = {
-      jsonrpc: RPC._JsonRpcVersion,
-      method: 'blocklist_update',
-    };
-    this.sendRequest(o, () => {
-      this._controller.loadDaemonPrefs();
-    });
+  // `callback` runs with the JSON-RPC response, or null on transport failure
+  updateList(method, callback) {
+    this.sendRequest(
+      {
+        id: 'webui',
+        jsonrpc: RPC._JsonRpcVersion,
+        method,
+      },
+      (response) => {
+        callback?.(response);
+        this._controller.loadDaemonPrefs();
+      },
+      null,
+      () => {
+        callback?.(null);
+      },
+    );
   }
 
   // Added queue calls
