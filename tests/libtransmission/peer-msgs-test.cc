@@ -401,6 +401,14 @@ protected:
         });
     }
 
+    // Like makePeer(), for a peer that connected `offset` from now.
+    [[nodiscard]] auto makePeerAt(std::chrono::seconds const offset, tr_torrent& tor)
+    {
+        auto peer = decltype(makePeer(tor)){};
+        runAt(offset, [this, &peer, &tor] { peer = makePeer(tor); });
+        return peer;
+    }
+
     // The Bitfield message of a peer that has all of the torrent, or none of it.
     [[nodiscard]] static std::string makeBitfield(tr_torrent const& tor, bool const has_all)
     {
@@ -884,7 +892,7 @@ TEST_F(PeerMsgsTest, peerThatStopsRequestingHoldsNoUploadSlot)
 
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
     ASSERT_NE(nullptr, tor);
-    auto [msgs, sock] = makePeer(*tor);
+    auto [msgs, sock] = makePeerAt(-100s, *tor);
     auto const holds_slot_at = [this, &msgs](std::chrono::seconds const offset) {
         auto ret = false;
         runAt(offset, [&msgs, &ret] { ret = msgs->holds_upload_slot(); });
@@ -924,7 +932,7 @@ TEST_F(PeerMsgsTest, seedClosesUnchokedPeerThatRequestsNothing)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
     ASSERT_NE(nullptr, tor);
-    auto [msgs, sock] = makePeer(*tor);
+    auto [msgs, sock] = makePeerAt(-100s, *tor);
 
     // The peer gets its time to request only once it's interested.
     runAt(-100s, [&msgs] { msgs->set_choke(false); });
@@ -954,6 +962,20 @@ TEST_F(PeerMsgsTest, seedClosesUnchokedPeerThatRequestsNothing)
         auto const info = msgs->peer_info;
         msgs.reset();
         EXPECT_TRUE(info->is_turned_away(tr_time()));
+    });
+}
+
+TEST_F(PeerMsgsTest, unchokeDelaysIdlePurgeOnlyWhileItLasts)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    auto [msgs, sock] = makePeer(*tor);
+
+    runAt(200s, [&msgs] { msgs->set_choke(false); });
+    runAt(250s, [&msgs] {
+        EXPECT_EQ(50, msgs->idle_secs(tr_time()));
+        msgs->set_choke(true);
+        EXPECT_GE(msgs->idle_secs(tr_time()), 250);
     });
 }
 

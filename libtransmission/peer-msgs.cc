@@ -516,8 +516,6 @@ public:
             choke_changed_at_ = tr_time();
             if (peer_is_choked) {
                 reject_all_requests();
-            } else {
-                peer_wanted_data_at_ = choke_changed_at_;
             }
 
             update_active(tr_direction::ClientToPeer);
@@ -543,7 +541,7 @@ public:
 
     [[nodiscard]] time_t idle_secs(time_t const now) const noexcept override
     {
-        return now - std::max(peer_info->latest_piece_data_time(), peer_wanted_data_at_);
+        return now - std::max(peer_info->latest_piece_data_time(), peer_wanted_data_at());
     }
 
     void pulse() override;
@@ -703,11 +701,18 @@ private:
         reading_.clear();
     }
 
+    // An unchoke is a reason to request, but only while it lasts:
+    // otherwise brief unchokes could put off the idle purge forever.
+    [[nodiscard]] time_t peer_wanted_data_at() const noexcept
+    {
+        return peer_is_choked() ? peer_wanted_data_at_ : std::max(peer_wanted_data_at_, choke_changed_at_);
+    }
+
     // Whether the peer makes no use of its unchoke:
     // it says that it's interested, but it requests nothing and we owe it nothing.
     [[nodiscard]] bool wants_nothing(time_t const now) const noexcept
     {
-        return is_active(tr_direction::ClientToPeer) && now - peer_wanted_data_at_ >= WantsNothingSecs &&
+        return is_active(tr_direction::ClientToPeer) && now - peer_wanted_data_at() >= WantsNothingSecs &&
             active_req_count(tr_direction::PeerToClient) == 0U && !io_->has_piece_data_to_write();
     }
 
@@ -1021,7 +1026,8 @@ private:
 
     time_t choke_changed_at_ = 0;
 
-    // when the peer connected, or last had a new reason to request, requested, or was sent piece data
+    // when the peer connected, or last had a new reason to request, requested, or was sent piece data.
+    // peer_wanted_data_at() adds the current unchoke.
     time_t peer_wanted_data_at_ = tr_time();
 
     // set by unchoke_early() until the peer answers or runs out of time
