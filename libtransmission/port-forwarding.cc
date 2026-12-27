@@ -183,9 +183,14 @@ private:
         auto const& binding = mediator_.interface_binding();
         auto const is_interface_bound = binding.is_set();
 
-        // NAT-PMP asks the default route's gateway, so it can't run while bound to an interface.
+        // NAT-PMP asks one router. Bound, it is the interface's own, and without one there
+        // is nobody to ask. The interface can get another router, e.g. on another Wi-Fi
+        // network. A change of binding drops natpmp_ in bind_interface_changing().
         if (is_interface_bound) {
-            natpmp_.reset();
+            if (auto const gateway = tr_net_interface_gateway(binding);
+                gateway && (!natpmp_ || natpmp_->gateway() != *gateway)) {
+                natpmp_ = std::make_unique<tr_natpmp>(binding, *gateway);
+            }
         } else if (!natpmp_) {
             natpmp_ = std::make_unique<tr_natpmp>();
         }

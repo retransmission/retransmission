@@ -11,6 +11,8 @@
 
 #include <ctime> // time_t
 #include <cstdint>
+#include <string>
+#include <utility> // std::move
 
 #include "natpmp.h"
 
@@ -20,7 +22,10 @@
 class tr_natpmp
 {
 public:
-    tr_natpmp()
+    // With a binding, the requests go to its router at `gateway`, over it only.
+    explicit tr_natpmp(tr_interface_binding binding = {}, tr_address const& gateway = {})
+        : binding_{ std::move(binding) }
+        , gateway_{ gateway }
     {
         natpmp_.s = static_cast<decltype(natpmp_.s)>(TR_BAD_SOCKET);
     }
@@ -38,6 +43,12 @@ public:
     [[nodiscard]] constexpr auto renewTime() const noexcept
     {
         return renew_time_;
+    }
+
+    // the router asked when bound to an interface
+    [[nodiscard]] constexpr auto const& gateway() const noexcept
+    {
+        return gateway_;
     }
 
     struct PulseResult {
@@ -58,6 +69,12 @@ private:
     [[nodiscard]] bool canSendCommand() const;
 
     void setCommandTime();
+
+    // false if the socket can't be held to binding_
+    [[nodiscard]] bool bindSocket();
+
+    tr_interface_binding const binding_;
+    tr_address const gateway_;
 
     natpmp_t natpmp_ = {};
 

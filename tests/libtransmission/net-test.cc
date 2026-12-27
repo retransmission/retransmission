@@ -1086,6 +1086,21 @@ TEST_F(NetTest, isValidForPeers)
     }
 }
 
+#ifdef __APPLE__
+// NAT-PMP asks this router while bound to the interface.
+TEST_F(NetTest, interfaceGatewayIsItsRouter)
+{
+    EXPECT_FALSE(tr_net_interface_gateway(tr_interface_binding::resolve("lo0"sv)));
+    auto const binding = tr_interface_binding::resolve("en0"sv);
+    if (!tr_net_interface_has_ipv4(binding)) {
+        GTEST_SKIP() << "en0 has no IPv4 address";
+    }
+    auto const gateway = tr_net_interface_gateway(binding);
+    ASSERT_TRUE(gateway);
+    EXPECT_TRUE(gateway->is_ipv4());
+}
+#endif
+
 TEST_F(NetTest, interfaceHasIpv4)
 {
     for (auto const name : { ""sv, "blocked"sv, "tr-no-such-interface"sv }) {
