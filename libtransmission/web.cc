@@ -1837,6 +1837,11 @@ public:
 
 std::optional<std::string_view> tr_web_fetch_response::magnet_redirect() const
 {
+    static auto constexpr RedirectStatuses = std::array<long, 5U>{ 301, 302, 303, 307, 308 };
+    if (std::ranges::find(RedirectStatuses, status) == std::end(RedirectStatuses)) {
+        return std::nullopt;
+    }
+
     auto const location = header("location");
     return location && location->starts_with("magnet:"sv) ? location : std::nullopt;
 }

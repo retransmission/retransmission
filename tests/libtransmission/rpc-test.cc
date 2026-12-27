@@ -10,6 +10,7 @@
 #include <future>
 #include <initializer_list>
 #include <iterator> // std::inserter
+#include <memory>
 #include <optional>
 #include <set>
 #include <span>
@@ -41,6 +42,7 @@
 #include <libtransmission/variant.h>
 #include <libtransmission/values.h>
 
+#include "loopback-server.h"
 #include "session-fixtures.h"
 
 struct tr_session;
@@ -1155,6 +1157,76 @@ TEST_F(RpcTest, torrentAddRejectsOutOfRangeSequentialDownloadFromPiece)
     auto const* const error = response.find_if<tr_variant::Map>(TR_KEY_error);
     ASSERT_NE(nullptr, error);
     EXPECT_EQ(error->value_if<int64_t>(TR_KEY_code), JsonRpc::Error::INVALID_PARAMS);
+    EXPECT_TRUE(std::empty(session_->torrents()));
+}
+
+namespace
+{
+// Adds a torrent by a URL whose server answers `status` and a magnet link as the Location.
+class RpcMagnetLocationTest : public RpcTest
+{
+protected:
+    [[nodiscard]] tr_variant addTorrent(int const status)
+    {
+        auto const server = LoopbackServer::create();
+        if (!server) {
+            ADD_FAILURE() << "no loopback server";
+            return {};
+        }
+        server->setHandler([status](evhttp_request* req) {
+            auto const headers = std::array{ std::pair{ "Location"s,
+                                                        "magnet:?xt=urn:btih:0123456789abcdef0123456789abcdef01234567"s } };
+            LoopbackServer::reply(req, status, "Status", ""sv, headers);
+        });
+
+        auto params = tr_variant::Map{ 2U };
+        params.try_emplace(TR_KEY_filename, server->url());
+        params.try_emplace(TR_KEY_paused, true);
+        auto request = tr_variant::Map{ 4U };
+        request.try_emplace(TR_KEY_id, 1);
+        request.try_emplace(TR_KEY_jsonrpc, JsonRpc::Version);
+        request.try_emplace(TR_KEY_method, tr_variant::unmanaged_string(TR_KEY_torrent_add));
+        request.try_emplace(TR_KEY_params, std::move(params));
+
+        // the response comes from the session thread, once the fetch is done
+        auto const promise = std::make_shared<std::promise<tr_variant>>();
+        auto future = promise->get_future();
+        tr_rpc_request_exec(session_, std::move(request), [promise](tr_variant&& resp) {
+            promise->set_value(std::move(resp));
+        });
+        if (future.wait_for(10s) != std::future_status::ready) {
+            ADD_FAILURE() << "no response";
+            return {};
+        }
+        return future.get();
+    }
+};
+} // namespace
+
+// curl can't follow a redirect to a magnet link, so torrentAdd does
+TEST_F(RpcMagnetLocationTest, torrentAddFollowsARedirect)
+{
+    for (auto const status : { 301, 302, 303, 307, 308 }) {
+        auto response = addTorrent(status);
+        auto* const response_map = response.get_if<tr_variant::Map>();
+        ASSERT_NE(nullptr, response_map) << status;
+        auto const* const result = response_map->find_if<tr_variant::Map>(TR_KEY_result);
+        ASSERT_NE(nullptr, result) << status;
+        EXPECT_NE(nullptr, result->find_if<tr_variant::Map>(TR_KEY_torrent_added)) << status;
+
+        // cleanup
+        ASSERT_EQ(1U, std::size(session_->torrents())) << status;
+        tr_torrentRemove(*std::begin(session_->torrents()), false);
+        ASSERT_TRUE(waitFor([this] { return std::empty(session_->torrents()); }, 5s)) << status;
+    }
+}
+
+TEST_F(RpcMagnetLocationTest, torrentAddRejectsAnErrorStatus)
+{
+    auto response = addTorrent(404);
+    auto* const response_map = response.get_if<tr_variant::Map>();
+    ASSERT_NE(nullptr, response_map);
+    EXPECT_NE(nullptr, response_map->find_if<tr_variant::Map>(TR_KEY_error));
     EXPECT_TRUE(std::empty(session_->torrents()));
 }
 

@@ -1687,7 +1687,9 @@ void onMetadataFetched(tr_web::FetchResponse const& web_response)
             status,
             std::size(body)));
 
-    if (errmsg) {
+    if (auto const magnet = web_response.magnet_redirect(); magnet && data->builder.set_metainfo_from_magnet_link(*magnet)) {
+        add_torrent_impl(data->data, data->builder);
+    } else if (errmsg) {
         tr_rpc_idle_done(
             data->data,
             JsonRpc::Error::FETCH_ERROR,
