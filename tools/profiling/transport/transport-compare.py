@@ -110,7 +110,7 @@ def build(worktree: Path, build_dir: Path, log: Path) -> None:
                 subprocess.run(
                     ["nice", "-n", "19", "cmake", "-S", str(worktree), "-B", str(build_dir), "-G", "Ninja",
                      "-DCMAKE_BUILD_TYPE=Release", "-DENABLE_TESTS=ON", "-DENABLE_GTK=OFF", "-DENABLE_QT=OFF",
-                     "-DENABLE_MAC=OFF", "-DENABLE_CLI=OFF", "-DENABLE_DAEMON=OFF", "-DENABLE_UTILS=OFF",
+                     "-DENABLE_CLI=OFF", "-DENABLE_DAEMON=OFF", "-DENABLE_UTILS=OFF",
                      "-DREBUILD_WEB=OFF", "-DRUN_CLANG_TIDY=OFF"],
                     check=True, stdout=out, stderr=subprocess.STDOUT)
             except subprocess.CalledProcessError:

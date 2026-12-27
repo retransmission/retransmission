@@ -28,7 +28,7 @@ RUN --mount=type=cache,id=retransmission-profile-ccache-${TARGETARCH},target=/ro
     -DCMAKE_C_COMPILER_LAUNCHER=ccache \
     -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
     -DCMAKE_CXX_FLAGS=-fno-omit-frame-pointer \
-    -DENABLE_IPO=OFF -DENABLE_GTK=OFF -DENABLE_QT=OFF -DENABLE_MAC=OFF \
+    -DENABLE_IPO=OFF -DENABLE_GTK=OFF -DENABLE_QT=OFF \
     -DENABLE_TESTS=OFF -DENABLE_NLS=OFF -DINSTALL_DOC=OFF \
     -DENABLE_BLOCK_PROFILING=${BLOCK_PROFILING} \
     && cmake --build /build-tree --parallel ${BUILD_JOBS} \
