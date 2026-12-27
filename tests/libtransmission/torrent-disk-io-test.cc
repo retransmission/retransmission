@@ -673,6 +673,7 @@ protected:
         handshake.insert(handshake.end(), hash_bytes, hash_bytes + hash.size());
         handshake.resize(68U, static_cast<uint8_t>(peers_.size() + 1U));
         receive(*peer, handshake);
+        receive(*peer, { 0U, 0U, 0U, 1U, 1U });
         if (fext) {
             receive(*peer, { 0U, 0U, 0U, 1U, 14U });
         } else {
@@ -681,7 +682,6 @@ protected:
             bitfield.resize(5U + n_bytes, 255U);
             receive(*peer, bitfield);
         }
-        receive(*peer, { 0U, 0U, 0U, 1U, 1U });
         peers_.push_back(std::move(peer));
         return *peers_.back();
     }
