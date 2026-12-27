@@ -167,7 +167,6 @@ public:
 
     void remove(
         std::string_view parent_in,
-        std::string_view tmpdir_prefix,
         tr_torrent_remove_func const& func,
         tr_error* error = nullptr,
         OnRemoveProgress const& on_progress = {}) const;
@@ -176,7 +175,6 @@ public:
     // Roots without matching files are left alone.
     void remove(
         std::span<std::string_view const> parents,
-        std::string_view tmpdir_prefix,
         tr_torrent_remove_func const& func,
         tr_error* error = nullptr,
         OnRemoveProgress const& on_progress = {}) const;

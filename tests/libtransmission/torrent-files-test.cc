@@ -350,7 +350,7 @@ TEST_F(TorrentFilesTest, removeReportsTheFilesItRemoves)
 
     auto reports = std::vector<std::pair<size_t, size_t>>{};
     auto error = tr_error{};
-    files.remove(roots, "name", tr_sys_path_remove, &error, [&reports](size_t const n_removed, size_t const n_files) {
+    files.remove(roots, tr_sys_path_remove, &error, [&reports](size_t const n_removed, size_t const n_files) {
         reports.emplace_back(n_removed, n_files);
     });
 
@@ -384,7 +384,7 @@ TEST_F(TorrentFilesTest, removeCountsTheFilesInAFolderRemovedWhole)
     };
 
     auto reports = std::vector<std::pair<size_t, size_t>>{};
-    files.remove(roots, "name", remove_whole, nullptr, [&reports](size_t const n_removed, size_t const n_files) {
+    files.remove(roots, remove_whole, nullptr, [&reports](size_t const n_removed, size_t const n_files) {
         reports.emplace_back(n_removed, n_files);
     });
 
@@ -467,7 +467,7 @@ TEST_F(TorrentFilesTest, removePreservesRootsWithoutMatchingFiles)
     createFileWithContents(junk, "foreign"sv);
     ASSERT_TRUE(tr_sys_dir_create(empty, TR_SYS_DIR_CREATE_PARENTS, 0700));
 
-    files.remove(roots, "name", tr_sys_path_remove);
+    files.remove(roots, tr_sys_path_remove);
 
     EXPECT_FALSE(tr_sys_path_exists(tr_pathbuf{ used, "/name"sv }));
     auto contents = std::vector<char>{};
@@ -484,10 +484,101 @@ TEST_F(TorrentFilesTest, removePreservesRootsWithoutMatchingFiles)
     ASSERT_TRUE(tr_sys_dir_create(leftover_empty, TR_SYS_DIR_CREATE_PARENTS, 0700));
     ASSERT_TRUE(tr_sys_path_remove(data));
 
-    files.remove(roots, "name", tr_sys_path_remove);
+    files.remove(roots, tr_sys_path_remove);
 
     expectContents(leftover_junk, "junk"sv);
     EXPECT_TRUE(tr_sys_path_exists(leftover_empty));
+}
+
+TEST_F(TorrentFilesTest, removeIsolatesCleanupToMovedFiles)
+{
+    auto const outer = tr_pathbuf{ sandboxDir(), "/outer"sv };
+    auto const download = tr_pathbuf{ outer, "/download"sv };
+    auto const outer_empty = tr_pathbuf{ outer, "/victim_empty"sv };
+    auto const outer_junk = tr_pathbuf{ outer, "/.DS_Store"sv };
+    auto const outer_target = tr_pathbuf{ outer, "/target"sv };
+    auto const outer_target_junk = tr_pathbuf{ outer_target, "/.DS_Store"sv };
+    ASSERT_TRUE(tr_sys_dir_create(outer_empty, TR_SYS_DIR_CREATE_PARENTS, 0700));
+    createFileWithContents(outer_junk, "outer junk"sv);
+    createFileWithContents(outer_target_junk, "target junk"sv);
+
+    // Single-file torrent with traversal info.name: its sanitized file is removed
+    // while the parent directory and download-dir itself are untouched.
+    auto const pieces = std::string(20U, 'A');
+    auto const info = "d6:lengthi16384e4:name4:../.12:piece lengthi16384e6:pieces20:" + pieces + "e";
+    auto const benc = "d4:info" + info + "e";
+    auto metainfo = tr_torrent_metainfo{};
+    ASSERT_TRUE(metainfo.parse_benc(benc));
+    ASSERT_EQ("../."sv, metainfo.name());
+
+    auto const single_file = tr_pathbuf{ download, '/', metainfo.file_subpath(0) };
+    createFileWithContents(single_file, "payload"sv);
+    auto const roots = std::array<std::string_view, 1>{ download.sv() };
+
+    auto error = tr_error{};
+    metainfo.files().remove(roots, tr_sys_path_remove, &error);
+    EXPECT_FALSE(error) << error;
+    EXPECT_FALSE(tr_sys_path_exists(single_file));
+    EXPECT_TRUE(tr_sys_path_exists(download));
+    EXPECT_TRUE(tr_sys_path_exists(outer_empty));
+    expectContents(outer_junk, "outer junk"sv);
+
+    // Multi-file torrent whose name traverses to a sibling directory: only the
+    // sanitized subtree inside download-dir is cleaned up.
+    auto const sanitized_root = tr_torrent_files::sanitize_subpath("../target"sv);
+    auto files = tr_torrent_files{};
+    files.add(tr_pathbuf{ sanitized_root, "/data.bin"sv }, 4U);
+    createFileWithContents(tr_pathbuf{ download, '/', sanitized_root, "/data.bin"sv }, "data"sv);
+    createFileWithContents(tr_pathbuf{ download, '/', sanitized_root, "/.DS_Store"sv }, "junk"sv);
+
+    error = {};
+    files.remove(roots, tr_sys_path_remove, &error);
+    EXPECT_FALSE(error) << error;
+    EXPECT_FALSE(tr_sys_path_exists(tr_pathbuf{ download, '/', sanitized_root }));
+    EXPECT_TRUE(tr_sys_path_exists(outer_target));
+    expectContents(outer_target_junk, "target junk"sv);
+}
+
+TEST_F(TorrentFilesTest, removeSkipsEmptyRootsWithoutTouchingSiblings)
+{
+    auto const outer = tr_pathbuf{ sandboxDir(), "/outer"sv };
+    auto const download = tr_pathbuf{ outer, "/download"sv };
+    auto const inner_empty = tr_pathbuf{ download, "/unrelated_empty"sv };
+    auto const inner_junk = tr_pathbuf{ download, "/.DS_Store"sv };
+    auto const outer_empty = tr_pathbuf{ outer, "/victim_empty"sv };
+    auto const outer_junk = tr_pathbuf{ outer, "/.DS_Store"sv };
+    ASSERT_TRUE(tr_sys_dir_create(inner_empty, TR_SYS_DIR_CREATE_PARENTS, 0700));
+    ASSERT_TRUE(tr_sys_dir_create(outer_empty, TR_SYS_DIR_CREATE_PARENTS, 0700));
+    createFileWithContents(inner_junk, "inner junk"sv);
+    createFileWithContents(outer_junk, "outer junk"sv);
+
+    auto error = tr_error{};
+    auto const empty_files = tr_torrent_files{};
+    empty_files.remove(download, tr_sys_path_remove, &error);
+
+    EXPECT_FALSE(error) << error;
+    EXPECT_TRUE(tr_sys_path_exists(download));
+    EXPECT_TRUE(tr_sys_path_exists(inner_empty));
+    expectContents(inner_junk, "inner junk"sv);
+    EXPECT_TRUE(tr_sys_path_exists(outer_empty));
+    expectContents(outer_junk, "outer junk"sv);
+}
+
+TEST_F(TorrentFilesTest, removeHandlesNearNameMaxFilename)
+{
+    auto const download = tr_pathbuf{ sandboxDir(), "/download"sv };
+    auto const roots = std::array<std::string_view, 1>{ download.sv() };
+    auto const long_name = std::string(250U, 'a');
+    auto files = tr_torrent_files{};
+    files.add(long_name, 4U);
+    auto const long_path = tr_pathbuf{ download, '/', long_name };
+    createFileWithContents(long_path, "long"sv);
+
+    auto error = tr_error{};
+    files.remove(roots, tr_sys_path_remove, &error);
+
+    EXPECT_FALSE(error) << error;
+    EXPECT_FALSE(tr_sys_path_exists(long_path));
 }
 
 TEST_F(TorrentFilesTest, isValidSubpathComponent)

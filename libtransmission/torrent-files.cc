@@ -114,7 +114,9 @@ void remove_junk(std::string_view const filename, bool const folder)
 void add_tree(std::set<std::string>& trees, std::string_view const base, std::string_view const subpath)
 {
     if (auto const slash = subpath.find('/'); slash != std::string_view::npos) {
-        trees.emplace(tr_pathbuf{ base, '/', subpath.substr(0, slash) }.sv());
+        if (auto const top = subpath.substr(0, slash); tr_torrent_files::is_valid_subpath_component(top)) {
+            trees.emplace(tr_pathbuf{ base, '/', top }.sv());
+        }
     }
 }
 
@@ -417,7 +419,6 @@ void tr_torrent_files::MoveLeftovers::remove() const
 
 void tr_torrent_files::remove(
     std::span<std::string_view const> const parents,
-    std::string_view const tmpdir_prefix,
     tr_torrent_remove_func const& func,
     tr_error* error,
     OnRemoveProgress const& on_progress) const
@@ -426,15 +427,8 @@ void tr_torrent_files::remove(
     error = error != nullptr ? error : &local_error;
 
     for (auto const parent : parents) {
-        // The single-root remove() also cleans junk and empty directories.
-        // Only run that cleanup when matching torrent files are found.
-        // This deliberately leaves empty directories and junk after manual data deletion;
-        // without matching files, we cannot distinguish them from unrelated directories.
-        if (!has_any_local_data(std::span{ &parent, 1U })) {
-            continue;
-        }
         auto root_error = tr_error{};
-        remove(parent, tmpdir_prefix, func, &root_error, on_progress);
+        remove(parent, func, &root_error, on_progress);
         // Process independent roots even when an earlier root reported an error,
         // and preserve the first error for the caller.
         if (root_error && !*error) {
@@ -454,7 +448,6 @@ void tr_torrent_files::remove(
  */
 void tr_torrent_files::remove(
     std::string_view parent_in,
-    std::string_view tmpdir_prefix,
     tr_torrent_remove_func const& func,
     tr_error* error,
     OnRemoveProgress const& on_progress) const
@@ -466,39 +459,35 @@ void tr_torrent_files::remove(
         return;
     }
 
-    // try to make a tmpdir
-    auto tmpdir = tr_pathbuf{ parent, '/', tmpdir_prefix, "__XXXXXX"sv };
-    if (!tr_sys_dir_create_temp(std::data(tmpdir), error)) {
-        return;
-    }
-
-    // move the local data to the tmpdir
+    // move the local data to a staging tmpdir and record each affected top-level tree for junk cleanup
     auto const paths = std::to_array<std::string_view>({ parent.sv() });
+    auto tmpdir = tr_pathbuf{};
+    auto top_files = std::set<std::string>{};
     auto n_found = size_t{};
     for (tr_file_index_t idx = 0, n_files = file_count(); idx < n_files; ++idx) {
         if (auto const found = find(idx, paths); found) {
+            if (std::empty(tmpdir)) {
+                // A fixed short template stays inside `parent` regardless of filename length.
+                tmpdir.assign(parent, "/.tr-remove-XXXXXX"sv);
+                if (!tr_sys_dir_create_temp(std::data(tmpdir), error)) {
+                    return;
+                }
+            }
+
             // if moving a file fails, give up and let the error propagate
             auto const from = found->filename<tr_pathbuf>();
             auto const to = found->filename_under<tr_pathbuf>(tmpdir);
             if (!tr_file_move(from, to, error)) {
                 return;
             }
+            add_tree(top_files, parent, found->subpath);
             ++n_found;
         }
     }
 
-    // Make a list of the top-level torrent files & folders
-    // because we'll need it below in the 'remove junk' phase
-    auto const path = tr_pathbuf{ parent, '/', tmpdir_prefix };
-    auto top_files = std::set<std::string>{ std::string{ path } };
-    depth_first_walk(
-        tmpdir,
-        [&parent, &tmpdir, &top_files](std::string_view const filename, bool /*folder*/) {
-            if (tmpdir != filename) {
-                top_files.emplace(tr_pathbuf{ parent, '/', tr_sys_path_basename(filename) });
-            }
-        },
-        1);
+    if (n_found == 0U) {
+        return;
+    }
 
     // The tree may hold other files too, so the count stops at the torrent's.
     // A folder that `func` removes whole isn't counted until the walks end.
