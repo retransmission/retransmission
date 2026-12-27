@@ -570,9 +570,13 @@ namespace
         return false;
     }
 
-    auto in_upper = tr_pathbuf{ in };
-    std::ranges::for_each(in_upper, [](auto& ch) { ch = static_cast<char>(toupper(static_cast<unsigned char>(ch))); });
-    auto const in_upper_sv = in_upper.sv();
+    // Longest reserved name ("CONOUT$") is 7 bytes plus an optional '.' separator.
+    auto in_upper = std::array<char, 8U>{};
+    auto const prefix_len = std::min(std::size(in), std::size(in_upper));
+    for (size_t i = 0U; i < prefix_len; ++i) {
+        in_upper[i] = static_cast<char>(toupper(static_cast<unsigned char>(in[i])));
+    }
+    auto const in_upper_sv = std::string_view{ std::data(in_upper), prefix_len };
 
     static auto constexpr ReservedNames = std::to_array<std::string_view>({
         // clang-format off: related names on the same line
@@ -591,8 +595,8 @@ namespace
         "CONIN$"sv, "CONOUT$"sv,
         // clang-format on
     });
-    return std::ranges::any_of(ReservedNames, [in_upper_sv](auto const& name) {
-        return in_upper_sv.starts_with(name) && (in_upper_sv.size() == name.size() || in_upper_sv[name.size()] == '.');
+    return std::ranges::any_of(ReservedNames, [in, in_upper_sv](auto const& name) {
+        return in_upper_sv.starts_with(name) && (std::size(in) == std::size(name) || in_upper_sv[std::size(name)] == '.');
     });
 }
 
@@ -653,10 +657,9 @@ namespace
 #endif
 }
 
-} // namespace
-
-// https://en.wikipedia.org/wiki/Filename#Comparison_of_filename_limitations
-void tr_torrent_files::sanitize_subpath(std::string_view path, std::string& append_me, bool os_specific)
+[[nodiscard]] constexpr std::string_view trim_subpath_component(
+    std::string_view path,
+    [[maybe_unused]] bool const os_specific) noexcept
 {
 #ifndef _WIN32
     if (!os_specific)
@@ -666,14 +669,35 @@ void tr_torrent_files::sanitize_subpath(std::string_view path, std::string& appe
         // File and Folder names that begin or end with the ASCII Space (0x20) will be saved without these characters.
         // File and Folder names that end with the ASCII Period (0x2E) character will also be saved without this character.
         // All other trailing or leading whitespace characters are retained.
-        auto const it = std::ranges::find_if_not(path, [](char ch) { return ch == ' '; });
+        auto const it = std::ranges::find_if_not(path, [](char const ch) { return ch == ' '; });
         path = std::string_view{ it, std::ranges::end(path) };
 
-        auto const rit = std::ranges::find_if_not(std::ranges::rbegin(path), std::ranges::rend(path), [](char ch) {
+        auto const rit = std::ranges::find_if_not(std::ranges::rbegin(path), std::ranges::rend(path), [](char const ch) {
             return ch == '.' || ch == ' ';
         });
         path = std::string_view{ std::ranges::begin(path), rit.base() };
     }
+
+    return path;
+}
+
+} // namespace
+
+bool tr_torrent_files::is_valid_subpath_component(std::string_view const path, bool const os_specific) noexcept
+{
+    if (std::empty(path) || trim_subpath_component(path, os_specific) != path || is_reserved_file(path, os_specific)) {
+        return false;
+    }
+
+    return std::ranges::none_of(path, [os_specific](char const ch) {
+        return is_reserved_char(static_cast<unsigned char>(ch), os_specific);
+    });
+}
+
+// https://en.wikipedia.org/wiki/Filename#Comparison_of_filename_limitations
+void tr_torrent_files::sanitize_subpath(std::string_view path, std::string& append_me, bool os_specific)
+{
+    path = trim_subpath_component(path, os_specific);
 
     // replace reserved filenames with an underscore
     if (is_reserved_file(path, os_specific)) {

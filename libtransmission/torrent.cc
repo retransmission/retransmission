@@ -3080,7 +3080,7 @@ namespace rename_helpers
 {
 [[nodiscard]] bool renameArgsAreValid(tr_torrent const* tor, std::string_view oldpath, std::string_view newname)
 {
-    if (std::empty(oldpath) || std::empty(newname) || newname == "."sv || newname == ".."sv || newname.contains('/')) {
+    if (std::empty(oldpath) || !tr_torrent_files::is_valid_subpath_component(newname)) {
         return false;
     }
 

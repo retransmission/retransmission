@@ -233,6 +233,8 @@ public:
     [[nodiscard]] bool has_any_local_data(std::span<std::string_view const> paths) const;
     [[nodiscard]] std::string_view primary_mime_type() const;
 
+    [[nodiscard]] static bool is_valid_subpath_component(std::string_view path, bool os_specific = true) noexcept;
+
     static void sanitize_subpath(std::string_view path, std::string& append_me, bool os_specific = true);
 
     [[nodiscard]] static std::string sanitize_subpath(std::string_view path, bool os_specific = true)

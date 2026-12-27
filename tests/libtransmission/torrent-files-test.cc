@@ -490,6 +490,44 @@ TEST_F(TorrentFilesTest, removePreservesRootsWithoutMatchingFiles)
     EXPECT_TRUE(tr_sys_path_exists(leftover_empty));
 }
 
+TEST_F(TorrentFilesTest, isValidSubpathComponent)
+{
+    static auto constexpr IsWin32 = TR_IF_WIN32(true, false);
+
+    // Invalid on every platform
+    for (auto const bad : { ""sv, "."sv, ".."sv, "a/b"sv, "a\0b"sv, "a\tb"sv, "a\nb"sv }) {
+        SCOPED_TRACE(bad);
+        EXPECT_FALSE(tr_torrent_files::is_valid_subpath_component(bad, true));
+        EXPECT_FALSE(tr_torrent_files::is_valid_subpath_component(bad, false));
+    }
+
+    // Valid on every platform
+    for (auto const good : { "hello-world.txt"sv, ".hidden"sv, "Snow Leopard"sv, "10.6"sv }) {
+        SCOPED_TRACE(good);
+        EXPECT_TRUE(tr_torrent_files::is_valid_subpath_component(good, true));
+        EXPECT_TRUE(tr_torrent_files::is_valid_subpath_component(good, false));
+    }
+
+    // Invalid on Windows (and portable mode), legal filenames on POSIX
+    for (
+        auto const win32_bad : {
+            R"(hello\world.txt)"sv,
+            R"(..\..\escaped.txt)"sv,
+            "victim.txt:ads"sv,
+            "C:"sv,
+            ".. "sv,
+            "foo."sv,
+            " foo"sv,
+            "CON"sv,
+            "NUL.txt"sv,
+            "COM1"sv,
+        }) {
+        SCOPED_TRACE(win32_bad);
+        EXPECT_FALSE(tr_torrent_files::is_valid_subpath_component(win32_bad, false));
+        EXPECT_EQ(!IsWin32, tr_torrent_files::is_valid_subpath_component(win32_bad, true));
+    }
+}
+
 TEST_F(TorrentFilesTest, add)
 {
     auto constexpr Path = "/hello/world"sv;
