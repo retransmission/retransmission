@@ -581,6 +581,31 @@ TEST_F(TorrentFilesTest, removeHandlesNearNameMaxFilename)
     EXPECT_FALSE(tr_sys_path_exists(long_path));
 }
 
+#ifndef _WIN32
+TEST_F(TorrentFilesTest, removeDoesNotFollowDirectorySymlinks)
+{
+    auto const outer = tr_pathbuf{ sandboxDir(), "/outer"sv };
+    auto const download = tr_pathbuf{ outer, "/download"sv };
+    auto const target = tr_pathbuf{ outer, "/target"sv };
+    auto const target_junk = tr_pathbuf{ target, "/.DS_Store"sv };
+    createFileWithContents(target_junk, "target junk"sv);
+
+    auto files = tr_torrent_files{};
+    files.add("sym/data.bin"sv, 4U);
+    createFileWithContents(tr_pathbuf{ download, "/sym/data.bin"sv }, "data"sv);
+    auto const link_path = tr_pathbuf{ download, "/sym/escape"sv };
+    ASSERT_EQ(0, symlink(target.c_str(), link_path.c_str()));
+
+    auto const roots = std::array<std::string_view, 1>{ download.sv() };
+    auto error = tr_error{};
+    files.remove(roots, tr_sys_path_remove, &error);
+
+    EXPECT_FALSE(error) << error;
+    EXPECT_TRUE(tr_sys_path_exists(target));
+    expectContents(target_junk, "target junk"sv);
+}
+#endif
+
 TEST_F(TorrentFilesTest, isValidSubpathComponent)
 {
     static auto constexpr IsWin32 = TR_IF_WIN32(true, false);

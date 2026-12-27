@@ -44,7 +44,7 @@ using directory_filter_t = std::function<bool(std::string_view directory)>;
 
 [[nodiscard]] bool is_folder(std::string_view const path)
 {
-    auto const info = tr_sys_path_get_info(path);
+    auto const info = tr_sys_path_get_info(path, TR_SYS_PATH_NO_FOLLOW);
     return info && info->isFolder();
 }
 
