@@ -1,0 +1,22 @@
+#!/usr/bin/make -f
+
+# LTO is off because it breaks glibmm's Variant types,
+# which crashes the GTK client when it shows a notification.
+export DEB_BUILD_MAINT_OPTIONS = hardening=+all optimize=-lto
+
+%:
+	dh $@ --buildsystem=cmake+ninja
+
+override_dh_auto_configure:
+	dh_auto_configure -- \
+		-DCMAKE_BUILD_TYPE=RelWithDebInfo \
+		-DCMAKE_INSTALL_DOCDIR=/usr/share/doc/retransmission-common \
+		-DENABLE_CLI=ON \
+		-DENABLE_IPO=OFF \
+		-DENABLE_TESTS=OFF
+
+# CI tests the same source before it is uploaded.
+override_dh_auto_test:
+
+execute_after_dh_auto_install:
+	cp -r --parents third-party/*/LICEN* third-party/*/COPYING debian/tmp/usr/share/doc/retransmission-common/

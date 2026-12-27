@@ -1,0 +1,111 @@
+Source: retransmission
+Section: net
+Priority: optional
+Maintainer: Retransmission <packaging@retransmission.org>
+Standards-Version: 4.7.4
+Homepage: https://retransmission.org/
+Vcs-Browser: https://github.com/retransmission/retransmission
+Vcs-Git: https://github.com/retransmission/retransmission.git
+Description: lightweight BitTorrent client
+ Retransmission is a set of BitTorrent clients: two desktop apps, a daemon,
+ and command-line tools. It can be installed beside Transmission.
+Build-Depends:
+ cmake,
+ debhelper-compat (= 13),
+ dh-sequence-installsysusers,
+ gettext,
+ libarchive-dev,
+ libcurl4-openssl-dev,
+ libevent-dev,
+ libfast-float-dev,
+ libgtkmm-4.0-dev,
+ libminiupnpc-dev,
+ libnatpmp-dev,
+ libpsl-dev,
+ libsimdutf-dev,
+ libssl-dev,
+ libsystemd-dev,
+ libyyjson-dev,
+ ninja-build,
+ pkgconf,
+ qt6-base-dev,
+ qt6-l10n-tools,
+ qt6-svg-dev,
+ qt6-tools-dev,
+ zlib1g-dev,
+
+Package: retransmission
+Architecture: all
+Depends:
+ retransmission-gtk (>= ${source:Version}) | retransmission-qt (>= ${source:Version}),
+ ${misc:Depends},
+Description: ${source:Synopsis}
+ ${source:Extended-Description}
+ .
+ This metapackage installs a desktop app.
+
+Package: retransmission-common
+Architecture: all
+Depends:
+ ${misc:Depends},
+Description: ${source:Synopsis} (common files)
+ ${source:Extended-Description}
+ .
+ This package contains the web client, which the desktop apps and the daemon
+ can serve to a browser.
+
+Package: retransmission-cli
+Architecture: any
+Depends:
+ ${misc:Depends},
+ ${shlibs:Depends},
+Suggests:
+ retransmission-daemon,
+Description: ${source:Synopsis} (command-line programs)
+ ${source:Extended-Description}
+ .
+ This package contains retransmission-remote, which controls a running client,
+ tools to create, edit, and show torrent files, and the obsolete
+ retransmission-cli client.
+
+Package: retransmission-daemon
+Architecture: any
+Depends:
+ retransmission-common (= ${source:Version}),
+ ${misc:Depends},
+ ${shlibs:Depends},
+Recommends:
+ retransmission-cli,
+Description: ${source:Synopsis} (daemon)
+ ${source:Extended-Description}
+ .
+ This package contains the daemon, and a system service that runs it. Control
+ it from a browser or with retransmission-remote, which is in the
+ retransmission-cli package.
+
+Package: retransmission-gtk
+Architecture: any
+Depends:
+ retransmission-common (= ${source:Version}),
+ ${misc:Depends},
+ ${shlibs:Depends},
+Recommends:
+ xdg-utils,
+Description: ${source:Synopsis} (GTK interface)
+ ${source:Extended-Description}
+ .
+ This package contains the GTK desktop app.
+
+Package: retransmission-qt
+Architecture: any
+Depends:
+ retransmission-common (= ${source:Version}),
+ ${misc:Depends},
+ ${shlibs:Depends},
+Recommends:
+ qt6-svg-plugins,
+ xdg-utils,
+Description: ${source:Synopsis} (Qt interface)
+ ${source:Extended-Description}
+ .
+ This package contains the Qt desktop app.

@@ -1,0 +1,10 @@
+usr/bin/retransmission-cli
+usr/bin/retransmission-create
+usr/bin/retransmission-edit
+usr/bin/retransmission-remote
+usr/bin/retransmission-show
+usr/share/man/man1/retransmission-cli.1
+usr/share/man/man1/retransmission-create.1
+usr/share/man/man1/retransmission-edit.1
+usr/share/man/man1/retransmission-remote.1
+usr/share/man/man1/retransmission-show.1
