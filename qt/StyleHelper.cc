@@ -36,34 +36,12 @@ void StyleHelper::drawProgressBar(QPainter& painter, QStyleOptionProgressBar con
 
     rect.adjust(1, 1, 0, 0);
 
-    auto const max_pos = std::max(option.maximum - option.minimum, 1);
-    auto const pos = std::min(std::max(option.progress - option.minimum, 0), max_pos);
-    auto const bar_width = pos * rect.width() / max_pos;
-    auto const is_inverted = option.invertedAppearance != (option.direction == Qt::RightToLeft);
-
-    if (pos < max_pos) {
-        auto back_rect = rect;
-        if (pos > 0) {
-            back_rect.setWidth(back_rect.width() - bar_width);
-            if (!is_inverted) {
-                back_rect.moveRight(rect.right());
-            }
-        }
-
-        painter.fillRect(back_rect, option.palette.brush(QPalette::Window));
-    }
-
-    if (pos > 0) {
-        auto bar_rect = rect;
-        if (pos < max_pos) {
-            bar_rect.setWidth(bar_width);
-            if (is_inverted) {
-                bar_rect.moveRight(rect.right());
-            }
-        }
-
-        painter.fillRect(bar_rect, option.palette.brush(QPalette::Highlight));
-    }
+    auto const bar_width = rect.width() * std::clamp(option.progress, 0, option.maximum) / option.maximum;
+    auto const fill = [&painter, &option, &rect](QRect const& part, QPalette::ColorRole const role) {
+        painter.fillRect(QStyle::visualRect(option.direction, rect, part), option.palette.brush(role));
+    };
+    fill(rect.adjusted(bar_width, 0, 0, 0), QPalette::Window);
+    fill({ rect.topLeft(), QSize{ bar_width, rect.height() } }, QPalette::Highlight);
 
     if (option.textVisible) {
         rect.adjust(1, 0, -1, 0);
