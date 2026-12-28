@@ -25,6 +25,7 @@
 #include <QtCore/QDateTime>
 #include <QtCore/QItemSelectionModel>
 #include <QtCore/QList>
+#include <QtCore/QLocale>
 #include <QtCore/QSignalBlocker>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
@@ -284,7 +285,7 @@ void setCheck(QCheckBox* const check, std::optional<bool> const value, OptionSpi
 {
     if (t > 0 && std::cmp_less_equal(t, std::numeric_limits<qint64>::max() / 1000)) {
         if (auto const dt = QDateTime::fromSecsSinceEpoch(t); dt.isValid()) {
-            return dt.toString();
+            return QLocale{}.toString(dt, QLocale::ShortFormat);
         }
     }
 

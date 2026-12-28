@@ -579,6 +579,6 @@ void PrefsDialog::updateBlocklistLabel()
     } else if (info.updated == Updated::At) {
         auto const date = QDateTime::fromSecsSinceEpoch(info.updated_at.time_since_epoch().count());
         ui_.blocklistDateLabel->setText(
-            TR_FORMAT("Blocklist last updated {date}", fmt::arg("date", date.toString(Qt::TextDate))));
+            TR_FORMAT("Blocklist last updated {date}", fmt::arg("date", QLocale{}.toString(date, QLocale::ShortFormat))));
     }
 }
