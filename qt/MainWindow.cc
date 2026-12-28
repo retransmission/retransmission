@@ -294,7 +294,6 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     static auto constexpr InitKeys = std::to_array<tr_quark>({
         TR_KEY_alt_speed_enabled, //
         TR_KEY_compact_view, //
-        TR_KEY_read_clipboard, //
         TR_KEY_show_filterbar, //
         TR_KEY_show_notification_area_icon, //
         TR_KEY_show_statusbar, //
@@ -951,10 +950,6 @@ void MainWindow::refreshPref(tr_quark const key)
             break;
         }
 
-    case TR_KEY_read_clipboard:
-        auto_add_clipboard_links_ = prefs_.get<bool>(TR_KEY_read_clipboard);
-        break;
-
     default:
         break;
     }
@@ -1212,8 +1207,7 @@ bool MainWindow::event(QEvent* e)
 {
     switch (e->type()) {
     case QEvent::WindowActivate:
-    case QEvent::Clipboard:
-        if (auto_add_clipboard_links_) {
+        if (prefs_.get<bool>(TR_KEY_read_clipboard)) {
             addTorrentFromClipboard();
         }
         break;

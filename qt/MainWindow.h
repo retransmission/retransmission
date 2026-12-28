@@ -136,7 +136,6 @@ private:
     TorrentDelegateMin* torrent_delegate_min_ = {};
     QWidget* filter_bar_ = {};
     QAction* alt_speed_action_ = {};
-    bool auto_add_clipboard_links_ = {};
     QStringList clipboard_processed_keys_;
     bool header_refresh_pending_ = false;
 
