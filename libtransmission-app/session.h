@@ -764,9 +764,6 @@ private:
 
     void import_recent_paths(tr_variant::Map const& settings);
 
-    // `tr_session_id::is_local()` opens the daemon's lock file, and every poll repeats the id, so it is probed once
-    [[nodiscard]] Type probe_session_type(std::string_view id);
-
     // fires `connection_status_changed` if it has, then arms its timer for the next change
     void update_connection_status();
 
@@ -800,18 +797,13 @@ private:
     BlocklistInfo blocklist_info_;
     std::optional<Type> session_type_;
 
-    struct ProbedId {
-        std::string id;
-        Type type = Type::Remote;
-    };
-    std::optional<ProbedId> probed_id_;
-
     std::array<PortStatus, NUM_TR_AF_INET_TYPES> port_status_ = {};
     std::array<bool, NUM_TR_AF_INET_TYPES> port_test_pending_ = {};
     bool blocklist_update_pending_ = false;
     tr_session_stats stats_ = {};
     tr_session_stats cumulative_stats_ = {};
     std::string session_version_;
+    std::string session_id_; // the daemon's, which set `session_type_`
     std::vector<std::string> recent_download_paths_; // as the session last reported them
     std::vector<std::string> recent_relocate_paths_; // as the session last reported them
     Tag next_tag_ = 1; // 0 is never issued

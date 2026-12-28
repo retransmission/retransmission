@@ -1410,21 +1410,13 @@ void Session::import_session_info(tr_variant::Map const& args)
         session_version_ = *version;
     }
 
-    // an embedded session is Embedded whatever its id says: `set_embedded_session()` set that
-    if (embedded_session_ == nullptr) {
-        set_session_type(args.value_if<std::string_view>(TR_KEY_session_id).transform([this](std::string_view const id) {
-            return probe_session_type(id);
-        }));
+    // An embedded session is Embedded whatever its id says.
+    // Every poll repeats a daemon's id, and `is_local()` opens the daemon's lock file, so it looks at each id once.
+    if (auto const id = args.value_if<std::string_view>(TR_KEY_session_id); embedded_session_ == nullptr && id != session_id_) {
+        session_id_ = id.value_or(std::string_view{});
+        set_session_type(
+            id.transform([](std::string_view const val) { return tr_session_id::is_local(val) ? Type::Local : Type::Remote; }));
     }
-}
-
-Session::Type Session::probe_session_type(std::string_view const id)
-{
-    if (!probed_id_ || probed_id_->id != id) {
-        probed_id_ = ProbedId{ .id = std::string{ id }, .type = tr_session_id::is_local(id) ? Type::Local : Type::Remote };
-    }
-
-    return probed_id_->type;
 }
 
 void Session::update_blocklist()
@@ -1480,7 +1472,7 @@ void Session::test_port()
 void Session::clear_session_info()
 {
     session_version_.clear();
-    probed_id_.reset();
+    session_id_.clear();
     if (blocklist_info_ != BlocklistInfo{}) {
         blocklist_info_ = {};
         blocklist_info_changed();
