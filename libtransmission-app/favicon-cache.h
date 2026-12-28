@@ -6,14 +6,23 @@
 #pragma once
 
 #include <chrono>
+#include <cstddef> // size_t
+#include <deque>
 #include <functional>
 #include <map>
 #include <memory>
+#include <set>
 #include <string>
 #include <string_view>
 #include <utility> // std::move()
 
 #include <sigslot/signal.hpp>
+
+#include "libtransmission/web-utils.h" // tr_url_parsed_t
+#include "libtransmission/web.h"
+
+#include "libtransmission-app/torrent-list.h"
+#include "libtransmission-app/torrent.h"
 
 namespace tr::app
 {
@@ -27,15 +36,12 @@ namespace detail
 class FaviconFetcher
 {
 public:
-    struct Options {
-        std::string user_cache_dir; // the user's cache folder, which holds a folder per app
-        // Whether a fetched response is `sitename`'s icon. Only an accepted one is kept.
-        std::function<bool(std::string_view sitename, std::string_view bytes)> accept;
-        std::chrono::seconds fetch_timeout = std::chrono::seconds{ 15 };
-    };
+    // keeps `bytes`, a fetched response, if they are `sitename`'s icon; else returns false
+    using Keep = std::function<bool(std::string_view sitename, std::string_view bytes)>;
 
-    FaviconFetcher(Session& session, Options options);
-    ~FaviconFetcher();
+    // `user_cache_dir` is the user's cache folder, which holds a folder per app
+    FaviconFetcher(Session& session, std::string_view user_cache_dir, Keep keep, std::chrono::seconds fetch_timeout);
+    ~FaviconFetcher() = default;
     FaviconFetcher(FaviconFetcher&&) = delete;
     FaviconFetcher(FaviconFetcher const&) = delete;
     FaviconFetcher& operator=(FaviconFetcher&&) = delete;
@@ -47,8 +53,36 @@ public:
     sigslot::signal<std::string_view /*sitename*/> site_answered;
 
 private:
-    class Impl;
-    std::unique_ptr<Impl> const impl_;
+    // a site being asked: one fetch at a time, for each suffix at each origin
+    struct Site {
+        std::string name;
+        std::deque<std::string> origins; // the front one is being asked
+        size_t suffix = 0; // an index into the suffixes
+        bool replied = false; // whether a server did
+    };
+
+    void on_torrents_changed(TorrentList::Changes const& changes);
+    void ask_sites(Torrent const& tor, TorrentFieldSet const& fields); // for the lists in `fields`
+    void ask(tr_url_parsed_t const& url);
+    void ask_waiting();
+    void on_response(Site site, tr_web::FetchResponse const& response);
+
+    [[nodiscard]] std::string filename_of(std::string_view sitename) const;
+
+    Session& session_;
+    std::string const icons_dir_;
+    Keep const keep_;
+    std::chrono::seconds const fetch_timeout_;
+
+    std::set<std::string, std::less<>> known_; // the sites answered, or being asked
+    std::set<std::string, std::less<>> asking_; // the sites not answered yet
+    std::deque<Site> waiting_; // those of `asking_` whose turn hasn't come
+
+    // expires with the fetcher, which fetches can outlive
+    std::shared_ptr<bool> const alive_ = std::make_shared<bool>();
+
+    sigslot::scoped_connection torrents_connection_;
+    sigslot::scoped_connection stopped_connection_;
 };
 
 } // namespace detail
@@ -74,9 +108,9 @@ public:
         std::chrono::seconds const fetch_timeout = std::chrono::seconds{ 15 })
         : FaviconFetcher{
             session,
-            { .user_cache_dir = std::string{ user_cache_dir },
-              .accept = [this](std::string_view const sitename, std::string_view const bytes) { return keep(sitename, bytes); },
-              .fetch_timeout = fetch_timeout }
+            user_cache_dir,
+            [this](std::string_view const sitename, std::string_view const bytes) { return keep(sitename, bytes); },
+            fetch_timeout,
         }
         , decode_{ std::move(decode) }
     {
@@ -97,7 +131,6 @@ public:
     using FaviconFetcher::site_answered;
 
 private:
-    // a fetch's UI task, which runs only while the cache is alive
     [[nodiscard]] bool keep(std::string_view const sitename, std::string_view const bytes)
     {
         auto icon = decode_(bytes);
