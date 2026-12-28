@@ -130,6 +130,9 @@ void OptionsDialog::reload()
 
     ui_.filesView->setVisible(have_files_to_show);
     layout()->setSizeConstraint(have_files_to_show ? QLayout::SetDefaultConstraint : QLayout::SetFixedSize);
+    if (have_files_to_show) {
+        setMaximumSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX); // SetFixedSize leaves its limit behind
+    }
 }
 
 void OptionsDialog::updateAcceptButton()

@@ -22,6 +22,7 @@
 #include <QMenu>
 #include <QPointer>
 #include <QPushButton>
+#include <QSize>
 #include <QStackedWidget>
 #include <QString>
 #include <QStringList>
@@ -36,6 +37,7 @@
 #include <libtransmission-app/add-data.h>
 #include <libtransmission-app/torrent-list.h>
 
+#include "FileTreeView.h"
 #include "FreeSpaceLabel.h"
 #include "OptionsDialog.h"
 #include "PathButton.h"
@@ -362,6 +364,35 @@ private slots:
         emit edit.editingFinished();
         QVERIFY(open->isEnabled());
         QVERIFY(!trash.isEnabled());
+    }
+
+    // the file list appears once a source is named
+    void the_dialog_can_grow_once_it_lists_files()
+    {
+        auto server = OldDaemon{};
+        auto client = TestClient{ sandboxDir(), &server };
+
+        auto const path = QDir{ sandboxDir() }.filePath(QStringLiteral("one-byte.torrent"));
+        auto file = QFile{ path };
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("d4:infod6:lengthi1e4:name3:foo12:piece lengthi16384e6:pieces20:01234567890123456789ee");
+        file.close();
+
+        auto const dialog = promptToAdd(client.session, {}, tr::app::AddData{});
+        QVERIFY(dialog != nullptr);
+        if (dialog == nullptr) {
+            return;
+        }
+        QVERIFY(drainFreeSpace(*dialog));
+        dialog->show();
+        QTRY_VERIFY(dialog->maximumHeight() < QWIDGETSIZE_MAX);
+
+        auto& edit = child<QLineEdit>(*dialog, QStringLiteral("sourceEdit"));
+        edit.setText(path);
+        emit edit.editingFinished();
+
+        QTRY_VERIFY(child<FileTreeView>(*dialog, QStringLiteral("filesView")).isVisible());
+        QCOMPARE(dialog->maximumSize(), QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX));
     }
 
     // The destination is a folder of this session, so a switch to another session closes the dialog.
