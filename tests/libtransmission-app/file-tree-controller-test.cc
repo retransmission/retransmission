@@ -320,8 +320,8 @@ TEST_F(AppFileTreeControllerTest, priorityAndMenuEditsSendTheFilesBelowTheRows)
     files.set_priority(docs, TR_PRI_LOW);
     files.want_only(docs);
 
-    // each edit, then its re-fetch
-    auto requests = take_requests(6U);
+    // each edit, then one re-fetch
+    auto requests = take_requests(4U);
     std::erase_if(requests, [](Request const& req) { return req.method != "torrent_set"sv; });
     ASSERT_EQ(3U, std::size(requests));
     auto const sent = [&requests](tr_quark const key) -> std::optional<std::vector<tr_file_index_t>> {

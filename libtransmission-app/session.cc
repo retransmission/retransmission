@@ -427,9 +427,9 @@ void Session::stop_session()
     added_ids_.clear();
     port_test_pending_.fill(false);
     auto const blocklist_was_pending = std::exchange(blocklist_update_pending_, false);
-    torrent_edits_ = {};
-    session_edits_ = {};
+    set_bursts_.clear();
     session_sets_in_flight_.clear();
+    session_set_refusal_.reset();
 
     if (session != nullptr) {
         using Op = tr_disk_activity::Op;
@@ -474,6 +474,9 @@ void Session::stop_session()
 void Session::clear_caches()
 {
     torrents_.clear();
+    for (auto& [keys, burst] : set_bursts_) {
+        burst.ids.clear(); // they may name other torrents now
+    }
     clear_session_info();
     forget_port_status();
 }
@@ -1272,6 +1275,17 @@ void Session::dispose_source_file(AddData const& add) const
     }
 }
 
+namespace
+{
+// a network error is none: the connection status shows it
+void keep_first_refusal(std::optional<RequestError>& refusal, RpcResponse const& response)
+{
+    if (!refusal && response.error && !response.error->is_network_error()) {
+        refusal = response.error;
+    }
+}
+} // namespace
+
 Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params, TorrentKeySet const keys)
 {
     auto scope = TorrentScope::of(std::move(ids));
@@ -1287,26 +1301,35 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params, TorrentKeySe
 
     auto const tag = next_tag_++;
     auto const is_tracker_edit = params.contains(TR_KEY_tracker_list);
-    if (!is_tracker_edit) {
-        torrent_edits_.on_sent();
-    }
 
     // `torrent_set_done` fires after the re-fetch is applied, so a listener reads the new values
+    ++set_bursts_[keys].n_in_flight;
     send(
         TR_KEY_torrent_set,
         std::move(params),
         [this, tag, is_tracker_edit, keys, generation = torrents_.generation(), scope = std::move(*scope)](
             RpcResponse const& response) {
-            auto const refusal = is_tracker_edit ? std::nullopt : torrent_edits_.on_reply(response);
+            auto& burst = set_bursts_[keys];
+            --burst.n_in_flight;
 
-            if (!response.success()) {
+            auto const is_taken = response.success() && generation == torrents_.generation();
+            if (is_taken) {
+                burst.ids.insert(std::end(burst.ids), std::begin(scope.ids), std::end(scope.ids));
+                burst.tags.push_back(tag);
+            } else if (!is_tracker_edit) {
+                keep_first_refusal(burst.refusal, response);
+            }
+
+            // before the signals: a slot may stop this Session, and with it `burst`
+            auto refusal = std::optional<RequestError>{};
+            if (burst.n_in_flight == 0U) {
+                auto ended = std::exchange(burst, {});
+                refusal = std::move(ended.refusal);
+                refetch_edited(keys, std::move(ended.ids), std::move(ended.tags));
+            }
+
+            if (!is_taken) {
                 torrent_set_done(tag, SetResult{ .error = response.error });
-            } else if (generation != torrents_.generation()) {
-                torrent_set_done(tag, SetResult{});
-            } else {
-                fetch_torrents(keys, scope, [this, tag](RpcResponse const& /*fetched*/) {
-                    torrent_set_done(tag, SetResult{});
-                });
             }
 
             if (refusal) {
@@ -1315,6 +1338,21 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params, TorrentKeySe
         });
 
     return tag;
+}
+
+void Session::refetch_edited(TorrentKeySet const keys, Ids ids, std::vector<Tag> tags)
+{
+    auto on_fetched = [this, tags = std::move(tags)](RpcResponse const& /*fetched*/) {
+        for (auto const tag : tags) {
+            torrent_set_done(tag, SetResult{});
+        }
+    };
+
+    if (auto const scope = TorrentScope::of(std::move(ids))) {
+        fetch_torrents(keys, *scope, std::move(on_fetched));
+    } else {
+        on_fetched({}); // none was taken, or a renumbering made the ids stale
+    }
 }
 
 namespace
@@ -1498,15 +1536,6 @@ void Session::on_port_tested(tr_address_type const ip_protocol, RpcResponse cons
     port_test_changed();
 }
 
-std::optional<RequestError> Session::EditBurst::on_reply(RpcResponse const& response)
-{
-    if (!refusal_ && response.error && !response.error->is_network_error()) {
-        refusal_ = response.error;
-    }
-
-    return --n_in_flight_ == 0U ? std::exchange(refusal_, {}) : std::nullopt;
-}
-
 size_t Session::pending_session_sets(tr_quark const key) const noexcept
 {
     return static_cast<size_t>(std::ranges::count(session_sets_in_flight_, key));
@@ -1560,7 +1589,6 @@ void Session::sync_pref_to_session(tr_quark const key)
             auto params = tr_variant::Map{ 1U };
             params.insert_or_assign(key, prefs_.get<tr_variant>(key));
             session_sets_in_flight_.push_back(key);
-            session_edits_.on_sent();
             send(TR_KEY_session_set, std::move(params), [this, key](RpcResponse const& response) {
                 // one entry per request: another set of the same key may still be in flight
                 if (auto const iter = std::ranges::find(session_sets_in_flight_, key);
@@ -1568,8 +1596,11 @@ void Session::sync_pref_to_session(tr_quark const key)
                     session_sets_in_flight_.erase(iter);
                 }
 
-                if (auto const refusal = session_edits_.on_reply(response)) {
-                    session_set_failed(*refusal);
+                keep_first_refusal(session_set_refusal_, response);
+                if (std::empty(session_sets_in_flight_)) {
+                    if (auto const refusal = std::exchange(session_set_refusal_, {})) {
+                        session_set_failed(*refusal);
+                    }
                 }
             });
         }

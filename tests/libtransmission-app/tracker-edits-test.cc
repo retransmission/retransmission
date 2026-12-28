@@ -503,7 +503,7 @@ TEST_F(AppTrackerEditsTest, theEditorSendsEachSetAndFiresOnceAllAreAnswered)
     EXPECT_TRUE(editor.send(sets));
     EXPECT_TRUE(editor.pending());
 
-    // each set, then its re-fetch
+    // the new rows' info fetches, then each set
     EXPECT_EQ(sets, sets_sent(take_requests(4U)));
     ASSERT_TRUE(loop_.pump_until([&results] { return !std::empty(results); }));
     EXPECT_TRUE(loop_.quiet_for(50ms));

@@ -12,6 +12,7 @@
 #include <cstddef> // size_t
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <memory>
 #include <optional>
 #include <span>
@@ -482,12 +483,12 @@ public:
 
     sigslot::signal<Tag, SetResult const&> torrent_set_done;
 
-    // Once no `set_torrents()` awaits its answer, if the session refused one: the first refusal,
-    // so a burst makes one report. A network error isn't one. Leaves out a set of the tracker list,
-    // which `TrackerEditor` reports.
+    // Once no `set_torrents()` with the same `keys` awaits its answer, if the session refused one: the
+    // first refusal, so a burst makes one report. A network error isn't one. Leaves out a set of the
+    // tracker list, which `TrackerEditor` reports.
     sigslot::signal<RequestError const&> torrent_edit_failed;
 
-    // As `torrent_edit_failed`, for the prefs sent to the session. With no session, each one fails.
+    // As `torrent_edit_failed`, for the prefs sent to the session, whatever their keys. With no session, each one fails.
     sigslot::signal<RequestError const&> session_set_failed;
 
     void refresh_session_stats();
@@ -731,6 +732,9 @@ private:
     // so GCC 12 finds `send_torrent_verb(method, {})` ambiguous.
     void send_torrent_verb_to(tr_quark method, TorrentScope scope);
 
+    // once the session has answered every edit of a burst; `ids` and `tags` are of those it took
+    void refetch_edited(TorrentKeySet keys, Ids ids, std::vector<Tag> tags);
+
     // `add` if a prompt can ask about it. Else nullopt, after `drop_duplicate()` for a torrent that
     // `torrents()` already has, or a failure in `add_report_` for a local file that isn't a torrent.
     [[nodiscard]] std::optional<AddData> drop_unless_promptable(AddData add);
@@ -813,27 +817,19 @@ private:
     bool settings_are_elsewhere_ = false; // see `shut_down()`'s save
     bool last_location_move_ = true;
 
-    // edits that overlap in flight, for one report of the first that the session refuses
-    class EditBurst
-    {
-    public:
-        constexpr void on_sent() noexcept
-        {
-            ++n_in_flight_;
-        }
-
-        // the refusal to report, once the last edit is answered
-        [[nodiscard]] std::optional<RequestError> on_reply(RpcResponse const& response);
-
-    private:
-        size_t n_in_flight_ = 0U;
-        std::optional<RequestError> refusal_;
+    // `set_torrents()` calls that overlap in flight. Once none is, the edits that the session took
+    // are re-fetched in one go, and the first refusal is reported.
+    struct SetBurst {
+        size_t n_in_flight = 0U;
+        Ids ids; // of the edits taken
+        std::vector<Tag> tags; // of the edits taken
+        std::optional<RequestError> refusal;
     };
-    EditBurst torrent_edits_;
-    EditBurst session_edits_;
+    std::map<TorrentKeySet, SetBurst> set_bursts_; // by the keys to re-fetch
 
     // the core prefs with a `session_set` in flight, one entry per request
     std::vector<tr_quark> session_sets_in_flight_;
+    std::optional<RequestError> session_set_refusal_; // the first, to report once none is in flight
 
     AddReport add_report_;
     size_t adds_in_flight_ = 0U; // `torrent_add` requests

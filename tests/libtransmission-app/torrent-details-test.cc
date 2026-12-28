@@ -367,7 +367,7 @@ TEST_F(AppTorrentDetailsTest, editsArePendingUntilTheSessionAnswersThemAll)
     auto fired = std::vector<DetailsParts>{};
     auto const tag = details.changed.connect_scoped([&fired](DetailsParts const& parts) { fired.push_back(parts); });
 
-    // each set's tag fires once its re-fetch lands, whoever sent it
+    // each set's tag fires once the re-fetch lands, whoever sent it
     auto sets_done = size_t{};
     auto const done_tag = session_.torrent_set_done.connect_scoped(
         [&sets_done](Session::Tag const /*set*/, Session::SetResult const& /*result*/) { ++sets_done; });
@@ -381,9 +381,9 @@ TEST_F(AppTorrentDetailsTest, editsArePendingUntilTheSessionAnswersThemAll)
     // another caller's set is none of these edits
     std::ignore = session_.set_torrents({ 1 }, TR_KEY_peer_limit, 9);
 
-    // each set, then its re-fetch
-    auto const requests = take_requests(6U);
-    ASSERT_EQ(6U, std::size(requests));
+    // each set, then one re-fetch
+    auto const requests = take_requests(4U);
+    ASSERT_EQ(4U, std::size(requests));
     EXPECT_EQ(3, std::ranges::count(requests, "torrent_set"sv, &Request::method));
     EXPECT_TRUE(std::ranges::all_of(requests, [](Request const& req) { return req.ids == Ids{ 1 }; }));
 
@@ -836,10 +836,10 @@ TEST_F(AppTorrentDetailsTest, aFileEditSendsItsKeyForSomeFiles)
     files.set_priority(rows, TR_PRI_HIGH);
     EXPECT_TRUE(details.edits_pending(DetailsPart::Files));
 
-    // each set, then its re-fetch
-    auto requests = take_requests(10U);
-    ASSERT_EQ(10U, std::size(requests));
-    EXPECT_EQ(5, std::ranges::count(requests, field_names(TorrentKeySet::DetailPollFiles), &Request::fields));
+    // each set, then one re-fetch
+    auto requests = take_requests(6U);
+    ASSERT_EQ(6U, std::size(requests));
+    EXPECT_EQ(1, std::ranges::count(requests, field_names(TorrentKeySet::DetailPollFiles), &Request::fields));
     std::erase_if(requests, [](Request const& req) { return req.method != "torrent_set"sv; });
     ASSERT_EQ(5U, std::size(requests));
 

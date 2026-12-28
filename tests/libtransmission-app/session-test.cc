@@ -1050,6 +1050,54 @@ TEST_F(AppSessionErrorReplyTest, aBurstOfAddsIsFetchedInOneGo)
     EXPECT_EQ(1, n_requests("torrent_get"sv));
 }
 
+// e.g. a tracker added to many torrents, each with a list of its own
+TEST_F(AppSessionErrorReplyTest, aBurstOfEditsIsReFetchedInOneGo)
+{
+    auto const server = MockRpcServer{ /*advertise_tr5=*/true };
+    rpc_.start(server.url());
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+
+    auto done = Emissions<Session::Tag, Session::SetResult const&>{ session_.torrent_set_done };
+    auto tags = std::vector<Session::Tag>{};
+    for (auto const id : { 1, 2, 3 }) {
+        tags.push_back(session_.set_torrents({ id }, TR_KEY_peer_limit, 7));
+    }
+    ASSERT_TRUE(loop_.pump_until([&done] { return std::size(done) == 3U; }));
+    loop_.drain();
+
+    auto n_gets = 0;
+    for (auto const& body : server.request_bodies()) {
+        if (auto const request = parse_request(body); request.method == "torrent_get"sv) {
+            ++n_gets;
+            EXPECT_EQ((std::vector<tr_torrent_id_t>{ 1, 2, 3 }), request.ids);
+        }
+    }
+    EXPECT_EQ(1, n_gets);
+}
+
+// A reply that never comes holds up only the edits that share its re-fetch.
+TEST_F(AppSessionErrorReplyTest, aStalledEditHoldsUpNoEditOfAnotherKind)
+{
+    auto const server = tr::test::LoopbackServer::create();
+    ASSERT_TRUE(server);
+    server->setHandler([srv = server.get()](evhttp_request* const req) {
+        auto body = srv->lastRequest().body;
+        std::ranges::replace(body, '-', '_'); // the client may use either style of name
+        if (!body.contains("torrent_set") || !body.contains("peer_limit")) {
+            tr::test::LoopbackServer::reply(req, 200, "OK", R"({"jsonrpc":"2.0","id":1,"result":{}})");
+        }
+    });
+    rpc_.start(server->url("/transmission/rpc"));
+
+    auto done = std::vector<Session::Tag>{};
+    auto const conn = session_.torrent_set_done.connect_scoped(
+        [&done](Session::Tag const tag, Session::SetResult const& /*result*/) { done.push_back(tag); });
+    std::ignore = session_.set_torrents({ 1 }, TR_KEY_peer_limit, 7);
+    auto const tag = session_.set_torrents({ 1 }, TR_KEY_tracker_list, "a"s, TorrentKeySet::DetailPollTrackers);
+    ASSERT_TRUE(loop_.pump_until([&done] { return !std::empty(done); }));
+    EXPECT_EQ(std::vector{ tag }, done);
+}
+
 // e.g. a local daemon that has quit, so sleep would interrupt nothing
 TEST_F(AppSessionErrorReplyTest, aNetworkErrorLetsTheMachineSleep)
 {
