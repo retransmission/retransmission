@@ -812,8 +812,12 @@ void MainWindow::runTorrentAction(tr::app::TorrentAction const action)
             break;
 
         case TorrentAction::CopyMagnetLink:
-            session_.fetch_magnet_link(ids.front(), [](std::string_view const link) {
-                QApplication::clipboard()->setText(Utils::qstringFromUtf8(link));
+            session_.fetch_magnet_link(ids.front(), [self = QPointer{ this }](std::string_view const link) {
+                auto const text = Utils::qstringFromUtf8(link);
+                if (!self.isNull()) {
+                    self->clipboard_processed_keys_.append(text); // it's listed already, so don't offer to add it
+                }
+                QApplication::clipboard()->setText(text);
             });
             break;
 
