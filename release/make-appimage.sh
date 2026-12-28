@@ -63,6 +63,10 @@ done
 [ "$ca" = /etc/ssl/certs/ca-certificates.crt ] || export CURL_CA_BUNDLE="${CURL_CA_BUNDLE:-$ca}"
 EOF
 
+# Qt's GTK plugin gives the app the desktop's icon theme.
+# It uses the system's GTK, if there is one.
+install -D -t AppDir/usr/plugins/platformthemes "$(qmake6 -query QT_INSTALL_PLUGINS)"/platformthemes/libqgtk3.so
+
 for tool in \
     linuxdeploy/linuxdeploy/releases/download/1-alpha-20251107-1/linuxdeploy-"$arch".AppImage \
     linuxdeploy/linuxdeploy-plugin-qt/releases/download/1-alpha-20250213-1/linuxdeploy-plugin-qt-"$arch".AppImage \
@@ -85,4 +89,6 @@ export EXTRA_QT_MODULES='svg;waylandcompositor' # for the plugins that SVG icon 
 export LDAI_OUTPUT="$name"
 export LDAI_RUNTIME_FILE="runtime-$arch"
 export QMAKE=qmake6
-./linuxdeploy-"$arch".AppImage --appdir AppDir --plugin qt --output appimage
+./linuxdeploy-"$arch".AppImage --appdir AppDir --plugin qt
+rm AppDir/usr/lib/libglib-2.0.so.0 # the system's GTK needs the system's GLib
+./linuxdeploy-"$arch".AppImage --appdir AppDir --exclude-library 'libglib-2.0.so*' --output appimage

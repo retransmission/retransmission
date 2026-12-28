@@ -42,7 +42,7 @@ jobs:
       - name: Get packaging tools
         run: |
           apt-get update
-          apt-get install --yes --no-install-recommends ca-certificates curl file git qt6-translations-l10n qt6-wayland
+          apt-get install --yes --no-install-recommends ca-certificates curl file git qt6-gtk-platformtheme qt6-translations-l10n qt6-wayland
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
