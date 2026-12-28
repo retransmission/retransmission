@@ -8,6 +8,7 @@
 #include <vector>
 
 #include <QtCore/QItemSelectionModel>
+#include <QtCore/QPersistentModelIndex>
 
 #include <QtWidgets/QTreeView>
 
@@ -38,6 +39,7 @@ public:
 protected:
     void keyPressEvent(QKeyEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
+    void mouseMoveEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
     void contextMenuEvent(QContextMenuEvent* event) override;
 
@@ -78,6 +80,10 @@ private:
     QAction* open_action_ = {};
     QAction* rename_action_ = {};
 
+    // whether a click on `index` edits the wanted or priority of the whole selection, which stays selected
+    [[nodiscard]] bool clicksSelection(QModelIndex const& index) const;
+
     // the latest mouse press's, which decide what its click does
     Qt::KeyboardModifiers press_modifiers_;
+    QPersistentModelIndex pressed_cell_; // valid if the press `clicksSelection()`, until the mouse leaves the cell
 };

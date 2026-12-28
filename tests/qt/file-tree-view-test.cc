@@ -8,8 +8,11 @@
 #include <QAbstractItemView>
 #include <QApplication>
 #include <QItemSelectionModel>
+#include <QMouseEvent>
+#include <QPointF>
 #include <QString>
 #include <QTest>
+#include <QWidget>
 
 #include <libtransmission/types.h>
 
@@ -85,6 +88,16 @@ struct Shown {
     QModelIndex video;
 };
 
+// `QTest::mouseMove()` reports no button held, so this sends the move itself
+void dragMouse(QWidget& widget, QPoint const& from, QPoint const& to)
+{
+    QTest::mousePress(&widget, Qt::LeftButton, Qt::NoModifier, from);
+    auto move = QMouseEvent{ QEvent::MouseMove, QPointF{ to },  QPointF{ widget.mapToGlobal(to) },
+                             Qt::NoButton,      Qt::LeftButton, Qt::NoModifier };
+    QApplication::sendEvent(&widget, &move);
+    QTest::mouseRelease(&widget, Qt::LeftButton, Qt::NoModifier, to);
+}
+
 class FileTreeViewTest : public QObject
 {
     Q_OBJECT
@@ -109,6 +122,31 @@ private slots:
         QVERIFY(shown.isSelected(shown.video));
         shown.click(shown.video, FileTreeModel::COL_PRIORITY);
         QCOMPARE(shown.each(&TorrentFile::priority), (std::vector{ TR_PRI_HIGH, TR_PRI_NORMAL, TR_PRI_HIGH }));
+    }
+
+    static void aClickThatMovesWithinItsCellEditsTheSelection()
+    {
+        auto shown = Shown{};
+        QVERIFY(QTest::qWaitForWindowExposed(&shown.view));
+
+        shown.select({ shown.readme, shown.video });
+        auto const center = shown.view.visualRect(shown.readme.siblingAtColumn(FileTreeModel::COL_WANTED)).center();
+        dragMouse(*shown.view.viewport(), center, center + QPoint{ 1, 1 });
+        QCOMPARE(shown.each(&TorrentFile::wanted), (std::vector{ false, true, false }));
+        QVERIFY(shown.isSelected(shown.video));
+    }
+
+    static void aDragFromTheSelectionToAnotherRowSelects()
+    {
+        auto shown = Shown{};
+        QVERIFY(QTest::qWaitForWindowExposed(&shown.view));
+
+        shown.select({ shown.readme, shown.video });
+        auto const from = shown.view.visualRect(shown.readme.siblingAtColumn(FileTreeModel::COL_WANTED)).center();
+        auto const to = shown.view.visualRect(shown.notes.siblingAtColumn(FileTreeModel::COL_WANTED)).center();
+        dragMouse(*shown.view.viewport(), from, to);
+        QVERIFY(shown.isSelected(shown.notes));
+        QVERIFY(!shown.isSelected(shown.video));
     }
 
     static void aClickOutsideTheSelectionEditsItsRow()

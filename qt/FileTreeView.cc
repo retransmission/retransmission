@@ -114,12 +114,15 @@ void FileTreeView::onClicked(QModelIndex const& proxy_index)
     }
 }
 
+bool FileTreeView::clicksSelection(QModelIndex const& index) const
+{
+    return !isSelectingClick(press_modifiers_) && isChoiceColumn(index.column()) && selectionModel()->isSelected(index);
+}
+
 QItemSelectionModel::SelectionFlags FileTreeView::selectionCommand(QModelIndex const& index, QEvent const* const event) const
 {
-    // a click on a selected row's wanted or priority edits the whole selection, which stays selected
-    if (auto const* const mouse = dynamic_cast<QMouseEvent const*>(event); mouse != nullptr &&
-        mouse->button() == Qt::LeftButton && !isSelectingClick(press_modifiers_) && isChoiceColumn(index.column()) &&
-        selectionModel()->isSelected(index)) {
+    if (auto const* const mouse = dynamic_cast<QMouseEvent const*>(event);
+        mouse != nullptr && mouse->button() == Qt::LeftButton && clicksSelection(index)) {
         return QItemSelectionModel::NoUpdate;
     }
 
@@ -193,7 +196,22 @@ void FileTreeView::mousePressEvent(QMouseEvent* const event)
 {
     // a modifier pressed or let go before the button comes up changes nothing
     press_modifiers_ = event->modifiers();
+
+    auto const index = indexAt(IF_QT6(event->position().toPoint(), event->pos()));
+    pressed_cell_ = event->button() == Qt::LeftButton && clicksSelection(index) ? index : QModelIndex{};
+
     QTreeView::mousePressEvent(event);
+}
+
+void FileTreeView::mouseMoveEvent(QMouseEvent* const event)
+{
+    // still a click on the selection until the mouse leaves the cell, not yet a drag that replaces it
+    if (pressed_cell_.isValid() && pressed_cell_ == indexAt(IF_QT6(event->position().toPoint(), event->pos()))) {
+        return;
+    }
+
+    pressed_cell_ = QModelIndex{};
+    QTreeView::mouseMoveEvent(event);
 }
 
 void FileTreeView::mouseDoubleClickEvent(QMouseEvent* event)
