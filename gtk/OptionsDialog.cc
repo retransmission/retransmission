@@ -62,6 +62,8 @@ public:
 
 private:
     void on_prompt_changed();
+    void on_source_chosen();
+    void on_source_edited();
     void update_accept();
     void downloadDirChanged();
 
@@ -112,6 +114,17 @@ void OptionsDialog::Impl::on_prompt_changed()
     update_accept();
 
     file_list_->set_sensitive(!std::empty(prompt_.files().files()));
+}
+
+void OptionsDialog::Impl::on_source_chosen()
+{
+    prompt_.set_source(source_chooser_->get_filename());
+}
+
+void OptionsDialog::Impl::on_source_edited()
+{
+    prompt_.edit_source(source_chooser_->get_filename());
+    update_accept();
 }
 
 void OptionsDialog::Impl::update_accept()
@@ -199,11 +212,9 @@ OptionsDialog::Impl::Impl(
     source_chooser_->set_browsable(browse_source);
     source_chooser_->set_activates_default(true);
     source_chooser_->set_filename(prompt_.source_text());
-    source_chooser_->signal_selection_changed().connect([this] { prompt_.set_source(source_chooser_->get_filename()); });
-    source_chooser_->signal_text_edited().connect([this] {
-        prompt_.edit_source(source_chooser_->get_filename());
-        update_accept();
-    });
+    // tracked: the field commits typed text as it unmaps, which may be after this is gone
+    source_chooser_->signal_selection_changed().connect(sigc::mem_fun(*this, &Impl::on_source_chosen));
+    source_chooser_->signal_text_edited().connect(sigc::mem_fun(*this, &Impl::on_source_edited));
 
     destination_chooser_->set_recent_paths(core_.recent_download_paths());
     recent_paths_tag_ = core_.recent_download_paths_changed.connect_scoped(
