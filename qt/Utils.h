@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <initializer_list>
 #include <string_view>
 #include <type_traits> // std::is_floating_point_v
 #include <utility>
@@ -18,6 +19,7 @@
 class QAbstractItemView;
 class QColor;
 class QFont;
+class QGridLayout;
 class QHeaderView;
 class QPlainTextEdit;
 class QRect;
@@ -33,6 +35,9 @@ class Utils
 
 public:
     [[nodiscard]] static QString qstringFromUtf8(std::string_view str);
+
+    // Gives the first columns of `layouts` one width, which fits the widest item in them that spans no other column.
+    static void alignFirstColumns(std::initializer_list<QGridLayout*> layouts);
 
     // Fills in the {appname} field of an already-translated string, such as one from a .ui file.
     [[nodiscard]] static QString withAppName(QString text);

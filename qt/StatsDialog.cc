@@ -12,9 +12,9 @@
 
 #include <libtransmission-app/session.h>
 
-#include "ColumnResizer.h"
 #include "Formatter.h"
 #include "TrFormat.h"
+#include "Utils.h"
 
 StatsDialog::StatsDialog(tr::app::Session& session, QWidget* parent)
     : BaseDialog{ parent }
@@ -22,10 +22,7 @@ StatsDialog::StatsDialog(tr::app::Session& session, QWidget* parent)
 {
     ui_.setupUi(this);
 
-    auto* cr = new ColumnResizer{ this };
-    cr->addLayout(ui_.currentSessionSectionLayout);
-    cr->addLayout(ui_.totalSectionLayout);
-    cr->update();
+    Utils::alignFirstColumns({ ui_.currentSessionSectionLayout, ui_.totalSectionLayout });
 
     ui_.dialogButtons->button(QDialogButtonBox::Close)->setDefault(true);
     connect(ui_.dialogButtons->button(QDialogButtonBox::Reset), &QAbstractButton::clicked, this, &StatsDialog::confirmReset);

@@ -21,7 +21,6 @@
 #include <libtransmission-app/session.h>
 #include <libtransmission-app/torrent-creator.h>
 
-#include "ColumnResizer.h"
 #include "Formatter.h"
 #include "TrFormat.h"
 #include "ui_MakeProgressDialog.h"
@@ -198,10 +197,7 @@ MakeDialog::MakeDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget
 
     ui_.pieceSizeSlider->setRange(TorrentCreator::MinPieceSizeExponent, TorrentCreator::MaxPieceSizeExponent);
 
-    auto* cr = new ColumnResizer{ this };
-    cr->addLayout(ui_.filesSectionLayout);
-    cr->addLayout(ui_.propertiesSectionLayout);
-    cr->update();
+    Utils::alignFirstColumns({ ui_.filesSectionLayout, ui_.propertiesSectionLayout });
 
     resize(minimumSizeHint());
 

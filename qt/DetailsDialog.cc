@@ -57,7 +57,6 @@
 #include <libtransmission-app/tracker-edits.h>
 
 #include "BaseDialog.h"
-#include "ColumnResizer.h"
 #include "Formatter.h"
 #include "NativeIcon.h"
 #include "OptionSpinBox.h"
@@ -892,10 +891,7 @@ void DetailsDialog::initInfoTab()
 
     refreshLabels();
 
-    auto* cr = new ColumnResizer{ this };
-    cr->addLayout(ui_.activitySectionLayout);
-    cr->addLayout(ui_.detailsSectionLayout);
-    cr->update();
+    Utils::alignFirstColumns({ ui_.activitySectionLayout, ui_.detailsSectionLayout });
 }
 
 // a pick shows or hides the spin at once: the refresh waits for the session to answer the edit
@@ -989,11 +985,7 @@ void DetailsDialog::initOptionsTab()
     ui_.idleCombo->addItem(tr("Seed regardless of activity"), TR_IDLELIMIT_UNLIMITED);
     ui_.idleCombo->addItem(tr("Stop seeding if idle for:"), TR_IDLELIMIT_SINGLE);
 
-    auto* cr = new ColumnResizer{ this };
-    cr->addLayout(ui_.speedSectionLayout);
-    cr->addLayout(ui_.seedingLimitsSectionLayout);
-    cr->addLayout(ui_.peerConnectionsSectionLayout);
-    cr->update();
+    Utils::alignFirstColumns({ ui_.speedSectionLayout, ui_.seedingLimitsSectionLayout, ui_.peerConnectionsSectionLayout });
 
     // a click on a partly checked box sets it for every torrent
     auto const bind_check = [this](QCheckBox* const check, tr_quark const key, OptionSpinBox* const spin = nullptr) {

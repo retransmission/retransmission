@@ -11,8 +11,6 @@ target_sources(${TR_NAME}-qt-lib
         Application.cc
         Application.h
         BaseDialog.h
-        ColumnResizer.cc
-        ColumnResizer.h
         ComTransport.cc
         DBusTransport.cc
         DetailsDialog.cc

@@ -37,7 +37,6 @@
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/session.h>
 
-#include "ColumnResizer.h"
 #include "FreeSpaceLabel.h"
 #include "SessionErrors.h"
 #include "Speed.h"
@@ -239,10 +238,7 @@ void PrefsDialog::initSpeedTab()
     initFormCombo<int>(days_combo, TR_KEY_alt_speed_time_day);
     bindFormEnabled({ ui_.altSpeedLimitDaysLabel }, TR_KEY_alt_speed_time_day);
 
-    auto* cr = new ColumnResizer{ this };
-    cr->addLayout(ui_.speedLimitsSectionLayout);
-    cr->addLayout(ui_.altSpeedLimitsSectionLayout);
-    cr->update();
+    Utils::alignFirstColumns({ ui_.speedLimitsSectionLayout, ui_.altSpeedLimitsSectionLayout });
 }
 
 void PrefsDialog::initDesktopTab()
@@ -331,10 +327,7 @@ void PrefsDialog::initNetworkTab()
     initFormWidget(ui_.enableLpdCheck, TR_KEY_lpd_enabled);
     initFormWidget(ui_.defaultTrackersPlainTextEdit, TR_KEY_default_trackers);
 
-    auto* cr = new ColumnResizer{ this };
-    cr->addLayout(ui_.incomingPeersSectionLayout);
-    cr->addLayout(ui_.peerLimitsSectionLayout);
-    cr->update();
+    Utils::alignFirstColumns({ ui_.incomingPeersSectionLayout, ui_.peerLimitsSectionLayout });
 
     connect(ui_.testPeerPortButton, &QAbstractButton::clicked, this, [this] { form_.test_port(); });
     bindFormEnabled({ ui_.testPeerPortButton }, TR_KEY_peer_port);
@@ -411,10 +404,7 @@ void PrefsDialog::initPrivacyTab()
     connect(ui_.blocklistEdit, &QLineEdit::textChanged, this, &PrefsDialog::updateBlocklistButton);
     binder_.follow_state(TR_KEY_blocklist_url, [this](tr::app::ControlState const& /*state*/) { updateBlocklistButton(); });
 
-    auto* cr = new ColumnResizer{ this };
-    cr->addLayout(ui_.encryptionSectionLayout);
-    cr->addLayout(ui_.blocklistSectionLayout);
-    cr->update();
+    Utils::alignFirstColumns({ ui_.encryptionSectionLayout, ui_.blocklistSectionLayout });
 
     connect(ui_.updateBlocklistButton, &QAbstractButton::clicked, this, &PrefsDialog::onUpdateBlocklistClicked);
     blocklist_updated_connection_ = session_.blocklist_updated.connect_scoped(&PrefsDialog::onBlocklistUpdated, this);
@@ -488,11 +478,7 @@ void PrefsDialog::initDownloadingTab()
     initFormWidget(ui_.doneDownloadingScriptEdit, TR_KEY_script_torrent_done_filename);
     initFormWidget(ui_.downloadDoneVerifyCheck, TR_KEY_torrent_complete_verify_enabled);
 
-    auto* cr = new ColumnResizer{ this };
-    cr->addLayout(ui_.addingSectionLayout);
-    cr->addLayout(ui_.downloadQueueSectionLayout);
-    cr->addLayout(ui_.incompleteSectionLayout);
-    cr->update();
+    Utils::alignFirstColumns({ ui_.addingSectionLayout, ui_.downloadQueueSectionLayout, ui_.incompleteSectionLayout });
 
     auto const update_queue_stalled_format = [this] {
         //: Spin box format, "Download is inactive if data sharing stopped: [ 5 minutes ago ]"

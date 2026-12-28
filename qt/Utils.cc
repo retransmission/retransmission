@@ -23,6 +23,7 @@
 
 #include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QApplication>
+#include <QtWidgets/QGridLayout>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QMessageBox>
@@ -49,6 +50,29 @@ namespace
 QString Utils::qstringFromUtf8(std::string_view const str)
 {
     return QString::fromUtf8(str.data(), static_cast<QtrSizeArgType>(str.size()));
+}
+
+void Utils::alignFirstColumns(std::initializer_list<QGridLayout*> const layouts)
+{
+    int max_width = 0;
+
+    for (QGridLayout const* const layout : layouts) {
+        for (int i = 0, n = layout->count(); i < n; ++i) {
+            int row = {};
+            int column = {};
+            int row_span = {};
+            int column_span = {};
+            layout->getItemPosition(i, &row, &column, &row_span, &column_span);
+
+            if (column == 0 && column_span == 1) {
+                max_width = std::max(max_width, layout->itemAt(i)->sizeHint().width());
+            }
+        }
+    }
+
+    for (QGridLayout* const layout : layouts) {
+        layout->setColumnMinimumWidth(0, max_width);
+    }
 }
 
 QString Utils::withAppName(QString text)
