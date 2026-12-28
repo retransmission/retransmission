@@ -69,7 +69,7 @@ public:
     // `error` is from parsing `edit->toPlainText()`.
     static void showTrackerTextError(QPlainTextEdit* edit, tr_announce_parse_error const& error);
 
-    // a window-modal warning on `parent`; `detail` may be empty
+    // a window-modal warning on `parent`; both texts are plain text, and `detail` may be empty
     static void showError(QWidget* parent, QString const& text, QString const& detail = {});
 
     // a QSpinBox's or QDoubleSpinBox's range, step and decimals

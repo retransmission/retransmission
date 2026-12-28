@@ -24,6 +24,7 @@
 #include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QHeaderView>
+#include <QtWidgets/QLabel>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QSpinBox>
@@ -157,6 +158,10 @@ void Utils::showError(QWidget* const parent, QString const& text, QString const&
     auto* const box = new QMessageBox{ QMessageBox::Warning, tr("Error"), text, QMessageBox::Ok, parent };
     box->setTextFormat(Qt::PlainText);
     box->setInformativeText(detail);
+    // before Qt 6.8, that format applies to `text` alone, and markup in `detail` would render
+    if (auto* const label = box->findChild<QLabel*>(QStringLiteral("qt_msgbox_informativelabel")); label != nullptr) {
+        label->setTextFormat(Qt::PlainText);
+    }
     box->setAttribute(Qt::WA_DeleteOnClose);
     box->open();
 }
