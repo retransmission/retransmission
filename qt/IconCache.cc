@@ -157,15 +157,8 @@ void IconCache::addAssociatedFileIcon(QFileInfo const& file_info, unsigned int i
 
 QIcon IconCache::getMimeIcon(QString const& filename) const
 {
-    if (suffixes_.empty()) {
-        for (auto const& type : QMimeDatabase{}.allMimeTypes()) {
-            auto const tmp = type.suffixes();
-            suffixes_.insert(tmp.begin(), tmp.end());
-        }
-    }
-
-    auto const ext = QFileInfo{ filename }.suffix();
-    if (!suffixes_.contains(ext)) {
+    auto const ext = QFileInfo{ filename }.suffix().toLower();
+    if (ext.isEmpty()) {
         return {};
     }
 
@@ -173,12 +166,15 @@ QIcon IconCache::getMimeIcon(QString const& filename) const
         return iter->second;
     }
 
-    QMimeDatabase const mime_db;
-    auto const type = mime_db.mimeTypeForFile(filename, QMimeDatabase::MatchExtension);
-    auto icon = getThemeIcon(type.iconName());
+    auto icon = QIcon{};
+    // not `filename`, since a name like "CMakeLists.txt" has a type of its own
+    if (auto const type = QMimeDatabase{}.mimeTypeForFile(QStringLiteral("filename.") + ext, QMimeDatabase::MatchExtension);
+        !type.isDefault()) {
+        icon = getThemeIcon(type.iconName());
 
-    if (icon.isNull()) {
-        icon = getThemeIcon(type.genericIconName());
+        if (icon.isNull()) {
+            icon = getThemeIcon(type.genericIconName());
+        }
     }
 
     ext_to_icon_.emplace(ext, icon);

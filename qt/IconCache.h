@@ -5,10 +5,6 @@
 
 #pragma once
 
-#if !defined(_WIN32)
-#include <unordered_set>
-#endif
-
 #include <unordered_map>
 
 #include <QtCore/QHashFunctions> // std::hash<QString>
@@ -55,9 +51,7 @@ private:
 #if defined(_WIN32)
     void addAssociatedFileIcon(QFileInfo const& file_info, unsigned int icon_size, QIcon& icon) const;
 #else
-    mutable std::unordered_set<QString> suffixes_;
-
-    // A null icon is a cached miss: the theme has no icon for that suffix.
+    // A null icon is a cached miss: the suffix is unknown, or the theme has no icon for it.
     mutable std::unordered_map<QString, QIcon> ext_to_icon_;
 
     [[nodiscard]] QIcon getMimeIcon(QString const& filename) const;
