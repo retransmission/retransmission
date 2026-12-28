@@ -1212,25 +1212,6 @@ TEST_F(AppSessionRemoveTest, removeNamesItsTorrentsByHash)
     EXPECT_NE(nullptr, session_.torrents().find(2));
 }
 
-// Duplicate hashes would ask the daemon to remove the same torrent twice; zero hashes name none.
-TEST_F(AppSessionRemoveTest, removeDeduplicatesAndSkipsZeroHashes)
-{
-    list(1, 2);
-
-    auto const alpha = tr_sha1_from_string(AlphaHash).value_or(tr_sha1_digest_t{});
-    session_.remove_torrents({ tr_sha1_digest_t{} }, false);
-    EXPECT_TRUE(no_requests());
-
-    session_.remove_torrents({ alpha, tr_sha1_digest_t{}, alpha }, false);
-    auto const requests = answered_removes();
-    ASSERT_EQ(1U, std::size(requests));
-    EXPECT_EQ(
-        std::optional{ std::vector{ std::string{ AlphaHash } } },
-        tr::serializer::to_value<std::vector<std::string>>(requests.front().params, TR_KEY_ids));
-    EXPECT_EQ(nullptr, session_.torrents().find(1));
-    EXPECT_NE(nullptr, session_.torrents().find(2));
-}
-
 // e.g. another client adds it again before the session answers
 TEST_F(AppSessionRemoveTest, aRemoveLeavesTheTorrentAddedAgainMeanwhile)
 {

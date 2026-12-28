@@ -892,10 +892,6 @@ void Session::send_torrent_verb_to_all(tr_quark const method)
 
 void Session::remove_torrents(std::vector<tr_sha1_digest_t> hashes, bool const delete_local_data)
 {
-    std::erase(hashes, tr_sha1_digest_t{});
-    std::ranges::sort(hashes);
-    auto const [dupes_begin, dupes_end] = std::ranges::unique(hashes);
-    hashes.erase(dupes_begin, dupes_end);
     if (std::empty(hashes)) {
         return;
     }

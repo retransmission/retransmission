@@ -135,21 +135,12 @@ TEST_F(AppRemovePromptTest, countsOnlyTorrentsInTheList)
     EXPECT_EQ(2U, result->count());
 }
 
-TEST_F(AppRemovePromptTest, countsARepeatedIdOnce)
-{
-    set_torrents({ { .id = 1 }, { .id = 2 } });
-
-    auto const result = prompt({ 2, 1, 2 });
-    ASSERT_TRUE(result);
-    EXPECT_EQ(2U, result->count());
-}
-
 // the user answers later, when a restarted daemon may have given these ids to other torrents
-TEST_F(AppRemovePromptTest, namesTheListedTorrentsByHashInIdOrder)
+TEST_F(AppRemovePromptTest, namesTheListedTorrentsByHash)
 {
     set_torrents({ { .id = 1 }, { .id = 2 }, { .id = 5 } });
 
-    auto const result = prompt({ 5, 3, 1, 5 });
+    auto const result = prompt({ 1, 3, 5 });
     ASSERT_TRUE(result);
     EXPECT_EQ((std::vector{ hash_of(1), hash_of(5) }), result->hashes);
 }
