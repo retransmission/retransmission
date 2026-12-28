@@ -50,6 +50,14 @@ if(ENABLE_NLS)
     set(NLS_ARGS /DEnableNls)
 endif()
 
+# A signed build runs pack-inno twice, because SignPath can't sign the files inside an installer.
+# The first run writes an unsigned uninstaller (*.e32) into this build directory, then fails.
+# Sign that and our programs, run pack-inno again, then sign the installer.
+option(SIGN_INSTALLER "Build the Windows installer from signed files" OFF)
+if(SIGN_INSTALLER)
+    set(SIGNING_ARGS /DSigned)
+endif()
+
 # pack-inno needs an installed tree, so run the "install" target first
 add_custom_target(pack-inno
     ${STAGE_RUNTIME_COMMAND}
@@ -67,6 +75,7 @@ add_custom_target(pack-inno
         "/DQtDir=$<SHELL_PATH:${QT_DIR}>"
         "/DRuntimeDir=$<SHELL_PATH:${CMAKE_CURRENT_BINARY_DIR}/runtime>"
         ${NLS_ARGS}
+        ${SIGNING_ARGS}
         "/O$<SHELL_PATH:${CMAKE_CURRENT_BINARY_DIR}>"
         "/F${SETUP_BASENAME}"
         "$<SHELL_PATH:${CMAKE_CURRENT_SOURCE_DIR}/Retransmission.iss>"

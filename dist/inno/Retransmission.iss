@@ -40,6 +40,9 @@ WizardImageFile=wizard.png
 WizardSmallImageFile=wizard-small.png
 SetupIconFile=..\..\icons\transmission.ico
 UninstallDisplayIcon={uninstallexe}
+#ifdef Signed
+SignedUninstaller=yes
+#endif
 
 [Types]
 Name: "default"; Description: "Desktop app"
@@ -77,6 +80,9 @@ Type: files; Name: "{app}\retransmission-edit.exe"; Components: not cli
 Type: files; Name: "{app}\retransmission-show.exe"; Components: not cli
 
 [Files]
+; a signed installer must not contain an unsigned program
+#define ProgramFlags "ignoreversion" + (Defined(Signed) ? " signcheck" : "")
+
 Source: "..\..\COPYING"; DestDir: "{app}"; DestName: "COPYING.txt"; Flags: ignoreversion
 Source: "{#RuntimeDir}\*.dll"; DestDir: "{app}"; Flags: ignoreversion
 Source: "{#ThirdPartyDir}\bin\libcurl.dll"; DestDir: "{app}"; Flags: ignoreversion
@@ -86,12 +92,12 @@ Source: "{#ThirdPartyDir}\bin\z.dll"; DestDir: "{app}"; Flags: ignoreversion
 
 ; Keep the programs together so solid compression can deduplicate libtransmission across them,
 ; and before Qt so daemon- or CLI-only installs don't decompress Qt first.
-Source: "{#BinDir}\retransmission-qt.exe"; DestDir: "{app}"; Components: qt; Flags: ignoreversion
-Source: "{#BinDir}\retransmission-daemon.exe"; DestDir: "{app}"; Components: daemon; Flags: ignoreversion
-Source: "{#BinDir}\retransmission-remote.exe"; DestDir: "{app}"; Components: cli; Flags: ignoreversion
-Source: "{#BinDir}\retransmission-create.exe"; DestDir: "{app}"; Components: cli; Flags: ignoreversion
-Source: "{#BinDir}\retransmission-edit.exe"; DestDir: "{app}"; Components: cli; Flags: ignoreversion
-Source: "{#BinDir}\retransmission-show.exe"; DestDir: "{app}"; Components: cli; Flags: ignoreversion
+Source: "{#BinDir}\retransmission-qt.exe"; DestDir: "{app}"; Components: qt; Flags: {#ProgramFlags}
+Source: "{#BinDir}\retransmission-daemon.exe"; DestDir: "{app}"; Components: daemon; Flags: {#ProgramFlags}
+Source: "{#BinDir}\retransmission-remote.exe"; DestDir: "{app}"; Components: cli; Flags: {#ProgramFlags}
+Source: "{#BinDir}\retransmission-create.exe"; DestDir: "{app}"; Components: cli; Flags: {#ProgramFlags}
+Source: "{#BinDir}\retransmission-edit.exe"; DestDir: "{app}"; Components: cli; Flags: {#ProgramFlags}
+Source: "{#BinDir}\retransmission-show.exe"; DestDir: "{app}"; Components: cli; Flags: {#ProgramFlags}
 
 Source: "{#DataDir}\public_html\*"; DestDir: "{app}\public_html"; Components: web; Flags: ignoreversion recursesubdirs
 
@@ -122,7 +128,6 @@ Source: "{#ThirdPartyDir}\bin\dbus-1.dll"; DestDir: "{app}"; Components: qt; Fla
 Source: "{#DataDir}\translations\*.qm"; DestDir: "{app}\translations"; Components: qt; Flags: ignoreversion
 #endif
 Source: "{#QtDir}\translations\qtbase_*.qm"; DestDir: "{app}\translations"; Components: qt; Flags: ignoreversion
-
 
 [Icons]
 Name: "{autoprograms}\{#AppName}"; Filename: "{app}\retransmission-qt.exe"; Components: qt
