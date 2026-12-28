@@ -565,10 +565,9 @@ TEST_F(UtpUdpMtuTest, fitsTheRoute)
     EXPECT_EQ(1472U, tr_utp_udp_mtu(AF_INET, 65536U));
     EXPECT_EQ(1452U, tr_utp_udp_mtu(AF_INET6, 65536U));
 
-    // never below libutp's search floor
-    EXPECT_EQ(576U, tr_utp_udp_mtu(AF_INET, 576U));
-    EXPECT_EQ(576U, tr_utp_udp_mtu(AF_INET, 28U));
-    EXPECT_EQ(576U, tr_utp_udp_mtu(AF_INET, 0U));
+    // narrower than the 576-byte packets an IPv4 connection starts with
+    EXPECT_EQ(548U, tr_utp_udp_mtu(AF_INET, 576U));
+    EXPECT_EQ(40U, tr_utp_udp_mtu(AF_INET, 68U));
 }
 
 TEST_F(UtpUdpMtuTest, routeMtuOfLoopback)

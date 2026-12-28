@@ -37,8 +37,7 @@ void tr_utp_issue_deferred_acks(tr_session* ss);
 void tr_utp_set_udp_buffers(tr_session* session, int udp_rcvbuf);
 
 // The largest UDP payload libutp may probe on a route of `family` (AF_INET or AF_INET6) with an MTU of
-// `route_mtu` bytes: what fits the route, or Ethernet if the route is wider, but never below 576, the packet
-// size an IPv4 connection starts with.
+// `route_mtu` bytes, at least the protocol's minimum: what fits the route, or Ethernet if the route is wider.
 [[nodiscard]] uint16_t tr_utp_udp_mtu(int family, size_t route_mtu) noexcept;
 
 // The MTU of the route from `from` (the address µTP's socket is bound to) to `to`, on Linux and Windows:

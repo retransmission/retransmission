@@ -33,11 +33,8 @@ using namespace std::literals;
 
 uint16_t tr_utp_udp_mtu(int const family, size_t const route_mtu) noexcept
 {
-    // libutp sends 576-byte IPv4 packets until a probe confirms more. A lower answer would shrink those too.
-    static auto constexpr Floor = size_t{ 576 };
-
-    auto const headers = size_t{ family == AF_INET6 ? 40U : 20U } + 8U;
-    return static_cast<uint16_t>(std::clamp(route_mtu, headers + Floor, size_t{ 1500U }) - headers);
+    auto const headers = family == AF_INET6 ? 48U : 28U; // IP and UDP
+    return static_cast<uint16_t>(std::min(route_mtu, size_t{ 1500U }) - headers);
 }
 
 std::optional<size_t> tr_utp_route_mtu(
@@ -63,7 +60,8 @@ std::optional<size_t> tr_utp_route_mtu(
     auto const ok = bind(sock, from, fromlen) == 0 && connect(sock, to, tolen) == 0 &&
         getsockopt(sock, is_ipv6 ? IPPROTO_IPV6 : IPPROTO_IP, is_ipv6 ? IPV6_MTU : IP_MTU, mtu_buf, &mtu_len) == 0;
     tr_net_close_socket(sock);
-    return ok && mtu > 0U ? std::optional{ static_cast<size_t>(mtu) } : std::nullopt;
+    // below the protocol's minimum the value is not an MTU, as in utp_route_udp_mtu()
+    return ok && mtu >= (is_ipv6 ? 1280U : 68U) ? std::optional{ static_cast<size_t>(mtu) } : std::nullopt;
 #else
     return {};
 #endif
