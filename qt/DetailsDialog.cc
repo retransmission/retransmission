@@ -321,15 +321,17 @@ public:
     // `item` has this row's key
     void refresh(PeerListItem item, QIcon const& encrypted_icon)
     {
-        if (item.peer().is_encrypted != item_.peer().is_encrypted) {
-            setEncrypted(item.peer().is_encrypted, encrypted_icon);
+        // replaced first, as changing a cell can re-sort the rows by their items
+        auto const old = std::exchange(item_, std::move(item));
+
+        if (auto const is_encrypted = item_.peer().is_encrypted; is_encrypted != old.peer().is_encrypted) {
+            setEncrypted(is_encrypted, encrypted_icon);
         }
 
-        if (item.peer().flags != item_.peer().flags) {
-            setToolTip(col(PeerColumn::Flags), peerFlagsTooltip(item.peer().flags));
+        if (auto const& flags = item_.peer().flags; flags != old.peer().flags) {
+            setToolTip(col(PeerColumn::Flags), peerFlagsTooltip(flags));
         }
 
-        item_ = std::move(item);
         refreshCells();
     }
 
