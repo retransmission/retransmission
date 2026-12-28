@@ -232,6 +232,9 @@ Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, bool co
         if (answered) {
             last_reply_ = ConnectionStatus::Clock::now();
         }
+        if (has_network_error()) {
+            set_busy(false); // e.g. a local daemon that has quit; the refresh on `reconnected` tells again
+        }
         update_connection_status();
     });
 

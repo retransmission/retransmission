@@ -1041,6 +1041,21 @@ TEST_F(AppSessionErrorReplyTest, aBurstOfAddsIsFetchedInOneGo)
     EXPECT_EQ(1, n_requests("torrent_get"sv));
 }
 
+// e.g. a local daemon that has quit, so sleep would interrupt nothing
+TEST_F(AppSessionErrorReplyTest, aNetworkErrorLetsTheMachineSleep)
+{
+    auto const garbled = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, "not json" };
+    rpc_.start(garbled.url());
+    session_.set_session_type(Session::Type::Local);
+    auto stats = tr_variant::Map{ 1U };
+    stats.insert_or_assign(TR_KEY_busy, true);
+    session_.import_session_stats(stats);
+    EXPECT_TRUE(session_.should_inhibit_sleep());
+
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
+    EXPECT_FALSE(session_.should_inhibit_sleep());
+}
+
 // A pre-renumbering `set_torrents()` still fires `torrent_set_done` without re-fetching its stale ids.
 TEST_F(AppSessionErrorReplyTest, aSetFromBeforeAClearSkipsItsRefetch)
 {
