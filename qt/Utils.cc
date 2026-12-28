@@ -17,7 +17,6 @@
 #include <QtCore/QRect>
 
 #include <QtGui/QColor>
-#include <QtGui/QIcon>
 #include <QtGui/QTextCursor>
 
 #include <QtWidgets/QAbstractItemView>
@@ -43,27 +42,6 @@ namespace
 }
 
 } // namespace
-
-QIcon Utils::getIconFromIndex(QModelIndex const& index)
-{
-    QVariant const variant = index.data(Qt::DecorationRole);
-
-#if QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
-    switch (variant.typeId())
-#else
-    switch (variant.userType())
-#endif
-    {
-    case QMetaType::QIcon:
-        return qvariant_cast<QIcon>(variant);
-
-    case QMetaType::QPixmap:
-        return qvariant_cast<QPixmap>(variant);
-
-    default:
-        return {};
-    }
-}
 
 QString Utils::qstringFromUtf8(std::string_view const str)
 {

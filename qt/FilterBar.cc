@@ -12,7 +12,6 @@
 #include <utility> // std::pair
 
 #include <QtGui/QPixmap>
-#include <QtGui/QStandardItemModel>
 
 #include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
@@ -33,7 +32,7 @@
 using tr::app::FilterCounts;
 using tr::app::ShowMode;
 
-FilterBarComboBox* FilterBar::createActivityCombo(QStandardItemModel* const model)
+FilterBarComboBox* FilterBar::createActivityCombo()
 {
     auto* c = new FilterBarComboBox{ this };
     auto* delegate = new FilterBarComboBoxDelegate{ this, c };
@@ -63,26 +62,23 @@ FilterBarComboBox* FilterBar::createActivityCombo(QStandardItemModel* const mode
 
     for (auto const show_mode : FilterCounts::ModeRows) {
         if (!show_mode) {
-            model->appendRow(new QStandardItem{});
-            FilterBarComboBoxDelegate::setSeparator(model, model->index(model->rowCount() - 1, 0));
+            c->insertSeparator(c->count());
             continue;
         }
 
         auto const [text, icon] = label(*show_mode);
-        model->appendRow(icon ? new QStandardItem{ icons::icon(*icon), text } : new QStandardItem{ text });
+        c->addItem(icon ? icons::icon(*icon) : QIcon{}, text);
     }
 
-    c->setModel(model);
     return c;
 }
 
 namespace
 {
 
-void setCount(QStandardItem* const item, int const count)
+void setCount(QComboBox* const combo, int const row, int const count)
 {
-    item->setData(count, FilterBarComboBox::CountRole);
-    item->setData(QStringLiteral("%L1").arg(count), FilterBarComboBox::CountStringRole);
+    combo->setItemData(row, QStringLiteral("%L1").arg(count), FilterBarComboBox::CountStringRole);
 }
 
 // none without an `Application`, as in a test
@@ -99,37 +95,36 @@ void FilterBar::refreshModeCounts()
 
     for (size_t row = 0; row < std::size(FilterCounts::ModeRows); ++row) {
         if (auto const mode = FilterCounts::ModeRows[row]) {
-            setCount(activity_model_->item(static_cast<int>(row)), counts[static_cast<size_t>(*mode)]);
+            setCount(activity_combo_, static_cast<int>(row), counts[static_cast<size_t>(*mode)]);
         }
     }
 
-    setCount(tracker_model_->item(FilterCounts::AllRow), counts[static_cast<size_t>(ShowMode::ShowAll)]);
+    setCount(tracker_combo_, FilterCounts::AllRow, counts[static_cast<size_t>(ShowMode::ShowAll)]);
 }
 
 void FilterBar::insertSite(size_t const row)
 {
     auto const& site = counts_.sites()[row];
+    auto const tracker_row = FilterCounts::tracker_row(row);
 
-    auto* const item = new QStandardItem{ Utils::qstringFromUtf8(site.display_name()) };
-    item->setData(findFavicon(site.sitename.sv()), Qt::DecorationRole);
-    setCount(item, site.count);
-    tracker_model_->insertRow(FilterCounts::tracker_row(row), item);
+    tracker_combo_->insertItem(tracker_row, findFavicon(site.sitename.sv()), Utils::qstringFromUtf8(site.display_name()));
+    setCount(tracker_combo_, tracker_row, site.count);
 }
 
 void FilterBar::refreshSiteCount(size_t const row)
 {
-    setCount(tracker_model_->item(FilterCounts::tracker_row(row)), counts_.sites()[row].count);
+    setCount(tracker_combo_, FilterCounts::tracker_row(row), counts_.sites()[row].count);
 }
 
 void FilterBar::removeSite(size_t const row)
 {
-    tracker_model_->removeRow(FilterCounts::tracker_row(row));
+    tracker_combo_->removeItem(FilterCounts::tracker_row(row));
 }
 
 void FilterBar::refreshFavicon(std::string_view const sitename)
 {
     if (auto const row = counts_.site_row(sitename); row) {
-        tracker_model_->item(FilterCounts::tracker_row(*row))->setData(findFavicon(sitename), Qt::DecorationRole);
+        tracker_combo_->setItemIcon(FilterCounts::tracker_row(*row), findFavicon(sitename));
     }
 }
 
@@ -148,18 +143,15 @@ void FilterBar::refreshText()
     line_edit_->setText(Utils::qstringFromUtf8(counts_.text()));
 }
 
-FilterBarComboBox* FilterBar::createTrackerCombo(QStandardItemModel* const model)
+FilterBarComboBox* FilterBar::createTrackerCombo()
 {
     auto* c = new FilterBarComboBox{ this };
     auto* delegate = new FilterBarComboBoxDelegate{ this, c };
     c->setItemDelegate(delegate);
 
-    model->appendRow(new QStandardItem{ tr("All") });
+    c->addItem(tr("All"));
+    c->insertSeparator(c->count());
 
-    model->appendRow(new QStandardItem{}); // separator
-    FilterBarComboBoxDelegate::setSeparator(model, model->index(model->rowCount() - 1, 0));
-
-    c->setModel(model);
     return c;
 }
 
@@ -170,14 +162,14 @@ FilterBarComboBox* FilterBar::createTrackerCombo(QStandardItemModel* const model
 FilterBar::FilterBar(tr::app::Prefs& prefs, tr::app::TorrentList& torrents, QWidget* parent)
     : QWidget{ parent }
     , counts_{ torrents, prefs, timer_maker_ }
-    , count_label_{ new QLabel{ tr("&Show:"), this } }
 {
     auto* h = new QHBoxLayout{ this };
     h->setContentsMargins(3, 3, 3, 3);
 
-    h->addWidget(count_label_);
+    auto* const show_label = new QLabel{ tr("&Show:"), this };
+    show_label->setBuddy(activity_combo_);
+    h->addWidget(show_label);
     h->addWidget(activity_combo_);
-    count_label_->setBuddy(activity_combo_);
     h->addWidget(tracker_combo_);
     h->addStretch();
     h->addWidget(line_edit_, 1);

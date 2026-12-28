@@ -97,7 +97,7 @@ void FilterBarComboBox::paintEvent(QPaintEvent* e)
         QRect rect = s->subControlRect(QStyle::CC_ComboBox, &opt, QStyle::SC_ComboBoxEditField, this);
         rect.adjust(2, 1, -2, -1);
 
-        if (auto const icon = Utils::getIconFromIndex(model_index); !icon.isNull()) {
+        if (auto const icon = model_index.data(Qt::DecorationRole).value<QIcon>(); !icon.isNull()) {
             // QComboBox sets State_Selected while it has focus,
             // but the label beside this icon is drawn in QPalette::Text.
             auto icon_style_state = opt.state;

@@ -169,9 +169,9 @@ private slots:
         QCOMPARE(combo->itemText(0), QStringLiteral("All"));
         QCOMPARE(combo->itemText(2), QStringLiteral("A.example"));
         QCOMPARE(combo->itemText(3), QStringLiteral("B.example"));
-        QCOMPARE(combo->itemData(0, FilterBarComboBox::CountRole).toInt(), 3);
-        QCOMPARE(combo->itemData(2, FilterBarComboBox::CountRole).toInt(), 1);
-        QCOMPARE(combo->itemData(3, FilterBarComboBox::CountRole).toInt(), 2);
+        QCOMPARE(combo->itemData(0, FilterBarComboBox::CountStringRole).toString(), QStringLiteral("3"));
+        QCOMPARE(combo->itemData(2, FilterBarComboBox::CountStringRole).toString(), QStringLiteral("1"));
+        QCOMPARE(combo->itemData(3, FilterBarComboBox::CountStringRole).toString(), QStringLiteral("2"));
     }
 
     static void selectsTheTrackerPrefSiteOnceItIsListed()

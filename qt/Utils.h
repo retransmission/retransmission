@@ -18,8 +18,6 @@
 class QAbstractItemView;
 class QColor;
 class QHeaderView;
-class QIcon;
-class QModelIndex;
 class QPlainTextEdit;
 class QRect;
 class QSpinBox;
@@ -33,8 +31,6 @@ class Utils
     Q_DECLARE_TR_FUNCTIONS(Utils)
 
 public:
-    [[nodiscard]] static QIcon getIconFromIndex(QModelIndex const& index);
-
     [[nodiscard]] static QString qstringFromUtf8(std::string_view str);
 
     // Fills in the {appname} field of an already-translated string, such as one from a .ui file.

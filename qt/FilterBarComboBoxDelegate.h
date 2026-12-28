@@ -7,7 +7,6 @@
 
 #include <QtWidgets/QItemDelegate>
 
-class QAbstractItemModel;
 class QComboBox;
 
 class FilterBarComboBoxDelegate : public QItemDelegate
@@ -16,9 +15,6 @@ class FilterBarComboBoxDelegate : public QItemDelegate
 
 public:
     FilterBarComboBoxDelegate(QObject* parent, QComboBox* combo);
-
-    [[nodiscard]] static bool isSeparator(QModelIndex const& index);
-    static void setSeparator(QAbstractItemModel* model, QModelIndex const& index);
 
     void paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const override;
     [[nodiscard]] QSize sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const override;

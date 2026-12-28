@@ -5,8 +5,6 @@
 
 #include "FilterBarComboBoxDelegate.h"
 
-#include <QtGui/QStandardItemModel>
-
 #include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QStyle>
@@ -23,28 +21,18 @@ namespace
     return qMax(3, w->style()->pixelMetric(QStyle::PM_LayoutHorizontalSpacing, nullptr, w));
 }
 
+// as `QComboBox::insertSeparator()` marks it
+[[nodiscard]] bool isSeparator(QModelIndex const& index)
+{
+    return index.data(Qt::AccessibleDescriptionRole).toString() == QStringLiteral("separator");
+}
+
 } // namespace
 
 FilterBarComboBoxDelegate::FilterBarComboBoxDelegate(QObject* parent, QComboBox* combo)
     : QItemDelegate{ parent }
     , combo_{ combo }
 {
-}
-
-bool FilterBarComboBoxDelegate::isSeparator(QModelIndex const& index)
-{
-    return index.data(Qt::AccessibleDescriptionRole).toString() == QStringLiteral("separator");
-}
-
-void FilterBarComboBoxDelegate::setSeparator(QAbstractItemModel* model, QModelIndex const& index)
-{
-    model->setData(index, QStringLiteral("separator"), Qt::AccessibleDescriptionRole);
-
-    if (auto const* const m = qobject_cast<QStandardItemModel*>(model)) {
-        if (QStandardItem* item = m->itemFromIndex(index)) {
-            item->setFlags(item->flags() & ~(Qt::ItemIsSelectable | Qt::ItemIsEnabled));
-        }
-    }
 }
 
 void FilterBarComboBoxDelegate::paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const
@@ -73,12 +61,10 @@ void FilterBarComboBoxDelegate::paint(QPainter* painter, QStyleOptionViewItem co
         int const hmargin = getHSpacing(combo_);
         bounding_box.adjust(hmargin, 0, -hmargin, 0);
 
-        QRect decoration_rect = rect(option, index, Qt::DecorationRole);
-        decoration_rect.setSize(combo_->iconSize());
-        decoration_rect = QStyle::alignedRect(
+        QRect const decoration_rect = QStyle::alignedRect(
             option.direction,
             Qt::AlignLeft | Qt::AlignVCenter,
-            decoration_rect.size(),
+            combo_->iconSize(),
             bounding_box);
         Utils::narrowRect(bounding_box, decoration_rect.width() + hmargin, 0, option.direction);
 
@@ -87,7 +73,7 @@ void FilterBarComboBoxDelegate::paint(QPainter* painter, QStyleOptionViewItem co
         Utils::narrowRect(bounding_box, 0, count_rect.width() + hmargin, option.direction);
         QRect const display_rect = bounding_box;
 
-        QIcon const icon = Utils::getIconFromIndex(index);
+        auto const icon = index.data(Qt::DecorationRole).value<QIcon>();
 
         drawBackground(painter, option, index);
         icon.paint(painter, decoration_rect, Qt::AlignCenter, StyleHelper::getIconMode(option.state), QIcon::Off);
