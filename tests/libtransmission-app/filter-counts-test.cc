@@ -152,7 +152,7 @@ TEST_F(AppFilterCountsTest, countsWhatIsListedWhenConstructed)
 {
     update(
         make_torrent(1, TR_STATUS_STOPPED, { "a.example"sv }),
-        make_torrent(2, TR_STATUS_DOWNLOAD, { "a.example"sv, "b.example"sv }),
+        make_torrent(2, TR_STATUS_DOWNLOAD, { "a.example"sv, "a.example"sv, "b.example"sv }), // counts once per site
         make_torrent(3, TR_STATUS_SEED));
 
     auto counts = FilterCounts{ list_, prefs_, timer_maker_ };

@@ -5,10 +5,8 @@
 
 #pragma once
 
-#include <array>
 #include <cstdint>
 #include <functional>
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -16,7 +14,6 @@
 #include <sigslot/signal.hpp>
 
 #include "libtransmission/quark.h"
-#include "libtransmission/shared-string.h"
 
 #include "libtransmission-app/display-modes.h"
 #include "libtransmission-app/torrent.h"
@@ -25,7 +22,6 @@ namespace tr::app
 {
 
 class Prefs;
-class TorrentList;
 
 [[nodiscard]] bool should_show_torrent(Torrent const& tor, ShowMode mode) noexcept;
 
@@ -62,9 +58,6 @@ class TorrentList;
     }
     return ret;
 }
-
-[[nodiscard]] std::array<int, ShowModeCount> count_torrents_per_mode(TorrentList const& torrents) noexcept;
-[[nodiscard]] std::map<tr::shared_string, int> count_torrents_per_sitename(TorrentList const& torrents);
 
 // A view asks `matches()` per row, looks at every row again when `changed` fires,
 // and at a torrent again when its change bits meet `fields()`.

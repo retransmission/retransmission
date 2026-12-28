@@ -6,8 +6,10 @@
 #include "libtransmission-app/filter-counts.h"
 
 #include <algorithm> // std::ranges::all_of(), std::ranges::find(), std::ranges::lower_bound()
+#include <array>
 #include <cstddef> // size_t
 #include <iterator> // std::distance()
+#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -31,6 +33,34 @@ namespace
 
 // what a site recount reads: the trackers, and the name, which arrives with them
 auto constexpr SiteFields = Torrent::fields<TR_KEY_name, TR_KEY_trackers>();
+
+[[nodiscard]] std::array<int, ShowModeCount> count_per_mode(TorrentList const& torrents) noexcept
+{
+    auto counts = std::array<int, ShowModeCount>{};
+
+    for (auto const& tor : torrents.torrents()) {
+        for (auto mode = 0U; mode < ShowModeCount; ++mode) {
+            if (should_show_torrent(tor, static_cast<ShowMode>(mode))) {
+                ++counts[mode];
+            }
+        }
+    }
+
+    return counts;
+}
+
+[[nodiscard]] std::map<tr::shared_string, int> count_per_sitename(TorrentList const& torrents)
+{
+    auto counts = std::map<tr::shared_string, int>{};
+
+    for (auto const& tor : torrents.torrents()) {
+        for (auto const& sitename : tor.sitenames()) {
+            ++counts[sitename];
+        }
+    }
+
+    return counts;
+}
 
 } // namespace
 
@@ -187,7 +217,7 @@ void FilterCounts::refresh(bool const modes, bool const sites)
     auto const was_notifying = std::exchange(notifying_, true);
 
     if (modes) {
-        if (auto const counts = count_torrents_per_mode(torrents_); counts != mode_counts_) {
+        if (auto const counts = count_per_mode(torrents_); counts != mode_counts_) {
             mode_counts_ = counts;
             mode_counts_changed();
         }
@@ -201,7 +231,7 @@ void FilterCounts::refresh(bool const modes, bool const sites)
 
 bool FilterCounts::merge_sites()
 {
-    auto const counts = count_torrents_per_sitename(torrents_);
+    auto const counts = count_per_sitename(torrents_);
     auto moved = false;
     auto row = size_t{};
 
