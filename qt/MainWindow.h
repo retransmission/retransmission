@@ -116,12 +116,6 @@ private:
 
     std::shared_ptr<ListViewProxyStyle> lvp_style_;
 
-    QPixmap pixmap_network_error_;
-    QPixmap pixmap_network_idle_;
-    QPixmap pixmap_network_receive_;
-    QPixmap pixmap_network_transmit_;
-    QPixmap pixmap_network_transmit_receive_;
-
     Ui_MainWindow ui_ = {};
 
     QPointer<SessionDialog> session_dialog_;
@@ -148,7 +142,7 @@ private:
     // paints what `window_refresh_` names
     void refreshWindow(tr::app::WindowParts parts);
     void refreshActionSensitivity();
-    void refreshIcons();
+    void refreshIcons() const;
     void refreshNetworkIndicator() const;
     void refreshStatusBar(tr::app::TransferStats const& stats);
     void refreshTitle();

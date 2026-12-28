@@ -722,7 +722,7 @@ void MainWindow::refreshActionSensitivity()
     }
 }
 
-void MainWindow::refreshIcons()
+void MainWindow::refreshIcons() const
 {
     auto set_icon = [](QAction* const action, icons::Type const type) {
         action->setIcon(icons::icon(type));
@@ -753,16 +753,6 @@ void MainWindow::refreshIcons()
     set_icon(ui_.action_StartNow, icons::Type::StartTorrentNow);
     set_icon(ui_.action_Statistics, icons::Type::Statistics);
     set_icon(ui_.action_Verify, icons::Type::VerifyTorrent);
-
-    auto network_pixmap = [](icons::Type type) {
-        auto constexpr Size = QSize{ 16, 16 };
-        return icons::icon(type).pixmap(Size);
-    };
-    pixmap_network_idle_ = network_pixmap(icons::Type::NetworkIdle);
-    pixmap_network_receive_ = network_pixmap(icons::Type::NetworkReceive);
-    pixmap_network_transmit_ = network_pixmap(icons::Type::NetworkTransmit);
-    pixmap_network_transmit_receive_ = network_pixmap(icons::Type::NetworkTransmitReceive);
-    pixmap_network_error_ = network_pixmap(icons::Type::NetworkError);
 }
 
 tr::app::TorrentList::Ids MainWindow::getSelectedTorrents() const
@@ -1127,20 +1117,20 @@ void MainWindow::refreshNetworkIndicator() const
     using Status = tr::app::Session::ConnectionStatus;
     auto const status = session_.connection_status();
 
-    auto const pixmap = [this, &status] {
+    auto const icon_type = [&status] {
         switch (status.activity) {
         case Status::Activity::Error:
-            return pixmap_network_error_;
+            return icons::Type::NetworkError;
         case Status::Activity::SendingAndReceiving:
-            return pixmap_network_transmit_receive_;
+            return icons::Type::NetworkTransmitReceive;
         case Status::Activity::Sending:
-            return pixmap_network_transmit_;
+            return icons::Type::NetworkTransmit;
         case Status::Activity::Receiving:
-            return pixmap_network_receive_;
+            return icons::Type::NetworkReceive;
         case Status::Activity::Idle:
             break;
         }
-        return pixmap_network_idle_;
+        return icons::Type::NetworkIdle;
     }();
 
     auto const host = Utils::qstringFromUtf8(endpoint->host);
@@ -1166,7 +1156,7 @@ void MainWindow::refreshNetworkIndicator() const
         return TR_FORMAT("{host} is not responding", fmt::arg("host", host));
     }();
 
-    ui_.networkLabel->setPixmap(pixmap);
+    ui_.networkLabel->setPixmap(icons::icon(icon_type).pixmap(QSize{ 16, 16 }));
     ui_.networkLabel->setToolTip(tip);
 }
 
