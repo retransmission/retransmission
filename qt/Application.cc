@@ -241,6 +241,11 @@ Application::Application(
 
     setWindowIcon(makeWindowIcon());
 
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    // the "?" in a dialog's title bar, which Qt 6 shows only when asked to
+    setAttribute(Qt::AA_DisableWindowContextHelpButton);
+#endif
+
 #ifdef __APPLE__
     setAttribute(Qt::AA_DontShowIconsInMenus);
 #endif

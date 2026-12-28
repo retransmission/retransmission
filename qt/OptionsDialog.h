@@ -10,10 +10,11 @@
 #include <QtCore/QString>
 #include <QtCore/QTimer>
 
+#include <QtWidgets/QDialog>
+
 #include <libtransmission-app/add-data.h>
 #include <libtransmission-app/add-prompt.h>
 
-#include "BaseDialog.h"
 #include "ui_OptionsDialog.h"
 
 namespace tr::app
@@ -21,7 +22,7 @@ namespace tr::app
 class Session;
 } // namespace tr::app
 
-class OptionsDialog : public BaseDialog
+class OptionsDialog : public QDialog
 {
     Q_OBJECT
 

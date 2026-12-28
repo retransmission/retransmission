@@ -12,13 +12,14 @@
 
 #include <QtCore/QPointer>
 
+#include <QtWidgets/QDialog>
+
 #include <libtransmission/types.h>
 
 #include <libtransmission-app/prefs-form.h>
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/session.h>
 
-#include "BaseDialog.h"
 #include "Timer.h"
 #include "ui_PrefsDialog.h"
 
@@ -26,7 +27,7 @@ class QLocale;
 class QMessageBox;
 class QString;
 
-class PrefsDialog : public BaseDialog
+class PrefsDialog : public QDialog
 {
     Q_OBJECT
 

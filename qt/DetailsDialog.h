@@ -14,6 +14,8 @@
 #include <QtCore/QString>
 #include <QtCore/QTimer>
 
+#include <QtWidgets/QDialog>
+
 #include <libtransmission-app/keyed-rows.h>
 #include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/rpc-client.h> // RequestError
@@ -24,7 +26,6 @@
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/tracker-edits.h>
 
-#include "BaseDialog.h"
 #include "Timer.h"
 #include "TrackerModel.h"
 #include "ui_DetailsDialog.h"
@@ -38,7 +39,7 @@ class Prefs;
 
 class TrackerDelegate;
 
-class DetailsDialog : public BaseDialog
+class DetailsDialog : public QDialog
 {
     Q_OBJECT
 

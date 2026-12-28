@@ -34,6 +34,7 @@
 #include <QtGui/QFontMetrics>
 #include <QtGui/QResizeEvent>
 
+#include <QtWidgets/QDialog>
 #include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
@@ -56,7 +57,6 @@
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/tracker-edits.h>
 
-#include "BaseDialog.h"
 #include "Formatter.h"
 #include "NativeIcon.h"
 #include "OptionSpinBox.h"
@@ -87,7 +87,7 @@ using tr::app::TrackerTextForm;
 }
 
 // stays open until the session takes the edit, so a bad line or a refused edit can be fixed
-class TrackersDialog : public BaseDialog
+class TrackersDialog : public QDialog
 {
     // its words are the details dialog's
     Q_DECLARE_TR_FUNCTIONS(DetailsDialog)
@@ -99,7 +99,7 @@ public:
         TrackerTextForm::Mode const mode,
         std::span<tr::app::Torrent const* const> const torrents,
         QWidget* const parent)
-        : BaseDialog{ parent }
+        : QDialog{ parent }
         , form_{ session, mode, torrents }
         , done_connection_{ form_.done().connect_scoped(&TrackersDialog::onDone, this) }
         , stopped_connection_{ session.stopped.connect_scoped([this] { close(); }) }
@@ -402,7 +402,7 @@ namespace
 int DetailsDialog::prev_tab_index = 0;
 
 DetailsDialog::DetailsDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent)
-    : BaseDialog{ parent }
+    : QDialog{ parent }
     , session_{ session }
     , prefs_{ prefs }
 {
@@ -451,7 +451,7 @@ DetailsDialog::~DetailsDialog()
 
 void DetailsDialog::resizeEvent(QResizeEvent* event)
 {
-    BaseDialog::resizeEvent(event);
+    QDialog::resizeEvent(event);
 
     auto const rect = geometry();
     prefs_.set(TR_KEY_details_window_width, rect.width());

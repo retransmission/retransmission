@@ -10,7 +10,6 @@ target_sources(${TR_NAME}-qt-lib
         AccessibleSqueezeLabel.h
         Application.cc
         Application.h
-        BaseDialog.h
         ComTransport.cc
         DBusTransport.cc
         DetailsDialog.cc

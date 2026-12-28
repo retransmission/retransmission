@@ -31,7 +31,7 @@ namespace
 
 using tr::app::TorrentCreator;
 
-class MakeProgressDialog : public BaseDialog
+class MakeProgressDialog : public QDialog
 {
     Q_OBJECT
 
@@ -54,7 +54,7 @@ private:
 } // namespace
 
 MakeProgressDialog::MakeProgressDialog(tr::app::Session& session, TorrentCreator& creator, QWidget* const parent)
-    : BaseDialog{ parent }
+    : QDialog{ parent }
     , session_{ session }
     , creator_{ creator }
 {
@@ -184,7 +184,7 @@ void MakeDialog::onSourceChanged()
 }
 
 MakeDialog::MakeDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* const parent)
-    : BaseDialog{ parent }
+    : QDialog{ parent }
     , session_{ session }
     , prefs_{ prefs }
 {

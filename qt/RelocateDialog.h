@@ -7,9 +7,10 @@
 
 #include <sigslot/signal.hpp>
 
+#include <QtWidgets/QDialog>
+
 #include <libtransmission-app/torrent-list.h>
 
-#include "BaseDialog.h"
 #include "ui_RelocateDialog.h"
 
 namespace tr::app
@@ -17,7 +18,7 @@ namespace tr::app
 class Session;
 } // namespace tr::app
 
-class RelocateDialog : public BaseDialog
+class RelocateDialog : public QDialog
 {
     Q_OBJECT
 

@@ -32,7 +32,7 @@ OptionsDialog::OptionsDialog(
     tr::app::AddData addme,
     tr::app::AddOptions const& preset,
     QWidget* const parent)
-    : BaseDialog{ parent }
+    : QDialog{ parent }
     , session_{ session }
     , prompt_{ session, std::move(addme) }
 {
@@ -122,7 +122,7 @@ void OptionsDialog::reject()
 {
     // before the dialog hides, which ends the source field's editing and so would name the typed source
     prompt_.cancel();
-    BaseDialog::reject();
+    QDialog::reject();
 }
 
 void OptionsDialog::reload()

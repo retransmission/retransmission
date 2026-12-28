@@ -17,7 +17,7 @@
 #include "Utils.h"
 
 StatsDialog::StatsDialog(tr::app::Session& session, QWidget* parent)
-    : BaseDialog{ parent }
+    : QDialog{ parent }
     , session_{ session }
 {
     ui_.setupUi(this);

@@ -20,7 +20,7 @@
 #include "Utils.h"
 
 RelocateDialog::RelocateDialog(tr::app::Session& session, tr::app::TorrentList::Ids ids, QWidget* const parent)
-    : BaseDialog{ parent }
+    : QDialog{ parent }
     , session_{ session }
     , ids_{ std::move(ids) }
 {

@@ -5,7 +5,8 @@
 
 #pragma once
 
-#include "BaseDialog.h"
+#include <QtWidgets/QDialog>
+
 #include "ui_AboutDialog.h"
 
 namespace tr::app
@@ -13,7 +14,7 @@ namespace tr::app
 class Session;
 } // namespace tr::app
 
-class AboutDialog : public BaseDialog
+class AboutDialog : public QDialog
 {
     Q_OBJECT
 

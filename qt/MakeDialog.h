@@ -7,9 +7,10 @@
 
 #include <optional>
 
+#include <QtWidgets/QDialog>
+
 #include <libtransmission-app/torrent-creator.h>
 
-#include "BaseDialog.h"
 #include "Timer.h"
 #include "ui_MakeDialog.h"
 
@@ -21,7 +22,7 @@ class Session;
 
 class QAbstractButton;
 
-class MakeDialog : public BaseDialog
+class MakeDialog : public QDialog
 {
     Q_OBJECT
 

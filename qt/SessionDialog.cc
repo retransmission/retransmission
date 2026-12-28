@@ -34,7 +34,7 @@ void SessionDialog::accept()
 
     switch (session_.change_source(source())) {
     case SourceChange::Applied:
-        BaseDialog::accept();
+        QDialog::accept();
         break;
 
     case SourceChange::Invalid:
@@ -77,7 +77,7 @@ void SessionDialog::resensitize() const
 ***/
 
 SessionDialog::SessionDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent)
-    : BaseDialog{ parent }
+    : QDialog{ parent }
     , session_{ session }
 {
     ui_.setupUi(this);

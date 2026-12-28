@@ -507,7 +507,7 @@ void PrefsDialog::updateLocality()
 // ---
 
 PrefsDialog::PrefsDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* const parent)
-    : BaseDialog{ parent }
+    : QDialog{ parent }
     , session_{ session }
     , prefs_{ prefs }
     , form_{ prefs_, session_, timer_maker_, QSystemTrayIcon::isSystemTrayAvailable() }

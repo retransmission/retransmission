@@ -22,7 +22,7 @@
 #include "Utils.h"
 
 AboutDialog::AboutDialog(tr::app::Session& session, QWidget* parent)
-    : BaseDialog{ parent }
+    : QDialog{ parent }
 {
     ui_.setupUi(this);
     setWindowTitle(Utils::withAppName(windowTitle()));

@@ -7,9 +7,10 @@
 
 #include <QtGui/QWidgetList>
 
+#include <QtWidgets/QDialog>
+
 #include <libtransmission-app/session-source.h>
 
-#include "BaseDialog.h"
 #include "ui_SessionDialog.h"
 
 namespace tr::app
@@ -18,7 +19,7 @@ class Prefs;
 class Session;
 } // namespace tr::app
 
-class SessionDialog : public BaseDialog
+class SessionDialog : public QDialog
 {
     Q_OBJECT
 
