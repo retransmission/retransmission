@@ -109,7 +109,7 @@ class OptionsDialogTest
 
     [[nodiscard]] static std::vector<QString> sampleRecents()
     {
-        return { QStringLiteral("/data/movies"), QStringLiteral("/data/music"), QStringLiteral("/data/books") };
+        return { QStringLiteral("/data/movies"), QStringLiteral("/data/R&B"), QStringLiteral("/data/books") };
     }
 
 private slots:
@@ -281,6 +281,7 @@ private slots:
         for (auto i = 0U; i < recents.size(); ++i) {
             QCOMPARE(actions.at(static_cast<int>(i))->toolTip(), QDir::toNativeSeparators(recents.at(i)));
         }
+        QCOMPARE(actions.at(1)->text(), QDir::toNativeSeparators(QStringLiteral("/data/R&&B"))); // "&&" shows as "&"
         QVERIFY(actions.at(static_cast<int>(recents.size()))->isSeparator());
     }
 

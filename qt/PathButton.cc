@@ -22,6 +22,17 @@
 
 #include "Utils.h"
 
+namespace
+{
+
+// so that a path's "&" shows, rather than underlining the character after it
+[[nodiscard]] QString escapeMnemonics(QString text)
+{
+    return text.replace(QLatin1Char('&'), QStringLiteral("&&"));
+}
+
+} // namespace
+
 PathButton::PathButton(QWidget* parent)
     : QToolButton{ parent }
 {
@@ -112,7 +123,7 @@ void PathButton::paintEvent(QPaintEvent* /*event*/)
         option.text = path_;
     }
 
-    option.text = fontMetrics().elidedText(option.text, Qt::ElideMiddle, text_width);
+    option.text = escapeMnemonics(fontMetrics().elidedText(option.text, Qt::ElideMiddle, text_width));
 
     painter.drawComplexControl(QStyle::CC_ToolButton, option);
 }
@@ -173,7 +184,7 @@ void PathButton::rebuildMenu()
     auto const metrics = fontMetrics();
     for (auto const& path : recent_paths_) {
         auto const native = QDir::toNativeSeparators(path);
-        auto* const action = menu_->addAction(metrics.elidedText(native, Qt::ElideLeft, 400));
+        auto* const action = menu_->addAction(escapeMnemonics(metrics.elidedText(native, Qt::ElideLeft, 400)));
         action->setToolTip(native);
         connect(action, &QAction::triggered, this, [this, native] { setPath(native); });
     }
