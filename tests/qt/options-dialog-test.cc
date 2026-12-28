@@ -18,6 +18,7 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QFile>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPointer>
@@ -393,6 +394,50 @@ private slots:
 
         QTRY_VERIFY(child<FileTreeView>(*dialog, QStringLiteral("filesView")).isVisible());
         QCOMPARE(dialog->maximumSize(), QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX));
+    }
+
+    void cancelling_forgets_the_typed_source_data()
+    {
+        QTest::addColumn<bool>("with_mouse");
+        QTest::newRow("Escape") << false;
+        QTest::newRow("a click on Cancel") << true;
+    }
+
+    void cancelling_forgets_the_typed_source()
+    {
+        QFETCH(bool const, with_mouse);
+
+        auto server = OldDaemon{};
+        auto client = TestClient{ sandboxDir(), &server };
+
+        auto report_count = 0;
+        auto const tag = client.session.torrent_add_report.connect_scoped([&report_count](auto const&) { ++report_count; });
+
+        auto dialog = promptToAdd(client.session, {}, tr::app::AddData{});
+        QVERIFY(dialog != nullptr);
+        if (dialog == nullptr) {
+            return;
+        }
+        QVERIFY(drainFreeSpace(*dialog));
+
+        auto& edit = child<QLineEdit>(*dialog, QStringLiteral("sourceEdit"));
+        auto* const cancel = child<QDialogButtonBox>(*dialog, QStringLiteral("dialogButtons")).button(QDialogButtonBox::Cancel);
+        auto const watched = QPointer<OptionsDialog>{ dialog.release() }; // closing deletes the dialog
+        watched->show();
+        watched->activateWindow();
+        edit.setFocus();
+        QTRY_VERIFY(edit.hasFocus());
+        QTest::keyClicks(&edit, QStringLiteral("not a torrent"));
+
+        if (with_mouse) {
+            QTest::mouseClick(cancel, Qt::LeftButton);
+        } else {
+            QTest::keyClick(&edit, Qt::Key_Escape);
+        }
+
+        QTRY_VERIFY(watched.isNull());
+        QTest::qWait(1); // a report waits for the UI loop's next turn
+        QCOMPARE(report_count, 0);
     }
 
     // The destination is a folder of this session, so a switch to another session closes the dialog.

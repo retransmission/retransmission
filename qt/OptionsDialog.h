@@ -33,6 +33,8 @@ public:
         tr::app::AddOptions const& preset,
         QWidget* parent = nullptr);
 
+    void reject() override;
+
 private slots:
     void onAccepted();
 

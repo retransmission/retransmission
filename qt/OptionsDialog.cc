@@ -99,8 +99,8 @@ OptionsDialog::OptionsDialog(
     ui_.trashCheck->setChecked(prompt_.add().trash_source);
 
     setAttribute(Qt::WA_DeleteOnClose);
-    // a resolve that lands after the user is done with the dialog must not report a duplicate
-    connect(this, &QDialog::rejected, this, [this] { prompt_.cancel(); });
+    // a click on Cancel leaves the source field focused, so it doesn't end that field's editing
+    ui_.dialogButtons->button(QDialogButtonBox::Cancel)->setFocusPolicy(Qt::TabFocus);
     connect(ui_.dialogButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(ui_.dialogButtons, &QDialogButtonBox::accepted, this, &OptionsDialog::onAccepted);
 
@@ -116,6 +116,13 @@ OptionsDialog::OptionsDialog(
 /***
 ****
 ***/
+
+void OptionsDialog::reject()
+{
+    // before the dialog hides, which ends the source field's editing and so would name the typed source
+    prompt_.cancel();
+    BaseDialog::reject();
+}
 
 void OptionsDialog::reload()
 {
