@@ -671,12 +671,6 @@ TEST(AppScheduleDayChoicesTest, listsTheGroupsThenTheWeekFromItsFirstDay)
         schedule_day_choices(6)); // Saturday
 }
 
-TEST(AppScheduleDayChoicesTest, startsOnMondayForANumberThatIsNoWeekday)
-{
-    EXPECT_EQ(schedule_day_choices(1), schedule_day_choices(0));
-    EXPECT_EQ(schedule_day_choices(1), schedule_day_choices(8));
-}
-
 // as Glib::Date::Weekday and Qt::DayOfWeek count them
 TEST(AppScheduleDayChoicesTest, isoWeekdayCountsMondayAsOne)
 {

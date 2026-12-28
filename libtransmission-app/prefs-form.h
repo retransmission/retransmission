@@ -91,21 +91,13 @@ inline constexpr auto ScheduleWeekDays = std::array{
     return iter != std::end(ScheduleWeekDays) ? static_cast<int>(std::distance(std::begin(ScheduleWeekDays), iter)) + 1 : 0;
 }
 
-// every day, weekdays, weekends, then each day from `first_iso_weekday`, or else Monday
+// every day, weekdays, weekends, then each day from `first_iso_weekday`: Monday = 1 to Sunday = 7
 [[nodiscard]] constexpr std::array<tr_sched_day, 10> schedule_day_choices(int const first_iso_weekday) noexcept
 {
-    auto choices = std::array<tr_sched_day, 10>{
-        TR_SCHED_ALL, TR_SCHED_WEEKDAY, TR_SCHED_WEEKEND, TR_SCHED_MON, TR_SCHED_TUES,
-        TR_SCHED_WED, TR_SCHED_THURS,   TR_SCHED_FRI,     TR_SCHED_SAT, TR_SCHED_SUN,
+    auto const day = [first = static_cast<size_t>(first_iso_weekday) - 1U](size_t const i) {
+        return ScheduleWeekDays[(first + i) % std::size(ScheduleWeekDays)];
     };
-
-    auto const is_weekday = 1 <= first_iso_weekday && std::cmp_less_equal(first_iso_weekday, std::size(ScheduleWeekDays));
-    auto const first = is_weekday ? static_cast<size_t>(first_iso_weekday - 1) : size_t{ 0U };
-    for (size_t i = 0U; i < std::size(ScheduleWeekDays); ++i) {
-        choices[3U + i] = ScheduleWeekDays[(first + i) % std::size(ScheduleWeekDays)];
-    }
-
-    return choices;
+    return { TR_SCHED_ALL, TR_SCHED_WEEKDAY, TR_SCHED_WEEKEND, day(0), day(1), day(2), day(3), day(4), day(5), day(6) };
 }
 
 // A preferences dialog's edits, between its controls and `Prefs`:
