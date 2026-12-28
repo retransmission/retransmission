@@ -8,7 +8,6 @@
 #include <array>
 #include <cstddef> // size_t
 #include <deque>
-#include <fstream>
 #include <functional>
 #include <memory>
 #include <set>
@@ -42,9 +41,7 @@ public:
         : owner_{ owner }
         , session_{ session }
         , options_{ std::move(options) }
-        , cache_dir_{ fmt::format("{:s}/{:s}", options_.user_cache_dir, TR_PROJ_APPNAME) }
-        , icons_dir_{ fmt::format("{:s}/{:s}", cache_dir_, "favicons") }
-        , scraped_sitenames_filename_{ fmt::format("{:s}/favicons-scraped.txt", cache_dir_) }
+        , icons_dir_{ fmt::format("{:s}/{:s}/favicons", options_.user_cache_dir, TR_PROJ_APPNAME) }
     {
         scan_file_cache();
 
@@ -70,7 +67,7 @@ public:
     [[nodiscard]] std::string read_icon(std::string_view const sitename) const
     {
         auto contents = std::vector<char>{};
-        if (!on_disk_.contains(sitename) || !tr_file_read(fmt::format("{:s}/{:s}", icons_dir_, sitename), contents)) {
+        if (!known_.contains(sitename) || !tr_file_read_optional(filename_of(sitename), contents)) {
             return {};
         }
 
@@ -155,43 +152,25 @@ private:
 
     void scan_file_cache()
     {
-        tr_sys_dir_create(cache_dir_, TR_SYS_DIR_CREATE_PARENTS, 0700);
         tr_sys_dir_create(icons_dir_, TR_SYS_DIR_CREATE_PARENTS, 0700);
 
-        // sites already asked, so they aren't re-asked every launch
-        if (auto ifs = std::ifstream{ scraped_sitenames_filename_ }; ifs.is_open()) {
-            auto sitename = std::string{};
-            while (std::getline(ifs, sitename)) {
-                known_.emplace(sitename);
-            }
-        }
-
-        // the icons are read and decoded when a view asks for one
+        // Each site that answered has a file: its icon, or an empty file if it has none.
+        // An icon is read and decoded when a view asks for it.
         for (auto& sitename : tr_sys_dir_get_files(icons_dir_)) {
-            known_.emplace(sitename);
-            on_disk_.emplace(std::move(sitename));
+            known_.emplace(std::move(sitename));
         }
     }
 
-    void mark_site_as_scraped(std::string_view sitename) const
+    [[nodiscard]] std::string filename_of(std::string_view const sitename) const
     {
-        if (auto ofs = std::ofstream{ scraped_sitenames_filename_, std::ios_base::out | std::ios_base::app }; ofs.is_open()) {
-            ofs << sitename << '\n';
-        }
+        return fmt::format("{:s}/{:s}", icons_dir_, sitename);
     }
 
-    // returns false if the response isn't an icon
-    [[nodiscard]] bool cache_icon(std::string const& sitename, std::string const& contents, long const code)
+    // whether `response` is `sitename`'s icon, which the cache then keeps
+    [[nodiscard]] bool accept(std::string_view const sitename, tr_web::FetchResponse const& response) const
     {
-        if (std::empty(contents) || code < 200 || code >= 300 || !options_.accept(sitename, contents)) {
-            return false;
-        }
-
-        if (tr_file_save(fmt::format("{:s}/{:s}", icons_dir_, sitename), contents)) {
-            on_disk_.emplace(sitename);
-        }
-
-        return true;
+        return !std::empty(response.body) && response.status >= 200 && response.status < 300 &&
+            options_.accept(sitename, response.body);
     }
 
     void ask_waiting()
@@ -216,7 +195,8 @@ private:
     {
         site.replied |= !response.errmsg && response.status < 500; // a proxy that can't reach the site says 5xx
 
-        if (!cache_icon(site.name, response.body, response.status)) {
+        auto const has_icon = accept(site.name, response);
+        if (!has_icon) {
             // an origin that fails for one suffix, e.g. since no server is there, would fail for the others
             if (response.errmsg || ++site.suffix == std::size(Suffixes)) {
                 site.origins.pop_front();
@@ -231,7 +211,7 @@ private:
         }
 
         if (site.replied) { // else the next launch asks again: this one may have had no network
-            mark_site_as_scraped(site.name);
+            tr_file_save(filename_of(site.name), has_icon ? std::string_view{ response.body } : ""sv);
         }
         asking_.erase(site.name);
         ask_waiting();
@@ -241,12 +221,9 @@ private:
     FaviconFetcher& owner_;
     Session& session_;
     Options const options_;
-    std::string const cache_dir_;
     std::string const icons_dir_;
-    std::string const scraped_sitenames_filename_;
 
     std::set<std::string, std::less<>> known_; // the sites answered, or being asked
-    std::set<std::string, std::less<>> on_disk_; // the sites with an icon file
     std::set<std::string, std::less<>> asking_; // the sites not answered yet
     std::deque<Site> waiting_; // those of `asking_` whose turn hasn't come
 
