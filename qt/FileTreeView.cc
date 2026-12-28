@@ -16,7 +16,6 @@
 
 #include <QtGui/QDesktopServices>
 #include <QtGui/QMouseEvent>
-#include <QtGui/QResizeEvent>
 
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QMenu>
@@ -70,6 +69,7 @@ void FileTreeView::setFiles(tr::app::FileTreeController& files)
     model_ = new FileTreeModel{ files, this };
     proxy_->setSourceModel(model_);
 
+    initColumns();
     setColumnHidden(FileTreeModel::COL_PROGRESS, !files.shows_progress());
 
     // a new tree opens its top row
@@ -126,70 +126,47 @@ QItemSelectionModel::SelectionFlags FileTreeView::selectionCommand(QModelIndex c
     return QTreeView::selectionCommand(index, event);
 }
 
-void FileTreeView::resizeEvent(QResizeEvent* event)
+// each column fits its widest text, and the name column gets what's left
+void FileTreeView::initColumns()
 {
-    QTreeView::resizeEvent(event);
+    // applies the fonts that the platform or a style sheet sets for these widgets
+    ensurePolished();
+    header()->ensurePolished();
 
-    // sizes the last four columns to fit, and gives the name column what's left
-
-    int left = event->size().width() - 1;
-
-    for (int column = 0; column < FileTreeModel::NUM_COLUMNS; ++column) {
-        if (column == FileTreeModel::COL_NAME) {
-            continue;
+    auto const fit = [this](int const column, QStringList const& samples) {
+        auto width = Utils::measureHeaderItem(header(), FileTreeModel::columnTitle(column));
+        for (auto const& sample : samples) {
+            width = std::max(width, Utils::measureViewItem(this, sample));
         }
-
-        int min_width = 0;
-
-        QStringList item_texts;
-
-        switch (column) {
-        case FileTreeModel::COL_SIZE:
-            item_texts << QString::fromStdString(Memory{ 999.9, Memory::Units::Bytes }.to_string())
-                       << QString::fromStdString(Memory{ 999.9, Memory::Units::KBytes }.to_string())
-                       << QString::fromStdString(Memory{ 999.9, Memory::Units::MBytes }.to_string())
-                       << QString::fromStdString(Memory{ 999.9, Memory::Units::GBytes }.to_string())
-                       << QString::fromStdString(Memory{ 999.9, Memory::Units::TBytes }.to_string());
-            break;
-
-        case FileTreeModel::COL_PROGRESS:
-            item_texts << QStringLiteral("  100%  ");
-            break;
-
-        case FileTreeModel::COL_WANTED:
-            min_width = 20;
-            break;
-
-        case FileTreeModel::COL_PRIORITY:
-            for (
-                auto const priority : { std::optional{ TR_PRI_LOW },
-                                        std::optional{ TR_PRI_NORMAL },
-                                        std::optional{ TR_PRI_HIGH },
-                                        std::optional<tr_priority_t>{} }) {
-                item_texts << FileTreeModel::priorityString(priority);
-            }
-            break;
-
-        default:
-            break;
-        }
-
-        int item_width = 0;
-
-        for (QString const& item_text : item_texts) {
-            item_width = std::max(item_width, Utils::measureViewItem(this, item_text));
-        }
-
-        QString const header_text = FileTreeModel::columnTitle(column);
-        int const header_width = Utils::measureHeaderItem(this->header(), header_text);
-
-        int const width = std::max({ min_width, item_width, header_width });
         setColumnWidth(column, width);
+    };
 
-        left -= width;
+    auto sizes = QStringList{};
+    for (
+        auto const units : { Storage::Units::Bytes,
+                             Storage::Units::KBytes,
+                             Storage::Units::MBytes,
+                             Storage::Units::GBytes,
+                             Storage::Units::TBytes }) {
+        sizes << QString::fromStdString(Storage{ 999.9, units }.to_string());
     }
 
-    setColumnWidth(FileTreeModel::COL_NAME, std::max(left, 0));
+    auto priorities = QStringList{};
+    for (
+        auto const priority : { std::optional{ TR_PRI_LOW },
+                                std::optional{ TR_PRI_NORMAL },
+                                std::optional{ TR_PRI_HIGH },
+                                std::optional<tr_priority_t>{} }) {
+        priorities << FileTreeModel::priorityString(priority);
+    }
+
+    fit(FileTreeModel::COL_SIZE, sizes);
+    fit(FileTreeModel::COL_PROGRESS, { QStringLiteral("  100%  ") });
+    fit(FileTreeModel::COL_WANTED, {});
+    fit(FileTreeModel::COL_PRIORITY, priorities);
+
+    header()->setStretchLastSection(false);
+    header()->setSectionResizeMode(FileTreeModel::COL_NAME, QHeaderView::Stretch);
 }
 
 void FileTreeView::keyPressEvent(QKeyEvent* event)

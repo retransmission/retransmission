@@ -163,6 +163,23 @@ private slots:
         QCOMPARE(shown.each(&TorrentFile::priority), (std::vector{ TR_PRI_HIGH, TR_PRI_NORMAL, TR_PRI_HIGH }));
     }
 
+    static void theNameColumnGetsTheWidthTheOthersLeave()
+    {
+        auto shown = Shown{};
+        QVERIFY(QTest::qWaitForWindowExposed(&shown.view));
+
+        for (auto const width : { 800, 1000 }) {
+            shown.view.resize(width, 400);
+
+            // a preview hides the progress column, so that one takes no room
+            auto others = 0;
+            for (auto const column : { FileTreeModel::COL_SIZE, FileTreeModel::COL_WANTED, FileTreeModel::COL_PRIORITY }) {
+                others += shown.view.columnWidth(column);
+            }
+            QTRY_COMPARE(shown.view.columnWidth(FileTreeModel::COL_NAME), shown.view.viewport()->width() - others);
+        }
+    }
+
     static void aPreviewHidesProgressAcrossResets()
     {
         auto shown = Shown{};

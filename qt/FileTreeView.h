@@ -36,7 +36,6 @@ public:
     void setFiles(tr::app::FileTreeController& files);
 
 protected:
-    void resizeEvent(QResizeEvent* event) override;
     void keyPressEvent(QKeyEvent* event) override;
     void mousePressEvent(QMouseEvent* event) override;
     void mouseDoubleClickEvent(QMouseEvent* event) override;
@@ -58,6 +57,7 @@ private slots:
     void refreshContextMenuActionsSensitivity();
 
 private:
+    void initColumns();
     void initContextMenu();
     void openItem(tr::app::FileTree::Id id);
     [[nodiscard]] std::vector<tr::app::FileTree::Id> selectedIds() const;
