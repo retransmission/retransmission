@@ -1019,6 +1019,28 @@ TEST_F(AppSessionErrorReplyTest, aFetchFromBeforeAClearIsDropped)
     EXPECT_EQ(0U, session_.torrents().size());
 }
 
+// e.g. a folder of .torrent files dropped on the window
+TEST_F(AppSessionErrorReplyTest, aBurstOfAddsIsFetchedInOneGo)
+{
+    auto const server = MockRpcServer{ /*advertise_tr5=*/true,
+                                       /*require_auth=*/false,
+                                       R"({"jsonrpc":"2.0","id":1,"result":{"torrent_added":{"id":3}}})" };
+    rpc_.start(server.url());
+    for (int i = 0; i < 3; ++i) {
+        session_.add_torrent(AddData{ MagnetLink });
+    }
+
+    auto const n_requests = [&server](std::string_view const method) {
+        return std::ranges::count_if(server.request_bodies(), [method](auto const& body) {
+            return parse_request(body).method == method;
+        });
+    };
+    ASSERT_TRUE(loop_.pump_until([&n_requests] { return n_requests("torrent_get"sv) != 0; }));
+    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats); // so a second fetch would have been sent
+    EXPECT_LE(3, n_requests("torrent_add"sv)); // the first try may get a 409
+    EXPECT_EQ(1, n_requests("torrent_get"sv));
+}
+
 // A pre-renumbering `set_torrents()` still fires `torrent_set_done` without re-fetching its stale ids.
 TEST_F(AppSessionErrorReplyTest, aSetFromBeforeAClearSkipsItsRefetch)
 {

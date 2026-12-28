@@ -420,6 +420,7 @@ void Session::stop_session()
     session_alive_ = std::make_shared<std::monostate const>();
     add_report_ = {};
     adds_in_flight_ = 0U;
+    added_ids_.clear();
     port_test_pending_.fill(false);
     auto const blocklist_was_pending = std::exchange(blocklist_update_pending_, false);
     torrent_edits_ = {};
@@ -1142,6 +1143,9 @@ void Session::add_torrent(AddData add, AddOptions options)
         }
 
         on_torrent_add_reply(add, response);
+        if (adds_in_flight_ == 0U) {
+            refresh_torrents(std::exchange(added_ids_, {}), TorrentKeySet::MainAll);
+        }
         schedule_add_report();
     });
 }
@@ -1177,7 +1181,7 @@ void Session::on_torrent_add_reply(AddData const& add, RpcResponse const& respon
         dispose_source_file(add);
 
         if (auto const id = added->value_if<int64_t>(TR_KEY_id)) {
-            refresh_torrents({ static_cast<tr_torrent_id_t>(*id) }, TorrentKeySet::MainAll);
+            added_ids_.push_back(static_cast<tr_torrent_id_t>(*id));
         }
     } else if (auto const* const duplicate = result->find_if<tr_variant::Map>(TR_KEY_torrent_duplicate)) {
         drop_duplicate(add, duplicate->value_if<std::string_view>(TR_KEY_hash_string).value_or(std::string_view{}));

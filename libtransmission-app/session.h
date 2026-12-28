@@ -818,6 +818,7 @@ private:
 
     AddReport add_report_;
     size_t adds_in_flight_ = 0U; // `torrent_add` requests
+    Ids added_ids_; // what they added, to fetch in one go once none is in flight
     size_t add_fetches_in_flight_ = 0U; // URL fetches: `resolve_add()`'s, and the session's for a URL sent to it
 
     // Like `alive_`, but replaced by each stop: a UI task that captured it before the stop does nothing.
