@@ -18,9 +18,13 @@
 #else
 #include <netinet/in.h>
 #include <netinet/tcp.h>
+#include <sys/ioctl.h>
+#include <sys/select.h>
 #include <sys/socket.h>
 #include <sys/time.h>
 #endif
+
+#include <event2/util.h>
 
 #include <fmt/format.h>
 
@@ -227,6 +231,43 @@ protected:
         return port;
     }
 
+    // OpenBSD 8.0's blocking connect() can sleep forever, so wait with select().
+    [[nodiscard]] static bool connectWithTimeout(
+        tr_socket_t const sock,
+        sockaddr const* const addr,
+        socklen_t const addrlen) noexcept
+    {
+        if (evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(sock)) != 0) {
+            return false;
+        }
+
+        if (connect(sock, addr, addrlen) != 0) {
+            if (sockerrno != TR_IF_WIN32(WSAEWOULDBLOCK, EINPROGRESS)) {
+                return false;
+            }
+
+            auto writable = fd_set{};
+            FD_ZERO(&writable);
+            FD_SET(sock, &writable);
+            auto failed = writable; // where Windows reports a refused connection
+            auto timeout = timeval{ .tv_sec = 5, .tv_usec = 0 };
+            if (select(static_cast<int>(sock) + 1, nullptr, &writable, &failed, &timeout) <= 0 || !FD_ISSET(sock, &writable)) {
+                return false;
+            }
+
+            auto err = 0;
+            auto errlen = socklen_t{ sizeof(err) };
+            if (getsockopt(sock, SOL_SOCKET, SO_ERROR, reinterpret_cast<char*>(&err), &errlen) != 0 || err != 0) {
+                return false;
+            }
+        }
+
+        // SO_RCVTIMEO and SO_SNDTIMEO need a blocking socket
+        auto nonblocking = TR_IF_WIN32(u_long{ 0U }, 0);
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-vararg)
+        return TR_IF_WIN32(ioctlsocket, ioctl)(sock, FIONBIO, &nonblocking) == 0;
+    }
+
     [[nodiscard]] bool connectToServer()
     {
         closeSocket();
@@ -241,7 +282,7 @@ protected:
                 auto [addr, addrlen] = tr_socket_address::to_sockaddr(
                     *tr_address::from_string("127.0.0.1"sv),
                     tr_port::from_host(port_));
-                if (connect(sock_, reinterpret_cast<sockaddr const*>(&addr), addrlen) == 0) {
+                if (connectWithTimeout(sock_, reinterpret_cast<sockaddr const*>(&addr), addrlen)) {
                     return true;
                 }
 
