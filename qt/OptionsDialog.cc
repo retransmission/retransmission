@@ -12,6 +12,7 @@
 #include <QtCore/QStringList>
 
 #include <QtWidgets/QComboBox>
+#include <QtWidgets/QCompleter>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QPushButton>
 
@@ -81,6 +82,7 @@ OptionsDialog::OptionsDialog(
     ui_.destinationButton->setTitle(tr("Select Destination Folder"));
     ui_.destinationButton->setPath(download_dir);
 
+    ui_.destinationCombo->completer()->setCaseSensitivity(Qt::CaseSensitive);
     ui_.destinationCombo->setCurrentText(download_dir);
     updateRecentPaths();
 

@@ -147,6 +147,12 @@ private slots:
             QCOMPARE(combo.itemText(static_cast<int>(i)), recents.at(i));
         }
         QCOMPARE(combo.currentText(), DownloadDir);
+
+        // a typed folder stays as typed, even if it differs from a recent one only by case
+        auto const typed = recents.front().toUpper();
+        combo.setEditText(typed);
+        QTest::keyClick(combo.lineEdit(), Qt::Key_Return);
+        QCOMPARE(combo.currentText(), typed);
     }
 
     // A server without the recent-paths feature reports an empty list; the combo

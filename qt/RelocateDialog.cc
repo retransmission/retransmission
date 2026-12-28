@@ -11,6 +11,7 @@
 #include <QtCore/QStringList>
 
 #include <QtWidgets/QComboBox>
+#include <QtWidgets/QCompleter>
 #include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QLineEdit>
 
@@ -40,6 +41,7 @@ RelocateDialog::RelocateDialog(tr::app::Session& session, tr::app::TorrentList::
     ui_.newLocationButton->setRecentPaths(recent_paths);
     ui_.newLocationButton->setPath(location);
 
+    ui_.newLocationCombo->completer()->setCaseSensitivity(Qt::CaseSensitive);
     ui_.newLocationCombo->addItems(recent_paths);
     ui_.newLocationCombo->setCurrentText(location);
 
