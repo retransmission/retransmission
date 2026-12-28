@@ -266,11 +266,10 @@ void setCheck(QCheckBox* const check, std::optional<bool> const value, OptionSpi
 // One line per known flag, e.g. "D: Downloading from this peer"
 [[nodiscard]] QString peerFlagsTooltip(std::string_view const flag_str)
 {
-    auto const flags = tr::app::peer_flags(flag_str);
     auto lines = QStringList{};
 
     for (auto const& [flag, letter] : tr::app::PeerFlagLetters) {
-        if (flags.contains(flag)) {
+        if (flag_str.contains(letter)) {
             lines << QStringLiteral("%1: %2").arg(QLatin1Char{ letter }).arg(peerFlagDescription(flag));
         }
     }
