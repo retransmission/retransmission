@@ -46,8 +46,6 @@ public:
     void refresh_now();
 
 private:
-    friend class Session;
-
     void tick();
 
     Session& session_;

@@ -209,31 +209,12 @@ Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, bool co
 {
     torrents_connection_ = torrents_.changed.connect_scoped(&Session::on_torrents_changed, this);
     reconnected_connection_ = rpc_.reconnected.connect_scoped([this] {
-        // Drop pre-outage `torrent_get` replies while keeping follow-up fetches sent during this reply.
-        min_fetch_seq_ = std::max(min_fetch_seq_, reply_fetch_seq_ + 1U);
-
-        if (torrents_.generation() != reply_torrents_generation_) {
-            // `clear_caches()` and `renumbered()` already ran during this reply, so `poller_` already refreshed
-            if (poller_) {
-                auto const blocker = poller_->reconnected_connection_.blocker();
-                reconnected();
-            } else {
-                reconnected();
-            }
-            return;
-        }
-
-        auto forgot = false;
-        for (size_t i = 0U; i < NUM_TR_AF_INET_TYPES; ++i) {
-            if (!port_tested_in_reply_[i] && port_status_[i] != PortStatus::Unknown &&
-                port_status_[i] != PortStatus::Checking) {
-                port_status_[i] = PortStatus::Unknown;
-                forgot = true;
-            }
-        }
-        if (forgot) {
-            port_test_changed();
-        }
+        // The daemon may have restarted on another port. A test still pending will tell.
+        std::ranges::replace_if(
+            port_status_,
+            [](auto const status) { return status != PortStatus::Checking; },
+            PortStatus::Unknown);
+        port_test_changed();
         reconnected();
     });
     auth_required_connection_ = rpc_.auth_required.connect_scoped([this] {
@@ -244,12 +225,10 @@ Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, bool co
         last_send_ = ConnectionStatus::Clock::now();
         update_connection_status();
     });
-    // `network_response` follows, and updates the status
-    data_read_connection_ = rpc_.data_read_progress.connect_scoped([this] { last_reply_ = ConnectionStatus::Clock::now(); });
-    network_response_connection_ = rpc_.network_response.connect_scoped([this] {
-        reply_fetch_seq_ = next_fetch_seq_;
-        reply_torrents_generation_ = torrents_.generation();
-        port_tested_in_reply_.fill(false);
+    network_response_connection_ = rpc_.network_response.connect_scoped([this](bool const answered) {
+        if (answered) {
+            last_reply_ = ConnectionStatus::Clock::now();
+        }
         update_connection_status();
     });
 
@@ -800,8 +779,8 @@ void Session::fetch_torrents(TorrentKeySet const keys, TorrentScope const& scope
         TR_KEY_torrent_get,
         std::move(params),
         [this, coverage, generation, seq, on_done = std::move(on_done)](RpcResponse response) {
-            // a reply to a fetch sent before the list was cleared or reconnected may be stale or renumbered
-            if (generation == torrents_.generation() && seq >= min_fetch_seq_) {
+            // a reply to a fetch sent before the list was cleared may be stale or renumbered
+            if (generation == torrents_.generation()) {
                 // The reply, not `reconnected`, shows a renumbering: a network error can end with
                 // the daemon still running, and a daemon can restart between two polls without one.
                 if (auto const* const args = response.result_map();
@@ -1456,7 +1435,6 @@ void Session::forget_port_status()
 void Session::on_port_tested(tr_address_type const ip_protocol, RpcResponse const& response)
 {
     port_test_pending_[ip_protocol] = false;
-    port_tested_in_reply_[ip_protocol] = true;
 
     // Otherwise the peer port changed during the test, so its answer is about an old port.
     if (auto& status = port_status_[ip_protocol]; status == PortStatus::Checking) {

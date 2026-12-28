@@ -142,26 +142,23 @@ bool RpcClient::fire(sigslot::signal<>& signal, uint64_t const generation)
     return is_stale(generation);
 }
 
-bool RpcClient::report_network_response(uint64_t const generation, uint64_t const request, std::optional<RequestError> error)
+void RpcClient::report_network_response(uint64_t const request, std::optional<RequestError> error)
 {
+    auto const generation = generation_;
+    auto const answered = !error;
+    auto reconnecting = false;
+
     // e.g. a timeout that arrives after later requests got through says nothing about the connection now
-    auto const is_network_error = error.has_value();
-    auto const is_newest = request > newest_answered_;
-    auto const reconnecting = is_newest && network_error_.has_value() && !is_network_error;
-    if (is_newest) {
+    if (request > newest_answered_) {
         newest_answered_ = request;
+        reconnecting = answered && has_network_error();
         network_error_ = std::move(error);
     }
 
-    if (!is_network_error && fire(data_read_progress, generation)) {
-        return false;
+    network_response(answered);
+    if (reconnecting && !is_stale(generation)) {
+        reconnected();
     }
-
-    if (fire(network_response, generation)) {
-        return false;
-    }
-
-    return reconnecting;
 }
 
 void RpcClient::answer(int64_t const id, RpcResponse response)
@@ -294,18 +291,8 @@ void RpcClient::send_remote_request(std::shared_ptr<tr_variant const> req, int64
                     }
 
                     auto const is_network_error = result.error && result.error->is_network_error();
-                    auto const reconnecting = report_network_response(
-                        generation,
-                        request,
-                        is_network_error ? result.error : std::nullopt);
-                    if (is_stale(generation)) {
-                        return;
-                    }
-
+                    report_network_response(request, is_network_error ? result.error : std::nullopt);
                     answer(id, std::move(result));
-                    if (reconnecting && !is_stale(generation)) {
-                        reconnected();
-                    }
                 });
         },
         nullptr,

@@ -928,8 +928,8 @@ TEST_F(AppSessionErrorReplyTest, aReplyThatRenumbersTheTorrentsClearsTheListAndT
     EXPECT_FALSE(tor->has_name());
 }
 
-// A renumbering reply that also ends a network error refreshes once, not twice.
-TEST_F(AppSessionErrorReplyTest, aRenumberingReplyAfterANetworkErrorRefreshesOnce)
+// e.g. the first reply from a daemon that restarted
+TEST_F(AppSessionErrorReplyTest, aRenumberingReplyMayEndANetworkError)
 {
     static auto constexpr Body =
         R"({"jsonrpc":"2.0","id":1,"result":{"torrents":[{"id":1,"name":"bravo","hash_string":"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"}]}})"sv;
@@ -955,21 +955,12 @@ TEST_F(AppSessionErrorReplyTest, aRenumberingReplyAfterANetworkErrorRefreshesOnc
     loop_.drain();
 
     EXPECT_EQ(1U, std::size(renumberings));
-    auto torrent_gets = size_t{};
-    for (auto const& body : server.request_bodies()) {
-        if (parse_request(body).method == "torrent_get"sv) {
-            ++torrent_gets;
-        }
-    }
-    // 1 initial active poll (CSRF session id was already set by `garbled`) + 1 MainAll refresh
-    EXPECT_EQ(2U, torrent_gets);
     auto const* const tor = session_.torrents().find(1);
     ASSERT_NE(nullptr, tor);
     EXPECT_EQ("bravo"sv, tor->name());
 }
 
-// A follow-up fetch launched inside a reconnecting reply (e.g. `set_torrents`'s `DetailStats`)
-// is not dropped by the reconnect's stale-fetch cutoff.
+// A reply that ends a network error is applied like any other, as is the re-fetch it leads to.
 TEST_F(AppSessionErrorReplyTest, aReconnectingSetKeepsItsFollowUpRefetch)
 {
     static auto constexpr DetailBody =

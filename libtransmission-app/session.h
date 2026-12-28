@@ -771,12 +771,7 @@ private:
     std::vector<std::string> recent_relocate_paths_; // as the session last reported them
     Tag next_tag_ = 1; // 0 is never issued
     uint64_t next_fetch_seq_ = 0U; // numbers each `fetch_torrents()`
-    uint64_t min_fetch_seq_ = 0U; // replies with seq < this predate a reconnect and are dropped
-    uint64_t reply_fetch_seq_ = 0U; // `next_fetch_seq_` at the start of the current remote reply
-    uint64_t reply_torrents_generation_ = 0U; // `torrents_.generation()` at the start of the current remote reply
     bool busy_ = false;
-    std::array<bool, NUM_TR_AF_INET_TYPES>
-        port_tested_in_reply_ = {}; // set per protocol when the current reply answered `port_test`
     std::optional<ConnectionStatus::Clock::time_point> last_reply_; // that wasn't a network error, from a daemon
     std::optional<ConnectionStatus::Clock::time_point> last_send_; // to a daemon
     std::optional<DaemonEndpoint> daemon_endpoint_; // from `start_remote()` until `stop()`
@@ -829,7 +824,6 @@ private:
     sigslot::scoped_connection reconnected_connection_;
     sigslot::scoped_connection auth_required_connection_;
     sigslot::scoped_connection data_send_connection_;
-    sigslot::scoped_connection data_read_connection_;
     sigslot::scoped_connection network_response_connection_;
 
     std::unique_ptr<tr::Timer> const connection_status_timer_; // `update_connection_status()` at the next change

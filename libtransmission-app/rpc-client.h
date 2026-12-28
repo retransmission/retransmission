@@ -140,10 +140,10 @@ public:
     // `on_done` runs on the UI thread, unless `stop()` comes first.
     void fetch(std::string url, std::chrono::seconds timeout, std::function<void(tr_web::FetchResponse const&)> on_done);
 
-    sigslot::signal<> network_response; // after each remote reply, which may set or clear `network_error()`
-    sigslot::signal<> reconnected; // after `network_response` and the reply's callback, when a reply ends a network error
+    // For each remote reply, before its `on_done`. It may have set or cleared `network_error()`.
+    sigslot::signal<bool /*answered; false for a network error*/> network_response;
+    sigslot::signal<> reconnected; // after `network_response`, when a reply ends a network error
     sigslot::signal<> auth_required;
-    sigslot::signal<> data_read_progress;
     sigslot::signal<> data_send_progress;
 
 private:
@@ -167,9 +167,8 @@ private:
     // Fires `signal`. Returns true if a handler stopped the client.
     [[nodiscard]] bool fire(sigslot::signal<>& signal, uint64_t generation);
 
-    // sets `network_error()` if `request` is the newest answered, then fires `data_read_progress` (unless
-    // `error`) and `network_response`; returns true if this reply ended a network error and the client is still live
-    [[nodiscard]] bool report_network_response(uint64_t generation, uint64_t request, std::optional<RequestError> error = {});
+    // sets `network_error()` if `request` is the newest answered, then fires `network_response` and maybe `reconnected`
+    void report_network_response(uint64_t request, std::optional<RequestError> error);
 
     tr::api_compat::Style network_style_ = tr::api_compat::default_style();
     tr_session* session_ = nullptr;

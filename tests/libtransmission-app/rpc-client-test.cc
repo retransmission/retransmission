@@ -83,7 +83,8 @@ TEST_F(AppRpcClientTest, answersARequestMadeBeforeStartWithANetworkError)
     auto loop = UiLoop{};
     auto client = RpcClient{ loop.marshaler() };
     auto network_responses = 0;
-    auto const tag = client.network_response.connect_scoped([&network_responses] { ++network_responses; });
+    auto const tag = client.network_response.connect_scoped(
+        [&network_responses](bool const /*answered*/) { ++network_responses; });
 
     auto fut = exec_async(client, TR_KEY_session_get);
     EXPECT_NE(fut.wait_for(0s), std::future_status::ready); // answered on the UI thread, not inside exec()
@@ -222,7 +223,8 @@ TEST_F(AppRpcClientTest, reportsNetworkErrorWhenServerIsUnreachable)
     client.start(url_str);
 
     auto signaled_error = std::optional<RequestError>{};
-    auto const tag = client.network_response.connect_scoped([&] { signaled_error = client.network_error(); });
+    auto const tag = client.network_response.connect_scoped(
+        [&](bool const /*answered*/) { signaled_error = client.network_error(); });
 
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
     EXPECT_FALSE(response.success());
@@ -245,25 +247,23 @@ TEST_F(AppRpcClientTest, aReplyEndsTheNetworkError)
     auto client = RpcClient{ loop.marshaler() };
     auto reconnects = 0;
     auto const tag = client.reconnected.connect_scoped([&reconnects] { ++reconnects; });
-    auto reads = 0;
-    auto saw_error_on_read = false;
-    auto const read_tag = client.data_read_progress.connect_scoped([&] {
-        ++reads;
-        saw_error_on_read = saw_error_on_read || client.has_network_error();
+    auto answers = std::vector<bool>{};
+    auto const response_tag = client.network_response.connect_scoped([&](bool const answered) {
+        EXPECT_NE(answered, client.has_network_error());
+        answers.push_back(answered);
     });
 
     client.start(garbled.url());
     std::ignore = exec_and_wait(client, loop, TR_KEY_session_get);
     EXPECT_TRUE(client.has_network_error());
-    EXPECT_EQ(0, reads);
+    EXPECT_EQ(std::vector{ false }, answers);
 
     client.start(server.url());
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
     EXPECT_TRUE(response.success());
     EXPECT_FALSE(client.has_network_error());
     EXPECT_EQ(1, reconnects);
-    EXPECT_EQ(1, reads);
-    EXPECT_FALSE(saw_error_on_read);
+    EXPECT_EQ((std::vector{ false, true }), answers);
 
     // stop() ends it too, so the next reply is no reconnect
     client.start(garbled.url());
@@ -348,7 +348,7 @@ TEST_F(AppRpcClientTest, aStopOnNetworkResponseEndsTheReply)
 
     auto reconnects = 0;
     auto const reconnected_tag = client.reconnected.connect_scoped([&reconnects] { ++reconnects; });
-    auto const response_tag = client.network_response.connect_scoped([&client] { client.stop(); });
+    auto const response_tag = client.network_response.connect_scoped([&client](bool const /*answered*/) { client.stop(); });
 
     client.start(server.url());
     expect_a_stop_ends_the_request(client, loop);
@@ -389,7 +389,8 @@ TEST_F(AppRpcClientTest, aStopOnDataSendProgressEndsTheRequest)
     client.start(server.url());
 
     auto network_responses = 0;
-    auto const response_tag = client.network_response.connect_scoped([&network_responses] { ++network_responses; });
+    auto const response_tag = client.network_response.connect_scoped(
+        [&network_responses](bool const /*answered*/) { ++network_responses; });
     auto const send_tag = client.data_send_progress.connect_scoped([&client] { client.stop(); });
 
     expect_a_stop_ends_the_request(client, loop);
@@ -427,7 +428,8 @@ TEST_F(AppRpcClientTest, stopDropsRepliesToEarlierRequests)
     client.start(server.url());
 
     auto network_responses = 0;
-    auto const tag = client.network_response.connect_scoped([&network_responses] { ++network_responses; });
+    auto const tag = client.network_response.connect_scoped(
+        [&network_responses](bool const /*answered*/) { ++network_responses; });
 
     auto replies = 0;
     client.exec(TR_KEY_session_get, tr_variant::Map{}, [&replies](RpcResponse const& /*response*/) { ++replies; });
@@ -501,14 +503,12 @@ TEST_F(AppRpcClientTest, aStopOnAuthRequiredEndsTheReply)
     client.start(server.url());
 
     auto network_responses = 0;
-    auto reads = 0;
     auto const auth_tag = client.auth_required.connect_scoped([&client] { client.stop(); });
-    auto const response_tag = client.network_response.connect_scoped([&network_responses] { ++network_responses; });
-    auto const read_tag = client.data_read_progress.connect_scoped([&reads] { ++reads; });
+    auto const response_tag = client.network_response.connect_scoped(
+        [&network_responses](bool const /*answered*/) { ++network_responses; });
 
     expect_a_stop_ends_the_request(client, loop);
     EXPECT_EQ(0, network_responses);
-    EXPECT_EQ(0, reads);
     EXPECT_FALSE(client.has_network_error());
 }
 
