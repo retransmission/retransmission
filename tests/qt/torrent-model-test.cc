@@ -194,36 +194,6 @@ private slots:
         QVERIFY(spans == (Spans{ { 0, 4 } }));
     }
 
-    static void reportsOnlyTheChangesThatAViewReads()
-    {
-        auto client = Client{};
-        client.list.update(make_args(make_row(1, "alpha"sv)), Coverage::Complete, Now);
-
-        auto spans = Spans{};
-        QObject::connect(
-            &client.model,
-            &QAbstractItemModel::dataChanged,
-            [&spans](QModelIndex const& top_left, QModelIndex const& bottom_right) {
-                spans.emplace_back(top_left.row(), bottom_right.row());
-            });
-
-        auto const added_on = [](time_t const added_date) {
-            auto row = tr_variant::Map{ 2U };
-            row.try_emplace(TR_KEY_id, 1);
-            row.try_emplace(TR_KEY_added_date, added_date);
-            return row;
-        };
-
-        // no row shows the date, and sorting by name doesn't read it
-        client.list.update(make_args(added_on(Now - (2 * 86400))), Coverage::Partial, Now);
-        QVERIFY(client.list[0].added_date() == Now - (2 * 86400));
-        QVERIFY(spans.empty());
-
-        client.prefs.set(TR_KEY_sort_mode, SortMode::SortByAge);
-        client.list.update(make_args(added_on(Now - (3 * 86400))), Coverage::Partial, Now);
-        QVERIFY(spans == (Spans{ { 0, 0 } }));
-    }
-
     static void placesANewRowAfterTheSameUpdateMovedAnother()
     {
         // sort by a live field, which the proxy reads through TorrentRole

@@ -17,7 +17,6 @@
 
 #include <libtransmission-app/torrent-icon.h>
 #include <libtransmission-app/torrent-list.h>
-#include <libtransmission-app/torrent-status.h>
 #include <libtransmission-app/torrent.h>
 
 #include "IconCache.h"
@@ -43,11 +42,6 @@ TorrentModel::TorrentModel(TorrentList& torrents)
                     torrents.rows_removed.connect_scoped(&TorrentModel::onRowsRemoved, this),
                     torrents.changed.connect_scoped(&TorrentModel::onChanged, this) }
 {
-}
-
-void TorrentModel::setProxyFields(tr::app::TorrentFieldSet const& fields) noexcept
-{
-    data_fields_ = tr::app::TorrentRowFields | fields;
 }
 
 int TorrentModel::rowCount(QModelIndex const& parent) const
@@ -116,9 +110,7 @@ void TorrentModel::onChanged(TorrentList::Changes const& changes)
     // A sorting proxy placed each new row before the changed rows moved, so new rows count too.
     auto rows = changes.inserted;
     for (auto const& change : changes.changed) {
-        if ((change.fields & data_fields_).any()) {
-            rows.push_back(change.row);
-        }
+        rows.push_back(change.row);
 
         auto& cache = rows_[change.row];
         if ((change.fields & NameFields).any()) {

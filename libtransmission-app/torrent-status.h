@@ -17,7 +17,6 @@
 #include "libtransmission/quark.h"
 #include "libtransmission/values.h"
 
-#include "libtransmission-app/torrent-icon.h"
 #include "libtransmission-app/torrent.h"
 
 // Each client maps a phrase to its own sentence, filled from the fields that phrase names,
@@ -221,16 +220,5 @@ inline constexpr auto RowToneFields = Torrent::fields<TR_KEY_status>();
 inline constexpr auto RowBarFields = Torrent::activity_percent_done_fields();
 inline constexpr auto RowDimmedFields = Torrent::fields<TR_KEY_status>();
 inline constexpr auto RowErrorFields = Torrent::fields<TR_KEY_error>();
-
-// the fields a main-window row reads, full or compact; a view repaints a row when one changes
-inline constexpr auto TorrentRowFields = TorrentIconFields |
-    CompactLineFields |
-    ProgressLineFields |
-    StatusLineFields |
-    RowToneFields |
-    RowBarFields |
-    RowDimmedFields |
-    RowErrorFields |
-    Torrent::fields<TR_KEY_name>();
 
 } // namespace tr::app
