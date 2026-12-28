@@ -732,25 +732,20 @@ void Session::send(tr_quark const method, tr_variant::Map params, RpcClient::Res
     rpc_.exec(method, std::move(params), std::move(on_done));
 }
 
-// Only `All` lets the reply remove by absence.
 struct Session::TorrentScope {
-    enum class Kind : uint8_t {
-        All,
-        RecentlyActive,
-        Listed,
-    };
+    using Coverage = TorrentList::Coverage;
 
-    Kind kind = Kind::All;
-    Ids ids; // `Listed` only; never empty
+    Coverage coverage = Coverage::Partial;
+    Ids ids; // empty for `all()` and `recently_active()` only
 
     [[nodiscard]] static TorrentScope all() noexcept
     {
-        return {};
+        return { .coverage = Coverage::Complete, .ids = {} };
     }
 
     [[nodiscard]] static TorrentScope recently_active() noexcept
     {
-        return { .kind = Kind::RecentlyActive, .ids = {} };
+        return {};
     }
 
     // `ids` may be in selection order, with repeats; nullopt when none are left
@@ -761,21 +756,16 @@ struct Session::TorrentScope {
             return {};
         }
 
-        return TorrentScope{ .kind = Kind::Listed, .ids = std::move(ids) };
+        return TorrentScope{ .coverage = Coverage::Partial, .ids = std::move(ids) };
     }
 
-    [[nodiscard]] constexpr TorrentList::Coverage coverage() const noexcept
-    {
-        return kind == Kind::All ? TorrentList::Coverage::Complete : TorrentList::Coverage::Partial;
-    }
-
-    // sets `ids`: omitted for `All`, "recently_active", or the list
+    // sets `ids`: omitted for `all()`, "recently_active", or the list
     void add_to(tr_variant::Map& params) const
     {
-        if (kind == Kind::RecentlyActive) {
-            params.insert_or_assign(TR_KEY_ids, tr_variant::unmanaged_string(TR_KEY_recently_active));
-        } else if (kind == Kind::Listed) {
+        if (!std::empty(ids)) {
             params.insert_or_assign(TR_KEY_ids, tr::serializer::to_variant(ids));
+        } else if (coverage != Coverage::Complete) {
+            params.insert_or_assign(TR_KEY_ids, tr_variant::unmanaged_string(TR_KEY_recently_active));
         }
     }
 };
@@ -786,7 +776,6 @@ void Session::fetch_torrents(
     bool const is_poll,
     RpcClient::ResponseFunc on_done)
 {
-    auto const coverage = scope.coverage();
     auto const generation = torrents_.generation();
     auto const seq = ++next_fetch_seq_;
 
@@ -797,7 +786,7 @@ void Session::fetch_torrents(
     send(
         TR_KEY_torrent_get,
         std::move(params),
-        [this, coverage, generation, seq, is_poll, on_done = std::move(on_done)](RpcResponse response) {
+        [this, coverage = scope.coverage, generation, seq, is_poll, on_done = std::move(on_done)](RpcResponse response) {
             // a reply to a fetch sent before the list was cleared may be stale or renumbered
             if (generation == torrents_.generation() && (!is_poll || seq >= min_poll_seq_)) {
                 // The reply, not `reconnected`, shows a renumbering: a network error can end with
