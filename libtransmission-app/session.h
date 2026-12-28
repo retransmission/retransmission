@@ -614,7 +614,7 @@ public:
         return rpc_.has_network_error();
     }
 
-    // Every RPC goes through here or `send_for_session()`, so no reply reaches a dead or shut-down Session.
+    // Every RPC goes through here. `on_done` runs only before a `stop()` or `shut_down()`.
     // A dialog's last edit, sent from `shut_down()`'s `leave_screen`, still goes out, though a daemon
     // may not get it before the process ends; once `shut_down()` returns, nothing is sent.
     void send(tr_quark method, tr_variant::Map params = {}, RpcClient::ResponseFunc on_done = {});
@@ -694,10 +694,6 @@ private:
     void save_prefs() const;
     void stop_session();
     void finish_shut_down(); // fires `shut_down_finished`, once
-    void send(tr_quark method, tr_variant::Map params, RpcClient::ResponseFunc on_done, std::weak_ptr<void const> alive);
-
-    // `send()` for a request about this session: its reply is dropped once the session stops.
-    void send_for_session(tr_quark method, tr_variant::Map params, RpcClient::ResponseFunc on_done);
 
     // Which torrents a `torrent_get` names. Owned, so it can ride in a reply closure.
     struct TorrentScope;
@@ -822,10 +818,10 @@ private:
     size_t adds_in_flight_ = 0U; // `torrent_add` requests
     size_t add_fetches_in_flight_ = 0U; // URL fetches: `resolve_add()`'s, and the session's for a URL sent to it
 
-    // Like `alive_`, but replaced by each stop: a reply that captured it before the stop does nothing.
+    // Like `alive_`, but replaced by each stop: a UI task that captured it before the stop does nothing.
     std::shared_ptr<std::monostate const> session_alive_ = std::make_shared<std::monostate const>();
 
-    // reply closures hold a weak_ptr to this, so a reply after this Session is destroyed does nothing
+    // UI tasks hold a weak_ptr to this, so one that runs after this Session is destroyed does nothing
     std::shared_ptr<std::monostate const> const alive_ = std::make_shared<std::monostate const>();
 
     sigslot::scoped_connection prefs_connection_;

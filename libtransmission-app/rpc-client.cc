@@ -8,7 +8,6 @@
 #include <algorithm> // std::max
 #include <atomic>
 #include <cstdint> // int64_t
-#include <ranges> // std::views::values
 #include <string>
 #include <string_view>
 #include <utility>
@@ -101,14 +100,7 @@ void RpcClient::stop()
     password_.reset();
     network_style_ = api_compat::default_style();
     network_error_.reset();
-
-    // Answer on the UI thread like every other reply, so no `on_done` runs inside stop().
-    // Queue each callback separately so an exception in one does not affect the rest.
-    for (auto pending = std::exchange(pending_, {}); auto& on_done : pending | std::views::values) {
-        UiGate::post(ui_gate_, [on_done = std::move(on_done)] {
-            on_done(unreachable_response(RequestError::Kind::SessionStopped));
-        });
-    }
+    pending_.clear();
 }
 
 tr_web& RpcClient::web()
@@ -172,13 +164,6 @@ bool RpcClient::report_network_response(uint64_t const generation, uint64_t cons
     return reconnecting;
 }
 
-RpcResponse RpcClient::unreachable_response(RequestError::Kind const kind)
-{
-    auto response = RpcResponse{};
-    response.error = RequestError{ .kind = kind };
-    return response;
-}
-
 void RpcClient::answer(int64_t const id, RpcResponse response)
 {
     // out of `pending_` first: `on_done` may call exec() or stop()
@@ -189,31 +174,24 @@ void RpcClient::answer(int64_t const id, RpcResponse response)
 
 void RpcClient::exec(tr_quark const method, tr_variant::Map args, ResponseFunc on_done)
 {
+    auto const id = next_id_++;
+    if (on_done) {
+        pending_.insert_or_assign(id, std::move(on_done));
+    }
+
     if (!is_started()) {
-        // not started; answer on the UI thread anyway, so no callback runs inside exec()
-        if (on_done) {
-            UiGate::post(ui_gate_, [on_done = std::move(on_done)] mutable {
-                on_done(unreachable_response(RequestError::Kind::NotConnected));
-            });
-        }
+        // answer on the UI thread anyway, so no callback runs inside exec()
+        UiGate::post(ui_gate_, [this, id] {
+            answer(id, { .args = {}, .error = RequestError{ .kind = RequestError::Kind::NotConnected } });
+        });
         return;
     }
 
-    auto const id = next_id_++;
     auto req = build_request(method, id, std::move(args));
-    if (on_done) {
-        pending_.try_emplace(id, std::move(on_done));
-    }
-
-    try {
-        if (session_ != nullptr) {
-            send_embedded_request(std::move(req), id);
-        } else {
-            send_remote_request(std::make_shared<tr_variant const>(std::move(req)), id);
-        }
-    } catch (...) {
-        pending_.erase(id);
-        throw;
+    if (session_ != nullptr) {
+        send_embedded_request(std::move(req), id);
+    } else {
+        send_remote_request(std::make_shared<tr_variant const>(std::move(req)), id);
     }
 }
 
@@ -227,8 +205,6 @@ void RpcClient::send_embedded_request(tr_variant&& req, int64_t const id)
     // `gate` drops the reply if this client is destroyed first.
     tr_rpc_request_exec_async(session_, std::move(req), [this, gate = ui_gate_, id](tr_variant response) {
         auto result = parse_response_data(response);
-
-        // answer() drops the reply to a request that stop() already answered
         UiGate::post(gate, [this, id, result = std::move(result)] mutable { answer(id, std::move(result)); });
     });
 }
@@ -275,67 +251,60 @@ void RpcClient::send_remote_request(std::shared_ptr<tr_variant const> req, int64
                  is_tr5,
                  status,
                  parsed] mutable {
-                    // a reply from before stop() belongs to the previous server, and stop() answered its caller
+                    // a reply from before stop() belongs to the previous server
                     if (is_stale(generation)) {
                         return;
                     }
 
                     auto result = RpcResponse{};
 
-                    try {
-                        // A 413 first: the server may close the connection on the rest of the upload.
-                        // Take no session id or RPC style: a 413 doesn't carry their headers.
-                        if (status == 413) {
-                            result.error = RequestError{ .kind = RequestError::Kind::RequestTooLarge };
-                        } else {
-                            if (new_session_id) {
-                                session_id_ = *new_session_id;
-                            }
-
-                            // once only: behind a proxy that drops our session id, every try gets a 409
-                            if (status == 409 && new_session_id && !is_resend) {
-                                // the server may have been replaced by an older one, which names no RPC version
-                                network_style_ = is_tr5 ? api_compat::Style::Tr5 : api_compat::default_style();
-
-                                // session id expired; we've captured the new one, so resend.
-                                // The server did answer, so an older request's late error stays stale.
-                                newest_answered_ = std::max(newest_answered_, request);
-                                send_remote_request(std::move(req), id, /*is_resend=*/true);
-                                return;
-                            }
-
-                            // a handler may stop this client, e.g. to ask the user for credentials
-                            if (status == 401 && fire(auth_required, generation)) {
-                                return;
-                            }
-
-                            if (transport_error) {
-                                result.error = std::move(transport_error);
-                            } else if (parsed) {
-                                result = parse_response_data(*parsed);
-                            } else {
-                                result.error = RequestError{ .kind = RequestError::Kind::UnexpectedReply,
-                                                             .http_status = status };
-                            }
+                    // A 413 first: the server may close the connection on the rest of the upload.
+                    // Take no session id or RPC style: a 413 doesn't carry their headers.
+                    if (status == 413) {
+                        result.error = RequestError{ .kind = RequestError::Kind::RequestTooLarge };
+                    } else {
+                        if (new_session_id) {
+                            session_id_ = *new_session_id;
                         }
 
-                        auto const is_network_error = result.error && result.error->is_network_error();
-                        auto const reconnecting = report_network_response(
-                            generation,
-                            request,
-                            is_network_error ? result.error : std::nullopt);
-                        if (is_stale(generation)) {
+                        // once only: behind a proxy that drops our session id, every try gets a 409
+                        if (status == 409 && new_session_id && !is_resend) {
+                            // the server may have been replaced by an older one, which names no RPC version
+                            network_style_ = is_tr5 ? api_compat::Style::Tr5 : api_compat::default_style();
+
+                            // session id expired; we've captured the new one, so resend.
+                            // The server did answer, so an older request's late error stays stale.
+                            newest_answered_ = std::max(newest_answered_, request);
+                            send_remote_request(std::move(req), id, /*is_resend=*/true);
                             return;
                         }
 
-                        answer(id, std::move(result));
-                        if (reconnecting && !is_stale(generation)) {
-                            reconnected();
+                        // a handler may stop this client, e.g. to ask the user for credentials
+                        if (status == 401 && fire(auth_required, generation)) {
+                            return;
                         }
-                    } catch (...) {
-                        // if a signal handler threw before answer(), the request ends unanswered
-                        pending_.erase(id);
-                        throw;
+
+                        if (transport_error) {
+                            result.error = std::move(transport_error);
+                        } else if (parsed) {
+                            result = parse_response_data(*parsed);
+                        } else {
+                            result.error = RequestError{ .kind = RequestError::Kind::UnexpectedReply, .http_status = status };
+                        }
+                    }
+
+                    auto const is_network_error = result.error && result.error->is_network_error();
+                    auto const reconnecting = report_network_response(
+                        generation,
+                        request,
+                        is_network_error ? result.error : std::nullopt);
+                    if (is_stale(generation)) {
+                        return;
+                    }
+
+                    answer(id, std::move(result));
+                    if (reconnecting && !is_stale(generation)) {
+                        reconnected();
                     }
                 });
         },

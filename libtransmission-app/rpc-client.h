@@ -40,7 +40,6 @@ struct RequestError {
 
         // the network errors: the session couldn't be reached, or didn't answer in JSON-RPC
         NotConnected, // the client isn't started
-        SessionStopped, // `RpcClient::stop()` came before the reply
         TimedOut,
         CouldNotConnect,
         ConnectionLost,
@@ -104,8 +103,7 @@ public:
     // Use the remote server at `url` (scheme://host:port/path).
     void start(std::string url, std::optional<std::string> username = {}, std::optional<std::string> password = {});
 
-    // Doesn't stop a tr_session. Answers each pending request with a "session stopped"
-    // network error, in exec() order, after this returns; a later reply is dropped.
+    // Doesn't stop a tr_session. No request or fetch from before it gets a reply.
     void stop();
 
     [[nodiscard]] constexpr bool is_started() const noexcept
@@ -119,7 +117,7 @@ public:
     }
 
     // The error, if any, of the newest remote request that got an answer. Empty after `stop()`.
-    // Omits the errors that `exec()` and `stop()` answer with themselves.
+    // Omits the errors that `exec()` answers with itself.
     [[nodiscard]] constexpr std::optional<RequestError> const& network_error() const noexcept
     {
         return network_error_;
@@ -130,8 +128,8 @@ public:
         return network_error_.has_value();
     }
 
-    // Every request gets exactly one reply, unless this client is destroyed first or a signal handler throws.
-    // One no session can answer, e.g. after stop(), reaches `on_done` as a network error,
+    // Every request gets exactly one reply, unless stop() comes first, this client is destroyed or a signal handler throws.
+    // One that no session can answer, since the client isn't started, reaches `on_done` as a network error,
     // without firing signals or changing client state.
     // exec() never waits for the session, embedded or remote.
     // `args` outlives the call, so any `tr_variant::unmanaged_string()` in it must be of static storage.
@@ -162,8 +160,6 @@ private:
     {
         return generation != generation_;
     }
-
-    [[nodiscard]] static RpcResponse unreachable_response(RequestError::Kind kind);
 
     // `response`, an HTTP 200 body, as a reply; a network error unless it's a JSON-RPC response
     [[nodiscard]] static RpcResponse parse_response_data(tr_variant& response);

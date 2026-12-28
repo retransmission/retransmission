@@ -697,12 +697,12 @@ TEST_F(AppSessionRpcTest, importSkipsAKeyUntilEverySessionSetIsAnswered)
     EXPECT_EQ(50U, prefs_.get<size_t>(TR_KEY_peer_limit_global));
 }
 
-// A set in flight at stop() is answered with a network error, which still clears its guard.
-TEST_F(AppSessionRpcTest, aSessionSetInFlightAtStopStillClearsItsGuard)
+TEST_F(AppSessionRpcTest, aStopClearsTheGuardOfASessionSetInFlight)
 {
     prefs_.set(TR_KEY_peer_limit_global, size_t{ 111 });
-    rpc_.stop();
-    EXPECT_TRUE(loop_.pump_until([this] { return session_.pending_session_sets(TR_KEY_peer_limit_global) == 0U; }));
+    ASSERT_EQ(1U, session_.pending_session_sets(TR_KEY_peer_limit_global));
+    session_.stop();
+    EXPECT_EQ(0U, session_.pending_session_sets(TR_KEY_peer_limit_global));
 }
 
 // A set sent before the client starts is answered at once, so it can't pin its key.
@@ -727,7 +727,7 @@ TEST_F(AppSessionRpcTest, aReplyToADestroyedSessionDoesNothing)
     prefs.set(TR_KEY_peer_limit_global, size_t{ 111 });
     session.reset();
 
-    // the reply runs against the dead Session's token
+    // the reply comes once the Session's client is gone, which drops it
     EXPECT_TRUE(loop_.pump_until([this] { return tr_sessionGetPeerLimit(core_) == 111U; }));
     std::ignore = loop_.quiet_for(100ms);
 }
@@ -1206,7 +1206,7 @@ TEST_F(AppSessionRpcTest, aTorrentReplyToADestroyedSessionDoesNothing)
     session->refresh_all_torrents(TorrentKeySet::MainAll);
     session.reset();
 
-    // the reply runs against the dead Session's token
+    // the reply comes once the Session's client is gone, which drops it
     pump_replies();
 }
 
@@ -1925,25 +1925,6 @@ TEST_F(AppSessionRpcTest, setTorrentsReportsAnInvalidTrackerList)
     EXPECT_FALSE(result.success());
     ASSERT_TRUE(result.error);
     EXPECT_FALSE(result.error->is_network_error());
-}
-
-TEST_F(AppSessionRpcTest, setTorrentsAfterStopFiresItsTag)
-{
-    auto const id = add_torrent(Debian);
-
-    auto const set = session_.set_torrents({ id }, TR_KEY_peer_limit, 7);
-    ASSERT_TRUE(loop_.wait_for_queued(1U)); // the reply, ahead of stop()'s answer
-    rpc_.stop();
-
-    ASSERT_TRUE(loop_.pump_until([this] { return !std::empty(set_done_); }));
-    ASSERT_EQ(1U, std::size(set_done_));
-    auto const& [done, result] = set_done_.front();
-    EXPECT_EQ(set, done);
-    EXPECT_FALSE(result.success());
-    ASSERT_TRUE(result.error);
-    EXPECT_EQ(RequestError::Kind::SessionStopped, result.error->kind);
-    EXPECT_TRUE(loop_.quiet_for(50ms));
-    EXPECT_EQ(0U, session_.torrents().size());
 }
 
 TEST_F(AppSessionRpcTest, refreshSessionStatsImportsTheReply)
@@ -3077,16 +3058,10 @@ TEST_F(AppSessionLifecycleTest, aStopIgnoresAPendingSetLocationOrStatsResetFailu
     auto location_failures = Emissions{ session_.torrent_location_failed };
     auto reset_failures = Emissions{ session_.session_stats_reset_failed };
 
-    auto stale_landed = false;
     session_.set_torrent_location({ 1 }, "/elsewhere", true);
     session_.reset_session_stats();
-    session_.send(TR_KEY_session_stats, {}, [&stale_landed](RpcResponse const& response) {
-        EXPECT_FALSE(response.success());
-        stale_landed = true;
-    });
     session_.stop();
 
-    ASSERT_TRUE(loop_.pump_until([&stale_landed] { return stale_landed; }));
     for (auto const* const method : { "torrent_set_location", "session_stats_reset" }) {
         ASSERT_TRUE(loop_.pump_until([&server, method] {
             return std::ranges::any_of(server.request_bodies(), [method](auto const& body) { return body.contains(method); });
@@ -3106,12 +3081,7 @@ TEST_F(AppSessionLifecycleTest, aStopIgnoresAPendingRenameFailure)
 
     auto failures = Emissions{ session_.torrent_rename_failed };
 
-    auto stopped = false;
     session_.rename_torrent_path({ 1 }, "old", "new");
-    session_.send(TR_KEY_session_stats, {}, [&stopped](RpcResponse const& response) {
-        EXPECT_FALSE(response.success());
-        stopped = true;
-    });
     ASSERT_TRUE(loop_.pump_until([&server] {
         return std::ranges::any_of(server.request_bodies(), [](std::string const& body) {
             return body.contains("torrent_rename_path");
@@ -3119,7 +3089,6 @@ TEST_F(AppSessionLifecycleTest, aStopIgnoresAPendingRenameFailure)
     }));
 
     session_.stop();
-    ASSERT_TRUE(loop_.pump_until([&stopped] { return stopped; }));
     loop_.drain();
     EXPECT_TRUE(std::empty(failures));
 }
@@ -3134,7 +3103,6 @@ TEST_F(AppSessionLifecycleTest, aStopDropsPendingTorrentSetDone)
     server.answer_only({ std::string{} });
 
     auto done = Emissions{ session_.torrent_set_done };
-    auto stopped = false;
     std::ignore = session_.set_torrents({ 1 }, TR_KEY_peer_limit, 7);
     ASSERT_TRUE(loop_.pump_until([&server] {
         return std::ranges::any_of(server.request_bodies(), [](std::string const& body) {
@@ -3142,13 +3110,8 @@ TEST_F(AppSessionLifecycleTest, aStopDropsPendingTorrentSetDone)
         });
     }));
     std::ignore = session_.set_torrents({ 2 }, TR_KEY_peer_limit, 8);
-    session_.send(TR_KEY_session_stats, {}, [&stopped](RpcResponse const& response) {
-        EXPECT_FALSE(response.success());
-        stopped = true;
-    });
 
     session_.stop();
-    ASSERT_TRUE(loop_.pump_until([&stopped] { return stopped; }));
     loop_.drain();
     EXPECT_TRUE(std::empty(done));
 }
