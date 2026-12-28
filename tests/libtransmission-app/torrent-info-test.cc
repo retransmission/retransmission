@@ -29,7 +29,6 @@ namespace
 {
 
 using namespace std::literals;
-using tr::app::RemainingTime;
 using tr::app::Torrent;
 using tr::app::TorrentInfo;
 using tr::app::TorrentStatus;
@@ -215,23 +214,25 @@ TEST_F(AppTorrentInfoTest, runningTimeOfPausedAndRunningTorrentsIsMixedInAnyOrde
     EXPECT_FALSE(info_of({ running, paused }).running_time);
 }
 
-TEST_F(AppTorrentInfoTest, remainingTimeIsTheSharedEta)
+using SharedEta = decltype(TorrentInfo::eta);
+
+TEST_F(AppTorrentInfoTest, etaIsTheSharedEta)
 {
     auto const* const a = add(1, kv(TR_KEY_eta, int64_t{ 300 }));
     auto const* const b = add(2, kv(TR_KEY_eta, int64_t{ 300 }));
     auto const* const unknown = add(3, kv(TR_KEY_eta, int64_t{ TR_ETA_UNKNOWN }));
 
-    EXPECT_EQ((RemainingTime{ .phrase = RemainingTime::Phrase::Duration, .seconds = 300 }), info_of({ a, b }).remaining_time);
-    EXPECT_EQ((RemainingTime{ .phrase = RemainingTime::Phrase::Unknown }), info_of({ unknown }).remaining_time);
-    EXPECT_FALSE(info_of({ a, unknown }).remaining_time);
+    EXPECT_EQ(SharedEta{ time_t{ 300 } }, info_of({ a, b }).eta);
+    EXPECT_EQ(SharedEta{ std::in_place }, info_of({ unknown }).eta) << "they agree that it is unknown";
+    EXPECT_FALSE(info_of({ a, unknown }).eta);
 }
 
-TEST_F(AppTorrentInfoTest, remainingTimesWithoutADurationAgree)
+TEST_F(AppTorrentInfoTest, etasWithoutADurationAgree)
 {
     auto const* const not_available = add(1, kv(TR_KEY_eta, int64_t{ TR_ETA_NOT_AVAIL }));
     auto const* const unknown = add(2, kv(TR_KEY_eta, int64_t{ TR_ETA_UNKNOWN }));
 
-    EXPECT_EQ((RemainingTime{ .phrase = RemainingTime::Phrase::Unknown }), info_of({ not_available, unknown }).remaining_time);
+    EXPECT_EQ(SharedEta{ std::in_place }, info_of({ not_available, unknown }).eta);
 }
 
 TEST_F(AppTorrentInfoTest, lastActivityIsTheLatestTorrents)

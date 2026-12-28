@@ -392,6 +392,20 @@ TEST_F(AppTorrentTest, tableRowWithFewerValuesThanKeysAppliesThePairs)
     EXPECT_EQ(tor.eta(), std::nullopt);
 }
 
+TEST_F(AppTorrentTest, onlyANonNegativeEtaIsADuration)
+{
+    auto const eta_of = [this](int64_t const eta) {
+        auto tor = Torrent{ prefs_, 1 };
+        tor.update(std::array{ tr_quark{ TR_KEY_eta } }, std::array{ tr_variant{ eta } });
+        return tor.eta();
+    };
+
+    EXPECT_EQ(std::optional{ time_t{ 0 } }, eta_of(0));
+    for (auto const eta : { int64_t{ TR_ETA_NOT_AVAIL }, int64_t{ TR_ETA_UNKNOWN }, int64_t{ -3 } }) {
+        EXPECT_EQ(std::nullopt, eta_of(eta)) << eta;
+    }
+}
+
 TEST_F(AppTorrentTest, ignoresUnknownKeysAndWrongTypes)
 {
     auto tor = Torrent{ prefs_, 1 };

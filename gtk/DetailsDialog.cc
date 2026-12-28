@@ -743,12 +743,10 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
         gtr_label_set_text(*date_started_lb_, tr_format_time(running->seconds));
     }
 
-    if (auto const& remaining = info->remaining_time; !remaining) {
+    if (auto const& eta = info->eta; !eta) {
         gtr_label_set_text(*eta_lb_, mixed);
-    } else if (remaining->phrase == tr::app::RemainingTime::Phrase::Unknown) {
-        gtr_label_set_text(*eta_lb_, unknown);
     } else {
-        gtr_label_set_text(*eta_lb_, tr_format_time_left(remaining->seconds));
+        gtr_label_set_text(*eta_lb_, *eta ? Glib::ustring{ tr_format_time_left(**eta) } : unknown);
     }
 
     gtr_label_set_text(*size_lb_, info->size ? sizeString(*info->size) : unknown);

@@ -740,12 +740,10 @@ void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
         ui_.runningTimeValueLabel->setText(Formatter::timeToString(running->seconds));
     }
 
-    if (auto const& remaining = info->remaining_time; !remaining) {
+    if (auto const& eta = info->eta; !eta) {
         ui_.remainingTimeValueLabel->setText(mixed);
-    } else if (remaining->phrase == tr::app::RemainingTime::Phrase::Unknown) {
-        ui_.remainingTimeValueLabel->setText(unknown);
     } else {
-        ui_.remainingTimeValueLabel->setText(Formatter::timeToString(remaining->seconds));
+        ui_.remainingTimeValueLabel->setText(*eta ? Formatter::timeToString(**eta) : unknown);
     }
 
     ui_.lastActivityValueLabel->setText(lastActivityString(info->last_activity));

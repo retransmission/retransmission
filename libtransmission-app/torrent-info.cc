@@ -158,7 +158,7 @@ std::optional<TorrentInfo> torrent_info(Torrents const torrents, time_t const no
 
     info.state = activity_status(torrents);
     info.running_time = running_time(torrents, now);
-    info.remaining_time = uniform_value(torrents, [](Torrent const& tor) { return remaining_time(tor); });
+    info.eta = uniform_value(torrents, &Torrent::eta);
     info.last_activity = last_activity(torrents, now);
     info.error = uniform_value(torrents, [](Torrent const& tor) { return TorrentInfo::Error{ .status = error_status(tor) }; });
 
