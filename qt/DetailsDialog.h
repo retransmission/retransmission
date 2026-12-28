@@ -53,11 +53,6 @@ public:
 
     void setIds(tr::app::TorrentList::Ids ids);
 
-    QSize sizeHint() const override
-    {
-        return QSize{ 440, 460 };
-    }
-
 protected:
     void resizeEvent(QResizeEvent* event) override;
 

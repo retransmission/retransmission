@@ -246,10 +246,6 @@ Application::Application(
     setAttribute(Qt::AA_DisableWindowContextHelpButton);
 #endif
 
-#ifdef __APPLE__
-    setAttribute(Qt::AA_DontShowIconsInMenus);
-#endif
-
 #if QT_CONFIG(accessibility)
     QAccessible::installFactory(&accessibleFactory);
 #endif
@@ -398,18 +394,11 @@ bool Application::configDirIsContended() const noexcept
 
 void Application::loadTranslations()
 {
-    auto const qt_qm_dirs = QStringList{} << //
-        IF_QT6(QLibraryInfo::path(QLibraryInfo::TranslationsPath), QLibraryInfo::location(QLibraryInfo::TranslationsPath)) <<
-#ifdef TRANSLATIONS_DIR
-        QStringLiteral(TRANSLATIONS_DIR) <<
-#endif
-        (applicationDirPath() + QStringLiteral("/translations"));
-
-    QStringList const app_qm_dirs = QStringList{} <<
-#ifdef TRANSLATIONS_DIR
-        QStringLiteral(TRANSLATIONS_DIR) <<
-#endif
-        (applicationDirPath() + QStringLiteral("/translations"));
+    auto const app_qm_dirs = QStringList{ QStringLiteral(TRANSLATIONS_DIR),
+                                          applicationDirPath() + QStringLiteral("/translations") };
+    auto const qt_qm_dirs = QStringList{
+        IF_QT6(QLibraryInfo::path(QLibraryInfo::TranslationsPath), QLibraryInfo::location(QLibraryInfo::TranslationsPath))
+    } + app_qm_dirs;
 
     auto const qt_file_name = QStringLiteral("qtbase");
     auto const app_file_name = QStringLiteral(TRANSLATIONS_NAME);

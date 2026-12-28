@@ -24,7 +24,6 @@
 #include <QtGui/QDesktopServices>
 #include <QtGui/QIcon>
 #include <QtGui/QKeySequence>
-#include <QtGui/QPainter>
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
@@ -279,7 +278,6 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     connect(&filter_model_, &TorrentFilter::rowsRemoved, this, refresh_header_soon);
     // TorrentFilter refilters with invalidate(), which reports a layout change rather than inserted or removed rows.
     connect(&filter_model_, &TorrentFilter::layoutChanged, this, refresh_header_soon);
-    connect(&filter_model_, &TorrentFilter::modelReset, this, refresh_header_soon);
     connect(ui_.listView, &TorrentView::headerDoubleClicked, filter_bar, &FilterBar::clear);
 
     // in this order: `setGeometry()` clears the maximized state
@@ -863,7 +861,6 @@ void MainWindow::trayActivated(QSystemTrayIcon::ActivationReason reason)
 void MainWindow::refreshPref(tr_quark const key)
 {
     auto b = bool{};
-    auto str = QString{};
 
     switch (key) {
     case TR_KEY_statusbar_stats:
@@ -1086,15 +1083,10 @@ void MainWindow::removeTorrents(tr::app::TorrentList::Ids const& ids, bool const
     msg_box.setDefaultButton(QMessageBox::Cancel);
     msg_box.setIcon(QMessageBox::Question);
     // hack needed to keep the dialog from being too narrow
-    auto* layout = qobject_cast<QGridLayout*>(msg_box.layout());
-
-    if (layout == nullptr) {
-        layout = new QGridLayout{};
-        msg_box.setLayout(layout);
+    if (auto* const layout = qobject_cast<QGridLayout*>(msg_box.layout()); layout != nullptr) {
+        auto* const spacer = new QSpacerItem{ 450, 0, QSizePolicy::Minimum, QSizePolicy::Expanding };
+        layout->addItem(spacer, layout->rowCount(), 0, 1, layout->columnCount());
     }
-
-    auto* spacer = new QSpacerItem{ 450, 0, QSizePolicy::Minimum, QSizePolicy::Expanding };
-    layout->addItem(spacer, layout->rowCount(), 0, 1, layout->columnCount());
 
     // the prompt asks about this session's torrents only
     auto const stopped_connection = session_.stopped.connect_scoped([&msg_box] { msg_box.reject(); });

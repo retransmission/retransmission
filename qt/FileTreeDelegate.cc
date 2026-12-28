@@ -63,7 +63,7 @@ void FileTreeDelegate::paint(QPainter* painter, QStyleOptionViewItem const& opti
         p.progress = static_cast<int>(percent.to_whole());
         p.text = Formatter::percentToString(percent);
         StyleHelper::drawProgressBar(*painter, p);
-    } else if (column == FileTreeModel::COL_WANTED) {
+    } else {
         QStyleOptionViewItem vi(option);
         vi.features |= QStyleOptionViewItem::HasCheckIndicator;
         QRect check_rect = style->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &vi, nullptr);
