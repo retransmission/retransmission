@@ -366,10 +366,10 @@ void Session::start_embedded(bool const paused)
     }
 
     // Runs on whichever thread handles the request, e.g. the session thread for the RPC server's.
-    auto on_rpc = [this, session, alive = std::weak_ptr{ alive_ }](tr_rpc_callback_type const type, auto /*tor_id*/) {
+    auto on_rpc = [this, session](tr_rpc_callback_type const type, auto /*tor_id*/) {
         if (type == TR_RPC_SESSION_CLOSE) {
-            toolkit_.run_on_ui_thread([this, session, alive] {
-                if (!alive.expired() && embedded_session_ == session) { // else `stop()` came first
+            run_on_ui_thread([this, session] {
+                if (embedded_session_ == session) { // else `stop()` came first
                     close_requested();
                 }
             });
@@ -438,7 +438,7 @@ void Session::stop_session()
             tr_sessionClose(
                 session,
                 TrSessionCloseTimeoutSecs,
-                [this, alive = std::weak_ptr{ alive_ }, last = tr_disk_activity{}](tr_disk_activity const& activity) mutable {
+                [this, last = tr_disk_activity{}](tr_disk_activity const& activity) mutable {
                     if (activity != last) {
                         last = activity;
                         auto const is_moving = std::ranges::find(last.in_flight, Op::Kind::Move, &Op::kind) !=
@@ -448,18 +448,10 @@ void Session::stop_session()
                     }
 
                     // A plain `activity` capture would be const, so moving the lambda would copy it, which can throw.
-                    toolkit_.run_on_ui_thread([this, alive, activity = activity] {
-                        if (alive.lock()) {
-                            closing_progress(activity);
-                        }
-                    });
+                    run_on_ui_thread([this, activity = activity] { closing_progress(activity); });
                 });
 
-            toolkit_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
-                if (alive.lock()) {
-                    wait_for_close();
-                }
-            });
+            run_on_ui_thread([this] { wait_for_close(); });
         } };
     }
 
@@ -584,12 +576,17 @@ void Session::shut_down(std::function<void()> const& leave_screen)
 
     // An embedded session's close finishes in `wait_for_close()`.
     if (!is_closing()) {
-        toolkit_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
-            if (alive.lock()) {
-                finish_shut_down();
-            }
-        });
+        run_on_ui_thread([this] { finish_shut_down(); });
     }
+}
+
+void Session::run_on_ui_thread(std::function<void()> func)
+{
+    toolkit_.run_on_ui_thread([alive = std::weak_ptr{ alive_ }, func = std::move(func)] {
+        if (!alive.expired()) {
+            func();
+        }
+    });
 }
 
 void Session::finish_shut_down()
@@ -1244,10 +1241,10 @@ void Session::schedule_add_report()
         return;
     }
 
-    toolkit_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
+    run_on_ui_thread([this] {
         // Nothing to report if an add started since then, which ends the batch later,
         // or if another of these already fired the report, or a stop dropped it.
-        if (!alive.expired() && !adds_pending() && !add_report_.empty()) {
+        if (!adds_pending() && !add_report_.empty()) {
             auto report = std::exchange(add_report_, {});
             sort_and_dedupe(report.failed);
             sort_and_dedupe(report.duplicates);

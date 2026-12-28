@@ -717,6 +717,9 @@ private:
     void stop_session();
     void finish_shut_down(); // fires `shut_down_finished`, once
 
+    // on the loop's next turn, unless this Session is gone by then; safe from any thread
+    void run_on_ui_thread(std::function<void()> func);
+
     // Which torrents a `torrent_get` names. Owned, so it can ride in a reply closure.
     struct TorrentScope;
 
@@ -837,7 +840,6 @@ private:
     Ids added_ids_; // what they added, to fetch in one go once none is in flight
     size_t add_fetches_in_flight_ = 0U; // URL fetches: `resolve_add()`'s, and the session's for a URL sent to it
 
-    // UI tasks hold a weak_ptr to this, so one that runs after this Session is destroyed does nothing
     std::shared_ptr<std::monostate const> const alive_ = std::make_shared<std::monostate const>();
 
     sigslot::scoped_connection prefs_connection_;
