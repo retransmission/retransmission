@@ -36,14 +36,14 @@ void tr_utp_issue_deferred_acks(tr_session* ss);
 // context yet, changes nothing.
 void tr_utp_set_udp_buffers(tr_session* session, int udp_rcvbuf);
 
-// The largest UDP payload libutp may probe towards an address of `family` (AF_INET or AF_INET6) whose route
-// has an MTU of `route_mtu` bytes, if known: libutp's default, lowered so that the probe fits the route,
-// but never below 576, the packet size an IPv4 connection starts with.
-[[nodiscard]] uint16_t tr_utp_udp_mtu(int family, std::optional<size_t> route_mtu) noexcept;
+// The largest UDP payload libutp may probe on a route of `family` (AF_INET or AF_INET6) with an MTU of
+// `route_mtu` bytes: what fits the route, or Ethernet if the route is wider, but never below 576, the packet
+// size an IPv4 connection starts with.
+[[nodiscard]] uint16_t tr_utp_udp_mtu(int family, size_t route_mtu) noexcept;
 
-// The MTU of the IPv4 route from `from` (the address µTP's socket is bound to) to `to`, on Linux and Windows:
+// The MTU of the route from `from` (the address µTP's socket is bound to) to `to`, on Linux and Windows:
 // the outgoing interface's, unless the route sets a lower one or the system has learnt a lower path MTU.
-// Unknown for IPv6, on other systems, and where the lookup fails.
+// Unknown on other systems, and where the lookup fails.
 [[nodiscard]] std::optional<size_t> tr_utp_route_mtu(
     struct sockaddr const* to,
     socklen_t tolen,

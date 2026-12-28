@@ -8,8 +8,10 @@
 #include <cstdint>
 #include <optional>
 
-#ifdef __linux__
-#include <netinet/in.h> // IP_MTU
+#ifdef _WIN32
+#include <ws2tcpip.h> // IP_MTU, IPV6_MTU
+#else
+#include <netinet/in.h> // IP_MTU, IPV6_MTU
 #include <sys/socket.h>
 #endif
 
@@ -29,52 +31,37 @@
 
 using namespace std::literals;
 
-uint16_t tr_utp_udp_mtu(int const family, std::optional<size_t> const route_mtu) noexcept
+uint16_t tr_utp_udp_mtu(int const family, size_t const route_mtu) noexcept
 {
-    // libutp's own defaults (utp_default_get_udp_mtu(), not in its public API): for IPv4, a
-    // 1500-byte Ethernet MTU less IPv4, UDP, GRE, PPPoE and MPPE headers and 36 spare bytes;
-    // for IPv6, Teredo's 1280 less IPv6 and UDP headers, which fits every IPv6 route: RFC 8200 requires
-    // every IPv6 link to carry at least 1280 bytes.
-    static auto constexpr DefaultIpv4 = size_t{ 1402 };
-    static auto constexpr DefaultIpv6 = size_t{ 1232 };
     // libutp sends 576-byte IPv4 packets until a probe confirms more. A lower answer would shrink those too.
     static auto constexpr Floor = size_t{ 576 };
 
-    auto const is_ipv6 = family == AF_INET6;
-    auto mtu = is_ipv6 ? DefaultIpv6 : DefaultIpv4;
-    if (auto const headers = size_t{ is_ipv6 ? 40U : 20U } + 8U; route_mtu) {
-        mtu = std::min(mtu, *route_mtu > headers ? *route_mtu - headers : Floor);
-    }
-    return static_cast<uint16_t>(std::max(mtu, Floor));
+    auto const headers = size_t{ family == AF_INET6 ? 40U : 20U } + 8U;
+    return static_cast<uint16_t>(std::clamp(route_mtu, headers + Floor, size_t{ 1500U }) - headers);
 }
 
 std::optional<size_t> tr_utp_route_mtu(
-    sockaddr const* const to,
+    [[maybe_unused]] sockaddr const* const to,
     [[maybe_unused]] socklen_t const tolen,
     [[maybe_unused]] sockaddr const* const from,
     [[maybe_unused]] socklen_t const fromlen)
 {
-    // IPv4 only. Every IPv6 link carries at least 1280 bytes (RFC 8200), so an IPv6 route's MTU, learnt
-    // or not, never lowers libutp's IPv6 default.
-    if (to->sa_family != AF_INET) {
-        return {};
-    }
-
-#if (defined(__linux__) || defined(_WIN32)) && defined(IP_MTU)
-    // Windows has IP_MTU since Windows 10 version 1703; before that getsockopt() fails.
+#if defined(IP_MTU) && defined(IPV6_MTU)
     // Connecting a UDP socket sends nothing; it only looks up the route.
-    auto const sock = socket(AF_INET, SOCK_DGRAM, 0);
+    auto const sock = socket(to->sa_family, SOCK_DGRAM, 0);
     if (!is_valid_socket(sock)) {
         return {};
     }
 
+    auto const is_ipv6 = to->sa_family == AF_INET6;
     // A DWORD on Windows and an int on Linux: 4 bytes either way.
     auto mtu = uint32_t{};
     auto mtu_len = socklen_t{ sizeof(mtu) };
     auto* const mtu_buf = reinterpret_cast<char*>(&mtu);
     // Bound like µTP's socket, so that source-based routing (Linux `ip rule from`) picks the same route.
+    // Windows has these options since Windows 10 version 1703; before that getsockopt() fails.
     auto const ok = bind(sock, from, fromlen) == 0 && connect(sock, to, tolen) == 0 &&
-        getsockopt(sock, IPPROTO_IP, IP_MTU, mtu_buf, &mtu_len) == 0;
+        getsockopt(sock, is_ipv6 ? IPPROTO_IPV6 : IPPROTO_IP, is_ipv6 ? IPV6_MTU : IP_MTU, mtu_buf, &mtu_len) == 0;
     tr_net_close_socket(sock);
     return ok && mtu > 0U ? std::optional{ static_cast<size_t>(mtu) } : std::nullopt;
 #else
@@ -151,6 +138,26 @@ void utp_on_accept(tr_session* const session, UTPSocket* const utp_sock)
     }
 }
 
+[[nodiscard]] uint64 utp_get_udp_mtu(tr_session const* const session, utp_callback_arguments* const args)
+{
+    // Ask the socket for its address: bind_address() can have changed since it was bound.
+    auto const is_ipv6 = args->address->sa_family == AF_INET6;
+    auto const& core = *session->udp_core_;
+    auto ss = sockaddr_storage{};
+    auto* const from = reinterpret_cast<sockaddr*>(&ss);
+    auto fromlen = socklen_t{ sizeof(ss) };
+    if (getsockname(is_ipv6 ? core.socket6() : core.socket4(), from, &fromlen) == 0) {
+        // any free port: the socket holds its own
+        (is_ipv6 ? reinterpret_cast<sockaddr_in6*>(from)->sin6_port : reinterpret_cast<sockaddr_in*>(from)->sin_port) = 0;
+        if (auto const mtu = tr_utp_route_mtu(args->address, args->address_len, from, fromlen)) {
+            return tr_utp_udp_mtu(args->address->sa_family, *mtu);
+        }
+    }
+
+    // libutp's lookup, the only one on macOS and the BSDs, goes by destination only
+    return utp_route_udp_mtu(args);
+}
+
 uint64 utp_callback(utp_callback_arguments* args)
 {
     auto* const session = static_cast<tr_session*>(utp_context_get_userdata(args->context));
@@ -165,6 +172,9 @@ uint64 utp_callback(utp_callback_arguments* args)
         break;
 #endif
 
+    case UTP_GET_UDP_MTU:
+        return utp_get_udp_mtu(session, args);
+
     case UTP_ON_ACCEPT:
         utp_on_accept(session, args->socket);
         break;
@@ -172,21 +182,6 @@ uint64 utp_callback(utp_callback_arguments* args)
     case UTP_SENDTO:
         tr_utp_send_to(session, args->buf, args->len, args->address, args->address_len, args->flags);
         break;
-
-    case UTP_GET_UDP_MTU:
-        {
-            auto const family = args->address->sa_family;
-            if (family != AF_INET) {
-                return tr_utp_udp_mtu(family, std::nullopt);
-            }
-
-            auto const [from, fromlen] = tr_socket_address::to_sockaddr(
-                session->bind_address(tr_af_to_ip_protocol(family)),
-                tr_port{});
-            return tr_utp_udp_mtu(
-                family,
-                tr_utp_route_mtu(args->address, args->address_len, reinterpret_cast<sockaddr const*>(&from), fromlen));
-        }
 
     default:
         break;
@@ -242,9 +237,12 @@ void tr_utp_init(tr_session* session)
     }
 
     utp_context_set_userdata(ctx, session);
+    // a fragmented probe would confirm a size too large for the route
+    if (tr_net_dont_fragment_option(AF_INET) && tr_net_dont_fragment_option(AF_INET6)) {
+        utp_set_callback(ctx, UTP_GET_UDP_MTU, &utp_callback);
+    }
     utp_set_callback(ctx, UTP_ON_ACCEPT, &utp_callback);
     utp_set_callback(ctx, UTP_SENDTO, &utp_callback);
-    utp_set_callback(ctx, UTP_GET_UDP_MTU, &utp_callback);
     tr_peer_socket_utp::init(ctx);
 
 #ifdef TR_UTP_TRACE
