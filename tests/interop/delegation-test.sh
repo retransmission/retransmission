@@ -64,7 +64,7 @@ workdir="$(mktemp -d)"
 trap 'stop_mocks; rm -rf "$workdir"' EXIT
 
 torrent="$workdir/example.torrent"
-printf 'torrent-file-payload' > "$torrent"
+printf 'd4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee' > "$torrent"
 
 failures=0
 log=''
@@ -110,7 +110,7 @@ run_launcher_cases() {
     local label="$1"
     local bin="$2"
     local magnet="magnet:?xt=urn:btih:00000000000000000000000000000000000000$3&dn=test"
-    local encoded_torrent="dG9ycmVudC1maWxlLXBheWxvYWQ="
+    local encoded_torrent="ZDQ6aW5mb2Q2Omxlbmd0aGkxZTQ6bmFtZTE6YTEyOnBpZWNlIGxlbmd0aGkxNjM4NGU2OnBpZWNlczIwOmFhYWFhYWFhYWFhYWFhYWFhYWFhZWU="
     local call
     local before
 

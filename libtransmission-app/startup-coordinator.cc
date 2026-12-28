@@ -78,7 +78,7 @@ enum class StartupDecision : uint8_t {
                     break;
 
                 case Reply::No:
-                    // one refusal decides the launch: a file the user named went nowhere
+                    // one refusal makes the launch fail, even if the other files were taken
                     decision = StartupDecision::Refused;
                     break;
 

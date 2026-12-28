@@ -138,7 +138,7 @@ private:
 [[nodiscard]] std::vector<std::string> encode_metainfo_args(std::vector<std::string> const& args);
 
 // files and file:// URIs become base64 .torrent contents; URLs and magnet links pass through;
-// nullopt if a file can't be read
+// nullopt if a file can't be read or isn't a torrent
 [[nodiscard]] std::optional<std::string> encode_metainfo_arg(std::string_view arg);
 
 // nullopt for a link, bad base64, or a non-torrent; ask is_metainfo_link() first,

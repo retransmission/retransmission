@@ -117,7 +117,10 @@ std::optional<std::string> encode_metainfo_arg(std::string_view const arg)
     }
 
     if (auto contents = std::vector<char>{}; tr_file_read(local_filename(arg), contents)) {
-        return tr_base64_encode({ std::data(contents), std::size(contents) });
+        if (auto const benc = std::string_view{ std::data(contents), std::size(contents) };
+            tr_torrent_metainfo{}.parse_benc(benc)) {
+            return tr_base64_encode(benc);
+        }
     }
 
     return {};

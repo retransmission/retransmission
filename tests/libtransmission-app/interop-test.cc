@@ -377,7 +377,7 @@ TEST_F(InteropTest, encodesLinksAsThemselves)
 
 TEST_F(InteropTest, encodesFilesAsTheirContentsBase64d)
 {
-    static auto constexpr Contents = "torrent-file-payload"sv;
+    static auto constexpr Contents = "d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee"sv;
     auto const filename = sandboxDir() + "/example one.torrent"; // space: %20 in URI form
     ASSERT_TRUE(tr_file_save(filename, Contents));
 
@@ -412,6 +412,13 @@ TEST_F(InteropTest, encodesTheUsableArgumentsAndDropsTheRest)
 TEST_F(InteropTest, encodesNothingFromAnUnreadableArg)
 {
     EXPECT_FALSE(interop::encode_metainfo_arg(sandboxDir() + "/no-such-file.torrent").has_value());
+}
+
+TEST_F(InteropTest, encodesNothingFromAFileThatIsNotATorrent)
+{
+    auto const filename = sandboxDir() + "/notes.pdf";
+    ASSERT_TRUE(tr_file_save(filename, "%PDF-1.7"sv));
+    EXPECT_FALSE(interop::encode_metainfo_arg(filename).has_value());
 }
 
 TEST_F(InteropTest, canonicalConfigDirIsAbsolute)
