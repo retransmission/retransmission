@@ -40,6 +40,7 @@ public:
 
     // A details dialog's: shows the files of `details.single_torrent()`, or none, and sends
     // the user's edits to it. While `details.edits_pending(DetailsPart::Files)`, keeps showing them.
+    // Follows `details` only while it shows `DetailsPart::Files`.
     // `details` owns this, and tells it when its torrents change.
     FileTreeController(Session& session, TorrentDetails& details) noexcept;
 
@@ -109,8 +110,8 @@ public:
 private:
     friend class TorrentDetails;
 
-    // Shows the files of `details_`'s one torrent: a new tree for another torrent,
-    // else their new names and values.
+    // Unless the Files part is hidden, shows the files of `details_`'s one torrent: a new tree
+    // for another torrent, else their new names and values.
     void follow();
 
     void replace(FileTree tree);

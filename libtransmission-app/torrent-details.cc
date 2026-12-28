@@ -272,6 +272,7 @@ void TorrentDetails::show_part(DetailsPart const part)
     if (auto const keys = poll_keys(part); keys != poll_keys(old_part) && keys != TorrentKeySet::DetailPoll) {
         session_.refresh_torrents(ids_, keys);
     }
+    files_.follow();
     redraw_times();
 }
 

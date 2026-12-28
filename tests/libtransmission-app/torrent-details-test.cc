@@ -809,6 +809,7 @@ TEST_F(AppTorrentDetailsTest, aFileEditSendsItsKeyForSomeFiles)
         kv(TR_KEY_files, make_list(make_file_row("d/zero"sv, 1), make_file_row("d/one"sv, 1), make_file_row("d/two"sv, 1))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     details.set_ids({ 1 });
     std::ignore = take_requests(1U);
     auto& files = details.files();

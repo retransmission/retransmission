@@ -142,9 +142,9 @@ public:
     TorrentDetails& operator=(TorrentDetails&&) = delete;
     TorrentDetails& operator=(TorrentDetails const&) = delete;
 
-    // Returns false, doing nothing, if `ids` are already shown; else shows their files in `files()`,
-    // then fires `ids_changed`. `typed_labels`, the labels field's text, may hold an edit of the
-    // torrents shown until now, so it goes to them first, as `set_labels()` does.
+    // Returns false, doing nothing, if `ids` are already shown; else shows them, then fires `ids_changed`.
+    // `typed_labels`, the labels field's text, may hold an edit of the torrents shown until now, so it
+    // goes to them first, as `set_labels()` does.
     bool set_ids(Ids ids, std::optional<std::string_view> typed_labels = {});
 
     // the shown torrents that `Session::torrents()` holds, in id order
@@ -178,7 +178,8 @@ public:
         set_torrents(key, val, DetailsPart::Options);
     }
 
-    // the Files tab's rows: `single_torrent()`'s files, with the user's edits
+    // The Files tab's rows: `single_torrent()`'s files, with the user's edits. They follow only while the
+    // view shows `DetailsPart::Files`, since a view takes long to rebuild the rows of many files.
     [[nodiscard]] constexpr FileTreeController& files() noexcept
     {
         return files_;
@@ -198,13 +199,13 @@ public:
     // Fires with the parts to redraw: those showing fields a fetch changed; every part when a shown
     // torrent joins the list; a part when its last pending edit is answered; and info or trackers, when
     // it comes into view and at each poll while shown, since its relative-time text goes stale.
-    // `files()` has followed by then. A slot may destroy this object.
+    // `files()`, if shown, has followed by then. A slot may destroy this object.
     sigslot::signal<DetailsParts> changed;
 
     // The shown torrents are others now: the view redraws all of itself.
     // Fires for a `set_ids()` that changes the ids, when a shown torrent leaves the list, and when
     // the session stops or renumbers its torrents while some are shown, since their ids may name
-    // others then. `files()` has followed by then. A slot may destroy this object.
+    // others then. `files()`, if shown, has followed by then. A slot may destroy this object.
     sigslot::signal<> ids_changed;
 
 private:

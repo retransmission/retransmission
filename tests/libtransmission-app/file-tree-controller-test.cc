@@ -107,6 +107,7 @@ TEST_F(AppFileTreeControllerTest, followsTheOneShownTorrent)
         make_row(2, kv(TR_KEY_files, make_list(make_file_row("bravo/one"sv, 3), make_file_row("bravo/two"sv, 4))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     auto& files = details.files();
     auto fired = Fired{ files };
     EXPECT_EQ(1U, files.tree().size());
@@ -129,6 +130,26 @@ TEST_F(AppFileTreeControllerTest, followsTheOneShownTorrent)
     EXPECT_TRUE(std::empty(files.files()));
 }
 
+// Rebuilding the rows of many files is slow, so a hidden view waits.
+TEST_F(AppFileTreeControllerTest, followsOnlyWhileItsPartIsShown)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_files, make_list(make_file_row("alpha"sv, 10))))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    auto& files = details.files();
+    details.set_ids({ 1 });
+    EXPECT_TRUE(std::empty(files.files()));
+
+    details.show_part(DetailsPart::Files);
+    ASSERT_EQ(1U, std::size(files.files()));
+
+    details.show_part(DetailsPart::Info);
+    update_list(make_list(make_row(1, kv(TR_KEY_files, make_list(make_file_row("alpha"sv, 10, 5))))));
+    EXPECT_EQ(0U, files.files()[0].have);
+    details.show_part(DetailsPart::Files);
+    EXPECT_EQ(5U, files.files()[0].have);
+}
+
 // the next session numbers its torrents anew, so a stop shows no files
 TEST_F(AppFileTreeControllerTest, aSessionStopShowsNoFiles)
 {
@@ -136,6 +157,7 @@ TEST_F(AppFileTreeControllerTest, aSessionStopShowsNoFiles)
         make_row(1, kv(TR_KEY_files, make_list(make_file_row("alpha/one"sv, 10), make_file_row("alpha/two"sv, 20))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     details.set_ids({ 1 });
     auto& files = details.files();
     ASSERT_EQ(2U, std::size(files.files()));
@@ -150,6 +172,7 @@ TEST_F(AppFileTreeControllerTest, aFetchChangesTheRowsInPlace)
         make_row(1, kv(TR_KEY_files, make_list(make_file_row("alpha/one"sv, 10), make_file_row("alpha/two"sv, 20))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     details.set_ids({ 1 });
     auto& files = details.files();
     auto const& tree = files.tree();
@@ -177,6 +200,7 @@ TEST_F(AppFileTreeControllerTest, aFetchThatNeedsOtherRowsBuildsANewTree)
     update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     details.set_ids({ 1 });
     auto& files = details.files();
     EXPECT_EQ(1U, files.tree().size());
@@ -194,6 +218,7 @@ TEST_F(AppFileTreeControllerTest, editsGoToTheSessionAndHoldUntilItAnswers)
         make_row(1, kv(TR_KEY_files, make_list(make_file_row("alpha/one"sv, 10), make_file_row("alpha/two"sv, 20))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     details.set_ids({ 1 });
     std::ignore = take_requests(1U);
     auto& files = details.files();
@@ -251,6 +276,7 @@ TEST_F(AppFileTreeControllerTest, onlyTheShownTorrentsFileEditsHoldItsValues)
     };
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     details.set_ids({ 1 });
     server_.answer_nothing(); // every edit stays pending
     auto& files = details.files();
@@ -283,6 +309,7 @@ TEST_F(AppFileTreeControllerTest, priorityAndMenuEditsSendTheFilesBelowTheRows)
                make_file_row("bravo/video.bin"sv, 3))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     details.set_ids({ 1 });
     std::ignore = take_requests(1U);
     auto& files = details.files();
@@ -317,6 +344,7 @@ TEST_F(AppFileTreeControllerTest, renameSendsTheRowsPath)
         make_row(1, kv(TR_KEY_files, make_list(make_file_row("alpha/one"sv, 10), make_file_row("alpha/two"sv, 20))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     details.set_ids({ 1 });
     std::ignore = take_requests(1U);
     auto& files = details.files();

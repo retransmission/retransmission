@@ -69,8 +69,8 @@ void FileTreeController::set_preview(std::vector<TorrentFile> files)
 
 void FileTreeController::follow()
 {
-    if (details_ == nullptr) {
-        return;
+    if (details_->shown_part_ != DetailsPart::Files) {
+        return; // `show_part()` catches up
     }
 
     auto const* const tor = torrent();
