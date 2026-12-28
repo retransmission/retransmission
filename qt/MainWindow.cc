@@ -991,14 +991,17 @@ void MainWindow::openTorrent()
     d->setFileMode(QFileDialog::ExistingFiles);
     d->setAttribute(Qt::WA_DeleteOnClose);
 
-    if (auto* const l = qobject_cast<QGridLayout*>(d->layout()); l != nullptr) {
-        auto* b = new QCheckBox{ tr("Show options dialog") };
-        b->setChecked(prefs_.get<bool>(TR_KEY_show_options_window));
-        b->setObjectName(show_options_checkbox_name_);
-        l->addWidget(b, l->rowCount(), 0, 1, -1, Qt::AlignLeft);
+    auto* const show_options = new QCheckBox{ tr("Show options dialog"), d };
+    show_options->setChecked(prefs_.get<bool>(TR_KEY_show_options_window));
+    if (auto* const layout = qobject_cast<QGridLayout*>(d->layout()); layout != nullptr) {
+        layout->addWidget(show_options, layout->rowCount(), 0, 1, -1, Qt::AlignLeft);
+    } else { // a native dialog has no layout to add it to
+        show_options->hide();
     }
 
-    connect(d, &QFileDialog::filesSelected, this, &MainWindow::addTorrents);
+    connect(d, &QFileDialog::filesSelected, this, [this, show_options](QStringList const& filenames) {
+        addTorrents(filenames, show_options->isChecked());
+    });
 
     d->open();
 }
@@ -1034,26 +1037,20 @@ void MainWindow::addTorrentFromClipboard()
     }
 }
 
-void MainWindow::addTorrents(QStringList const& filenames)
+void MainWindow::addTorrents(QStringList const& filenames, bool const show_options)
 {
-    bool show_options = prefs_.get<bool>(TR_KEY_show_options_window);
-
-    if (auto const* const file_dialog = qobject_cast<QFileDialog const*>(sender()); file_dialog != nullptr) {
-        if (auto const* const b = file_dialog->findChild<QCheckBox const*>(show_options_checkbox_name_); b != nullptr) {
-            show_options = b->isChecked();
-        }
-
-        if (!filenames.isEmpty()) {
-            tr::app::remember_open_dialog_dir(prefs_, filenames.front().toStdString());
-        }
+    if (filenames.isEmpty()) {
+        return;
     }
+
+    tr::app::remember_open_dialog_dir(prefs_, filenames.front().toStdString());
 
     auto const prompt = show_options ? tr::app::Session::AddPrompt::Always : tr::app::Session::AddPrompt::Never;
     for (QString const& filename : filenames) {
         session_.request_add_key(filename.toStdString(), prompt);
     }
 
-    if (!show_options && !filenames.isEmpty()) {
+    if (!show_options) {
         QApplication::alert(this);
     }
 }

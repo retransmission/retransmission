@@ -83,7 +83,6 @@ protected:
     bool event(QEvent* e) override;
 
 private slots:
-    void addTorrents(QStringList const& filenames);
     void newTorrent();
     void onSortModeChanged(QAction const* action);
     void onStatsModeChanged(QAction const* action);
@@ -108,6 +107,7 @@ private:
     void initStatusBar();
 
     void requestAdd(tr::app::AddData add);
+    void addTorrents(QStringList const& filenames, bool show_options);
     void addTorrentFromClipboard();
 
     // opens the connection dialog, which says that no local session can start
@@ -141,8 +141,6 @@ private:
     bool auto_add_clipboard_links_ = {};
     QStringList clipboard_processed_keys_;
     bool header_refresh_pending_ = false;
-
-    QString const show_options_checkbox_name_ = QStringLiteral("show-options-checkbox");
 
     QtTimerMaker timer_maker_;
     tr::app::WindowRefresh window_refresh_{ session_, prefs_, timer_maker_, [this] { return getSelectedTorrents(); } };
