@@ -22,15 +22,18 @@
 #include <libtransmission/variant.h>
 
 #include <libtransmission-app/app.h>
+#include <libtransmission-app/display-modes.h>
 #include <libtransmission-app/torrent-list.h>
 
 #include "FilterBar.h"
 #include "FilterBarComboBox.h"
 #include <libtransmission-app/prefs.h>
-#include "UserMetaType.h"
 #include "qt-test-fixtures.h"
 
 #include "../libtransmission-app/torrent-get-helpers.h"
+
+using tr::app::ShowMode;
+using tr::app::ShowModeCount;
 
 namespace
 {

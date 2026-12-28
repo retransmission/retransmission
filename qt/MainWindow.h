@@ -84,8 +84,6 @@ protected:
 
 private slots:
     void newTorrent();
-    void onSortModeChanged(QAction const* action);
-    void onStatsModeChanged(QAction const* action);
     void openAbout();
     void openDonate() const;
     void openHelp() const;

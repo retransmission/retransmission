@@ -38,6 +38,7 @@
 
 #include "libtransmission-app/app.h"
 #include "libtransmission-app/closing-status.h"
+#include "libtransmission-app/display-modes.h"
 #include "libtransmission-app/limit-menu.h"
 #include "libtransmission-app/open-path.h"
 #include "libtransmission-app/remove-prompt.h"
@@ -64,14 +65,13 @@
 #include "TorrentFilter.h"
 #include "TorrentModel.h"
 #include "TrFormat.h"
-#include "UserMetaType.h"
 #include "Utils.h"
+
+using tr::app::SortMode;
+using tr::app::StatsMode;
 
 namespace
 {
-
-char const* const StatsModeKey = "stats-mode";
-char const* const SortModeKey = "sort-mode";
 
 [[nodiscard]] bool is_on_screen(QWidget const& window)
 {
@@ -111,6 +111,33 @@ char const* const SortModeKey = "sort-mode";
         { ui.action_SelectAll, TorrentAction::SelectAll },
     });
     static_assert(std::tuple_size_v<decltype(table)> == tr::app::TorrentActionCount);
+    return table;
+}
+
+[[nodiscard]] auto sortModeTable(Ui_MainWindow const& ui)
+{
+    return std::to_array<std::pair<QAction*, SortMode>>({
+        { ui.action_SortByActivity, SortMode::SortByActivity },
+        { ui.action_SortByAge, SortMode::SortByAge },
+        { ui.action_SortByETA, SortMode::SortByEta },
+        { ui.action_SortByName, SortMode::SortByName },
+        { ui.action_SortByProgress, SortMode::SortByProgress },
+        { ui.action_SortByQueue, SortMode::SortByQueue },
+        { ui.action_SortByRatio, SortMode::SortByRatio },
+        { ui.action_SortBySize, SortMode::SortBySize },
+        { ui.action_SortByState, SortMode::SortByState },
+    });
+}
+
+[[nodiscard]] auto statsModeTable(Ui_MainWindow const& ui)
+{
+    auto const table = std::to_array<std::pair<QAction*, StatsMode>>({
+        { ui.action_TotalRatio, StatsMode::TotalRatio },
+        { ui.action_TotalTransfer, StatsMode::TotalTransfer },
+        { ui.action_SessionRatio, StatsMode::SessionRatio },
+        { ui.action_SessionTransfer, StatsMode::SessionTransfer },
+    });
+    static_assert(std::tuple_size_v<decltype(table)> == tr::app::StatsModeCount);
     return table;
 }
 
@@ -195,27 +222,12 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     ui_.listView->setModel(&filter_model_);
     connect(ui_.listView->selectionModel(), &QItemSelectionModel::selectionChanged, selection_changed);
 
-    auto const sort_modes = std::to_array<std::pair<QAction*, SortMode>>({
-        { ui_.action_SortByActivity, SortMode::SortByActivity },
-        { ui_.action_SortByAge, SortMode::SortByAge },
-        { ui_.action_SortByETA, SortMode::SortByEta },
-        { ui_.action_SortByName, SortMode::SortByName },
-        { ui_.action_SortByProgress, SortMode::SortByProgress },
-        { ui_.action_SortByQueue, SortMode::SortByQueue },
-        { ui_.action_SortByRatio, SortMode::SortByRatio },
-        { ui_.action_SortBySize, SortMode::SortBySize },
-        { ui_.action_SortByState, SortMode::SortByState },
-    });
-
     // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
-    auto* action_group = new QActionGroup{ this };
-
-    for (auto const& [action, mode] : sort_modes) {
-        action->setProperty(SortModeKey, QVariant::fromValue(mode));
-        action_group->addAction(action);
+    auto* const sort_group = new QActionGroup{ this };
+    for (auto const& [action, mode] : sortModeTable(ui_)) {
+        sort_group->addAction(action);
+        connect(action, &QAction::triggered, this, [this, mode] { prefs_.set(TR_KEY_sort_mode, mode); });
     }
-
-    connect(action_group, &QActionGroup::triggered, this, &MainWindow::onSortModeChanged);
 
     // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
     alt_speed_action_ = new QAction{ tr("Alternative Speed &Limits"), this };
@@ -383,31 +395,17 @@ QMenu* MainWindow::createOptionsMenu()
 
 QMenu* MainWindow::createStatsModeMenu()
 {
-    auto const stats_modes = std::array<std::pair<QAction*, StatsMode>, StatsModeCount>{ {
-        { ui_.action_TotalRatio, StatsMode::TotalRatio },
-        { ui_.action_TotalTransfer, StatsMode::TotalTransfer },
-        { ui_.action_SessionRatio, StatsMode::SessionRatio },
-        { ui_.action_SessionTransfer, StatsMode::SessionTransfer },
-    } };
-
     auto* action_group = new QActionGroup{ this };
     auto* menu = new QMenu{ this };
 
-    for (auto const& [action, mode] : stats_modes) {
-        action->setProperty(StatsModeKey, QVariant::fromValue(mode));
+    for (auto const& [action, mode] : statsModeTable(ui_)) {
         action_group->addAction(action);
         menu->addAction(action);
+        connect(action, &QAction::triggered, this, [this, mode] { prefs_.set(TR_KEY_statusbar_stats, mode); });
     }
-
-    connect(action_group, &QActionGroup::triggered, this, &MainWindow::onStatsModeChanged);
 
     // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
     return menu;
-}
-
-void MainWindow::onSortModeChanged(QAction const* action)
-{
-    prefs_.set(TR_KEY_sort_mode, action->property(SortModeKey).value<SortMode>());
 }
 
 void MainWindow::showEvent(QShowEvent* event)
@@ -837,11 +835,6 @@ void MainWindow::runTorrentAction(tr::app::TorrentAction const action)
     tr::app::run_torrent_action(session_, action, getSelectedTorrents(), run_in_client);
 }
 
-void MainWindow::onStatsModeChanged(QAction const* action)
-{
-    prefs_.set(TR_KEY_statusbar_stats, action->property(StatsModeKey).value<StatsMode>());
-}
-
 void MainWindow::toggleSpeedMode()
 {
     auto const key = TR_KEY_alt_speed_enabled;
@@ -893,12 +886,8 @@ void MainWindow::refreshPref(tr_quark const key)
 
     switch (key) {
     case TR_KEY_statusbar_stats:
-        {
-            auto const needle = QVariant::fromValue(prefs_.get<StatsMode>(key));
-
-            for (auto* action : ui_.action_TotalRatio->actionGroup()->actions()) {
-                action->setChecked(needle == action->property(StatsModeKey));
-            }
+        for (auto const& [action, mode] : statsModeTable(ui_)) {
+            action->setChecked(mode == prefs_.get<StatsMode>(key));
         }
         break;
 
@@ -907,13 +896,9 @@ void MainWindow::refreshPref(tr_quark const key)
         break;
 
     case TR_KEY_sort_mode:
-        {
-            auto const sort_mode = prefs_.get<SortMode>(key);
-            for (auto* action : ui_.action_SortByActivity->actionGroup()->actions()) {
-                action->setChecked(sort_mode == action->property(SortModeKey).value<SortMode>());
-            }
+        for (auto const& [action, mode] : sortModeTable(ui_)) {
+            action->setChecked(mode == prefs_.get<SortMode>(key));
         }
-
         break;
 
     case TR_KEY_show_filterbar:

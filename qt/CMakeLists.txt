@@ -87,7 +87,6 @@ target_sources(${TR_NAME}-qt-lib
         TrackerModel.h
         TrFormat.cc
         TrFormat.h
-        UserMetaType.h
         Utils.cc
         Utils.h
         VariantHelpers.cc
