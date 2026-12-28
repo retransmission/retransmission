@@ -89,8 +89,6 @@ void TorrentView::resizeEvent(QResizeEvent* event)
 
 void TorrentView::adjustHeaderPosition()
 {
-    QRect header_widget_rect = contentsRect();
-    header_widget_rect.setWidth(viewport()->width());
-    header_widget_rect.setHeight(header_widget_->sizeHint().height());
-    header_widget_->setGeometry(header_widget_rect);
+    // the viewport's x, since a right-to-left layout has the scroll bar on the left
+    header_widget_->setGeometry(viewport()->x(), contentsRect().y(), viewport()->width(), header_widget_->sizeHint().height());
 }
