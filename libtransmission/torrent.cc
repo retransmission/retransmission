@@ -2958,7 +2958,8 @@ void tr_torrent::on_block_written(tr_block_index_t const block, tr_error const& 
     }
 
     if (error) {
-        if (!error_.is_local_error()) {
+        // An earlier error, e.g. an unsaved resume file, may have left the torrent running.
+        if (!error_.is_local_error() || is_running_) {
             error_.set_local_error(error.message());
             tr_torrentStop(this);
         }
