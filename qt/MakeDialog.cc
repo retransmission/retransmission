@@ -191,11 +191,9 @@ MakeDialog::MakeDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget
 {
     ui_.setupUi(this);
 
-    ui_.destinationButton->setMode(PathButton::DirectoryMode);
     auto const desktop_dir = QStandardPaths::writableLocation(QStandardPaths::DesktopLocation).toStdString();
     ui_.destinationButton->setPath(Utils::qstringFromUtf8(TorrentCreator::destination_dir(prefs_, desktop_dir)));
 
-    ui_.sourceFolderButton->setMode(PathButton::DirectoryMode);
     ui_.sourceFileButton->setMode(PathButton::FileMode);
 
     ui_.pieceSizeSlider->setRange(TorrentCreator::MinPieceSizeExponent, TorrentCreator::MaxPieceSizeExponent);

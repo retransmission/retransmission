@@ -455,9 +455,6 @@ void PrefsDialog::initSeedingTab()
 
 void PrefsDialog::initDownloadingTab()
 {
-    ui_.watchDirButton->setMode(PathButton::DirectoryMode);
-    ui_.downloadDirButton->setMode(PathButton::DirectoryMode);
-    ui_.incompleteDirButton->setMode(PathButton::DirectoryMode);
     ui_.doneDownloadingScriptButton->setMode(PathButton::FileMode);
 
     ui_.watchDirButton->setTitle(tr("Select Watch Directory"));

@@ -79,12 +79,6 @@ void PathButton::setPath(QString const& path)
     emit pathChanged(path_);
 }
 
-void PathButton::setRecentPaths(QStringList const& paths)
-{
-    recent_paths_ = paths;
-    rebuildMenu();
-}
-
 void PathButton::setSession(tr::app::Session& session)
 {
     stopped_connection_ = session.stopped.connect_scoped([this] {
@@ -111,7 +105,7 @@ void PathButton::paintEvent(QPaintEvent* /*event*/)
 
     int text_width = width() - (fake_size_hint.width() - fake_content_size.width()) - iconSize().width() - 6;
 
-    if (popupMode() == MenuButtonPopup || popupMode() == InstantPopup) {
+    if (popupMode() == InstantPopup) {
         text_width -= style()->pixelMetric(QStyle::PM_MenuButtonIndicator, &option, this);
     }
 
@@ -164,36 +158,33 @@ void PathButton::onFileSelected(QString const& path)
     }
 }
 
-void PathButton::rebuildMenu()
+void PathButton::setRecentPaths(QStringList const& paths)
 {
-    // rebuilt from scratch each time, so a refreshed session_get reply stays in sync
-    setMenu(nullptr);
-    delete menu_;
-    menu_ = nullptr;
+    delete menu();
 
-    if (recent_paths_.isEmpty()) {
+    if (paths.isEmpty()) {
         // without recents, a click opens the chooser directly
         setPopupMode(DelayedPopup);
         update();
         return;
     }
 
-    menu_ = new QMenu{ this };
-    menu_->setToolTipsVisible(true);
+    auto* const menu = new QMenu{ this };
+    menu->setToolTipsVisible(true);
 
     auto const metrics = fontMetrics();
-    for (auto const& path : recent_paths_) {
+    for (auto const& path : paths) {
         auto const native = QDir::toNativeSeparators(path);
-        auto* const action = menu_->addAction(escapeMnemonics(metrics.elidedText(native, Qt::ElideLeft, 400)));
+        auto* const action = menu->addAction(escapeMnemonics(metrics.elidedText(native, Qt::ElideLeft, 400)));
         action->setToolTip(native);
         connect(action, &QAction::triggered, this, [this, native] { setPath(native); });
     }
 
-    menu_->addSeparator();
-    connect(menu_->addAction(tr("Other\u2026")), &QAction::triggered, this, &PathButton::onClicked);
+    menu->addSeparator();
+    connect(menu->addAction(tr("Other\u2026")), &QAction::triggered, this, &PathButton::onClicked);
 
     // with recents, a click drops down the menu, whose "Other\u2026" opens the chooser
-    setMenu(menu_);
+    setMenu(menu);
     setPopupMode(InstantPopup);
     update();
 }
@@ -208,7 +199,7 @@ void PathButton::updateAppearance()
     QIcon icon;
 
     if (!path_.isEmpty() && path_info.exists()) {
-        icon = icon_provider.icon(QFileInfo{ path_ });
+        icon = icon_provider.icon(path_info);
     }
 
     if (icon.isNull()) {
@@ -217,7 +208,7 @@ void PathButton::updateAppearance()
 
     setIconSize(QSize{ icon_size, icon_size });
     setIcon(icon);
-    setToolTip(path_ == text() ? QString{} : path_);
+    setToolTip(path_);
 
     update();
 }

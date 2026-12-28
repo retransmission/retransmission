@@ -78,7 +78,6 @@ OptionsDialog::OptionsDialog(
     ui_.freeSpaceLabel->setSession(session_);
     ui_.freeSpaceLabel->setPath(download_dir);
 
-    ui_.destinationButton->setMode(PathButton::DirectoryMode);
     ui_.destinationButton->setTitle(tr("Select Destination Folder"));
     ui_.destinationButton->setPath(download_dir);
 

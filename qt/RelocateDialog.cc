@@ -36,7 +36,6 @@ RelocateDialog::RelocateDialog(tr::app::Session& session, tr::app::TorrentList::
 
     auto const location = Utils::qstringFromUtf8(choices.location);
 
-    ui_.newLocationButton->setMode(PathButton::DirectoryMode);
     ui_.newLocationButton->setTitle(tr("Select Location"));
     ui_.newLocationButton->setRecentPaths(recent_paths);
     ui_.newLocationButton->setPath(location);

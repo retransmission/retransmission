@@ -13,7 +13,6 @@
 #include <QtWidgets/QToolButton>
 
 class QFileDialog;
-class QMenu;
 
 namespace tr::app
 {
@@ -59,16 +58,13 @@ private slots:
 
 private:
     void updateAppearance();
-    void rebuildMenu();
 
     [[nodiscard]] bool isDirMode() const;
     [[nodiscard]] QString effectiveTitle() const;
 
-    QStringList recent_paths_;
     QString name_filter_;
     QString path_;
     QString title_;
-    QMenu* menu_ = nullptr;
     QPointer<QFileDialog> dialog_;
     Mode mode_ = DirectoryMode;
     sigslot::scoped_connection stopped_connection_;
