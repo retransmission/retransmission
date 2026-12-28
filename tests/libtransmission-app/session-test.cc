@@ -85,7 +85,7 @@ class TestSession : public TypedSession
 {
 public:
     TestSession(std::string config_dir, Prefs& prefs, Toolkit& toolkit)
-        : TypedSession{ std::move(config_dir), prefs, toolkit, WithoutPoller{} }
+        : TypedSession{ std::move(config_dir), prefs, toolkit, /*with_poller=*/false }
     {
     }
 
@@ -94,7 +94,6 @@ public:
     using Session::is_closing;
     using Session::pending_session_sets;
     using Session::set_busy;
-    using Session::set_embedded_session;
 
     int exit_timers_ = 0;
 
@@ -140,22 +139,6 @@ TEST_F(AppSessionTest, inhibitsSleepOnlyWhenLocalActiveAndEnabled)
     // session starts clean instead of inheriting the earlier activity
     session_.set_session_type(Session::Type::Local);
     EXPECT_FALSE(session_.should_inhibit_sleep());
-}
-
-// App Nap should be inhibited only when the session runs in THIS process; a
-// remote-control UI (local or remote daemon) can be throttled while idle.
-TEST_F(AppSessionTest, inhibitsNapOnlyForEmbeddedSession)
-{
-    EXPECT_FALSE(session_.should_inhibit_nap()); // unknown type
-
-    session_.set_session_type(Session::Type::Embedded);
-    EXPECT_TRUE(session_.should_inhibit_nap()); // we host the session
-
-    session_.set_session_type(Session::Type::Local);
-    EXPECT_FALSE(session_.should_inhibit_nap()); // local daemon, another process
-
-    session_.set_session_type(Session::Type::Remote);
-    EXPECT_FALSE(session_.should_inhibit_nap()); // remote daemon
 }
 
 // What a client may offer, by where the session runs. An unknown type offers nothing.
@@ -555,7 +538,7 @@ protected:
     {
         auto params = tr_variant::Map{ 2U };
         params.try_emplace(TR_KEY_ids, make_list(id));
-        params.try_emplace(TR_KEY_fields, make_fields({ key }));
+        params.try_emplace(TR_KEY_fields, make_list(tr_quark_get_string_view(key)));
 
         auto promise = std::promise<std::invoke_result_t<Read, tr_variant::Map const*>>{};
         auto future = promise.get_future();
@@ -644,88 +627,6 @@ TEST_F(AppSessionRpcTest, syncsUint16PrefsToTheSessionOverRpc)
 
     prefs_.set(TR_KEY_idle_seeding_limit, new_limit);
     EXPECT_TRUE(loop_.pump_until([this]() { return tr_sessionGetIdleLimit(core_) == new_limit; }));
-}
-
-TEST_F(AppSessionRpcTest, appliesRpcServerPrefsWithTheCApi)
-{
-    session_.set_embedded_session(core_);
-
-    auto const new_port = 54321;
-    ASSERT_NE(new_port, tr_sessionGetRPCPort(core_));
-    prefs_.set(TR_KEY_rpc_port, new_port);
-    EXPECT_TRUE(loop_.pump_until([this]() { return tr_sessionGetRPCPort(core_) == new_port; }));
-
-    prefs_.set(TR_KEY_rpc_username, "alice"s);
-    EXPECT_TRUE(loop_.pump_until([this]() { return tr_sessionGetRPCUsername(core_) == "alice"; }));
-}
-
-// The fixture owns `core_` and closes it; the Session just lets go of it.
-TEST_F(AppSessionRpcTest, stopForgetsASessionItDidNotStart)
-{
-    session_.set_embedded_session(core_);
-    ASSERT_TRUE(session_.embedded_settings());
-
-    session_.stop();
-    EXPECT_FALSE(session_.embedded_settings());
-    EXPECT_FALSE(session_.is_closing());
-}
-
-TEST_F(AppSessionRpcTest, importingSettingsDoesNotEchoBackToTheSession)
-{
-    session_.set_embedded_session(core_);
-
-    auto const session_limit = uint16_t{ 99 };
-    tr_sessionSetPeerLimit(core_, session_limit);
-    ASSERT_TRUE(loop_.pump_until([this]() { return tr_sessionGetPeerLimit(core_) == session_limit; }));
-
-    // an imported value lands in prefs but must not be pushed to the session
-    auto settings = tr_variant::Map{ 1U };
-    settings.insert_or_assign(TR_KEY_peer_limit_global, 250);
-    session_.import_session_settings(settings);
-    EXPECT_EQ(250U, prefs_.get<size_t>(TR_KEY_peer_limit_global));
-
-    // give any stray session_set echo a chance to land before checking
-    std::this_thread::sleep_for(200ms);
-    EXPECT_EQ(session_limit, tr_sessionGetPeerLimit(core_));
-
-    // ...and syncing works again once the import is done
-    prefs_.set(TR_KEY_peer_limit_global, size_t{ 111 });
-    EXPECT_TRUE(loop_.pump_until([this]() { return tr_sessionGetPeerLimit(core_) == 111U; }));
-}
-
-// With a random port on start, the session's settings map still holds the configured port;
-// the bound one is only available from the session itself. The map's port must not
-// land in Prefs on the way, or every import would announce two port changes.
-TEST_F(AppSessionRpcTest, importingSettingsReadsTheBoundPeerPortWhenEmbedded)
-{
-    session_.set_embedded_session(core_);
-
-    auto const bound_port = uint16_t{ 51999 };
-    tr_sessionSetPeerPort(core_, bound_port);
-    ASSERT_TRUE(loop_.pump_until([this]() { return tr_sessionGetPeerPort(core_) == bound_port; }));
-
-    auto port_changes = 0;
-    auto const tag = prefs_.observe_changes([&port_changes](tr_quark const key) {
-        if (key == TR_KEY_peer_port) {
-            ++port_changes;
-        }
-    });
-
-    auto settings = tr_variant::Map{ 1U };
-    settings.insert_or_assign(TR_KEY_peer_port, 12345);
-    session_.import_session_settings(settings);
-    EXPECT_EQ(bound_port, prefs_.get<uint16_t>(TR_KEY_peer_port));
-    EXPECT_EQ(1, port_changes);
-}
-
-TEST_F(AppSessionRpcTest, embeddedSettingsRequireAnEmbeddedSession)
-{
-    EXPECT_FALSE(session_.embedded_settings().has_value());
-
-    session_.set_embedded_session(core_);
-    auto const settings = session_.embedded_settings();
-    ASSERT_TRUE(settings.has_value());
-    EXPECT_TRUE(settings->contains(TR_KEY_download_dir));
 }
 
 TEST_F(AppSessionRpcTest, fetchesAMagnetLinkFromTheSession)
@@ -2099,20 +2000,6 @@ TEST_F(AppSessionRpcTest, aSessionOnThisMachineReachedOverRpcIsLocal)
     EXPECT_FALSE(session_.is_embedded());
 }
 
-// The session id can't make an embedded session look like a daemon.
-TEST_F(AppSessionRpcTest, importingInfoKeepsAnEmbeddedSessionEmbedded)
-{
-    session_.set_embedded_session(core_);
-
-    auto args = tr_variant::Map{ 1U };
-    args.insert_or_assign(TR_KEY_session_id, "not-a-local-session"sv);
-    session_.import_session_info(args);
-    EXPECT_TRUE(session_.is_embedded());
-
-    session_.import_session_info(tr_variant::Map{});
-    EXPECT_TRUE(session_.is_embedded());
-}
-
 TEST(AppExitTest, exitProcessAfterEndsTheProcess)
 {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
@@ -2274,6 +2161,84 @@ TEST_F(AppSessionLifecycleTest, startsAnEmbeddedSessionWhenPrefsNameNoRemote)
     EXPECT_TRUE(std::empty(session_.remote_url()));
     EXPECT_EQ(1, source_changes_);
     EXPECT_TRUE(exec_and_wait(rpc_, loop_, TR_KEY_session_stats).success());
+}
+
+TEST_F(AppSessionLifecycleTest, appliesRpcServerPrefsWithTheCApi)
+{
+    session_.start();
+    auto* const core = session_.embedded_session();
+
+    auto const new_port = 54321;
+    ASSERT_NE(new_port, tr_sessionGetRPCPort(core));
+    prefs_.set(TR_KEY_rpc_port, new_port);
+    EXPECT_TRUE(loop_.pump_until([core] { return tr_sessionGetRPCPort(core) == new_port; }));
+
+    prefs_.set(TR_KEY_rpc_username, "alice"s);
+    EXPECT_TRUE(loop_.pump_until([core] { return tr_sessionGetRPCUsername(core) == "alice"; }));
+}
+
+TEST_F(AppSessionLifecycleTest, importingSettingsDoesNotEchoBackToTheSession)
+{
+    session_.start();
+    auto* const core = session_.embedded_session();
+
+    auto const session_limit = uint16_t{ 99 };
+    tr_sessionSetPeerLimit(core, session_limit);
+    ASSERT_TRUE(loop_.pump_until([core] { return tr_sessionGetPeerLimit(core) == session_limit; }));
+
+    // an imported value lands in prefs but must not be pushed to the session
+    auto settings = tr_variant::Map{ 1U };
+    settings.insert_or_assign(TR_KEY_peer_limit_global, 250);
+    session_.import_session_settings(settings);
+    EXPECT_EQ(250U, prefs_.get<size_t>(TR_KEY_peer_limit_global));
+
+    // give any stray session_set echo a chance to land before checking
+    std::this_thread::sleep_for(200ms);
+    EXPECT_EQ(session_limit, tr_sessionGetPeerLimit(core));
+
+    // ...and syncing works again once the import is done
+    prefs_.set(TR_KEY_peer_limit_global, size_t{ 111 });
+    EXPECT_TRUE(loop_.pump_until([core] { return tr_sessionGetPeerLimit(core) == 111U; }));
+}
+
+// With a random port on start, the session's settings map still holds the configured port;
+// the bound one is only available from the session itself. The map's port must not
+// land in Prefs on the way, or every import would announce two port changes.
+TEST_F(AppSessionLifecycleTest, importingSettingsReadsTheBoundPeerPortWhenEmbedded)
+{
+    session_.start();
+    auto* const core = session_.embedded_session();
+
+    auto const bound_port = uint16_t{ 51999 };
+    tr_sessionSetPeerPort(core, bound_port);
+    ASSERT_TRUE(loop_.pump_until([core] { return tr_sessionGetPeerPort(core) == bound_port; }));
+
+    auto port_changes = 0;
+    auto const tag = prefs_.observe_changes([&port_changes](tr_quark const key) {
+        if (key == TR_KEY_peer_port) {
+            ++port_changes;
+        }
+    });
+
+    auto settings = tr_variant::Map{ 1U };
+    settings.insert_or_assign(TR_KEY_peer_port, 12345);
+    session_.import_session_settings(settings);
+    EXPECT_EQ(bound_port, prefs_.get<uint16_t>(TR_KEY_peer_port));
+    EXPECT_EQ(1, port_changes);
+}
+
+// The session id can't make an embedded session look like a daemon.
+TEST_F(AppSessionLifecycleTest, importingInfoKeepsAnEmbeddedSessionEmbedded)
+{
+    session_.start();
+
+    auto args = tr_variant::Map{ 1U };
+    args.insert_or_assign(TR_KEY_session_id, "not-a-local-session"sv);
+    session_.import_session_info(args);
+    EXPECT_TRUE(session_.is_embedded());
+
+    session_.import_session_info(tr_variant::Map{});
+    EXPECT_TRUE(session_.is_embedded());
 }
 
 // An add prompt can open before the first `session_get` reply.

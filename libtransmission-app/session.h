@@ -11,8 +11,6 @@
 #include <cstddef> // size_t
 #include <cstdint>
 #include <functional>
-#include <initializer_list>
-#include <iterator> // std::data(), std::size()
 #include <memory>
 #include <optional>
 #include <span>
@@ -62,14 +60,6 @@ class SessionPoller;
 class Toolkit;
 class WatchDir;
 
-// a `torrent_get` or `session_get` `fields` list: `keys` as unmanaged strings
-[[nodiscard]] tr_variant::Vector make_fields(std::span<tr_quark const> keys);
-
-[[nodiscard]] inline tr_variant::Vector make_fields(std::initializer_list<tr_quark> const keys)
-{
-    return make_fields(std::span{ std::data(keys), std::size(keys) });
-}
-
 // long enough for a slow close, and shorter than a waiting launch's patience, so that launch still gets to start
 inline constexpr auto ShutdownGracePeriod = std::chrono::seconds{ 60 };
 
@@ -90,9 +80,7 @@ public:
 
     // `start()` creates an embedded session in `config_dir`, which moves removed torrents'
     // files to `toolkit`'s trash. The Session polls the session it starts, and adds the
-    // torrents that the `watch_dir` pref's directory gains. A subclass that creates its own
-    // `tr_session`, e.g. a test's, reports it with `set_embedded_session()` instead of calling
-    // `start()`, and closes it itself: `stop()` only forgets it.
+    // torrents that the `watch_dir` pref's directory gains.
     Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit);
 
     Session(Session&&) = delete;
@@ -591,12 +579,6 @@ public:
         return session_type_ == Type::Embedded;
     }
 
-    // keep this process un-throttled: only when it hosts the session itself
-    [[nodiscard]] constexpr bool should_inhibit_nap() const noexcept
-    {
-        return is_embedded();
-    }
-
     // only then may a client open a torrent's files, browse for a session path, or seed what it created
     [[nodiscard]] constexpr bool is_local_filesystem() const noexcept
     {
@@ -667,13 +649,9 @@ public:
 
     sigslot::signal<> blocklist_info_changed;
 
-    [[nodiscard]] std::optional<tr::Settings> embedded_settings() const;
-
 protected:
-    // Skips constructing `poller_`, for a test that starts a remote session
-    // without a server to answer RPCs.
-    struct WithoutPoller {};
-    Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, WithoutPoller /*tag*/);
+    // without `poller_`, for a test that starts a remote session without a server to answer RPCs
+    Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, bool with_poller);
 
     // a client waits on `shut_down_finished` instead, which fires for a daemon too
     [[nodiscard]] bool is_closing() const noexcept
@@ -697,14 +675,6 @@ protected:
         return embedded_session_;
     }
 
-    void set_embedded_session(tr_session* const session)
-    {
-        embedded_session_ = session;
-        if (session != nullptr) {
-            set_session_type(Type::Embedded);
-        }
-    }
-
     void clear_session_info();
 
     [[nodiscard]] size_t pending_session_sets(tr_quark key) const noexcept;
@@ -713,8 +683,6 @@ protected:
     virtual void exit_if_shutdown_hangs();
 
 private:
-    Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, bool with_poller);
-
     void clear_caches();
 
     // A stopped session's recent paths are no session's. A renumbering keeps them.
@@ -785,7 +753,6 @@ private:
     RpcClient rpc_;
     TorrentList torrents_{ prefs_ }; // after prefs_: constructed from it
     tr_session* embedded_session_ = nullptr;
-    tr_session* started_session_ = nullptr; // the embedded session, when this class started it
     std::thread close_thread_;
 
     // an embedded start that waits for the close to finish: its `paused`

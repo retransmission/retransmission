@@ -68,16 +68,6 @@ using namespace std::string_view_literals;
 namespace tr::app
 {
 
-tr_variant::Vector make_fields(std::span<tr_quark const> const keys)
-{
-    auto fields = tr_variant::Vector{};
-    fields.reserve(std::size(keys));
-    std::ranges::transform(keys, std::back_inserter(fields), [](tr_quark const key) {
-        return tr_variant::unmanaged_string(key);
-    });
-    return fields;
-}
-
 void exit_process_after(std::chrono::milliseconds const delay)
 {
     std::thread{ [delay] {
@@ -89,6 +79,17 @@ void exit_process_after(std::chrono::milliseconds const delay)
 
 namespace
 {
+
+// a `torrent_get` or `session_get` `fields` list
+[[nodiscard]] tr_variant::Vector make_fields(std::span<tr_quark const> const keys)
+{
+    auto fields = tr_variant::Vector{};
+    fields.reserve(std::size(keys));
+    std::ranges::transform(keys, std::back_inserter(fields), [](tr_quark const key) {
+        return tr_variant::unmanaged_string(key);
+    });
+    return fields;
+}
 
 // how long after a request or a reply the connection shows traffic
 auto constexpr ActivityPeriod = 3s;
@@ -197,11 +198,6 @@ Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit)
 {
 }
 
-Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, WithoutPoller /*tag*/)
-    : Session{ std::move(config_dir), prefs, toolkit, /*with_poller=*/false }
-{
-}
-
 Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, bool const with_poller)
     : config_dir_{ std::move(config_dir) }
     , prefs_{ prefs }
@@ -290,7 +286,7 @@ Session::~Session()
         startup_coordinator_->withdraw();
     }
 
-    if (started_session_ != nullptr) {
+    if (embedded_session_ != nullptr) {
         stop();
     }
 
@@ -301,7 +297,7 @@ Session::~Session()
 
 void Session::start(bool const paused)
 {
-    TR_ASSERT(started_session_ == nullptr && std::empty(rpc_.url()));
+    TR_ASSERT(!is_started());
     if (shutting_down_) {
         return;
     }
@@ -400,9 +396,9 @@ void Session::start_embedded(bool const paused)
     tr_sessionSetRPCCallback(session, std::move(on_rpc));
 
     create_download_dirs(session);
-    started_session_ = session;
     settings_are_elsewhere_ = false;
-    set_embedded_session(session);
+    embedded_session_ = session;
+    set_session_type(Type::Embedded);
     rpc_.start(session);
 
     import_session_settings(tr_sessionGetSettings(session));
@@ -426,7 +422,7 @@ void Session::stop()
 
     stopping();
 
-    if (started_session_ != nullptr) {
+    if (embedded_session_ != nullptr) {
         save_prefs();
     }
 
@@ -441,7 +437,7 @@ void Session::stop_session()
     last_reply_.reset();
     last_send_.reset();
     update_connection_status(); // `rpc_.stop()` cleared the network error
-    set_embedded_session(nullptr);
+    auto* const session = std::exchange(embedded_session_, nullptr);
 
     session_alive_ = std::make_shared<std::monostate const>();
     add_report_ = {};
@@ -453,7 +449,7 @@ void Session::stop_session()
     session_edits_ = {};
     session_sets_in_flight_.clear();
 
-    if (auto* const session = std::exchange(started_session_, nullptr); session != nullptr) {
+    if (session != nullptr) {
         close_thread_ = std::thread{ [this, session] {
             tr_sessionClose(
                 session,
@@ -1657,7 +1653,7 @@ void Session::fetch_magnet_link(tr_torrent_id_t const id, std::function<void(std
 {
     auto params = tr_variant::Map{ 2U };
     params.try_emplace(TR_KEY_ids, tr::serializer::to_variant(Ids{ id }));
-    params.try_emplace(TR_KEY_fields, make_fields({ TR_KEY_magnet_link }));
+    params.try_emplace(TR_KEY_fields, make_fields(std::array{ tr_quark{ TR_KEY_magnet_link } }));
 
     send(TR_KEY_torrent_get, std::move(params), [on_link = std::move(on_link)](RpcResponse const& response) {
         auto const* const args = response.result_map();
@@ -1670,19 +1666,11 @@ void Session::fetch_magnet_link(tr_torrent_id_t const id, std::function<void(std
     });
 }
 
-std::optional<tr::Settings> Session::embedded_settings() const
-{
-    if (embedded_session_ != nullptr) {
-        return tr_sessionGetSettings(embedded_session_);
-    }
-
-    return {};
-}
-
 void Session::save_prefs() const
 {
     if (!std::empty(config_dir_) && !settings_are_elsewhere_) {
-        prefs_.save(config_dir_, embedded_settings());
+        auto* const session = embedded_session_;
+        prefs_.save(config_dir_, session != nullptr ? std::optional{ tr_sessionGetSettings(session) } : std::nullopt);
     }
 }
 
@@ -1729,7 +1717,8 @@ void Session::update_sleep_inhibit()
 
 void Session::update_nap_inhibit()
 {
-    if (should_inhibit_nap()) {
+    // a remote control can be throttled while it is idle
+    if (is_embedded()) {
         nap_inhibitor_.inhibit(TR_PROJ_APPNAME_TITLECASE, "Application is running");
     } else {
         nap_inhibitor_.uninhibit();
