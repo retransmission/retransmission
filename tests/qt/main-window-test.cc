@@ -61,6 +61,7 @@ private slots:
     void presentsAWindowThatIsAlreadyShowing();
     void presentingAMinimizedWindowKeepsItMaximized();
     void opensOnScreenWhenNoTrayShowsTheIcon();
+    void opensOnAScreenThatIsThere();
     void closingQuitsWhenNoTrayShowsTheIcon();
     void placesTheActivationTokenWhereTheWaylandBackendLooks();
     void namesTheDaemonItIsConnectedTo();
@@ -129,6 +130,23 @@ void MainWindowTest::presentingAMinimizedWindowKeepsItMaximized()
     client->window.presentWindow();
     QVERIFY(!client->window.isMinimized());
     QVERIFY(client->window.isMaximized());
+}
+
+// e.g. after the monitor that it was on is unplugged
+void MainWindowTest::opensOnAScreenThatIsThere()
+{
+    auto dir = QTemporaryDir{};
+    QVERIFY(dir.isValid());
+    auto prefs = tr::app::Prefs{ dir.path().toStdString() };
+    prefs.set(TR_KEY_main_window_x, 100000);
+    prefs.set(TR_KEY_main_window_width, 500);
+    auto toolkit = QtToolkit{};
+    auto session = tr::app::Session{ dir.path().toStdString(), prefs, toolkit };
+    auto model = TorrentModel{ session.torrents() };
+
+    auto const window = MainWindow{ session, prefs, model, /*minimized=*/false };
+    QVERIFY(QGuiApplication::screenAt(window.geometry().center()) != nullptr);
+    QCOMPARE(window.width(), 500);
 }
 
 // A window hidden behind a tray icon that no tray shows could never come back.

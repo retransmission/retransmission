@@ -24,6 +24,7 @@
 #include <QtGui/QDesktopServices>
 #include <QtGui/QIcon>
 #include <QtGui/QKeySequence>
+#include <QtGui/QScreen>
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
@@ -280,12 +281,17 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     connect(&filter_model_, &TorrentFilter::layoutChanged, this, refresh_header_soon);
     connect(ui_.listView, &TorrentView::headerDoubleClicked, filter_bar, &FilterBar::clear);
 
+    auto geometry = QRect{ prefs_.get<int>(TR_KEY_main_window_x),
+                           prefs_.get<int>(TR_KEY_main_window_y),
+                           prefs_.get<int>(TR_KEY_main_window_width),
+                           prefs_.get<int>(TR_KEY_main_window_height) };
+    if (auto const* const screen = QGuiApplication::primaryScreen();
+        screen != nullptr && QGuiApplication::screenAt(geometry.center()) == nullptr) {
+        geometry.moveCenter(screen->availableGeometry().center()); // e.g. its screen was unplugged
+    }
+
     // in this order: `setGeometry()` clears the maximized state
-    setGeometry(
-        prefs_.get<int>(TR_KEY_main_window_x),
-        prefs_.get<int>(TR_KEY_main_window_y),
-        prefs_.get<int>(TR_KEY_main_window_width),
-        prefs_.get<int>(TR_KEY_main_window_height));
+    setGeometry(geometry);
     if (prefs_.get<bool>(TR_KEY_main_window_is_maximized)) {
         // not showMaximized(), so a window started minimized to tray stays hidden
         setWindowState(windowState() | Qt::WindowMaximized);
