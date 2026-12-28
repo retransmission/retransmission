@@ -8,6 +8,7 @@
 #include <ctime> // time()
 
 #include <QtGui/QAbstractTextDocumentLayout>
+#include <QtGui/QIcon>
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
 #include <QtGui/QTextDocument>
@@ -18,7 +19,6 @@
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/tracker-status.h>
 
-#include "Application.h"
 #include "Formatter.h"
 #include "TrackerModel.h"
 #include "TrFormat.h"
@@ -87,57 +87,30 @@ ItemLayout::ItemLayout(
 
 } // namespace
 
-QSize TrackerDelegate::sizeHint(QStyleOptionViewItem const& option, TrackerStat const& tracker) const
-{
-    ItemLayout const layout{ getText(tracker),
-                             true,
-                             option.direction,
-                             QPoint{ 0, 0 },
-                             option.rect.width() - (Margin.width() * 2) };
-    return layout.size() + Margin * 2;
-}
-
 QSize TrackerDelegate::sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const
 {
-    return sizeHint(option, index.data(TrackerModel::TrackerRole).value<TrackerStat>());
-}
-
-void TrackerDelegate::paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const
-{
     auto const tracker = index.data(TrackerModel::TrackerRole).value<TrackerStat>();
-    painter->save();
-    painter->setClipRect(option.rect);
-    drawBackground(painter, option, index);
-    drawTracker(painter, option, tracker);
-    drawFocus(painter, option, option.rect);
-    painter->restore();
+    auto const width = option.rect.width() - (Margin.width() * 2);
+    return ItemLayout{ getText(tracker), true, option.direction, QPoint{}, width }.size() + Margin * 2;
 }
 
-void TrackerDelegate::drawTracker(QPainter* painter, QStyleOptionViewItem const& option, TrackerStat const& tracker) const
+void TrackerDelegate::paint(QPainter* const painter, QStyleOptionViewItem const& option, QModelIndex const& index) const
 {
-    bool const is_item_selected((option.state & QStyle::State_Selected) != 0);
-    bool const is_item_enabled((option.state & QStyle::State_Enabled) != 0);
-    bool const is_item_active((option.state & QStyle::State_Active) != 0);
-
-    QIcon const tracker_icon{ trApp->favicon_cache().find(tracker.sitename.sv()) };
+    bool const is_item_selected = (option.state & QStyle::State_Selected) != 0;
+    auto const tracker = index.data(TrackerModel::TrackerRole).value<TrackerStat>();
+    auto const icon = index.data(Qt::DecorationRole).value<QIcon>();
 
     QRect const content_rect(option.rect.adjusted(Margin.width(), Margin.height(), -Margin.width(), -Margin.height()));
     ItemLayout const layout(getText(tracker), is_item_selected, option.direction, content_rect.topLeft(), content_rect.width());
 
     painter->save();
+    painter->setClipRect(option.rect);
 
-    if (is_item_selected) {
-        QPalette::ColorGroup cg = is_item_enabled ? QPalette::Normal : QPalette::Disabled;
+    auto background_option = option;
+    background_option.showDecorationSelected = true; // fills the whole row when it's selected
+    drawBackground(painter, background_option, index);
 
-        if (cg == QPalette::Normal && !is_item_active) {
-            cg = QPalette::Inactive;
-        }
-
-        painter->fillRect(option.rect, option.palette.brush(cg, QPalette::Highlight));
-    }
-
-    tracker_icon
-        .paint(painter, layout.icon_rect, Qt::AlignCenter, is_item_selected ? QIcon::Selected : QIcon::Normal, QIcon::On);
+    icon.paint(painter, layout.icon_rect, Qt::AlignCenter, is_item_selected ? QIcon::Selected : QIcon::Normal, QIcon::On);
 
     QAbstractTextDocumentLayout::PaintContext paint_context;
     paint_context.clip = layout.text_rect.translated(-layout.text_rect.topLeft());
@@ -146,7 +119,9 @@ void TrackerDelegate::drawTracker(QPainter* painter, QStyleOptionViewItem const&
         option.palette.color(is_item_selected ? QPalette::HighlightedText : QPalette::Text));
     painter->translate(layout.text_rect.topLeft());
     layout.textLayout()->draw(painter, paint_context);
+    painter->translate(-layout.text_rect.topLeft());
 
+    drawFocus(painter, option, option.rect);
     painter->restore();
 }
 

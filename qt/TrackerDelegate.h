@@ -7,8 +7,6 @@
 
 #include <QtWidgets/QItemDelegate>
 
-class QStyle;
-
 namespace tr::app
 {
 struct TrackerStat;
@@ -30,13 +28,8 @@ public:
     [[nodiscard]] QSize sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const override;
     void paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const override;
 
-protected:
-    [[nodiscard]] QString getText(tr::app::TrackerStat const& tracker) const;
-
-    [[nodiscard]] QSize sizeHint(QStyleOptionViewItem const& option, tr::app::TrackerStat const& tracker) const;
-    void drawTracker(QPainter* painter, QStyleOptionViewItem const& option, tr::app::TrackerStat const& tracker) const;
-
 private:
+    [[nodiscard]] QString getText(tr::app::TrackerStat const& tracker) const;
     [[nodiscard]] static QString getLineText(tr::app::TrackerStatusLine const& line);
 
     bool show_more_ = false;
