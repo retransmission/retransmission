@@ -55,6 +55,7 @@ private:
 
 // Each tracker site's icon, kept on disk across launches. A site is asked once, from the host
 // of its first tracker in the session's torrents, and its answer, icon or none, is remembered.
+// One whose servers never reply, e.g. for want of a network, is asked again at the next launch.
 // An icon on disk is decoded when a view first asks for it.
 template<typename Icon>
 class FaviconCache : private detail::FaviconFetcher

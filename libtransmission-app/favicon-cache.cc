@@ -89,6 +89,7 @@ private:
         std::string name;
         std::deque<std::string> origins; // the front one is being asked
         size_t suffix = 0; // an index into `Suffixes`
+        bool replied = false; // whether a server did
     };
 
     void on_torrents_changed(TorrentList::Changes const& changes)
@@ -209,6 +210,8 @@ private:
 
     void on_response(Site site, tr_web::FetchResponse const& response)
     {
+        site.replied |= !response.errmsg && response.status < 500; // a proxy that can't reach the site says 5xx
+
         if (!cache_icon(site.name, response.body, response.status)) {
             // an origin that fails for one suffix, e.g. since no server is there, would fail for the others
             if (response.errmsg || ++site.suffix == std::size(Suffixes)) {
@@ -223,7 +226,9 @@ private:
             }
         }
 
-        mark_site_as_scraped(site.name);
+        if (site.replied) { // else the next launch asks again: this one may have had no network
+            mark_site_as_scraped(site.name);
+        }
         asking_.erase(site.name);
         ask_waiting();
         owner_.site_answered(site.name);

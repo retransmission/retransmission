@@ -275,6 +275,31 @@ TEST_F(FaviconCacheTest, anAnsweredSiteIsNotAskedAgain)
     EXPECT_EQ(0, n_requests);
 }
 
+// e.g. after a launch without a network
+TEST_F(FaviconCacheTest, aSiteThatNeverRepliedIsAskedAgainAtTheNextLaunch)
+{
+    list(1, { AnnounceUrl });
+    {
+        auto cache = TestFaviconCache{ session_, sandbox_dir() };
+        auto const recording = record_answers(cache);
+        EXPECT_TRUE(wait_for_answer(sitename_of(AnnounceUrl)));
+    }
+    answers_.clear();
+
+    auto server = tr::test::LoopbackServer::create();
+    ASSERT_TRUE(server);
+    server->setHandler(reply_icon);
+    auto const announce_url = server->url("/announce");
+    ASSERT_EQ(sitename_of(AnnounceUrl), sitename_of(announce_url));
+    list(1, { announce_url });
+
+    auto cache = TestFaviconCache{ session_, sandbox_dir() };
+    auto const recording = record_answers(cache);
+    EXPECT_TRUE(wait_for_answer(sitename_of(announce_url)));
+    EXPECT_TRUE(cache.find(sitename_of(announce_url)));
+    loop_.drain();
+}
+
 // The sites past the limit on how many are asked at once wait, and a stop leaves them for the next session.
 TEST_F(FaviconCacheTest, asksEverySiteAndAgainAfterAStop)
 {
