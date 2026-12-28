@@ -15,6 +15,7 @@
 #include <string>
 #include <string_view>
 #include <utility> // std::move()
+#include <vector>
 
 #include <sigslot/signal.hpp>
 
@@ -56,7 +57,7 @@ private:
     // a site being asked: one fetch at a time, for each suffix at each origin
     struct Site {
         std::string name;
-        std::deque<std::string> origins; // the front one is being asked
+        std::vector<std::string> origins; // the front one is being asked
         size_t suffix = 0; // an index into the suffixes
         bool replied = false; // whether a server did
     };

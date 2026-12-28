@@ -177,7 +177,7 @@ void FaviconFetcher::on_response(Site site, tr_web::FetchResponse const& respons
     if (!has_icon) {
         // an origin that fails for one suffix, e.g. since no server is there, would fail for the others
         if (response.errmsg || ++site.suffix == std::size(Suffixes)) {
-            site.origins.pop_front();
+            site.origins.erase(std::begin(site.origins));
             site.suffix = 0U;
         }
 
