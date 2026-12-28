@@ -14,7 +14,6 @@
 
 #include <fmt/format.h>
 
-#include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
 #include "libtransmission/magnet-metainfo.h"
 #include "libtransmission/string-utils.h"
@@ -70,10 +69,7 @@ AddData::AddData(std::string_view const key)
         source = key;
     } else if (auto filename = absolute_filename(key); tr_sys_path_exists(filename)) {
         type = Type::File;
-        // A file that can't be read stays a File, so that adding it reports the failure.
-        if (auto contents = std::vector<char>{}; tr_file_read(filename, contents)) {
-            metainfo.assign(std::data(contents), std::size(contents));
-        }
+        metainfo = tr::interop::read_torrent_file(filename).value_or(std::string{});
         source = std::move(filename);
     } else if (auto contents = tr::interop::decode_metainfo_torrent(key)) {
         type = Type::Metainfo;
@@ -115,7 +111,7 @@ AddData AddData::from_clipboard(std::string_view const selection, std::string_vi
     for (auto const text : { selection, clipboard }) {
         // a selected word may name something that isn't a torrent, e.g. "/"
         if (auto add = AddData{ tr_strv_strip(text) };
-            add.type == Type::File ? add.parsed().has_value() : add.type != Type::None) {
+            add.type == Type::File ? !std::empty(add.metainfo) : add.type != Type::None) {
             return add;
         }
     }

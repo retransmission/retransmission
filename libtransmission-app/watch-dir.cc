@@ -13,7 +13,6 @@
 #include "libtransmission/quark.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/timer.h"
-#include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-strbuf.h"
 #include "libtransmission/watchdir.h"
 
@@ -95,7 +94,7 @@ void WatchDir::update()
 tr::Watchdir::Action WatchDir::on_file(std::string_view const dirname, std::string_view const basename) const
 {
     auto add = AddData{ tr_pathbuf{ dirname, '/', basename }.sv() };
-    if (!add.parsed()) {
+    if (std::empty(add.metainfo)) {
         return tr::Watchdir::Action::Retry; // e.g. still being written
     }
 

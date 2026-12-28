@@ -25,7 +25,9 @@ struct AddData {
         None, // not something that can be added
         Magnet, // `source` is the link
         Url, // `source` is the link, which the session will fetch
-        File, // `source` is the local .torrent's absolute path, `metainfo` its contents
+        // `source` is a local file's absolute path, and `metainfo` its contents, or empty
+        // if it's no .torrent: it stays a `File` so that adding it reports the failure
+        File,
         Metainfo, // `metainfo` is a .torrent's contents; `source` is any URL they came from
     };
 

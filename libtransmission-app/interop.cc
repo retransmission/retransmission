@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <cstdint> // uint64_t
 #include <cstdio> // stderr
 #include <optional>
 #include <string>
@@ -110,17 +111,32 @@ std::string local_filename(std::string_view const arg)
     return filename;
 }
 
+std::optional<std::string> read_torrent_file(std::string_view const filename)
+{
+    static auto constexpr MaxSize = uint64_t{ 256U } * 1024U * 1024U; // a million files take about 100 MB
+
+    auto buf = std::vector<char>{};
+    if (auto const info = tr_sys_path_get_info(filename);
+        !info || !info->isFile() || info->size > MaxSize || !tr_file_read(filename, buf)) {
+        return {};
+    }
+
+    auto contents = std::string{ std::data(buf), std::size(buf) };
+    if (!tr_torrent_metainfo{}.parse_benc(contents)) {
+        return {};
+    }
+
+    return contents;
+}
+
 std::optional<std::string> encode_metainfo_arg(std::string_view const arg)
 {
     if (is_metainfo_link(arg)) {
         return std::string{ arg };
     }
 
-    if (auto contents = std::vector<char>{}; tr_file_read(local_filename(arg), contents)) {
-        if (auto const benc = std::string_view{ std::data(contents), std::size(contents) };
-            tr_torrent_metainfo{}.parse_benc(benc)) {
-            return tr_base64_encode(benc);
-        }
+    if (auto const contents = read_torrent_file(local_filename(arg))) {
+        return tr_base64_encode(*contents);
     }
 
     return {};

@@ -1127,6 +1127,12 @@ void Session::add_torrent(AddData add, AddOptions options)
         break;
 
     case AddData::Type::File:
+        if (std::empty(add.metainfo)) {
+            add_report_.failed.emplace_back(add.readable_name(), RequestError{ .kind = RequestError::Kind::NotATorrent });
+            schedule_add_report();
+            return;
+        }
+
         // moved out, since the reply needs only its path
         args.insert_or_assign(TR_KEY_metainfo, tr_base64_encode(std::exchange(add.metainfo, {})));
         break;

@@ -1859,8 +1859,7 @@ TEST_F(AppSessionRpcTest, aRejectedAddReportsTheErrorAndKeepsTheSourceFile)
 
     ASSERT_TRUE(loop_.pump_until([this] { return !std::empty(reports_); }));
     ASSERT_EQ(1U, std::size(reports_.front().failed));
-    EXPECT_EQ(RequestError::Kind::Refused, reports_.front().failed.front().error.kind);
-    EXPECT_FALSE(std::empty(reports_.front().failed.front().error.message));
+    EXPECT_EQ(RequestError{ .kind = RequestError::Kind::NotATorrent }, reports_.front().failed.front().error);
     EXPECT_TRUE(tr_sys_path_exists(source));
 }
 

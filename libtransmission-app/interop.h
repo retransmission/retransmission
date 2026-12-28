@@ -137,6 +137,10 @@ private:
 // client code, and StartupCoordinator's nothing-to-add exit relies on the report.
 [[nodiscard]] std::vector<std::string> encode_metainfo_args(std::vector<std::string> const& args);
 
+// A .torrent file's contents. nullopt if the file can't be read, isn't a torrent, or is too big to be one:
+// reading e.g. a dropped video would block the UI for seconds.
+[[nodiscard]] std::optional<std::string> read_torrent_file(std::string_view filename);
+
 // files and file:// URIs become base64 .torrent contents; URLs and magnet links pass through;
 // nullopt if a file can't be read or isn't a torrent
 [[nodiscard]] std::optional<std::string> encode_metainfo_arg(std::string_view arg);
