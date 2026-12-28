@@ -100,7 +100,7 @@ OptionsDialog::OptionsDialog(
 
     setAttribute(Qt::WA_DeleteOnClose);
     // a resolve that lands after the user is done with the dialog must not report a duplicate
-    connect(this, &QDialog::rejected, this, [this] { prompt_.cancel(); });
+    connect(this, &QDialog::rejected, this, [this] { prompt_.end(); });
     connect(ui_.dialogButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(ui_.dialogButtons, &QDialogButtonBox::accepted, this, &OptionsDialog::onAccepted);
 

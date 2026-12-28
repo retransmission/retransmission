@@ -98,7 +98,7 @@ void OptionsDialog::Impl::addResponseCB(int const response)
             return;
         }
     } else {
-        prompt_.cancel();
+        prompt_.end();
     }
 
     dialog_.close();

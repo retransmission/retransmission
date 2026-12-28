@@ -9,12 +9,13 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <tuple> // std::ignore
 #include <utility>
 #include <variant> // std::monostate
 
 #include "libtransmission/file.h" // tr_sys_path_is_same()
 #include "libtransmission/string-utils.h" // tr_strv_strip()
+#include "libtransmission/torrent-metainfo.h"
+#include "libtransmission/web-utils.h" // tr_urlIsValid()
 
 #include "libtransmission-app/add-data.h"
 #include "libtransmission-app/session.h"
@@ -42,27 +43,29 @@ void AddPrompt::edit_source(std::string_view const text)
     }
 }
 
-void AddPrompt::set_source(std::string_view const key)
-{
-    std::ignore = name_source(key);
-}
-
-bool AddPrompt::name_source(std::string_view key)
+void AddPrompt::set_source(std::string_view key)
 {
     if (ended_) {
-        return false;
+        return;
     }
 
-    typed_.reset();
     key = tr_strv_strip(key);
     // e.g. re-picking the file: readying it again would reset the user's file choices
     if (key == tr_strv_strip(source_text_) || (add_.type == AddData::Type::File && tr_sys_path_is_same(key, add_.source))) {
-        return false;
+        typed_.reset();
+        return;
     }
 
+    auto add = AddData{ key };
+    // e.g. the user left the field half-typed to copy the rest of a link
+    if (typed_ && !std::empty(key) && !can_add(add)) {
+        return;
+    }
+
+    typed_.reset();
     resolving_.reset();
     source_text_ = key;
-    add_ = AddData{ key };
+    add_ = std::move(add);
 
     if (add_.type == AddData::Type::None) {
         if (!std::empty(key)) {
@@ -71,7 +74,7 @@ bool AddPrompt::name_source(std::string_view key)
         }
 
         on_add_changed();
-        return true;
+        return;
     }
 
     // runs only while `resolving_` is this source's token, so `this` is alive
@@ -93,8 +96,12 @@ bool AddPrompt::name_source(std::string_view key)
     if (resolving_) {
         on_add_changed();
     }
+}
 
-    return true;
+bool AddPrompt::can_add(AddData const& add) const
+{
+    auto const tm = add.parsed();
+    return tm ? session_.torrents().find(tm->info_hash()) == nullptr : add.type == AddData::Type::Url;
 }
 
 bool AddPrompt::can_accept() const
@@ -108,9 +115,14 @@ bool AddPrompt::can_accept() const
 
 bool AddPrompt::accept(AddOptions options, bool const trash_source)
 {
-    // the user's choices are for the files of the source they saw
-    if (auto const typed = std::exchange(typed_, {}); typed && name_source(*typed)) {
-        return false;
+    if (auto const typed = std::exchange(typed_, {})) {
+        if (auto const key = tr_strv_strip(*typed); tr_urlIsValid(key) && key != tr_strv_strip(source_text_)) {
+            // the session fetches it, so the fetch that `set_source()` makes would be a second one
+            add_ = AddData{ key };
+            files_.set_preview({});
+        } else {
+            set_source(*typed);
+        }
     }
 
     if (ended_ || add_.type == AddData::Type::None) {
@@ -128,11 +140,6 @@ void AddPrompt::on_add_changed()
 {
     files_.set_preview(add_.files());
     changed();
-}
-
-void AddPrompt::cancel() noexcept
-{
-    end();
 }
 
 void AddPrompt::end() noexcept
