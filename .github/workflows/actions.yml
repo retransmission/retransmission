@@ -896,10 +896,13 @@ jobs:
           printf '\n#ifdef __cplusplus\n#pragma message("DHT header reached C++")\n#endif\n' >> "$header"
           build_xcode Debug YES
           grep -F 'DHT header reached C++' "$RUNNER_TEMP/xcode.log"
+      # upload-artifact replaces symlinks with copies, which breaks Sparkle's signature.
+      - name: Pack the app
+        run: cd pfx/Build/Products/Release+Asserts && zip -qry Retransmission.app.zip Retransmission.app
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
-          path: pfx/Build/Products/Release+Asserts/Retransmission.app*
+          path: pfx/Build/Products/Release+Asserts/Retransmission.app.*
 
   macos-cmake-intel-git-15:
     env:
