@@ -61,7 +61,6 @@
 #include "NativeIcon.h"
 #include "OptionSpinBox.h"
 #include "SessionErrors.h"
-#include "Speed.h"
 #include "SqueezeLabel.h"
 #include "TorrentDelegate.h"
 #include "TrackerDelegate.h"
@@ -74,6 +73,7 @@ using tr::app::PeerColumn;
 using tr::app::PeerFlag;
 using tr::app::PeerListItem;
 using tr::app::Torrent;
+using tr::Values::Speed;
 
 namespace
 {
@@ -351,8 +351,8 @@ private:
     void refreshCells()
     {
         auto const cells = item_.cells();
-        auto const speed_text = [](std::optional<tr::Values::Speed> const& speed) {
-            return speed ? Speed{ *speed }.toQstring() : QString{};
+        auto const speed_text = [](std::optional<Speed> const& speed) {
+            return speed ? QString::fromStdString(speed->to_string()) : QString{};
         };
         auto const count_text = [](std::optional<size_t> const count) {
             return count ? QString::number(*count) : QString{};
@@ -963,9 +963,8 @@ void DetailsDialog::onTrackersRemoved(std::optional<tr::app::RequestError> const
 
 void DetailsDialog::initOptionsTab()
 {
-    auto const speed_unit_suffix = QStringLiteral(" %1").arg(Speed::displayName(Speed::Units::KByps));
-    ui_.singleDownSpin->setSuffix(speed_unit_suffix);
-    ui_.singleUpSpin->setSuffix(speed_unit_suffix);
+    ui_.singleDownSpin->setSuffix(Formatter::speedSuffix());
+    ui_.singleUpSpin->setSuffix(Formatter::speedSuffix());
 
     Utils::setRange(ui_.singleDownSpin, tr::app::SpeedLimitRange);
     Utils::setRange(ui_.singleUpSpin, tr::app::SpeedLimitRange);
@@ -1058,7 +1057,7 @@ void DetailsDialog::initTrackerTab()
 
 void DetailsDialog::initPeersTab()
 {
-    auto const speed_width_str = Speed{ 1024U, Speed::Units::MByps }.toQstring();
+    auto const speed_width_str = QString::fromStdString(Speed{ 1024U, Speed::Units::MByps }.to_string());
 
     auto titles = QStringList{};
     for (auto const column : tr::app::PeerColumns) {

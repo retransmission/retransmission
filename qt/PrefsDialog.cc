@@ -37,9 +37,9 @@
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/session.h>
 
+#include "Formatter.h"
 #include "FreeSpaceLabel.h"
 #include "SessionErrors.h"
-#include "Speed.h"
 #include "TrFormat.h"
 #include "Utils.h"
 #include "VariantHelpers.h"
@@ -209,8 +209,7 @@ void PrefsDialog::updateWebClientButton()
 
 void PrefsDialog::initSpeedTab()
 {
-    auto const suffix = QStringLiteral(" %1").arg(Speed::displayName(Speed::Units::KByps));
-
+    auto const suffix = Formatter::speedSuffix();
     ui_.uploadSpeedLimitSpin->setSuffix(suffix);
     ui_.downloadSpeedLimitSpin->setSuffix(suffix);
     ui_.altUploadSpeedLimitSpin->setSuffix(suffix);

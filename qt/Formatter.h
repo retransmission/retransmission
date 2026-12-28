@@ -21,6 +21,7 @@ public:
 
     [[nodiscard]] static QString memoryToString(uint64_t bytes);
     [[nodiscard]] static QString percentToString(tr::Values::Percent percent); // "50%"
+    [[nodiscard]] static QString speedSuffix(); // " kB/s"
     [[nodiscard]] static QString storageToString(tr::Values::Storage const& size);
     [[nodiscard]] static QString storageToString(uint64_t bytes);
     [[nodiscard]] static QString timeToString(int64_t seconds);

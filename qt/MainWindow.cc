@@ -58,7 +58,6 @@
 #include "RelocateDialog.h"
 #include "SessionDialog.h"
 #include "SessionErrors.h"
-#include "Speed.h"
 #include "StatsDialog.h"
 #include "TorrentDelegate.h"
 #include "TorrentDelegateMin.h"
@@ -919,8 +918,8 @@ void MainWindow::refreshPref(tr_quark const key)
             b = prefs_.get<bool>(TR_KEY_alt_speed_enabled);
             alt_speed_action_->setChecked(b);
             ui_.altSpeedButton->setChecked(b);
-            auto const down = prefs_.get<Speed>(TR_KEY_alt_speed_down).toQstring();
-            auto const up = prefs_.get<Speed>(TR_KEY_alt_speed_up).toQstring();
+            auto const down = prefs_.get<tr::Values::Speed>(TR_KEY_alt_speed_down).to_string();
+            auto const up = prefs_.get<tr::Values::Speed>(TR_KEY_alt_speed_up).to_string();
             ui_.altSpeedButton->setToolTip(
                 b ? TR_FORMAT(
                         "Click to disable Alternative Speed Limits\n ({download_speed} down, {upload_speed} up)",

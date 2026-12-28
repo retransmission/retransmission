@@ -12,6 +12,7 @@
 #include <libtransmission-app/duration.h>
 
 #include "TrFormat.h"
+#include "Utils.h"
 
 using namespace tr::Values;
 
@@ -27,6 +28,11 @@ QString Formatter::memoryToString(uint64_t const bytes)
 QString Formatter::percentToString(Percent const percent)
 {
     return TR_FORMAT("{percent}%", fmt::arg("percent", percent.to_whole_string()));
+}
+
+QString Formatter::speedSuffix()
+{
+    return QLatin1Char(' ') + Utils::qstringFromUtf8(Speed::units().display_name(Speed::Units::KByps));
 }
 
 QString Formatter::storageToString(Storage const& size)

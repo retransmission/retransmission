@@ -58,7 +58,6 @@ target_sources(${TR_NAME}-qt-lib
         SessionDialog.h
         SessionErrors.cc
         SessionErrors.h
-        Speed.h
         SqueezeLabel.cc
         SqueezeLabel.h
         StatsDialog.cc
