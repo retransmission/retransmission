@@ -410,11 +410,6 @@ public:
         return left_until_done_;
     }
 
-    [[nodiscard]] constexpr bool is_done() const noexcept
-    {
-        return left_until_done_.is_zero();
-    }
-
     [[nodiscard]] constexpr auto have_unchecked() const noexcept
     {
         return have_unchecked_;
@@ -470,6 +465,12 @@ public:
     [[nodiscard]] bool has_metadata() const noexcept
     {
         return metadata_percent_complete().is_complete();
+    }
+
+    // has everything it wants; false until the metadata says what that is
+    [[nodiscard]] bool is_done() const noexcept
+    {
+        return has_metadata() && left_until_done_.is_zero();
     }
 
     // a torrent without metadata has no data to verify
@@ -798,7 +799,9 @@ public:
 
     [[nodiscard]] static consteval TorrentFieldSet seed_ratio_percent_done_fields() noexcept
     {
-        return effective_seed_ratio_fields() | fields<TR_KEY_is_finished, TR_KEY_left_until_done, TR_KEY_upload_ratio>();
+        return effective_seed_ratio_fields() |
+            metadata_percent_complete_fields() |
+            fields<TR_KEY_is_finished, TR_KEY_left_until_done, TR_KEY_upload_ratio>();
     }
 
     // `upload_ratio` over the limit; complete unless done, unfinished, with a nonzero ratio to meet.

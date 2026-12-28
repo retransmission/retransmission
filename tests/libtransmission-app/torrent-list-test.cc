@@ -996,13 +996,17 @@ TEST_F(AppTorrentListTest, editedFollowsTheArrivalOfMetadata)
 
 TEST_F(AppTorrentListTest, completedNeedsLeftUntilDoneToReachZeroAfterDownloading)
 {
+    auto const has_metadata = [] {
+        return kv(TR_KEY_metadata_percent_complete, 1.0);
+    };
+
     // 1 downloads to completion; 2 finishes a verify with nothing downloaded; 3 is seen done; 4 is seen downloading
     list_.update(
         make_args(make_list(
-            make_row(1, kv(TR_KEY_left_until_done, 100), kv(TR_KEY_downloaded_ever, 0)),
-            make_row(2, kv(TR_KEY_left_until_done, 100), kv(TR_KEY_downloaded_ever, 0)),
-            make_row(3, kv(TR_KEY_left_until_done, 0), kv(TR_KEY_downloaded_ever, 1000)),
-            make_row(4, kv(TR_KEY_left_until_done, 100), kv(TR_KEY_downloaded_ever, 50)))),
+            make_row(1, has_metadata(), kv(TR_KEY_left_until_done, 100), kv(TR_KEY_downloaded_ever, 0)),
+            make_row(2, has_metadata(), kv(TR_KEY_left_until_done, 100), kv(TR_KEY_downloaded_ever, 0)),
+            make_row(3, has_metadata(), kv(TR_KEY_left_until_done, 0), kv(TR_KEY_downloaded_ever, 1000)),
+            make_row(4, has_metadata(), kv(TR_KEY_left_until_done, 100), kv(TR_KEY_downloaded_ever, 50)))),
         Coverage::Complete,
         Now);
     EXPECT_TRUE(std::empty(recorder_.last_changes().completed));

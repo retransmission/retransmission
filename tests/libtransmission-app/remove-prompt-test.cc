@@ -67,6 +67,7 @@ struct Spec {
     tr_torrent_id_t id = 0;
     bool incomplete = false;
     bool connected = false;
+    bool magnet = false; // still fetching its metadata
 };
 
 class AppRemovePromptTest : public TransmissionTest
@@ -80,6 +81,7 @@ protected:
                 spec.id,
                 kv(TR_KEY_hash_string, hash_string_of(spec.id)),
                 kv(TR_KEY_left_until_done, int64_t{ spec.incomplete ? 1 : 0 }),
+                kv(TR_KEY_metadata_percent_complete, spec.magnet ? 0.0 : 1.0),
                 kv(TR_KEY_peers_connected, int64_t{ spec.connected ? 1 : 0 })));
         }
         list_.update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Complete, time_t{ 1 });
@@ -169,6 +171,13 @@ TEST_F(AppRemovePromptTest, notesOneTorrent)
     EXPECT_EQ(Notes{ Note::AddAgainOne }, notes_for({ { .id = 1 } }));
     EXPECT_EQ(Notes{ Note::IncompleteThis }, notes_for({ { .id = 1, .incomplete = true } }));
     EXPECT_EQ(Notes{ Note::ConnectedThis }, notes_for({ { .id = 1, .connected = true } }));
+}
+
+// nothing is left to download, but only because the size isn't known yet
+TEST_F(AppRemovePromptTest, aMagnetWithoutMetadataIsIncomplete)
+{
+    EXPECT_EQ(Notes{ Note::IncompleteThis }, notes_for({ { .id = 1, .magnet = true } }));
+    EXPECT_EQ(Notes{ Note::IncompleteThese }, notes_for({ { .id = 1, .magnet = true }, { .id = 2, .incomplete = true } }));
 }
 
 TEST_F(AppRemovePromptTest, incompleteOutranksConnected)

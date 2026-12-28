@@ -894,7 +894,7 @@ TEST_F(AppTorrentTest, effectiveSeedRatioFollowsModeAndPrefs)
 
 TEST_F(AppTorrentTest, seedRatioPercentDoneFollowsTheUploadRatio)
 {
-    auto row = tr_variant::Map{};
+    auto row = make_metadata_row(1000, 1000);
     row.try_emplace(TR_KEY_left_until_done, 0);
     row.try_emplace(TR_KEY_upload_ratio, 0.5);
     row.try_emplace(TR_KEY_is_finished, false);
@@ -1001,6 +1001,6 @@ TEST_F(AppTorrentTest, fieldMasksCombine)
     static_assert((Torrent::shows_speed_fields() & Torrent::fields<TR_KEY_metadata_size>()).any());
     static_assert((Torrent::activity_percent_done_fields() & Torrent::fields<TR_KEY_seed_ratio_mode>()).any());
     static_assert((Torrent::activity_percent_done_fields() & Torrent::fields<TR_KEY_metadata_size>()).any());
-    static_assert((Torrent::seed_ratio_percent_done_fields() & Torrent::fields<TR_KEY_metadata_size>()).none());
+    static_assert((Torrent::seed_ratio_percent_done_fields() & Torrent::fields<TR_KEY_metadata_size>()).any());
     static_assert((Torrent::percent_complete_fields() & Torrent::fields<TR_KEY_have_unchecked>()).any());
 }
