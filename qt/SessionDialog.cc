@@ -85,8 +85,6 @@ SessionDialog::SessionDialog(tr::app::Session& session, tr::app::Prefs& prefs, Q
     auto const source = tr::app::SessionSource::from_prefs(prefs);
 
     ui_.localSessionRadio->setChecked(!source.remote);
-    connect(ui_.localSessionRadio, &QAbstractButton::toggled, this, &SessionDialog::resensitize);
-
     ui_.remoteSessionRadio->setChecked(source.remote);
     connect(ui_.remoteSessionRadio, &QAbstractButton::toggled, this, &SessionDialog::resensitize);
 

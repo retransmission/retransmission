@@ -207,7 +207,6 @@ MakeDialog::MakeDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget
 
     resize(minimumSizeHint());
 
-    connect(ui_.sourceFolderRadio, &QAbstractButton::toggled, this, &MakeDialog::onSourceChanged);
     connect(ui_.sourceFolderButton, &PathButton::pathChanged, this, &MakeDialog::onSourceChanged);
     connect(ui_.sourceFileRadio, &QAbstractButton::toggled, this, &MakeDialog::onSourceChanged);
     connect(ui_.sourceFileButton, &PathButton::pathChanged, this, &MakeDialog::onSourceChanged);
