@@ -110,6 +110,10 @@ private:
     {
         auto const ask_each = [this](auto const& trackers) {
             for (auto const& tracker : trackers) {
+                if (known_.contains(tracker.sitename.sv())) {
+                    continue;
+                }
+
                 // The sitename names a file, so parse it here rather than trust the session's.
                 if (auto const url = tr_urlParse(tracker.announce.sv());
                     url && !std::empty(url->sitename) && !known_.contains(url->sitename)) {
