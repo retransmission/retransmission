@@ -55,6 +55,7 @@
 #include "libtransmission-app/session-poller.h"
 #include "libtransmission-app/startup-coordinator.h"
 #include "libtransmission-app/toolkit.h"
+#include "libtransmission-app/session-source.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"

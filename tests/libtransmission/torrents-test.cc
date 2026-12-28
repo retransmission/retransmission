@@ -20,7 +20,7 @@
 #include <libtransmission/torrent-metainfo.h>
 #include <libtransmission/tr-strbuf.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using TorrentsTest = ::tr::test::TransmissionTest;
 using namespace std::literals;

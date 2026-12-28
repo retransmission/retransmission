@@ -24,7 +24,7 @@
 #include <libtransmission/types.h>
 #include <libtransmission/variant.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using namespace std::literals;
 

@@ -26,7 +26,7 @@
 #include "libtransmission-app/torrent.h"
 
 #include "mock-rpc-server.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using namespace std::literals;
 using namespace tr::app;

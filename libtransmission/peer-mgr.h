@@ -13,7 +13,9 @@
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t, uint64_t
 #include <ctime>
+#include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -21,9 +23,7 @@
 #include <vector>
 
 #include "libtransmission/blocklist.h"
-#include "libtransmission/handshake.h"
 #include "libtransmission/net.h" /* tr_address */
-#include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
 #include "libtransmission/utils.h" /* tr_compare_3way */
 
@@ -32,6 +32,8 @@
  * @{
  */
 
+class tr_handshake;
+class tr_peerIo;
 class tr_peerMsgs;
 class tr_peer_socket;
 struct tr_peer;
@@ -68,40 +70,16 @@ public:
         uint8_t pex_flags,
         tr_peer_from from,
         tr_address client_external_address,
-        std::function<tr_port()> get_client_advertised_port)
-        : listen_socket_address_{ socket_address }
-        , client_external_address_{ std::move(client_external_address) }
-        , from_first_{ from }
-        , from_best_{ from }
-        , get_client_advertised_port_{ std::move(get_client_advertised_port) }
-    {
-        TR_ASSERT(!std::empty(socket_address.port()));
-        ++n_known_connectable;
-        set_pex_flags(pex_flags);
-        update_canonical_priority();
-    }
+        std::function<tr_port()> get_client_advertised_port);
 
-    tr_peer_info(tr_address address, uint8_t pex_flags, tr_peer_from from, std::function<tr_port()> get_client_advertised_port)
-        : listen_socket_address_{ address, tr_port{} }
-        , from_first_{ from }
-        , from_best_{ from }
-        , get_client_advertised_port_{ std::move(get_client_advertised_port) }
-    {
-        set_pex_flags(pex_flags);
-    }
+    tr_peer_info(tr_address address, uint8_t pex_flags, tr_peer_from from, std::function<tr_port()> get_client_advertised_port);
 
     tr_peer_info(tr_peer_info&&) = delete;
     tr_peer_info(tr_peer_info const&) = delete;
     tr_peer_info& operator=(tr_peer_info&&) = delete;
     tr_peer_info& operator=(tr_peer_info const&) = delete;
 
-    ~tr_peer_info()
-    {
-        if (!std::empty(listen_socket_address_.port())) {
-            [[maybe_unused]] auto const n_prev = n_known_connectable--;
-            TR_ASSERT(n_prev > 0U);
-        }
-    }
+    ~tr_peer_info();
 
     [[nodiscard]] static auto known_connectable_count() noexcept
     {
@@ -297,24 +275,11 @@ public:
     }
 
     // whether our dial to this peer still waits for an answer
-    [[nodiscard]] auto is_dial_unanswered() const noexcept
-    {
-        return has_handshake() && !outgoing_handshake_->was_answered();
-    }
+    [[nodiscard]] bool is_dial_unanswered() const noexcept;
 
-    template<typename... Args>
-    void start_handshake(Args&&... args)
-    {
-        TR_ASSERT(!outgoing_handshake_);
-        if (!outgoing_handshake_) {
-            outgoing_handshake_ = std::make_unique<tr_handshake>(std::forward<Args>(args)...);
-        }
-    }
+    void start_handshake(tr_peerMgr& mgr, std::shared_ptr<tr_peerIo> peer_io);
 
-    void destroy_handshake() noexcept
-    {
-        outgoing_handshake_.reset();
-    }
+    void destroy_handshake() noexcept;
 
     [[nodiscard]] auto is_in_use() const noexcept
     {

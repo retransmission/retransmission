@@ -50,13 +50,14 @@
 #include "libtransmission-app/rpc-client.h"
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/startup-coordinator.h"
+#include "libtransmission-app/session-source.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
 
 #include "mock-rpc-server.h"
 #include "mock-rpc-session-test.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 #include "torrent-get-helpers.h"
 
 namespace

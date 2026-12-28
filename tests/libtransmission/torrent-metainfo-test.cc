@@ -26,7 +26,7 @@
 #include <libtransmission/tr-strbuf.h>
 #include <libtransmission/types.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using namespace std::literals;
 

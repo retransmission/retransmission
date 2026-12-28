@@ -25,6 +25,7 @@
 
 #include "../libtransmission/settings-fixtures.h"
 #include "test-fixtures.h"
+#include "test-prefs.h"
 
 using namespace std::literals;
 

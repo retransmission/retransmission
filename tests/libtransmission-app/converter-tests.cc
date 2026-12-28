@@ -4,7 +4,9 @@
 // License text can be found in the licenses/ folder.
 
 #include <array>
+#include <cstddef>
 #include <string_view>
+#include <utility>
 
 #include <gtest/gtest.h>
 

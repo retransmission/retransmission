@@ -88,19 +88,6 @@ int tr_ip_protocol_to_af(tr_address_type type)
     }
 }
 
-tr_address_type tr_af_to_ip_protocol(int af)
-{
-    switch (af) {
-    case AF_INET:
-        return TR_AF_INET;
-    case AF_INET6:
-        return TR_AF_INET6;
-    default:
-        TR_ASSERT_MSG(false, "invalid address family");
-        return NUM_TR_AF_INET_TYPES;
-    }
-}
-
 int tr_make_listen_socket_ipv6only(tr_socket_t const sock)
 {
 #if defined(IPV6_V6ONLY)

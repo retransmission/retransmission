@@ -30,10 +30,12 @@ target_sources(libtransmission-app-test
 		remove-prompt-test.cc
 		rpc-client-test.cc
 		rpc-whitelist-test.cc
+		session-fixtures.h
 		session-poller-test.cc
 		session-source-test.cc
 		session-test.cc
 		test-fixtures.h
+		test-prefs.h
 		torrent-actions-test.cc
 		torrent-creator-test.cc
 		torrent-details-test.cc

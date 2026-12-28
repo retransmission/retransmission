@@ -31,13 +31,16 @@
 
 #include <fmt/format.h>
 
+#include "libtransmission/announcer.h"
 #include "libtransmission/crypto-utils.h" // tr_base64_encode()
+#include "libtransmission/ip-cache.h"
 #include "libtransmission/log.h"
 #include "libtransmission/net.h"
 #include "libtransmission/session.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/macros.h"
+#include "libtransmission/tr-dht.h"
 #include "libtransmission/tr-utp.h"
 #include "libtransmission/utils.h" // tr_time()
 
@@ -46,7 +49,7 @@ namespace
 // Loopback needs no source address in its IP protocol.
 [[nodiscard]] bool has_route(tr_session const& session, sockaddr const* const to)
 {
-    if (session.has_source_address(tr_af_to_ip_protocol(to->sa_family))) {
+    if (session.ip_cache().has_source_addr(tr_af_to_ip_protocol(to->sa_family))) {
         return true;
     }
     auto const addrport = tr_socket_address::from_sockaddr(to);
