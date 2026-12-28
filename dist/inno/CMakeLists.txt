@@ -9,19 +9,6 @@ if(NOT Qt_VERSION_MAJOR EQUAL 6)
 endif()
 string(APPEND SETUP_BASENAME "-${ARCH}-setup")
 
-set(TR_THIRD_PARTY_DIR "" CACHE PATH "Prefix containing third-party runtime DLLs")
-set(TR_QT_DIR "" CACHE PATH "Prefix containing Qt runtime DLLs, plugins, and translations")
-
-set(THIRD_PARTY_DIR "${TR_THIRD_PARTY_DIR}")
-if(NOT THIRD_PARTY_DIR)
-    set(THIRD_PARTY_DIR "$<TARGET_FILE_DIR:OpenSSL::SSL>/..")
-endif()
-
-set(QT_DIR "${TR_QT_DIR}")
-if(NOT QT_DIR)
-    set(QT_DIR "$<TARGET_FILE_DIR:Qt${Qt_VERSION_MAJOR}::Core>/..")
-endif()
-
 # The C++ runtime isn't part of Windows, so stage it for the installer.
 set(CMAKE_INSTALL_SYSTEM_RUNTIME_LIBS_SKIP TRUE)
 include(InstallRequiredSystemLibraries)
@@ -71,8 +58,8 @@ add_custom_target(pack-inno
         "/DBinDir=$<SHELL_PATH:${CMAKE_INSTALL_FULL_BINDIR}>"
         "/DSysConfDir=$<SHELL_PATH:${CMAKE_INSTALL_FULL_SYSCONFDIR}>"
         "/DDataDir=$<SHELL_PATH:${TR_DATA_INSTALL_FULL_DIR}>"
-        "/DThirdPartyDir=$<SHELL_PATH:${THIRD_PARTY_DIR}>"
-        "/DQtDir=$<SHELL_PATH:${QT_DIR}>"
+        "/DThirdPartyDir=$<SHELL_PATH:$<TARGET_FILE_DIR:OpenSSL::SSL>/..>"
+        "/DQtDir=$<SHELL_PATH:$<TARGET_FILE_DIR:Qt${Qt_VERSION_MAJOR}::Core>/..>"
         "/DRuntimeDir=$<SHELL_PATH:${CMAKE_CURRENT_BINARY_DIR}/runtime>"
         ${NLS_ARGS}
         ${SIGNING_ARGS}
