@@ -5,9 +5,9 @@
 
 #include "TorrentModel.h"
 
+#include <algorithm> // std::ranges::minmax()
 #include <cstddef> // size_t, ptrdiff_t
 #include <iterator> // std::next()
-#include <span>
 #include <utility>
 #include <vector>
 
@@ -113,13 +113,11 @@ void TorrentModel::onRowsRemoved(size_t const row, size_t const count)
 
 void TorrentModel::onChanged(TorrentList::Changes const& changes)
 {
-    // Drop every stale conversion before the first dataChanged(): a sort
-    // triggered by one span compares its rows against the others.
-    auto data_rows = std::vector<size_t>{};
-    data_rows.reserve(std::size(changes.changed));
+    // A sorting proxy placed each new row before the changed rows moved, so new rows count too.
+    auto rows = changes.inserted;
     for (auto const& change : changes.changed) {
         if ((change.fields & data_fields_).any()) {
-            data_rows.push_back(change.row);
+            rows.push_back(change.row);
         }
 
         auto& cache = rows_[change.row];
@@ -131,20 +129,10 @@ void TorrentModel::onChanged(TorrentList::Changes const& changes)
         }
     }
 
-    // one dataChanged() per span of adjacent rows
-    auto const emit_spans = [this](std::span<size_t const> const rows) {
-        for (auto first = std::begin(rows), end = std::end(rows); first != end;) {
-            auto last = first;
-            while (std::next(last) != end && *std::next(last) == *last + 1U) {
-                ++last;
-            }
-            emit dataChanged(index(static_cast<int>(*first)), index(static_cast<int>(*last)));
-            first = std::next(last);
-        }
-    };
-    emit_spans(data_rows);
-
-    // A sorting proxy placed each new row among the old rows before those
-    // moved, so have it place the new rows again now that they have.
-    emit_spans(changes.inserted);
+    // One range, not one per run of rows: a sorting proxy finds a range's new places by binary search
+    // among the rows outside it, so those must already be in order.
+    if (!std::empty(rows)) {
+        auto const [first, last] = std::ranges::minmax(rows);
+        emit dataChanged(index(static_cast<int>(first)), index(static_cast<int>(last)));
+    }
 }

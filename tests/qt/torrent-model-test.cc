@@ -156,7 +156,7 @@ private slots:
         QTRY_COMPARE(client.filter.rowCount(), 0);
     }
 
-    static void insertsIntoTheGapsAndReportsChangesBySpan()
+    static void insertsIntoTheGapsAndReportsOneRange()
     {
         auto client = Client{};
         client.list.update(
@@ -184,15 +184,14 @@ private slots:
                           QStringLiteral("charlie"),
                           QStringLiteral("echo"),
                           QStringLiteral("foxtrot") }));
-        QVERIFY(spans == (Spans{ { 0, 0 }, { 1, 1 }, { 4, 4 } })); // the changed row, then the new rows
+        QVERIFY(spans == (Spans{ { 0, 4 } })); // from the changed row to the last new one
 
-        // adjacent changed rows share one dataChanged()
         spans.clear();
         client.list.update(
             make_args(make_row(1, "alpha"sv, 200), make_row(2, "bravo"sv, 200), make_row(6, "foxtrot"sv, 200)),
             Coverage::Partial,
             Now);
-        QVERIFY(spans == (Spans{ { 0, 1 }, { 4, 4 } }));
+        QVERIFY(spans == (Spans{ { 0, 4 } }));
     }
 
     static void reportsOnlyTheChangesThatAViewReads()
@@ -263,6 +262,25 @@ private slots:
                           QStringLiteral("d"),
                           QStringLiteral("b"),
                           QStringLiteral("a") }));
+    }
+
+    static void sortsRowsThatOneUpdateMovesPastEachOther()
+    {
+        auto prefs = tr::app::Prefs{};
+        prefs.set(TR_KEY_sort_mode, SortMode::SortByActivity);
+        auto list = tr::app::TorrentList{ prefs };
+        auto model = TorrentModel{ list };
+        auto filter = TorrentFilter{ prefs };
+        filter.setSourceModel(&model);
+
+        list.update(
+            make_args(make_row(1, "a"sv, 20), make_row(2, "b"sv, 10), make_row(3, "c"sv, 30), make_row(4, "d"sv, 40)),
+            Coverage::Complete,
+            Now);
+        QVERIFY(ids_of(filter) == (Ids{ 4, 3, 1, 2 }));
+
+        list.update(make_args(make_row(1, "a"sv, 45), make_row(3, "c"sv, 55)), Coverage::Partial, Now);
+        QVERIFY(ids_of(filter) == (Ids{ 3, 1, 4, 2 }));
     }
 
     static void sortsNamesAsTheLocaleCollatesThemThenByHash()
