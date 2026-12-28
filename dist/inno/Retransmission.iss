@@ -31,6 +31,8 @@ ArchitecturesAllowed=x86compatible
 DefaultDirName={autopf}\{#AppName}
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
+; [InstallDelete] removes files that a cancelled upgrade would not put back
+AllowCancelDuringInstall=no
 ShowLanguageDialog=no
 ChangesAssociations=yes
 SolidCompression=yes
