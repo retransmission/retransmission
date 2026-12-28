@@ -130,19 +130,11 @@ public:
     // Stops the session if one is started, then starts the one prefs name.
     void restart();
 
-    // what `change_source()` did
-    enum class SourceChange : uint8_t {
-        Applied,
-        Invalid, // `source.problem()`
-        ConfigDirBusy, // another process holds `config_dir()`, which an embedded session needs
-        // applied, but the start found `config_dir()` taken after the check: no session runs,
-        // and `config_dir_contended` has fired, so the client has already said why
-        ConfigDirTaken,
-    };
-
     // Saves `source` to the `remote_session_*` prefs, then restarts unless already on that session.
-    // `Invalid` and `ConfigDirBusy` leave the prefs and the running session alone.
-    [[nodiscard]] SourceChange change_source(SessionSource const& source);
+    // Returns false if that session can't run: `source.problem()`, or another process holds `config_dir()`,
+    // which an embedded one needs; then `config_dir_contended` has fired. The prefs and the running
+    // session stay as they were, unless the dir was taken after the switch began.
+    [[nodiscard]] bool change_source(SessionSource const& source);
 
     // Takes the coordinator that launched this client, and makes this process reachable
     // through it to later launches, until `shut_down()` withdraws it. A later launch's
@@ -206,7 +198,7 @@ public:
     sigslot::signal<> stopped;
     // what an embedded session's close is waiting for, about twice a second until it finishes
     sigslot::signal<tr_disk_activity const&> closing_progress;
-    // another process holds the config dir, so no embedded session runs; a client says why
+    // another process holds the config dir, so an embedded session couldn't start; a client says why
     sigslot::signal<> config_dir_contended;
     sigslot::signal<> shut_down_finished;
 

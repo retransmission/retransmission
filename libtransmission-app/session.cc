@@ -514,10 +514,10 @@ void Session::restart()
     start();
 }
 
-Session::SourceChange Session::change_source(SessionSource const& source)
+bool Session::change_source(SessionSource const& source)
 {
     if (source.problem()) {
-        return SourceChange::Invalid;
+        return false;
     }
 
     auto const unchanged = is_started() && source.starts_same_session_as(SessionSource::from_prefs(prefs_));
@@ -526,7 +526,8 @@ Session::SourceChange Session::change_source(SessionSource const& source)
     // Session's own embedded session closes, it holds the dir, and the start waits for the close.
     if (!unchanged && !source.remote && !is_closing() && tr_configDirIsContended(config_dir_)) {
         settings_are_elsewhere_ = true;
-        return SourceChange::ConfigDirBusy;
+        config_dir_contended();
+        return false;
     }
 
     source.save(prefs_);
@@ -535,7 +536,7 @@ Session::SourceChange Session::change_source(SessionSource const& source)
         restart();
     }
 
-    return is_config_dir_contended() ? SourceChange::ConfigDirTaken : SourceChange::Applied;
+    return !is_config_dir_contended();
 }
 
 void Session::publish(

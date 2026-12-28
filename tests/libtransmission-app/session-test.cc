@@ -64,7 +64,6 @@ namespace
 
 using namespace std::literals;
 using namespace tr::app;
-using SourceChange = Session::SourceChange;
 
 // Run RpcClient continuations inline, for a Session whose client is never
 // started: its only reply is the "not connected" error, which then runs inside
@@ -3621,7 +3620,7 @@ TEST_F(AppSessionLifecycleTest, aStartForgetsAPortTestFromWhileStopped)
     ASSERT_TRUE(pump_until_port_tested());
     ASSERT_EQ(Status::Error, session_.port_status(TR_AF_INET));
 
-    EXPECT_EQ(SourceChange::Applied, session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
     EXPECT_EQ(Status::Unknown, session_.port_status(TR_AF_INET));
     EXPECT_EQ(Status::Unknown, session_.port_status(TR_AF_INET6));
 }
@@ -3714,7 +3713,7 @@ TEST_F(AppSessionLifecycleTest, changeSourceRefusesAProblemAndChangesNothing)
     source.remote = true;
     source.host = {};
 
-    EXPECT_EQ(SourceChange::Invalid, session_.change_source(source));
+    EXPECT_FALSE(session_.change_source(source));
     EXPECT_FALSE(prefs_.get<bool>(TR_KEY_remote_session_enabled));
     EXPECT_TRUE(session_.is_embedded());
     EXPECT_EQ(0, stops_);
@@ -3729,19 +3728,19 @@ TEST_F(AppSessionLifecycleTest, changeSourceRestartsOnlyForAnotherSession)
     // the password isn't used without authentication
     auto source = SessionSource::from_prefs(prefs_);
     source.password = "unused";
-    EXPECT_EQ(SourceChange::Applied, session_.change_source(source));
+    EXPECT_TRUE(session_.change_source(source));
     EXPECT_EQ(0, stops_);
     EXPECT_EQ(1, source_changes_);
     EXPECT_EQ("unused"sv, prefs_.get<std::string>(TR_KEY_remote_session_password));
 
     source.remote = false;
-    EXPECT_EQ(SourceChange::Applied, session_.change_source(source));
+    EXPECT_TRUE(session_.change_source(source));
     EXPECT_EQ(1, stops_);
     EXPECT_EQ(2, source_changes_);
     EXPECT_TRUE(session_.is_embedded());
 
     source.remote = true;
-    EXPECT_EQ(SourceChange::Applied, session_.change_source(source));
+    EXPECT_TRUE(session_.change_source(source));
     EXPECT_EQ(2, stops_);
     EXPECT_EQ(3, source_changes_);
     EXPECT_EQ(url, session_.remote_url());
@@ -3755,7 +3754,7 @@ TEST_F(AppSessionLifecycleTest, changeSourceStartsAStoppedSession)
     start_on(server);
     session_.stop();
 
-    EXPECT_EQ(SourceChange::Applied, session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
     EXPECT_EQ(1, stops_);
     EXPECT_EQ(2, source_changes_);
     EXPECT_FALSE(std::empty(session_.remote_url()));
@@ -3771,23 +3770,23 @@ TEST_F(AppSessionLifecycleTest, changeSourceRefusesALocalSessionWhileAnotherProc
 
     auto source = SessionSource::from_prefs(prefs_);
     source.remote = false;
-    EXPECT_EQ(SourceChange::ConfigDirBusy, session_.change_source(source));
+    EXPECT_FALSE(session_.change_source(source));
     EXPECT_TRUE(prefs_.get<bool>(TR_KEY_remote_session_enabled));
     EXPECT_EQ(url, session_.remote_url());
     EXPECT_EQ(0, stops_);
-    EXPECT_EQ(0, contentions_);
-    EXPECT_FALSE(session_.is_config_dir_contended());
+    EXPECT_EQ(1, contentions_);
+    EXPECT_FALSE(session_.is_config_dir_contended()) << "the session in use needs no dir";
 
     // a remote source needs no config dir
     source.remote = true;
     source.port = server.port() + 1;
-    EXPECT_EQ(SourceChange::Applied, session_.change_source(source));
+    EXPECT_TRUE(session_.change_source(source));
     EXPECT_EQ(1, stops_);
 
     holder.reset();
 
     source.remote = false;
-    EXPECT_EQ(SourceChange::Applied, session_.change_source(source));
+    EXPECT_TRUE(session_.change_source(source));
     EXPECT_TRUE(session_.is_embedded());
 }
 
@@ -3801,7 +3800,7 @@ TEST_F(AppSessionLifecycleTest, aRefusedSwitchLeavesTheHeldConfigDirsSettingsAlo
 
     auto source = SessionSource::from_prefs(prefs_);
     source.remote = false;
-    ASSERT_EQ(SourceChange::ConfigDirBusy, session_.change_source(source));
+    ASSERT_FALSE(session_.change_source(source));
     prefs_.set(TR_KEY_show_toolbar, !prefs_.get<bool>(TR_KEY_show_toolbar));
     session_.shut_down();
 
@@ -3813,7 +3812,8 @@ TEST_F(AppSessionLifecycleTest, changeSourceRefusesALocalSessionWithNoSessionRun
 {
     auto const holder = hold_config_dir();
 
-    EXPECT_EQ(SourceChange::ConfigDirBusy, session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_FALSE(session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_EQ(1, contentions_);
     EXPECT_FALSE(session_.is_started());
     EXPECT_EQ(0, source_changes_);
     EXPECT_EQ(0, stops_);
@@ -3826,10 +3826,10 @@ TEST_F(AppSessionLifecycleTest, changeSourceTakesALocalSessionWhileItsOwnCloses)
     auto source = SessionSource::from_prefs(prefs_);
     source.remote = true;
     source.host = "example.com";
-    ASSERT_EQ(SourceChange::Applied, session_.change_source(source));
+    ASSERT_TRUE(session_.change_source(source));
 
     source.remote = false;
-    EXPECT_EQ(SourceChange::Applied, session_.change_source(source));
+    EXPECT_TRUE(session_.change_source(source));
     EXPECT_TRUE(pump_until_closed());
     EXPECT_TRUE(loop_.pump_until([this] { return session_.is_embedded(); }));
     EXPECT_EQ(0, contentions_);
@@ -3838,7 +3838,7 @@ TEST_F(AppSessionLifecycleTest, changeSourceTakesALocalSessionWhileItsOwnCloses)
 // e.g. a first launch's connection dialog, with an add prompt that follows `stopped` already open
 TEST_F(AppSessionLifecycleTest, changeSourceDoesNotStopASessionThatNeverStarted)
 {
-    EXPECT_EQ(SourceChange::Applied, session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
     EXPECT_EQ(0, stops_);
     EXPECT_EQ(1, source_changes_);
     EXPECT_TRUE(session_.is_embedded());
@@ -3894,7 +3894,7 @@ TEST_F(AppSessionLifecycleTest, aFirstLaunchStartsNothing)
     // the connection dialog's choice starts it
     auto server = MockRpcServer{ /*advertise_tr5=*/true };
     set_remote_prefs("127.0.0.1"sv, server.port());
-    EXPECT_EQ(SourceChange::Applied, session_.change_source(SessionSource::from_prefs(prefs_)));
+    EXPECT_TRUE(session_.change_source(SessionSource::from_prefs(prefs_)));
     EXPECT_TRUE(session_.is_started());
     EXPECT_EQ(0, stops_);
 }
