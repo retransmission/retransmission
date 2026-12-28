@@ -37,7 +37,6 @@
 #include "libtransmission/log.h"
 #include "libtransmission/net.h"
 #include "libtransmission/session.h"
-#include "libtransmission/string-utils.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/macros.h"
 #include "libtransmission/tr-dht.h"
@@ -855,7 +854,7 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
         auto const nonblocking = evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(sock)) == 0;
 
         if (!nonblocking || bind(sock, reinterpret_cast<sockaddr const*>(&ss), sslen) != 0) {
-            auto const error_code = errno;
+            auto const error_code = sockerrno;
             tr_logAddWarn(
                 fmt::format(
                     fmt::runtime(
@@ -863,7 +862,7 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
                                       "Couldn't make {protocol} socket non-blocking {address}: {error} ({error_code})"),
                     fmt::arg("protocol", protocol),
                     fmt::arg("address", tr_socket_address::display_name(addr, udp_port_)),
-                    fmt::arg("error", tr_strerror(error_code)),
+                    fmt::arg("error", tr_net_strerror(error_code)),
                     fmt::arg("error_code", error_code)));
 
             tr_net_close_socket(sock);
