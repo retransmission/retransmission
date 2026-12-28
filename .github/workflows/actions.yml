@@ -1214,7 +1214,7 @@ jobs:
             # Hide the build prefix so installed programs can't load missing DLLs or Qt plugins from it.
             Rename-Item $Env:DEPS_PREFIX (Split-Path $HiddenDepsPrefix -Leaf)
             foreach ($Pass in 'install', 'upgrade') {
-              $Install = Start-Process $Setup ($Flags + @('/TYPE=full', "/DIR=`"$AppDir`"", "/LOG=`"$Log`"")) -Wait -PassThru
+              $Install = Start-Process $Setup ($Flags + @('/COMPONENTS=qt,daemon,cli,web', "/DIR=`"$AppDir`"", "/LOG=`"$Log`"")) -Wait -PassThru
               if ($Install.ExitCode -ne 0) {
                 Get-Content -Raw $Log -ErrorAction SilentlyContinue
                 throw "the $Pass exited with $($Install.ExitCode)"

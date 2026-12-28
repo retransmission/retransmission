@@ -31,6 +31,7 @@ ArchitecturesAllowed=x86compatible
 DefaultDirName={autopf}\{#AppName}
 DisableProgramGroupPage=yes
 DisableReadyPage=yes
+ShowLanguageDialog=no
 ChangesAssociations=yes
 SolidCompression=yes
 LZMANumBlockThreads=4
@@ -44,16 +45,26 @@ UninstallDisplayIcon={uninstallexe}
 SignedUninstaller=yes
 #endif
 
+[Languages]
+Name: "english"; MessagesFile: "compiler:Default.isl"
+; all the translations that come with Inno Setup
+#define FindHandle
+#define FindResult
+#sub AddLanguage
+  #define FileName FindGetFileName(FindHandle)
+  Name: "{#LowerCase(RemoveFileExt(FileName))}"; MessagesFile: "compiler:Languages\{#FileName}"
+#endsub
+#for {FindHandle = FindResult = FindFirst(AddBackslash(CompilerPath) + "Languages\*.isl", 0); FindResult; FindResult = FindNext(FindHandle)} AddLanguage
+
 [Types]
-Name: "default"; Description: "Desktop app"
-Name: "full"; Description: "Everything"
+; Setup hides the list of types if there's only one
 Name: "custom"; Description: "Custom"; Flags: iscustom
 
 [Components]
-Name: "qt"; Description: "Desktop app"; Types: default full; Flags: disablenouninstallwarning
-Name: "daemon"; Description: "Background service (daemon)"; Types: full; Flags: disablenouninstallwarning
-Name: "cli"; Description: "Command-line tools"; Types: full; Flags: disablenouninstallwarning
-Name: "web"; Description: "Web interface"; Types: full; Flags: disablenouninstallwarning
+Name: "qt"; Description: "Desktop app"; Types: custom; Flags: disablenouninstallwarning
+Name: "daemon"; Description: "Background service (daemon)"; Flags: disablenouninstallwarning
+Name: "cli"; Description: "Command-line tools"; Flags: disablenouninstallwarning
+Name: "web"; Description: "Web interface"; Flags: disablenouninstallwarning
 
 [Tasks]
 Name: "desktopicon"; Description: "{cm:CreateDesktopIcon}"; Components: qt
