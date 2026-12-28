@@ -14,7 +14,7 @@
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/tracker-edits.h>
 
-Q_DECLARE_METATYPE(tr::app::TrackerStat)
+Q_DECLARE_METATYPE(tr::app::TrackerStat const*)
 
 class TrackerModel : public QAbstractListModel
 {

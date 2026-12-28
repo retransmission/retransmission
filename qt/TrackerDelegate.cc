@@ -89,7 +89,7 @@ ItemLayout::ItemLayout(
 
 QSize TrackerDelegate::sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const
 {
-    auto const tracker = index.data(TrackerModel::TrackerRole).value<TrackerStat>();
+    auto const& tracker = *index.data(TrackerModel::TrackerRole).value<TrackerStat const*>();
     auto const width = option.rect.width() - (Margin.width() * 2);
     return ItemLayout{ getText(tracker), true, option.direction, QPoint{}, width }.size() + Margin * 2;
 }
@@ -97,7 +97,7 @@ QSize TrackerDelegate::sizeHint(QStyleOptionViewItem const& option, QModelIndex 
 void TrackerDelegate::paint(QPainter* const painter, QStyleOptionViewItem const& option, QModelIndex const& index) const
 {
     bool const is_item_selected = (option.state & QStyle::State_Selected) != 0;
-    auto const tracker = index.data(TrackerModel::TrackerRole).value<TrackerStat>();
+    auto const& tracker = *index.data(TrackerModel::TrackerRole).value<TrackerStat const*>();
     auto const icon = index.data(Qt::DecorationRole).value<QIcon>();
 
     QRect const content_rect(option.rect.adjusted(Margin.width(), Margin.height(), -Margin.width(), -Margin.height()));

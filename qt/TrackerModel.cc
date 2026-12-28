@@ -57,7 +57,7 @@ QVariant TrackerModel::data(QModelIndex const& index, int role) const
             break;
 
         case TrackerRole:
-            var = QVariant::fromValue(tracker);
+            var = QVariant::fromValue(&tracker);
             break;
 
         default:
