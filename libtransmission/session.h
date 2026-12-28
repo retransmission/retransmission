@@ -209,16 +209,17 @@ private:
             size_t buflen,
             struct sockaddr const* to,
             socklen_t tolen,
-            std::optional<bool> dont_fragment = {}) const;
+            tr_dont_fragment dont_fragment = tr_dont_fragment::SocketDefault) const;
 
         // Like sendto(), but may hold the datagram until the current event callback returns, to send
-        // it together with others in one system call. A datagram with `dont_fragment` is sent at once.
+        // it together with others in one system call.
+        // A datagram whose `dont_fragment` is not SocketDefault is sent at once.
         void sendto_soon(
             void const* buf,
             size_t buflen,
             struct sockaddr const* to,
             socklen_t tolen,
-            std::optional<bool> dont_fragment = {});
+            tr_dont_fragment dont_fragment = tr_dont_fragment::SocketDefault);
 
         [[nodiscard]] constexpr auto socket4() const noexcept
         {

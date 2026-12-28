@@ -466,9 +466,11 @@ void log_send_error(sockaddr const* const to, int const error_code)
     size_t const buflen,
     sockaddr const* const to,
     socklen_t const tolen,
-    std::optional<bool> const dont_fragment)
+    tr_dont_fragment const dont_fragment)
 {
-    auto const option = dont_fragment ? tr_net_dont_fragment_option(to->sa_family, *dont_fragment) : std::nullopt;
+    auto const option = dont_fragment == tr_dont_fragment::SocketDefault ?
+        std::nullopt :
+        tr_net_dont_fragment_option(to->sa_family, dont_fragment == tr_dont_fragment::On);
     auto const set_to = [sock, &option](int const& value) {
         return setsockopt(sock, option->level, option->name, reinterpret_cast<char const*>(&value), sizeof(value)) == 0;
     };
@@ -483,7 +485,7 @@ void log_send_error(sockaddr const* const to, int const error_code)
     auto const err = sent == -1 ? sockerrno : 0;
 
     if (set && !set_to(old)) {
-        // the DHT and UDP trackers now send with it too
+        // the DHT and UDP trackers now send with this datagram's setting
         tr_logAddWarn(fmt::format("Couldn't restore don't-fragment on the UDP socket: {}", tr_net_strerror(sockerrno)));
     }
 
@@ -930,7 +932,7 @@ void tr_session::tr_udp_core::sendto(
     size_t buflen,
     struct sockaddr const* to,
     socklen_t const tolen,
-    std::optional<bool> const dont_fragment) const
+    tr_dont_fragment const dont_fragment) const
 {
     auto err = int{};
     if (to->sa_family != AF_INET && to->sa_family != AF_INET6) {
@@ -943,7 +945,7 @@ void tr_session::tr_udp_core::sendto(
         return;
     } else if (err = send_datagram(sock, buf, buflen, to, tolen, dont_fragment); err == 0) {
         return;
-    } else if (dont_fragment.value_or(false) && err == EMSGSIZE) {
+    } else if (dont_fragment == tr_dont_fragment::On && err == EMSGSIZE) {
         // Too large for the interface, or for a learnt IPv4 path MTU. Dropped here like a probe dropped
         // further along the path.
         return;
@@ -957,7 +959,7 @@ void tr_session::tr_udp_core::sendto_soon(
     size_t buflen,
     struct sockaddr const* to,
     socklen_t const tolen,
-    std::optional<bool> const dont_fragment)
+    tr_dont_fragment const dont_fragment)
 {
     auto* queue = static_cast<SendQueue*>(nullptr);
     if (to->sa_family == AF_INET) {
@@ -966,8 +968,8 @@ void tr_session::tr_udp_core::sendto_soon(
         queue = send_queue6_.get();
     }
     auto const sock = to->sa_family == AF_INET ? udp4_socket_ : udp6_socket_;
-    if (dont_fragment || queue == nullptr || !is_valid_socket(sock) || !SendQueue::fits(buflen, tolen) ||
-        !has_route(session_, to)) {
+    if (dont_fragment != tr_dont_fragment::SocketDefault || queue == nullptr || !is_valid_socket(sock) ||
+        !SendQueue::fits(buflen, tolen) || !has_route(session_, to)) {
         // nothing to batch: sendto() sends it or explains why not, and applies `dont_fragment` to this one send
         sendto(buf, buflen, to, tolen, dont_fragment);
         return;

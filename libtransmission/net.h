@@ -531,6 +531,9 @@ struct tr_socket_option {
 // needs that from its probes (RFC 8899, Datagram PLPMTUD). With `on` false, how it lets every datagram fragment.
 [[nodiscard]] std::optional<tr_socket_option> tr_net_dont_fragment_option(int family, bool on = true);
 
+// The don't-fragment setting of one datagram
+enum class tr_dont_fragment : uint8_t { SocketDefault, On, Off };
+
 /**
  * @brief get a human-representable string representing the network error.
  * @param err an errno on Unix/Linux and an WSAError on win32)

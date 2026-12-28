@@ -878,7 +878,7 @@ TEST_F(SessionTest, dontFragmentSendPutsTheSocketOptionBack)
 
         static auto constexpr Payload = std::array<char, 4>{ 'p', 'i', 'n', 'g' };
         auto buf = std::array<char, 16>{};
-        auto const send_and_receive = [&](std::optional<bool> const dont_fragment, std::chrono::milliseconds const timeout) {
+        auto const send_and_receive = [&](tr_dont_fragment const dont_fragment, std::chrono::milliseconds const timeout) {
             blockingRunInSessionThread([&] {
                 udpCore()->sendto(std::data(Payload), std::size(Payload), receiver.addr(), receiver.addrLen(), dont_fragment);
             });
@@ -886,12 +886,12 @@ TEST_F(SessionTest, dontFragmentSendPutsTheSocketOptionBack)
         };
 
         // Windows can't send from the session's IPv6 address, a global one, to ::1
-        if (send_and_receive(std::nullopt, 1s) != std::size(Payload)) {
+        if (send_and_receive(tr_dont_fragment::SocketDefault, 1s) != std::size(Payload)) {
             continue;
         }
 
         auto const before = blockingRunInSessionThread(get_option);
-        for (auto const dont_fragment : { false, true }) {
+        for (auto const dont_fragment : { tr_dont_fragment::Off, tr_dont_fragment::On }) {
             ASSERT_EQ(std::size(Payload), send_and_receive(dont_fragment, 5s));
             EXPECT_EQ(0, std::memcmp(std::data(Payload), std::data(buf), std::size(Payload)));
             EXPECT_EQ(before, blockingRunInSessionThread(get_option));

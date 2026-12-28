@@ -106,8 +106,12 @@ void tr_utp_send_to(
     uint32_t const flags)
 {
     // UTP_UDP_DONTFRAG marks an MTU probe; UTP_UDP_FRAGMENT, a packet built before the path narrowed
-    auto const is_probe = (flags & UTP_UDP_DONTFRAG) != 0;
-    auto const dont_fragment = is_probe || (flags & UTP_UDP_FRAGMENT) != 0 ? std::optional{ is_probe } : std::nullopt;
+    auto dont_fragment = tr_dont_fragment::SocketDefault;
+    if ((flags & UTP_UDP_DONTFRAG) != 0) {
+        dont_fragment = tr_dont_fragment::On;
+    } else if ((flags & UTP_UDP_FRAGMENT) != 0) {
+        dont_fragment = tr_dont_fragment::Off;
+    }
     ss->udp_core_->sendto_soon(buf, buflen, to, tolen, dont_fragment);
 }
 
