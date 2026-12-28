@@ -45,25 +45,6 @@
 
 namespace tr::app
 {
-// so failures print the set
-// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
-void PrintTo(TrackerListSet const& set, std::ostream* os)
-{
-    *os << "{ ids:";
-    for (auto const id : set.ids) {
-        *os << ' ' << id;
-    }
-    *os << ", tracker_list: \"";
-    for (auto const ch : set.tracker_list) {
-        if (ch == '\n') {
-            *os << "\\n";
-        } else {
-            *os << ch;
-        }
-    }
-    *os << "\" }";
-}
-
 // NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(TrackerActions const& actions, std::ostream* os)
 {
@@ -82,7 +63,7 @@ using tr::app::TorrentDetails;
 using tr::app::TorrentList;
 using tr::app::TrackerActions;
 using tr::app::TrackerEditor;
-using tr::app::TrackerListSet;
+using tr::app::TrackerListSets;
 using tr::app::TrackerRef;
 using tr::app::TrackerRow;
 using tr::app::TrackerRows;
@@ -170,18 +151,16 @@ protected:
         return session_.torrents().find(ids);
     }
 
-    // the `tracker_list` set by each `torrent_set` among `requests`, sorted by ids:
-    // the client sends requests on parallel connections, so they reach the mock in any order
-    [[nodiscard]] static std::vector<TrackerListSet> sets_sent(std::vector<Request> const& requests)
+    // the `tracker_list` set by each `torrent_set` among `requests`
+    [[nodiscard]] static TrackerListSets sets_sent(std::vector<Request> const& requests)
     {
-        auto sets = std::vector<TrackerListSet>{};
+        auto sets = TrackerListSets{};
         for (auto const& req : requests) {
             if (req.method == "torrent_set"sv) {
                 auto const list = req.params.value_if<std::string_view>(TR_KEY_tracker_list).value_or(""sv);
-                sets.push_back({ .ids = req.ids, .tracker_list = std::string{ list } });
+                sets.try_emplace(std::string{ list }, req.ids);
             }
         }
-        std::ranges::sort(sets, {}, &TrackerListSet::ids);
         return sets;
     }
 
@@ -205,9 +184,9 @@ protected:
         auto results = Emissions{ editor.done };
         auto set_results = Emissions{ session_.torrent_set_done };
         EXPECT_TRUE(editor.send(
-            std::vector<TrackerListSet>{
-                { .ids = { 1 }, .tracker_list = fmt::format("{:s}\n\n{:s}\n", A, C) },
-                { .ids = { 2 }, .tracker_list = fmt::format("{:s}\n\n{:s}\n", B, C) },
+            TrackerListSets{
+                { fmt::format("{:s}\n\n{:s}\n", A, C), { 1 } },
+                { fmt::format("{:s}\n\n{:s}\n", B, C), { 2 } },
             }));
         std::ignore = take_requests(expected_requests);
         ASSERT_TRUE(loop_.pump_until([&set_results] { return !std::empty(set_results); }));
@@ -267,9 +246,9 @@ TEST_F(AppTrackerEditsTest, addSharesASetAmongTorrentsLeftWithTheSameList)
 
     auto const edit = tr::app::plan_tracker_add(shown({ 1, 2, 3 }), D);
     EXPECT_FALSE(edit.error);
-    auto const expected = std::vector<TrackerListSet>{
-        { .ids = { 1, 3 }, .tracker_list = fmt::format("{:s}\n\n{:s}\n", A, D) },
-        { .ids = { 2 }, .tracker_list = fmt::format("{:s}\n\n{:s}\n", B, D) },
+    auto const expected = TrackerListSets{
+        { fmt::format("{:s}\n\n{:s}\n", A, D), { 1, 3 } },
+        { fmt::format("{:s}\n\n{:s}\n", B, D), { 2 } },
     };
     EXPECT_EQ(expected, edit.sets);
 }
@@ -281,8 +260,8 @@ TEST_F(AppTrackerEditsTest, addGivesEachUrlItsOwnTier)
     add_torrent(1, A);
 
     auto const edit = tr::app::plan_tracker_add(shown({ 1 }), fmt::format("{:s}\n{:s}\n\n{:s}\n", B, C, D));
-    auto const expected = std::vector<TrackerListSet>{
-        { .ids = { 1 }, .tracker_list = fmt::format("{:s}\n\n{:s}\n\n{:s}\n\n{:s}\n", A, B, C, D) },
+    auto const expected = TrackerListSets{
+        { fmt::format("{:s}\n\n{:s}\n\n{:s}\n\n{:s}\n", A, B, C, D), { 1 } },
     };
     EXPECT_EQ(expected, edit.sets);
 }
@@ -293,8 +272,8 @@ TEST_F(AppTrackerEditsTest, addSkipsWhatATorrentHasAndATorrentThatGainsNothing)
     add_torrent(2, fmt::format("{:s}\n\n{:s}\n", A, B));
 
     auto const edit = tr::app::plan_tracker_add(shown({ 1, 2 }), fmt::format("{:s}\n{:s}\n", A, B));
-    auto const expected = std::vector<TrackerListSet>{
-        { .ids = { 1 }, .tracker_list = fmt::format("{:s}\n\n{:s}\n", A, B) },
+    auto const expected = TrackerListSets{
+        { fmt::format("{:s}\n\n{:s}\n", A, B), { 1 } },
     };
     EXPECT_EQ(expected, edit.sets);
 
@@ -312,7 +291,7 @@ TEST_F(AppTrackerEditsTest, addToATorrentWithNoTrackersStartsItsList)
         kv(TR_KEY_tracker_list, ""sv)));
 
     auto const edit = tr::app::plan_tracker_add(shown({ 1 }), A);
-    auto const expected = std::vector<TrackerListSet>{ { .ids = { 1 }, .tracker_list = fmt::format("{:s}\n", A) } };
+    auto const expected = TrackerListSets{ { fmt::format("{:s}\n", A), { 1 } } };
     EXPECT_EQ(expected, edit.sets);
 }
 
@@ -326,8 +305,8 @@ TEST_F(AppTrackerEditsTest, aTorrentWhoseListIsNotReportedGetsNoSet)
     EXPECT_TRUE(tr::app::can_edit_trackers(*find(2)));
 
     auto const edit = tr::app::plan_tracker_add(shown({ 1, 2 }), B);
-    auto const expected = std::vector<TrackerListSet>{
-        { .ids = { 2 }, .tracker_list = fmt::format("{:s}\n\n{:s}\n", A, B) },
+    auto const expected = TrackerListSets{
+        { fmt::format("{:s}\n\n{:s}\n", A, B), { 2 } },
     };
     EXPECT_EQ(expected, edit.sets);
     EXPECT_TRUE(std::empty(tr::app::plan_tracker_replace(*find(1), B).sets));
@@ -372,8 +351,8 @@ TEST_F(AppTrackerEditsTest, replaceSendsTheTextAsTheSessionWritesIt)
 
     auto const edit = tr::app::plan_tracker_replace(*find(1), fmt::format("  {:s} \r\n\n\n{:s}", B, C));
     EXPECT_FALSE(edit.error);
-    auto const expected = std::vector<TrackerListSet>{
-        { .ids = { 1 }, .tracker_list = fmt::format("{:s}\n\n{:s}\n", B, C) },
+    auto const expected = TrackerListSets{
+        { fmt::format("{:s}\n\n{:s}\n", B, C), { 1 } },
     };
     EXPECT_EQ(expected, edit.sets);
 }
@@ -401,7 +380,7 @@ TEST_F(AppTrackerEditsTest, replaceWithNothingRemovesEveryTracker)
     add_torrent(1, A);
 
     auto const edit = tr::app::plan_tracker_replace(*find(1), "\n \n"sv);
-    auto const expected = std::vector<TrackerListSet>{ { .ids = { 1 }, .tracker_list = "" } };
+    auto const expected = TrackerListSets{ { "", { 1 } } };
     EXPECT_EQ(expected, edit.sets);
 }
 
@@ -419,9 +398,9 @@ TEST_F(AppTrackerEditsTest, removeSendsEachTorrentsListWithoutItsPickedTrackers)
         { .torrent_id = 2, .announce = std::string{ A } },
         { .torrent_id = 3, .announce = std::string{ B } },
     };
-    auto const expected = std::vector<TrackerListSet>{
-        { .ids = { 3 }, .tracker_list = fmt::format("{:s}\n", A) },
-        { .ids = { 1, 2 }, .tracker_list = fmt::format("{:s}\n", B) },
+    auto const expected = TrackerListSets{
+        { fmt::format("{:s}\n", A), { 3 } },
+        { fmt::format("{:s}\n", B), { 1, 2 } },
     };
     EXPECT_EQ(expected, tr::app::plan_tracker_remove(session_.torrents(), refs));
 }
@@ -443,7 +422,7 @@ TEST_F(AppTrackerEditsTest, removeOfEveryTrackerSendsAnEmptyList)
     add_torrent(1, A);
 
     auto const refs = std::vector<TrackerRef>{ { .torrent_id = 1, .announce = std::string{ A } } };
-    auto const expected = std::vector<TrackerListSet>{ { .ids = { 1 }, .tracker_list = "" } };
+    auto const expected = TrackerListSets{ { "", { 1 } } };
     EXPECT_EQ(expected, tr::app::plan_tracker_remove(session_.torrents(), refs));
 }
 
@@ -517,9 +496,9 @@ TEST_F(AppTrackerEditsTest, theEditorSendsEachSetAndFiresOnceAllAreAnswered)
     auto const tag = editor.done.connect_scoped(
         [&results](std::optional<RequestError> const& error) { results.push_back(error); });
 
-    auto const sets = std::vector<TrackerListSet>{
-        { .ids = { 1 }, .tracker_list = fmt::format("{:s}\n\n{:s}\n", A, C) },
-        { .ids = { 2 }, .tracker_list = fmt::format("{:s}\n\n{:s}\n", B, C) },
+    auto const sets = TrackerListSets{
+        { fmt::format("{:s}\n\n{:s}\n", A, C), { 1 } },
+        { fmt::format("{:s}\n\n{:s}\n", B, C), { 2 } },
     };
     EXPECT_TRUE(editor.send(sets));
     EXPECT_TRUE(editor.pending());
@@ -542,7 +521,7 @@ TEST_F(AppTrackerEditsTest, theEditorReportsARefusal)
     auto const tag = editor.done.connect_scoped(
         [&results](std::optional<RequestError> const& error) { results.push_back(error); });
 
-    EXPECT_TRUE(editor.send(std::vector<TrackerListSet>{ { .ids = { 1 }, .tracker_list = std::string{ A } } }));
+    EXPECT_TRUE(editor.send(TrackerListSets{ { std::string{ A }, { 1 } } }));
     ASSERT_TRUE(loop_.pump_until([&results] { return !std::empty(results); }));
     ASSERT_EQ(1U, std::size(results));
     ASSERT_TRUE(results.front());
@@ -559,7 +538,7 @@ TEST_F(AppTrackerEditsTest, theEditorSendsNothingForNoSets)
     auto const tag = editor.done.connect_scoped([&fired](std::optional<RequestError> const& /*error*/) { fired = true; });
 
     EXPECT_FALSE(editor.send({}));
-    EXPECT_FALSE(editor.send(std::vector<TrackerListSet>{ { .ids = {}, .tracker_list = std::string{ A } } }));
+    EXPECT_FALSE(editor.send(TrackerListSets{ { std::string{ A }, {} } }));
     EXPECT_FALSE(editor.pending());
     EXPECT_TRUE(no_requests());
     EXPECT_FALSE(fired);
@@ -577,7 +556,7 @@ TEST_F(AppTrackerEditsTest, aStopEndsThePendingEditUnreported)
     auto const tag = editor.done.connect_scoped(
         [&results](std::optional<RequestError> const& error) { results.push_back(error); });
 
-    EXPECT_TRUE(editor.send(std::vector<TrackerListSet>{ { .ids = { 1 }, .tracker_list = std::string{ A } } }));
+    EXPECT_TRUE(editor.send(TrackerListSets{ { std::string{ A }, { 1 } } }));
     std::ignore = take_requests(1U);
 
     session_.stop();
@@ -609,7 +588,7 @@ TEST_F(AppTrackerEditsTest, anEditSentRightAfterAStopStillReportsItsRefusal)
 
     auto editor = TrackerEditor{ session_ };
     auto results = Emissions{ editor.done };
-    EXPECT_TRUE(editor.send(std::vector<TrackerListSet>{ { .ids = { 1 }, .tracker_list = std::string{ A } } }));
+    EXPECT_TRUE(editor.send(TrackerListSets{ { std::string{ A }, { 1 } } }));
     std::ignore = take_requests(1U);
 
     server_.answer_only({ std::string{ Refusal } });
@@ -619,7 +598,7 @@ TEST_F(AppTrackerEditsTest, anEditSentRightAfterAStopStillReportsItsRefusal)
     EXPECT_FALSE(editor.pending());
 
     // Sent before the old session's cancelled callbacks drain on the UI loop.
-    EXPECT_TRUE(editor.send(std::vector<TrackerListSet>{ { .ids = { 2 }, .tracker_list = std::string{ B } } }));
+    EXPECT_TRUE(editor.send(TrackerListSets{ { std::string{ B }, { 2 } } }));
     ASSERT_TRUE(loop_.pump_until([&results] { return std::size(results) >= 2U; }));
     ASSERT_EQ(2U, std::size(results));
     ASSERT_TRUE(results.back().has_value());
@@ -638,7 +617,7 @@ TEST_F(AppTrackerEditsTest, aSlotMayDestroyTheEditor)
         editor.reset();
     });
 
-    EXPECT_TRUE(editor->send(std::vector<TrackerListSet>{ { .ids = { 1 }, .tracker_list = std::string{ A } } }));
+    EXPECT_TRUE(editor->send(TrackerListSets{ { std::string{ A }, { 1 } } }));
     ASSERT_TRUE(loop_.pump_until([&fired] { return fired; }));
     EXPECT_EQ(nullptr, editor);
 }
@@ -657,8 +636,8 @@ TEST_F(AppTrackerEditsTest, formAddSendsToTheTorrentsItOpenedWith)
         [&results](std::optional<RequestError> const& error) { results.push_back(error); });
 
     EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::Sent }), form.submit(B));
-    auto const expected = std::vector<TrackerListSet>{
-        { .ids = { 1 }, .tracker_list = fmt::format("{:s}\n\n{:s}\n", A, B) },
+    auto const expected = TrackerListSets{
+        { fmt::format("{:s}\n\n{:s}\n", A, B), { 1 } },
     };
     EXPECT_EQ(expected, sets_sent(take_requests(2U)));
     ASSERT_TRUE(loop_.pump_until([&results] { return !std::empty(results); }));
@@ -711,7 +690,7 @@ TEST_F(AppTrackerEditsTest, formFollowsItsTorrentToANewId)
     add_torrent(1, C, 99);
 
     EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::Sent }), form.submit(B));
-    auto const expected = std::vector<TrackerListSet>{ { .ids = { 7 }, .tracker_list = fmt::format("{:s}\n", B) } };
+    auto const expected = TrackerListSets{ { fmt::format("{:s}\n", B), { 7 } } };
     EXPECT_EQ(expected, sets_sent(take_requests(2U)));
 }
 
@@ -948,9 +927,9 @@ TEST_F(AppTrackerEditsTest, removeSendsTheSelectedRowsTrackers)
     EXPECT_EQ(TrackerActions{}, rows.actions(selected)) << "every button waits for the session";
     EXPECT_FALSE(rows.remove(selected));
 
-    auto const expected = std::vector<TrackerListSet>{
-        { .ids = { 1 }, .tracker_list = fmt::format("{:s}\n", A) },
-        { .ids = { 2 }, .tracker_list = "" },
+    auto const expected = TrackerListSets{
+        { fmt::format("{:s}\n", A), { 1 } },
+        { "", { 2 } },
     };
     EXPECT_EQ(expected, sets_sent(take_requests(2U)));
     ASSERT_TRUE(loop_.pump_until([&results] { return !std::empty(results); }));

@@ -8,6 +8,7 @@
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t
 #include <iterator> // std::empty()
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -34,15 +35,11 @@ class Prefs;
 class TorrentDetails;
 class TorrentList;
 
-struct TrackerListSet {
-    std::vector<tr_torrent_id_t> ids;
-    std::string tracker_list; // as `tr_announce_list::to_string()` writes it
-
-    [[nodiscard]] bool operator==(TrackerListSet const&) const = default;
-};
+// the torrents to give each list, as `tr_announce_list::to_string()` writes it
+using TrackerListSets = std::map<std::string /*tracker_list*/, std::vector<tr_torrent_id_t>>;
 
 struct TrackerEdit {
-    std::vector<TrackerListSet> sets; // none when no torrent's list changes
+    TrackerListSets sets; // none when no torrent's list changes
     std::optional<tr_announce_list::ParseError> error; // the text's first bad line; no sets then
 };
 
@@ -63,8 +60,8 @@ struct TrackerRef {
 // no set when `text` is its list already, or when `!can_edit_trackers(torrent)`
 [[nodiscard]] TrackerEdit plan_tracker_replace(Torrent const& torrent, std::string_view text);
 
-// one set per resulting list; skips trackers and torrents that are gone
-[[nodiscard]] std::vector<TrackerListSet> plan_tracker_remove(TorrentList const& list, std::span<TrackerRef const> trackers);
+// skips trackers and torrents that are gone
+[[nodiscard]] TrackerListSets plan_tracker_remove(TorrentList const& list, std::span<TrackerRef const> trackers);
 
 struct TrackerActions {
     // the only shown torrent; nullptr if several are shown or it `!can_edit_trackers()`
@@ -94,7 +91,7 @@ public:
     TrackerEditor& operator=(TrackerEditor const&) = delete;
 
     // Sends `sets`. Returns false, and fires nothing, if there was nothing to send.
-    bool send(std::span<TrackerListSet const> sets);
+    bool send(TrackerListSets const& sets);
 
     [[nodiscard]] constexpr bool pending() const noexcept
     {

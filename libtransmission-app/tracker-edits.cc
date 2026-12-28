@@ -6,12 +6,12 @@
 #include <algorithm>
 #include <cstddef> // ptrdiff_t, size_t
 #include <iterator> // std::empty(), std::size()
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -45,30 +45,6 @@ namespace
     return list;
 }
 
-// gathers torrents that end up with the same list into one set, in the order each list first appears
-class SetBuilder
-{
-public:
-    void add(tr_torrent_id_t const id, std::string tracker_list)
-    {
-        auto const [iter, added] = index_.try_emplace(tracker_list, std::size(sets_));
-        if (added) {
-            sets_.push_back({ .ids = { id }, .tracker_list = std::move(tracker_list) });
-        } else {
-            sets_[iter->second].ids.push_back(id);
-        }
-    }
-
-    [[nodiscard]] std::vector<TrackerListSet> take() && noexcept
-    {
-        return std::move(sets_);
-    }
-
-private:
-    std::vector<TrackerListSet> sets_;
-    std::unordered_map<std::string, size_t> index_;
-};
-
 // `TrackerRows::rows()`'s order
 [[nodiscard]] bool row_less(TrackerRow const& lhs, TrackerRow const& rhs)
 {
@@ -93,7 +69,7 @@ TrackerEdit plan_tracker_add(std::span<Torrent const* const> const torrents, std
         return { .sets = {}, .error = std::move(error) };
     }
 
-    auto sets = SetBuilder{};
+    auto edit = TrackerEdit{};
     for (auto const* const torrent : torrents) {
         auto list = reported_list(*torrent);
         if (!list) {
@@ -107,11 +83,11 @@ TrackerEdit plan_tracker_add(std::span<Torrent const* const> const torrents, std
         }
 
         if (changed) {
-            sets.add(torrent->id(), list->to_string());
+            edit.sets[list->to_string()].push_back(torrent->id());
         }
     }
 
-    return { .sets = std::move(sets).take(), .error = {} };
+    return edit;
 }
 
 TrackerEdit plan_tracker_replace(Torrent const& torrent, std::string_view const text)
@@ -127,25 +103,20 @@ TrackerEdit plan_tracker_replace(Torrent const& torrent, std::string_view const 
     }
 
     if (auto after = wanted.to_string(); after != list->to_string()) {
-        return { .sets = { { .ids = { torrent.id() }, .tracker_list = std::move(after) } }, .error = {} };
+        return { .sets = { { std::move(after), { torrent.id() } } }, .error = {} };
     }
 
     return {};
 }
 
-std::vector<TrackerListSet> plan_tracker_remove(TorrentList const& list, std::span<TrackerRef const> const trackers)
+TrackerListSets plan_tracker_remove(TorrentList const& list, std::span<TrackerRef const> const trackers)
 {
-    // each torrent's announce URLs to remove, in the order the torrents first appear
-    auto by_torrent = std::vector<std::pair<tr_torrent_id_t, std::vector<std::string_view>>>{};
+    auto by_torrent = std::map<tr_torrent_id_t, std::vector<std::string_view>>{};
     for (auto const& [torrent_id, announce] : trackers) {
-        auto const iter = std::ranges::find(by_torrent, torrent_id, [](auto const& entry) { return entry.first; });
-        auto& announces = iter != std::end(by_torrent) ?
-            iter->second :
-            by_torrent.emplace_back(torrent_id, std::vector<std::string_view>{}).second;
-        announces.push_back(announce);
+        by_torrent[torrent_id].push_back(announce);
     }
 
-    auto sets = SetBuilder{};
+    auto sets = TrackerListSets{};
     for (auto const& [torrent_id, announces] : by_torrent) {
         auto const* const torrent = list.find(torrent_id);
         if (torrent == nullptr) {
@@ -163,11 +134,11 @@ std::vector<TrackerListSet> plan_tracker_remove(TorrentList const& list, std::sp
         }
 
         if (removed) {
-            sets.add(torrent_id, trackers_left->to_string());
+            sets[trackers_left->to_string()].push_back(torrent_id);
         }
     }
 
-    return std::move(sets).take();
+    return sets;
 }
 
 TrackerActions tracker_actions(
@@ -221,11 +192,11 @@ TrackerEditor::TrackerEditor(Session& session)
 {
 }
 
-bool TrackerEditor::send(std::span<TrackerListSet const> const sets)
+bool TrackerEditor::send(TrackerListSets const& sets)
 {
     auto sent = false;
 
-    for (auto const& [ids, tracker_list] : sets) {
+    for (auto const& [tracker_list, ids] : sets) {
         // 0 names no set: one of no torrents sends nothing
         if (auto const tag = session_.set_torrents(ids, TR_KEY_tracker_list, tracker_list); tag != Session::Tag{}) {
             pending_.push_back(tag);
