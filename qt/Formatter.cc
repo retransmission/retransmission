@@ -15,12 +15,8 @@
 
 using namespace tr::Values;
 
-QString Formatter::memoryToString(int64_t const bytes)
+QString Formatter::memoryToString(uint64_t const bytes)
 {
-    if (bytes < 0) {
-        return tr("Unknown");
-    }
-
     if (bytes == 0) {
         return tr("None");
     }
@@ -33,22 +29,14 @@ QString Formatter::percentToString(Percent const percent)
     return TR_FORMAT("{percent}%", fmt::arg("percent", percent.to_whole_string()));
 }
 
-QString Formatter::storageToString(uint64_t const bytes)
+QString Formatter::storageToString(Storage const& size)
 {
-    if (bytes == 0) {
-        return tr("None");
-    }
-
-    return QString::fromStdString(Storage{ bytes, Storage::Units::Bytes }.to_string());
+    return size.is_zero() ? tr("None") : QString::fromStdString(size.to_string());
 }
 
-QString Formatter::storageToString(int64_t const bytes)
+QString Formatter::storageToString(uint64_t const bytes)
 {
-    if (bytes < 0) {
-        return tr("Unknown");
-    }
-
-    return storageToString(static_cast<uint64_t>(bytes));
+    return storageToString(Storage{ bytes, Storage::Units::Bytes });
 }
 
 QString Formatter::timeToString(int64_t const seconds)

@@ -720,18 +720,18 @@ void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
         ui_.availabilityValueLabel->setText(TR_FORMAT("{percent}%", fmt::arg("percent", info->have->available.to_string())));
     }
 
-    if (auto const downloaded = Formatter::storageToString(info->downloaded.base_quantity()); info->discarded.is_zero()) {
+    if (auto const downloaded = Formatter::storageToString(info->downloaded); info->discarded.is_zero()) {
         ui_.downloadedValueLabel->setText(downloaded);
     } else {
         ui_.downloadedValueLabel->setText(TR_FORMAT(
             "{downloaded_size} (+{discarded_size} discarded after failed checksum)",
             fmt::arg("downloaded_size", downloaded),
-            fmt::arg("discarded_size", Formatter::storageToString(info->discarded.base_quantity()))));
+            fmt::arg("discarded_size", Formatter::storageToString(info->discarded))));
     }
 
     ui_.uploadedValueLabel->setText(TR_FORMAT(
         "{uploaded_size} (Ratio: {ratio})",
-        fmt::arg("uploaded_size", Formatter::storageToString(info->uploaded.base_quantity())),
+        fmt::arg("uploaded_size", Formatter::storageToString(info->uploaded)),
         fmt::arg("ratio", info->ratio.to_string())));
 
     if (auto const& running = info->running_time; !running) {
@@ -793,8 +793,8 @@ QString DetailsDialog::haveString(tr::app::TorrentInfo::Have const& have)
 {
     using Phrase = tr::app::TorrentInfo::Have::Phrase;
 
-    auto const current_size = Formatter::storageToString(have.have.base_quantity());
-    auto const complete_size = Formatter::storageToString(have.wanted.base_quantity());
+    auto const current_size = Formatter::storageToString(have.have);
+    auto const complete_size = Formatter::storageToString(have.wanted);
     auto const percent_done = have.done.to_string();
 
     switch (have.phrase) {
@@ -825,7 +825,7 @@ QString DetailsDialog::haveString(tr::app::TorrentInfo::Have const& have)
             fmt::arg("current_size", current_size),
             fmt::arg("complete_size", complete_size),
             fmt::arg("percent_done", percent_done),
-            fmt::arg("unverified_size", Formatter::storageToString(have.unverified.base_quantity())));
+            fmt::arg("unverified_size", Formatter::storageToString(have.unverified)));
     }
 
     return {};
@@ -833,7 +833,7 @@ QString DetailsDialog::haveString(tr::app::TorrentInfo::Have const& have)
 
 QString DetailsDialog::sizeString(tr::app::TorrentInfo::Size const& size)
 {
-    auto total = Formatter::storageToString(size.total.base_quantity());
+    auto total = Formatter::storageToString(size.total);
     if (size.total.is_zero()) {
         return total;
     }

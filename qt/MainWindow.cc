@@ -677,8 +677,8 @@ void MainWindow::refreshStatusBar(tr::app::TransferStats const& stats)
     case tr::app::StatusbarStats::Phrase::Transfer:
         ui_.statsLabel->setText(TR_FORMAT(
             "Down: {downloaded_size}, Up: {uploaded_size}",
-            fmt::arg("downloaded_size", Formatter::storageToString(st.downloaded.base_quantity())),
-            fmt::arg("uploaded_size", Formatter::storageToString(st.uploaded.base_quantity()))));
+            fmt::arg("downloaded_size", Formatter::storageToString(st.downloaded)),
+            fmt::arg("uploaded_size", Formatter::storageToString(st.uploaded))));
         break;
     }
 }

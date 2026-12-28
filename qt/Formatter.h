@@ -5,7 +5,7 @@
 
 #pragma once
 
-#include <cstdint> // int64_t
+#include <cstdint> // int64_t, uint64_t
 
 #include <QtCore/QCoreApplication> // Q_DECLARE_TR_FUNCTIONS
 #include <QtCore/QString>
@@ -19,9 +19,9 @@ class Formatter
 public:
     Formatter() = delete;
 
-    [[nodiscard]] static QString memoryToString(int64_t bytes);
+    [[nodiscard]] static QString memoryToString(uint64_t bytes);
     [[nodiscard]] static QString percentToString(tr::Values::Percent percent); // "50%"
-    [[nodiscard]] static QString storageToString(int64_t bytes);
+    [[nodiscard]] static QString storageToString(tr::Values::Storage const& size);
     [[nodiscard]] static QString storageToString(uint64_t bytes);
     [[nodiscard]] static QString timeToString(int64_t seconds);
 };

@@ -272,10 +272,6 @@ QString TorrentDelegate::statusText(TorrentStatus const& status)
 
 QString TorrentDelegate::progressText(TorrentProgress const& progress)
 {
-    auto const storage = [](tr::Values::Storage const& size) {
-        return Formatter::storageToString(size.base_quantity());
-    };
-
     switch (progress.phrase) {
     case TorrentProgress::Phrase::Metadata:
         //: {percent_done} is the percentage of torrent metadata downloaded
@@ -289,8 +285,8 @@ QString TorrentDelegate::progressText(TorrentProgress const& progress)
         //: {percent_done} is a percentage of the two
         return TR_FORMAT(
             "{current_size} of {complete_size} ({percent_done}%)",
-            fmt::arg("current_size", storage(progress.have)),
-            fmt::arg("complete_size", storage(progress.size)),
+            fmt::arg("current_size", Formatter::storageToString(progress.have)),
+            fmt::arg("complete_size", Formatter::storageToString(progress.size)),
             fmt::arg("percent_done", progress.percent.to_string()));
 
     case TorrentProgress::Phrase::PartialSeed:
@@ -301,10 +297,10 @@ QString TorrentDelegate::progressText(TorrentProgress const& progress)
         //: {ratio} is our upload-to-download ratio
         return TR_FORMAT(
             "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio})",
-            fmt::arg("current_size", storage(progress.have)),
-            fmt::arg("complete_size", storage(progress.size)),
+            fmt::arg("current_size", Formatter::storageToString(progress.have)),
+            fmt::arg("complete_size", Formatter::storageToString(progress.size)),
             fmt::arg("percent_complete", progress.percent.to_string()),
-            fmt::arg("uploaded_size", storage(progress.uploaded)),
+            fmt::arg("uploaded_size", Formatter::storageToString(progress.uploaded)),
             fmt::arg("ratio", progress.ratio.to_string()));
 
     case TorrentProgress::Phrase::PartialSeedWithGoal:
@@ -316,10 +312,10 @@ QString TorrentDelegate::progressText(TorrentProgress const& progress)
         //: {seed_ratio} is the ratio we want to reach before we stop uploading
         return TR_FORMAT(
             "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})",
-            fmt::arg("current_size", storage(progress.have)),
-            fmt::arg("complete_size", storage(progress.size)),
+            fmt::arg("current_size", Formatter::storageToString(progress.have)),
+            fmt::arg("complete_size", Formatter::storageToString(progress.size)),
             fmt::arg("percent_complete", progress.percent.to_string()),
-            fmt::arg("uploaded_size", storage(progress.uploaded)),
+            fmt::arg("uploaded_size", Formatter::storageToString(progress.uploaded)),
             fmt::arg("ratio", progress.ratio.to_string()),
             fmt::arg("seed_ratio", progress.seed_ratio.to_string()));
 
@@ -329,8 +325,8 @@ QString TorrentDelegate::progressText(TorrentProgress const& progress)
         //: {ratio} is our upload-to-download ratio
         return TR_FORMAT(
             "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio})",
-            fmt::arg("complete_size", storage(progress.size)),
-            fmt::arg("uploaded_size", storage(progress.uploaded)),
+            fmt::arg("complete_size", Formatter::storageToString(progress.size)),
+            fmt::arg("uploaded_size", Formatter::storageToString(progress.uploaded)),
             fmt::arg("ratio", progress.ratio.to_string()));
 
     case TorrentProgress::Phrase::SeedWithGoal:
@@ -340,8 +336,8 @@ QString TorrentDelegate::progressText(TorrentProgress const& progress)
         //: {seed_ratio} is the ratio we want to reach before we stop uploading
         return TR_FORMAT(
             "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})",
-            fmt::arg("complete_size", storage(progress.size)),
-            fmt::arg("uploaded_size", storage(progress.uploaded)),
+            fmt::arg("complete_size", Formatter::storageToString(progress.size)),
+            fmt::arg("uploaded_size", Formatter::storageToString(progress.uploaded)),
             fmt::arg("ratio", progress.ratio.to_string()),
             fmt::arg("seed_ratio", progress.seed_ratio.to_string()));
     }
