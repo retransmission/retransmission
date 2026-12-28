@@ -844,9 +844,7 @@ void MainWindow::presentWindow(QString const& activation_token)
         show();
     }
 
-    if (isMinimized()) {
-        showNormal();
-    }
+    setWindowState(windowState() & ~Qt::WindowMinimized); // showNormal() would unmaximize it too
 
     raise();
     activateWindow();

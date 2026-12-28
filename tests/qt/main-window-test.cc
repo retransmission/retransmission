@@ -59,6 +59,7 @@ class MainWindowTest : public QObject
 private slots:
     void presentsAWindowHiddenInTheTray();
     void presentsAWindowThatIsAlreadyShowing();
+    void presentingAMinimizedWindowKeepsItMaximized();
     void opensOnScreenWhenNoTrayShowsTheIcon();
     void closingQuitsWhenNoTrayShowsTheIcon();
     void placesTheActivationTokenWhereTheWaylandBackendLooks();
@@ -116,6 +117,17 @@ void MainWindowTest::presentsAWindowThatIsAlreadyShowing()
     client->window.presentWindow();
     QVERIFY(client->window.isVisible());
     QVERIFY(!client->window.isMinimized());
+}
+
+void MainWindowTest::presentingAMinimizedWindowKeepsItMaximized()
+{
+    auto client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    client->window.setWindowState(Qt::WindowMaximized | Qt::WindowMinimized);
+
+    client->window.presentWindow();
+    QVERIFY(!client->window.isMinimized());
+    QVERIFY(client->window.isMaximized());
 }
 
 // A window hidden behind a tray icon that no tray shows could never come back.
