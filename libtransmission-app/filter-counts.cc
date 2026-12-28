@@ -118,16 +118,6 @@ std::optional<size_t> FilterCounts::site_row(std::string_view const sitename) co
     return static_cast<size_t>(std::distance(std::begin(sites_), iter));
 }
 
-std::optional<size_t> FilterCounts::selected_site() const
-{
-    auto const sitename = prefs_.get<std::string, TR_KEY_filter_trackers>();
-    if (std::empty(sitename)) {
-        return {};
-    }
-
-    return site_row(sitename);
-}
-
 int FilterCounts::selected_mode_row() const
 {
     auto const iter = std::ranges::find(ModeRows, std::optional{ prefs_.get<ShowMode>(TR_KEY_show_mode) });
@@ -147,7 +137,7 @@ void FilterCounts::select_mode_row(int const row)
 
 int FilterCounts::selected_tracker_row() const
 {
-    auto const site = selected_site();
+    auto const site = site_row(prefs_.get<std::string, TR_KEY_filter_trackers>());
     return site ? tracker_row(*site) : AllRow;
 }
 
@@ -274,7 +264,7 @@ void FilterCounts::settle_selected_site(bool const moved)
 
 bool FilterCounts::filter_site_gone() const
 {
-    if (std::empty(prefs_.get<std::string, TR_KEY_filter_trackers>()) || selected_site()) {
+    if (auto const sitename = prefs_.get<std::string, TR_KEY_filter_trackers>(); std::empty(sitename) || site_row(sitename)) {
         return false;
     }
 

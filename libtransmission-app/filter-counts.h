@@ -160,9 +160,6 @@ private:
     // whether the tracker filter names a site that the listed torrents are known not to use
     [[nodiscard]] bool filter_site_gone() const;
 
-    // the row in `sites()` of the tracker filter's site; nullopt when no site is filtered, or it isn't listed
-    [[nodiscard]] std::optional<size_t> selected_site() const;
-
     // gives the text filter the search text it hasn't taken yet
     void apply_text();
 
