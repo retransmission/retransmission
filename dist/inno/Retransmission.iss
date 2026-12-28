@@ -294,8 +294,8 @@ begin
         if Status.dwProcessId <> 0 then
           Process := OpenProcess(SYNCHRONIZE, False, Status.dwProcessId);
         StopSent := (Status.dwCurrentState = SERVICE_STOPPED) or (Status.dwCurrentState = SERVICE_STOP_PENDING);
-        if not StopSent and ControlService(Service, SERVICE_CONTROL_STOP, StopStatus) then
-          StopSent := True;
+        if not StopSent then
+          StopSent := ControlService(Service, SERVICE_CONTROL_STOP, StopStatus);
         LastCheckPoint := Status.dwCheckPoint;
         IdleSteps := 0;
         TotalSteps := 0;
@@ -307,10 +307,11 @@ begin
             Break;
           if (Process = 0) and (Status.dwProcessId <> 0) then
             Process := OpenProcess(SYNCHRONIZE, False, Status.dwProcessId);
-          if not StopSent and ControlService(Service, SERVICE_CONTROL_STOP, StopStatus) then
+          if not StopSent then
           begin
-            StopSent := True;
-            IdleSteps := 0;
+            StopSent := ControlService(Service, SERVICE_CONTROL_STOP, StopStatus);
+            if StopSent then
+              IdleSteps := 0;
           end;
           if Status.dwCheckPoint <> LastCheckPoint then
           begin
