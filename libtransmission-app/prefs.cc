@@ -19,17 +19,6 @@
 
 namespace tr::app
 {
-namespace
-{
-
-void remove_transient_keys(tr::Settings& settings)
-{
-    for (auto const key : { TR_KEY_filter_text }) {
-        settings.erase(key);
-    }
-}
-
-} // namespace
 
 SessionPrefs::SessionPrefs()
 {
@@ -57,7 +46,7 @@ void Prefs::save(std::string_view const config_dir, std::optional<tr::Settings> 
     // e.g. connected to a remote session, `settings` has no session settings yet
     settings.merge(tr_sessionLoadSettings(config_dir));
 
-    remove_transient_keys(settings);
+    settings.erase(TR_KEY_filter_text); // each run starts unfiltered
 
     tr::settings::save(tr_sessionGetSettingsFilename(config_dir), settings);
 }
@@ -76,7 +65,7 @@ bool Prefs::set(tr_quark const key, tr_variant const& var)
 
 void Prefs::warn_if_unregistered(tr_quark const key)
 {
-    if (tr::serializer::has_key<AppPrefs>(key) || tr::serializer::has_key<SessionPrefs>(key)) {
+    if (tr::serializer::has_key<AppPrefs, SessionPrefs>(key)) {
         return;
     }
 
