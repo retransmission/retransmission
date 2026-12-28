@@ -183,8 +183,9 @@ Root: HKLM; Subkey: "Software\Classes\magnet"; ValueType: string; ValueName: "UR
 Root: HKLM; Subkey: "Software\Classes\MIME\Database\Content Type\application/x-bittorrent"; ValueType: string; ValueName: "Extension"; ValueData: ".torrent"; Components: qt
 
 [Run]
-; On an upgrade "create" fails because the service exists; "config" updates its path while keeping the user's account and startup type.
+; on an upgrade "create" fails because the service exists
 Filename: "{sys}\sc.exe"; Parameters: "create {#AppName} binPath= ""\""{app}\retransmission-daemon.exe\"""" start= auto obj= ""NT AUTHORITY\LocalService"" DisplayName= ""{#AppName} Daemon"""; Components: daemon; Flags: runhidden logoutput
+; "config" updates the path and keeps the user's account and startup type
 Filename: "{sys}\sc.exe"; Parameters: "config {#AppName} binPath= ""\""{app}\retransmission-daemon.exe\"""" DisplayName= ""{#AppName} Daemon"""; Components: daemon; Flags: runhidden logoutput
 Filename: "{sys}\sc.exe"; Parameters: "description {#AppName} ""Background BitTorrent service accessible with the desktop app, web interface, or command-line tools."""; Components: daemon; Flags: runhidden logoutput
 Filename: "{sys}\sc.exe"; Parameters: "failure {#AppName} reset= 86400 actions= restart/5000/restart/5000//0"; Components: daemon; Flags: runhidden logoutput
@@ -419,10 +420,10 @@ begin
   end;
 end;
 
-// Unlike Setup, the uninstaller doesn't close a running app, and would leave its files behind.
-// AppMutex would make this check itself, but needs a mutex that the app doesn't create.
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  // Unlike Setup, the uninstaller doesn't close a running app, and would leave its files behind.
+  // AppMutex would make this check itself, but needs a mutex that the app doesn't create.
   if CurUninstallStep = usAppMutexCheck then
     while IsRunning(ExpandConstant('{app}\retransmission-qt.exe')) do
       if SuppressibleMsgBox(FmtMessage(SetupMessage(msgUninstallAppRunningError), ['{#AppName}']), mbError, MB_OKCANCEL, IDCANCEL) <> IDOK then
