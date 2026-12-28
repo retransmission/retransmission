@@ -915,6 +915,23 @@ TEST_F(AppTorrentListTest, aNewTorrentWithAGoneOnesIdIsAdded)
     EXPECT_EQ((Ids{ 2 }), added_by({ 2 }, Coverage::Partial));
 }
 
+// Replies can overtake each other, so one from before a removal may come after it.
+TEST_F(AppTorrentListTest, aReplyFromBeforeARemovalDoesNotReviveTheTorrent)
+{
+    seed({ 1, 2, 3 });
+    list_.remove({ 2 }, 8U);
+    list_.update(make_args({}, Ids{ 3, 4 }), Coverage::Partial, 8U); // 4 came and went between two polls
+
+    for (auto const coverage : { Coverage::Partial, Coverage::Complete }) {
+        added_by({ 1, 2, 3, 4 }, coverage, 7U);
+        EXPECT_EQ((Ids{ 1 }), ids_of(list_));
+    }
+
+    // e.g. a restarted daemon gives the ids to other torrents
+    added_by({ 2, 3 }, Coverage::Partial, 8U);
+    EXPECT_EQ((Ids{ 1, 2, 3 }), ids_of(list_));
+}
+
 TEST_F(AppTorrentListTest, startupListIsQuiet)
 {
     auto rows = tr_variant::Vector{};

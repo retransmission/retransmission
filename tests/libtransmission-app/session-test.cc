@@ -1046,6 +1046,43 @@ TEST_F(AppSessionErrorReplyTest, aBurstOfAddsIsFetchedInOneGo)
     EXPECT_EQ(1, n_requests("torrent_get"sv));
 }
 
+// On a slow link, a poll's long reply may arrive after the short one to a later removal.
+TEST_F(AppSessionErrorReplyTest, aPollFromBeforeARemovalDoesNotReviveTheTorrent)
+{
+    static auto constexpr PollBody =
+        R"({"jsonrpc":"2.0","id":1,"result":{"torrents":[{"id":1,"hash_string":"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"}]}})"sv;
+    static auto constexpr EmptyBody = R"({"jsonrpc":"2.0","id":1,"result":{}})"sv;
+    auto poll = std::atomic<evhttp_request*>{ nullptr };
+    auto const server = tr::test::LoopbackServer::create();
+    ASSERT_TRUE(server);
+    server->setHandler([srv = server.get(), &poll](evhttp_request* const req) {
+        auto const body = srv->lastRequest().body;
+        if (body.contains("recently")) { // `recently_active`, in either style of name
+            poll = req; // answered along with a request for the stats
+            return;
+        }
+        if (auto* const held = body.contains("stats") ? poll.exchange(nullptr) : nullptr; held != nullptr) {
+            tr::test::LoopbackServer::reply(held, 200, "OK", PollBody);
+        }
+        tr::test::LoopbackServer::reply(req, 200, "OK", EmptyBody);
+    });
+    rpc_.start(server->url("/transmission/rpc"));
+    session_.torrents().update(
+        make_args(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_hash_string, AlphaHash)))),
+        TorrentList::Coverage::Partial);
+
+    session_.refresh_active_torrents();
+    ASSERT_TRUE(loop_.pump_until([&poll] { return poll != nullptr; }));
+    session_.remove_torrents({ session_.torrents().find(1)->hash() }, false);
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().empty(); }));
+
+    auto n_replies = 0;
+    auto const conn = rpc_.network_response.connect_scoped([&n_replies](bool const /*answered*/) { ++n_replies; });
+    session_.refresh_session_stats();
+    ASSERT_TRUE(loop_.pump_until([&n_replies] { return n_replies == 2; }));
+    EXPECT_EQ(0U, session_.torrents().size());
+}
+
 // e.g. a tracker added to many torrents, each with a list of its own
 TEST_F(AppSessionErrorReplyTest, aBurstOfEditsIsReFetchedInOneGo)
 {

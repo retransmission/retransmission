@@ -290,13 +290,18 @@ void TorrentList::insert_runs(std::vector<Entry>& newcomers)
     }
 }
 
-void TorrentList::erase_runs(Ids const& ids)
+TorrentList::Ids TorrentList::erase_runs(Ids ids, uint64_t const fetch)
 {
-    // ascending ids, ascending rows
-    auto rows = std::vector<size_t>{};
-    rows.reserve(std::size(ids));
+    normalize(ids);
+
+    auto listed = Ids{};
+    auto rows = std::vector<size_t>{}; // ascending, as the ids are
     for (auto const id : ids) {
+        auto& next_fetch = removed_[id];
+        next_fetch = std::max(next_fetch, fetch);
+
         if (auto const row = row_of(id)) {
+            listed.push_back(id);
             rows.push_back(*row);
         }
     }
@@ -317,6 +322,8 @@ void TorrentList::erase_runs(Ids const& ids)
 
         end = begin;
     }
+
+    return listed;
 }
 
 void TorrentList::report(std::span<Seen const> const seen, Ids removed, Coverage const coverage)
@@ -416,6 +423,11 @@ bool TorrentList::update(tr_variant::Map const& args, Coverage const coverage, u
     if (parsed.n_skipped != 0U) {
         tr_logAddWarn(fmt::format("Ignored {:d} torrent record(s) that had no usable id", parsed.n_skipped));
     }
+    std::erase_if(parsed.rows, [this, fetch](Row const& row) {
+        auto const iter = removed_.find(row.id);
+        return iter != std::end(removed_) && fetch < iter->second; // sent before the removal
+    });
+
     // against the list before any row applies or `removed` strips closing rows:
     // a reply that shows a renumbering changes nothing
     auto moved_ids = moved(parsed.rows);
@@ -436,11 +448,7 @@ bool TorrentList::update(tr_variant::Map const& args, Coverage const coverage, u
     apply_rows(parsed.rows, parsed.keys, fetch, newcomers, seen);
     insert_runs(newcomers);
 
-    for (auto const id : removed_ids) {
-        if (find(id) != nullptr) {
-            gone.push_back(id);
-        }
-    }
+    gone.insert(std::end(gone), std::begin(removed_ids), std::end(removed_ids));
 
     // a skipped row's torrent is unknown, so removing by absence could evict one the session still has
     if (coverage == Coverage::Complete && torrents != nullptr && parsed.n_skipped == 0U) {
@@ -453,8 +461,7 @@ bool TorrentList::update(tr_variant::Map const& args, Coverage const coverage, u
             std::back_inserter(gone));
     }
 
-    normalize(gone);
-    erase_runs(gone);
+    gone = erase_runs(std::move(gone), fetch);
 
     if (coverage == Coverage::Complete && torrents != nullptr) {
         is_loaded_ = true;
@@ -473,19 +480,12 @@ bool TorrentList::update(tr_variant::Map const& args, Coverage const coverage, u
     return true;
 }
 
-void TorrentList::remove(Ids ids)
+void TorrentList::remove(Ids ids, uint64_t const next_fetch)
 {
     TR_ASSERT(!updating_);
 
-    normalize(ids);
-    std::erase_if(ids, [this](tr_torrent_id_t const id) { return find(id) == nullptr; });
-    if (std::empty(ids)) {
-        return;
-    }
-
     updating_ = true;
-    erase_runs(ids);
-    report({}, std::move(ids), Coverage::Partial);
+    report({}, erase_runs(std::move(ids), next_fetch), Coverage::Partial);
     updating_ = false;
 }
 
@@ -503,6 +503,7 @@ void TorrentList::clear()
     ++generation_;
     is_loaded_ = false;
     last_old_id_ = NoneIsNew;
+    removed_.clear();
 
     if (std::empty(entries_)) {
         return;

@@ -780,7 +780,11 @@ struct Session::TorrentScope {
     }
 };
 
-void Session::fetch_torrents(TorrentKeySet const keys, TorrentScope const& scope, RpcClient::ResponseFunc on_done)
+void Session::fetch_torrents(
+    TorrentKeySet const keys,
+    TorrentScope const& scope,
+    bool const is_poll,
+    RpcClient::ResponseFunc on_done)
 {
     auto const coverage = scope.coverage();
     auto const generation = torrents_.generation();
@@ -793,9 +797,9 @@ void Session::fetch_torrents(TorrentKeySet const keys, TorrentScope const& scope
     send(
         TR_KEY_torrent_get,
         std::move(params),
-        [this, coverage, generation, seq, on_done = std::move(on_done)](RpcResponse response) {
+        [this, coverage, generation, seq, is_poll, on_done = std::move(on_done)](RpcResponse response) {
             // a reply to a fetch sent before the list was cleared may be stale or renumbered
-            if (generation == torrents_.generation()) {
+            if (generation == torrents_.generation() && (!is_poll || seq >= min_poll_seq_)) {
                 // The reply, not `reconnected`, shows a renumbering: a network error can end with
                 // the daemon still running, and a daemon can restart between two polls without one.
                 if (auto const* const args = response.result_map();
@@ -813,18 +817,18 @@ void Session::fetch_torrents(TorrentKeySet const keys, TorrentScope const& scope
 
 void Session::refresh_all_torrents(TorrentKeySet const keys)
 {
-    fetch_torrents(keys, TorrentScope::all());
+    fetch_torrents(keys, TorrentScope::all(), is_polled(keys));
 }
 
 void Session::refresh_active_torrents()
 {
-    fetch_torrents(TorrentKeySet::MainStats, TorrentScope::recently_active());
+    fetch_torrents(TorrentKeySet::MainStats, TorrentScope::recently_active(), /*is_poll=*/true);
 }
 
 void Session::refresh_torrents(Ids ids, TorrentKeySet const keys)
 {
     if (auto const scope = TorrentScope::of(std::move(ids))) {
-        fetch_torrents(keys, *scope);
+        fetch_torrents(keys, *scope, is_polled(keys));
     }
 }
 
@@ -855,6 +859,7 @@ void Session::send_torrent_verb_to(tr_quark const method, TorrentScope scope)
         std::move(params),
         [this, generation = torrents_.generation(), scope = std::move(scope)](RpcResponse const& response) {
             if (generation == torrents_.generation() && response.success()) {
+                ignore_polls_in_flight();
                 fetch_torrents(TorrentKeySet::MainStats, scope);
             }
         });
@@ -887,7 +892,7 @@ void Session::remove_torrents(std::vector<tr_sha1_digest_t> hashes, bool const d
         std::move(params),
         [this, generation = torrents_.generation(), ids = torrents_.ids_of(std::move(hashes))](RpcResponse const& response) {
             if (generation == torrents_.generation() && response.success()) {
-                torrents_.remove(ids); // the rows go now rather than on the next poll
+                torrents_.remove(ids, next_fetch_seq_ + 1U); // the rows go now rather than on the next poll
             }
         });
 }
@@ -1349,7 +1354,8 @@ void Session::refetch_edited(TorrentKeySet const keys, Ids ids, std::vector<Tag>
     };
 
     if (auto const scope = TorrentScope::of(std::move(ids))) {
-        fetch_torrents(keys, *scope, std::move(on_fetched));
+        ignore_polls_in_flight();
+        fetch_torrents(keys, *scope, /*is_poll=*/false, std::move(on_fetched));
     } else {
         on_fetched({}); // none was taken, or a renumbering made the ids stale
     }

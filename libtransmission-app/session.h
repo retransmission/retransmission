@@ -726,7 +726,12 @@ private:
 
     // `torrent_get` for `scope`, applied to `torrents_`; if the reply renumbers them, the caches are
     // cleared and `renumbered` fires instead. `on_done` runs after either.
-    void fetch_torrents(TorrentKeySet keys, TorrentScope const& scope, RpcClient::ResponseFunc on_done = {});
+    // The reply to a poll is dropped if `ignore_polls_in_flight()` came after its request.
+    void fetch_torrents(
+        TorrentKeySet keys,
+        TorrentScope const& scope,
+        bool is_poll = false,
+        RpcClient::ResponseFunc on_done = {});
 
     // Not an overload of `send_torrent_verb()`: `{}` also makes a `TorrentScope`,
     // so GCC 12 finds `send_torrent_verb(method, {})` ambiguous.
@@ -734,6 +739,13 @@ private:
 
     // once the session has answered every edit of a burst; `ids` and `tags` are of those it took
     void refetch_edited(TorrentKeySet keys, Ids ids, std::vector<Tag> tags);
+
+    // For an edit that the session has confirmed: on a slow link, the reply to a poll sent before it may
+    // arrive later, showing what the edit replaced. Another poll follows within seconds.
+    void ignore_polls_in_flight() noexcept
+    {
+        min_poll_seq_ = next_fetch_seq_ + 1U;
+    }
 
     // `add` if a prompt can ask about it. Else nullopt, after `drop_duplicate()` for a torrent that
     // `torrents()` already has, or a failure in `add_report_` for a local file that isn't a torrent.
@@ -800,6 +812,7 @@ private:
     std::vector<std::string> recent_relocate_paths_; // as the session last reported them
     Tag next_tag_ = 1; // 0 is never issued
     uint64_t next_fetch_seq_ = 0U; // numbers each `fetch_torrents()`
+    uint64_t min_poll_seq_ = 0U; // see `ignore_polls_in_flight()`
     bool busy_ = false;
     std::optional<ConnectionStatus::Clock::time_point> last_reply_; // that wasn't a network error, from a daemon
     std::optional<ConnectionStatus::Clock::time_point> last_send_; // to a daemon

@@ -30,6 +30,13 @@ enum class TorrentKeySet : uint8_t {
     Rename, // what a `torrent_rename_path` changes
 };
 
+// whether a timer repeats a fetch of `set` within seconds, so that losing one reply does no harm
+[[nodiscard]] constexpr bool is_polled(TorrentKeySet const set) noexcept
+{
+    return set == TorrentKeySet::MainStats || set == TorrentKeySet::DetailPoll || set == TorrentKeySet::DetailPollFiles ||
+        set == TorrentKeySet::DetailPollPeers || set == TorrentKeySet::DetailPollTrackers;
+}
+
 // the keys of `set`, ascending and unique
 [[nodiscard]] std::span<tr_quark const> torrent_keys(TorrentKeySet set) noexcept;
 

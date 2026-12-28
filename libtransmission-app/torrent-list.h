@@ -9,6 +9,7 @@
 #include <cstddef> // size_t
 #include <cstdint>
 #include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -82,15 +83,17 @@ public:
     // Returns false, changing nothing, if the response shows that the session renumbered its torrents, as
     // a restarted daemon may. The list then needs a `clear()` and a complete fetch.
     // `fetch` numbers the response's request, in the order they were sent: replies can overtake each other,
-    // so a complete response doesn't remove a torrent that a later fetch was the first to list.
+    // so a complete response doesn't remove a torrent that a later fetch was the first to list,
+    // and no response brings back a torrent that a later one, or `remove()`, has dropped.
     // Skips a row without a usable id, which also stops a complete response removing by absence,
     // and a row whose id `removed` names: the session is still closing it.
     // A slot must not call `update()`, `remove()` or `clear()`.
     bool update(tr_variant::Map const& args, Coverage coverage, uint64_t fetch = 0U);
 
-    // for a removal this client asked for and the session confirmed; the rows are reported through
-    // `changed` as `removed`, as a response naming them would
-    void remove(Ids ids);
+    // For a removal this client asked for and the session confirmed; the rows are reported through
+    // `changed` as `removed`, as a response naming them would. `next_fetch` is the number of the next
+    // request, the first whose response can't be from before the removal.
+    void remove(Ids ids, uint64_t next_fetch = 0U);
 
     // `id` is a torrent that this client has just added, so it is new even if the session's first list has it.
     void expect(tr_torrent_id_t const id) noexcept
@@ -215,14 +218,16 @@ private:
     // merges id-sorted `newcomers` into the list, one run per gap, in ascending row order
     void insert_runs(std::vector<Entry>& newcomers);
 
-    // erases the rows of ascending `ids`, one run at a time, in descending row order
-    void erase_runs(Ids const& ids);
+    // Erases the rows of `ids`, one run at a time, in descending row order; an earlier fetch than `fetch`
+    // won't bring any of them back. Returns the ids that had a row, ascending.
+    [[nodiscard]] Ids erase_runs(Ids ids, uint64_t fetch);
 
     void report(std::span<Seen const> seen, Ids removed, Coverage coverage);
     void report_seed_ratio_prefs_change();
 
     Prefs const& prefs_;
     std::vector<Entry> entries_; // sorted by id
+    std::map<tr_torrent_id_t, uint64_t> removed_; // since the last `clear()`: the first fetch that may list it again
     uint64_t generation_ = {};
     bool is_loaded_ = false;
     // A torrent with a higher id is new, since a session's ids only go up.
