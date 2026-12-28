@@ -19,20 +19,15 @@
 #include "StyleHelper.h"
 #include "Utils.h"
 
-namespace
-{
-
-[[nodiscard]] int getHSpacing(QWidget const* w)
-{
-    return std::max(3, w->style()->pixelMetric(QStyle::PM_LayoutHorizontalSpacing, nullptr, w));
-}
-
-} // namespace
-
 FilterBarComboBox::FilterBarComboBox(QWidget* parent)
     : QComboBox{ parent }
 {
     setSizeAdjustPolicy(QComboBox::AdjustToContents);
+}
+
+int FilterBarComboBox::hSpacing() const
+{
+    return std::max(3, style()->pixelMetric(QStyle::PM_LayoutHorizontalSpacing, nullptr, this));
 }
 
 QSize FilterBarComboBox::minimumSizeHint() const
@@ -50,13 +45,8 @@ QSize FilterBarComboBox::sizeHint() const
     auto max_count_size = QSize{ 0, 0 };
 
     for (int i = 0, n = count(); i < n; ++i) {
-        auto const text_size = fm.size(0, itemText(i));
-        max_text_size.setHeight(qMax(max_text_size.height(), text_size.height()));
-        max_text_size.setWidth(qMax(max_text_size.width(), text_size.width()));
-
-        auto const count_size = fm.size(0, itemData(i, CountStringRole).toString());
-        max_count_size.setHeight(qMax(max_count_size.height(), count_size.height()));
-        max_count_size.setWidth(qMax(max_count_size.width(), count_size.width()));
+        max_text_size = max_text_size.expandedTo(fm.size(0, itemText(i)));
+        max_count_size = max_count_size.expandedTo(fm.size(0, itemData(i, CountStringRole).toString()));
     }
 
     return calculateSize(max_text_size, max_count_size);
@@ -64,7 +54,7 @@ QSize FilterBarComboBox::sizeHint() const
 
 QSize FilterBarComboBox::calculateSize(QSize const& text_size, QSize const& count_size) const
 {
-    int const hmargin = getHSpacing(this);
+    int const hmargin = hSpacing();
 
     QStyleOptionComboBox option;
     initStyleOption(&option);
@@ -92,7 +82,7 @@ void FilterBarComboBox::paintEvent(QPaintEvent* e)
 
     if (model_index.isValid()) {
         auto const* const s = style();
-        int const hmargin = getHSpacing(this);
+        int const hmargin = hSpacing();
 
         QRect rect = s->subControlRect(QStyle::CC_ComboBox, &opt, QStyle::SC_ComboBoxEditField, this);
         rect.adjust(2, 1, -2, -1);

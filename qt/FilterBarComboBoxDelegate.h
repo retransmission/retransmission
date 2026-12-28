@@ -7,18 +7,18 @@
 
 #include <QtWidgets/QItemDelegate>
 
-class QComboBox;
+class FilterBarComboBox;
 
 class FilterBarComboBoxDelegate : public QItemDelegate
 {
     Q_OBJECT
 
 public:
-    FilterBarComboBoxDelegate(QObject* parent, QComboBox* combo);
+    FilterBarComboBoxDelegate(QObject* parent, FilterBarComboBox* combo);
 
     void paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const override;
     [[nodiscard]] QSize sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const override;
 
 private:
-    QComboBox* const combo_ = {};
+    FilterBarComboBox* const combo_ = {};
 };

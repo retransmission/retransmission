@@ -6,7 +6,6 @@
 #include "FilterBarComboBoxDelegate.h"
 
 #include <QtWidgets/QAbstractItemView>
-#include <QtWidgets/QComboBox>
 #include <QtWidgets/QStyle>
 
 #include "FilterBarComboBox.h"
@@ -16,11 +15,6 @@
 namespace
 {
 
-[[nodiscard]] int getHSpacing(QWidget const* w)
-{
-    return qMax(3, w->style()->pixelMetric(QStyle::PM_LayoutHorizontalSpacing, nullptr, w));
-}
-
 // as `QComboBox::insertSeparator()` marks it
 [[nodiscard]] bool isSeparator(QModelIndex const& index)
 {
@@ -29,7 +23,7 @@ namespace
 
 } // namespace
 
-FilterBarComboBoxDelegate::FilterBarComboBoxDelegate(QObject* parent, QComboBox* combo)
+FilterBarComboBoxDelegate::FilterBarComboBoxDelegate(QObject* parent, FilterBarComboBox* combo)
     : QItemDelegate{ parent }
     , combo_{ combo }
 {
@@ -58,7 +52,7 @@ void FilterBarComboBoxDelegate::paint(QPainter* painter, QStyleOptionViewItem co
 
         QRect bounding_box = option.rect;
 
-        int const hmargin = getHSpacing(combo_);
+        int const hmargin = combo_->hSpacing();
         bounding_box.adjust(hmargin, 0, -hmargin, 0);
 
         QRect const decoration_rect = QStyle::alignedRect(
@@ -91,7 +85,7 @@ QSize FilterBarComboBoxDelegate::sizeHint(QStyleOptionViewItem const& option, QM
     }
 
     QStyle const* const s = combo_->style();
-    int const hmargin = getHSpacing(combo_);
+    int const hmargin = combo_->hSpacing();
 
     QSize size = QItemDelegate::sizeHint(option, index);
     size.setHeight(qMax(size.height(), combo_->iconSize().height() + 6));

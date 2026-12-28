@@ -20,6 +20,9 @@ public:
     [[nodiscard]] QSize minimumSizeHint() const override;
     [[nodiscard]] QSize sizeHint() const override;
 
+    // between the icon, the text and the count
+    [[nodiscard]] int hSpacing() const;
+
 protected:
     void paintEvent(QPaintEvent* e) override;
 
