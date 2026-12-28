@@ -226,7 +226,8 @@ void quitOnTerminationSignals(QObject* const parent)
 Application::Application(
     tr::app::Prefs& prefs,
     std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator,
-    bool minimized,
+    bool const minimized,
+    bool const source_given,
     QString const& config_dir,
     QStringList const& filenames,
     int& argc,
@@ -302,7 +303,9 @@ Application::Application(
         }
     });
 
-    if (!session_->launch()) {
+    if (source_given) {
+        session_->start();
+    } else if (!session_->launch()) {
         window_->openSession();
     }
 

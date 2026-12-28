@@ -290,7 +290,7 @@ int tr_main(int argc, char** argv)
 
     auto qt_argc = static_cast<int>(std::size(qt_argv));
     auto app = Application{
-        prefs, std::move(startup_coordinator), minimized, config_dir, filenames, qt_argc, std::data(qt_argv)
+        prefs, std::move(startup_coordinator), minimized, standalone, config_dir, filenames, qt_argc, std::data(qt_argv)
     };
 
     auto const ret = QApplication::exec();

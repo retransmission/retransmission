@@ -46,10 +46,12 @@ class Application : public QApplication
     Q_OBJECT
 
 public:
+    // `source_given`: the command line named the session, so a first run needn't ask for one
     Application(
         tr::app::Prefs& prefs,
         std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator,
         bool minimized,
+        bool source_given,
         QString const& config_dir,
         QStringList const& filenames,
         int& argc,
