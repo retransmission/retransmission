@@ -1225,8 +1225,8 @@
     </message>
     <message>
         <location line="+480"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torrent datoteke (*.torrent);;Sve datoteke (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Torrent datoteke (*.torrent);;Sve datoteke (*)</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1549,8 +1549,8 @@ Kako biste dodali novi glavni URL, dodajte ga nakon praznog retka.</translation>
     </message>
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torrent datoteke (*.torrent);;Sve datoteke (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Torrent datoteke (*.torrent);;Sve datoteke (*)</translation>
     </message>
     <message>
         <location line="+24"/>

@@ -1217,7 +1217,7 @@
     </message>
     <message>
         <location line="+480"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>
@@ -1534,7 +1534,7 @@ To add another primary URL, add it after a blank line.</source>
     </message>
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
         <translation type="unfinished"></translation>
     </message>
     <message>

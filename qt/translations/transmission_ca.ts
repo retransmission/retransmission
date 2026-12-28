@@ -1217,8 +1217,8 @@
     </message>
     <message>
         <location line="+480"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Fitxers Torrent (*.torrent);;Tots els fitxers (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Fitxers Torrent (*.torrent);;Tots els fitxers (*)</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1536,8 +1536,8 @@ Per afegir un altre URL principal, afegiu-lo després d&apos;una línia en blanc
     </message>
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Fitxers Torrent (*.torrent);;Tots els fitxers (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Fitxers Torrent (*.torrent);;Tots els fitxers (*)</translation>
     </message>
     <message>
         <location line="+24"/>

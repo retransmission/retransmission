@@ -49,7 +49,7 @@ OptionsDialog::OptionsDialog(
         ui_.sourceStack->setCurrentWidget(ui_.sourceButton);
         ui_.sourceButton->setMode(PathButton::FileMode);
         ui_.sourceButton->setTitle(tr("Open a Torrent"));
-        ui_.sourceButton->setNameFilter(tr("Torrent Files (*.torrent);;All Files (*.*)"));
+        ui_.sourceButton->setNameFilter(tr("Torrent Files (*.torrent);;All Files (*)"));
         ui_.sourceButton->setPath(source_text);
         connect(ui_.sourceButton, &PathButton::pathChanged, this, [this](QString const& path) {
             prompt_.set_source(path.toStdString());

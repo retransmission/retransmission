@@ -946,7 +946,7 @@ void MainWindow::openTorrent()
     auto* const d = new QFileDialog{ this,
                                      tr("Open a Torrent"),
                                      QString::fromStdString(tr::app::open_dialog_dir(prefs_)),
-                                     tr("Torrent Files (*.torrent);;All Files (*.*)") };
+                                     tr("Torrent Files (*.torrent);;All Files (*)") };
     d->setFileMode(QFileDialog::ExistingFiles);
     d->setAttribute(Qt::WA_DeleteOnClose);
 
