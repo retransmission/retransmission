@@ -221,7 +221,7 @@ private:
     void redraw_times();
 
     // what a poll asks for while the view shows `part`, and an edit of `part` re-fetches
-    [[nodiscard]] static TorrentKeySet poll_keys(DetailsPart part) noexcept;
+    [[nodiscard]] TorrentKeySet poll_keys(DetailsPart part) const noexcept;
 
     // the shown torrents that the list holds, which the edits go to
     [[nodiscard]] Ids listed_ids() const;

@@ -245,12 +245,13 @@ TorrentDetails::Ids TorrentDetails::listed_ids() const
     return ids;
 }
 
-TorrentKeySet TorrentDetails::poll_keys(DetailsPart const part) noexcept
+TorrentKeySet TorrentDetails::poll_keys(DetailsPart const part) const noexcept
 {
     switch (part) {
     case DetailsPart::Info:
-    case DetailsPart::Files:
         return TorrentKeySet::DetailPollFiles;
+    case DetailsPart::Files: // it shows only a single torrent's
+        return std::size(ids_) == 1U ? TorrentKeySet::DetailPollFiles : TorrentKeySet::DetailPoll;
     case DetailsPart::Peers:
         return TorrentKeySet::DetailPollPeers;
     case DetailsPart::Trackers:

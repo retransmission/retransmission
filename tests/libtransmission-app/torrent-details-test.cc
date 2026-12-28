@@ -155,7 +155,16 @@ TEST_F(AppTorrentDetailsTest, pollsOnlyWhatTheShownPartShows)
 
     details.show_part(DetailsPart::Options);
     timer.fire();
-    auto const requests = take_requests(1U);
+    auto requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailPoll), requests.front().fields);
+
+    // several torrents have no files to show
+    details.set_ids({ 2, 3 });
+    std::ignore = take_requests(1U);
+    details.show_part(DetailsPart::Files);
+    timer.fire();
+    requests = take_requests(1U);
     ASSERT_EQ(1U, std::size(requests));
     EXPECT_EQ(field_names(TorrentKeySet::DetailPoll), requests.front().fields);
 }
