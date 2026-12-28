@@ -1,0 +1,83 @@
+name: AppImage
+
+# Adds AppImages of the Qt client to a GitHub release.
+#
+# - The `nightly` release gets them from the "Nightly" workflow, which calls this one.
+# - Other releases get them when they are published.
+#
+# Pull requests that change the packaging build the AppImages, but don't publish them.
+
+on:
+  release:
+    types: [ published ]
+  pull_request:
+    paths:
+      - .github/workflows/appimage.yml
+      - release/make-appimage.sh
+  workflow_call:
+    inputs:
+      ref:
+        description: Commit to build
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+env:
+  TAG: ${{ github.event.release.tag_name || 'nightly' }}
+
+jobs:
+  build:
+    if: github.repository == 'retransmission/retransmission'
+    strategy:
+      matrix:
+        runner: [ ubuntu-26.04, ubuntu-26.04-arm ]
+    runs-on: ${{ matrix.runner }}
+    # An AppImage needs the glibc it was built with, or a newer one.
+    # Debian 12's is older than the one in Ubuntu 24.04.
+    container: debian:12-slim
+    steps:
+      # The checkout needs git to get the submodules
+      - name: Get packaging tools
+        run: |
+          apt-get update
+          apt-get install --yes --no-install-recommends ca-certificates curl file git qt6-gtk-platformtheme qt6-translations-l10n qt6-wayland
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.ref }}
+          submodules: recursive
+
+      - name: Get build dependencies
+        uses: $/.github/actions/install-deps
+        with:
+          compiler: gcc
+          enable-qt: qt6
+          use-sudo: false
+
+      - name: Make AppImage
+        run: release/make-appimage.sh "$TAG"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: appimage-${{ matrix.runner }}
+          path: build/appimage/Retransmission-*
+
+  upload:
+    needs: build
+    if: github.event_name != 'pull_request'
+    runs-on: ubuntu-slim
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: appimage-*
+          merge-multiple: true
+
+      - run: gh release upload "$TAG" Retransmission-* --clobber
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
