@@ -15,6 +15,7 @@
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QSystemTrayIcon>
 
+#include <libtransmission-app/add-data.h>
 #include <libtransmission-app/closing-status.h>
 #include <libtransmission-app/torrent-actions.h>
 #include <libtransmission-app/torrent-list.h>
@@ -106,6 +107,7 @@ private:
     [[nodiscard]] QMenu* createStatsModeMenu();
     void initStatusBar();
 
+    void requestAdd(tr::app::AddData add);
     void addTorrentFromClipboard();
 
     // opens the connection dialog, which says that no local session can start

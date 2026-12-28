@@ -22,7 +22,6 @@
 
 #include <QtWidgets/QApplication>
 
-#include <libtransmission-app/add-data.h>
 #include <libtransmission-app/favicon-cache.h>
 #include <libtransmission-app/notices.h>
 
@@ -63,9 +62,6 @@ public:
     Application& operator=(Application&&) = delete;
     Application& operator=(Application const&) = delete;
     ~Application() override;
-
-    void raise() const;
-    void addTorrent(tr::app::AddData add) const;
 
     // true when the last start found the config dir held by another process, so no session runs
     [[nodiscard]] bool configDirIsContended() const noexcept;

@@ -311,7 +311,7 @@ Application::Application(
 
     for (auto const& filename : filenames) {
         if (session_->request_add_key(filename)) {
-            raise();
+            alert(window_.get());
         }
     }
 
@@ -344,7 +344,7 @@ Application::Application(
         std::move(startup_coordinator),
         [this](std::string_view const activation_token) { window_->presentWindow(Utils::qstringFromUtf8(activation_token)); },
         {},
-        [this] { raise(); });
+        [this] { alert(window_.get()); });
 }
 
 Application::~Application() = default;
@@ -517,18 +517,6 @@ void Application::saveGeometry() const
     prefs_.set(TR_KEY_main_window_width, std::max(100, geometry.width()));
     prefs_.set(TR_KEY_main_window_x, geometry.x());
     prefs_.set(TR_KEY_main_window_y, geometry.y());
-}
-
-void Application::addTorrent(tr::app::AddData add) const
-{
-    if (session_->request_add(std::move(add))) {
-        raise();
-    }
-}
-
-void Application::raise() const
-{
-    alert(window_.get());
 }
 
 #ifdef QT_DBUS_LIB

@@ -26,6 +26,7 @@
 #include <QtGui/QKeySequence>
 #include <QtGui/QPainter>
 
+#include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QFileDialog>
 #include <QtWidgets/QLabel>
@@ -47,7 +48,6 @@
 #include <libtransmission-app/session.h>
 
 #include "AboutDialog.h"
-#include "Application.h"
 #include "DetailsDialog.h"
 #include "FilterBar.h"
 #include "Formatter.h"
@@ -1013,6 +1013,13 @@ void MainWindow::openURL()
         tr::app::Session::AddPrompt::Always);
 }
 
+void MainWindow::requestAdd(tr::app::AddData add)
+{
+    if (session_.request_add(std::move(add))) {
+        QApplication::alert(this);
+    }
+}
+
 void MainWindow::addTorrentFromClipboard()
 {
     if (auto const text = QGuiApplication::clipboard()->text().trimmed();
@@ -1021,7 +1028,7 @@ void MainWindow::addTorrentFromClipboard()
         for (auto& add : tr::app::AddData::from_text(text.toStdString())) {
             if (auto const key = QString::fromStdString(add.source); !clipboard_processed_keys_.contains(key)) {
                 clipboard_processed_keys_.append(key);
-                trApp->addTorrent(std::move(add));
+                requestAdd(std::move(add));
             }
         }
     }
@@ -1214,7 +1221,7 @@ void MainWindow::dropEvent(QDropEvent* event)
         }
     } else if (mime->hasText()) {
         for (auto& add : tr::app::AddData::from_text(mime->text().toStdString())) {
-            trApp->addTorrent(std::move(add));
+            requestAdd(std::move(add));
         }
     }
 }
