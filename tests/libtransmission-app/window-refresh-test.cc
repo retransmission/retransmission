@@ -11,7 +11,6 @@
 #include <iterator> // std::empty(), std::size()
 #include <optional>
 #include <ostream>
-#include <tuple> // std::ignore
 #include <utility> // std::move
 #include <vector>
 
@@ -30,7 +29,6 @@
 #include "libtransmission-app/window-refresh.h"
 
 #include "../libtransmission/fake-timer.h"
-#include "mock-rpc-server.h"
 #include "test-fixtures.h"
 #include "torrent-get-helpers.h"
 
@@ -187,23 +185,6 @@ TEST_F(AppWindowRefreshTest, thePrefsRefreshTheirParts)
 
     prefs_.set(TR_KEY_show_toolbar, !prefs_.get<bool>(TR_KEY_show_toolbar));
     EXPECT_EQ(std::nullopt, next_turn());
-}
-
-TEST_F(AppWindowRefreshTest, theTrayFollowsANetworkError)
-{
-    auto const server = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, "not json" };
-    rpc_.start(server.url());
-    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
-    ASSERT_TRUE(session_.has_network_error());
-    EXPECT_EQ((WindowParts{ WindowPart::Status, WindowPart::Connection }), next_turn());
-
-    // the same error again leaves the tray alone
-    session_.connection_status_changed();
-    EXPECT_EQ(WindowParts{ WindowPart::Connection }, next_turn());
-
-    rpc_.stop();
-    session_.connection_status_changed();
-    EXPECT_EQ((WindowParts{ WindowPart::Status, WindowPart::Connection }), next_turn());
 }
 
 TEST_F(AppWindowRefreshTest, nothingRefreshesOnceTheSessionShutsDown)

@@ -27,7 +27,6 @@ WindowRefresh::WindowRefresh(Session& session, Prefs const& prefs, tr::TimerMake
     : session_{ session }
     , selected_{ std::move(selected) }
     , flush_timer_{ timer_maker.create([this] { flush(); }) }
-    , network_error_{ session.has_network_error() }
 {
     using enum WindowPart;
 
@@ -36,20 +35,9 @@ WindowRefresh::WindowRefresh(Session& session, Prefs const& prefs, tr::TimerMake
     };
     on(session.source_changed, { Connection });
     on(session.stopped, { Connection });
+    on(session.connection_status_changed, { Connection });
     on(session.stats_updated, { Status });
     on(session.type_changed, { Actions }); // e.g. Open Folder needs a local filesystem
-
-    connections_.push_back(session.connection_status_changed.connect_scoped([this] {
-        auto parts = WindowParts{ Connection };
-
-        // the tray tells of a network error
-        if (auto const network_error = session_.has_network_error(); network_error != network_error_) {
-            network_error_ = network_error;
-            parts |= WindowParts{ Status };
-        }
-
-        schedule(parts);
-    }));
 
     // the speeds, and the actions that read every torrent, e.g. Start All
     static auto constexpr TorrentParts = WindowParts{ Status, Actions };

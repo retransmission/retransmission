@@ -32,7 +32,7 @@ class Session;
 
 // The parts of a client's main window that show the session's state.
 enum class WindowPart : uint8_t {
-    Connection, // title and network indicator: `Session::daemon_endpoint()` and `connection_status()`
+    Connection, // title, network indicator and tray tooltip: `Session::daemon_endpoint()` and `connection_status()`
     Status, // statusbar and tray tooltip: `WindowRefresh::transfer_stats()` and `statusbar_stats`
     Actions, // `WindowRefresh::actions()`, and `selection()` for what follows it
 };
@@ -94,7 +94,6 @@ private:
     std::vector<tr_torrent_id_t> selection_;
     TorrentActions actions_;
     TransferStats transfer_stats_;
-    bool network_error_; // as the tray last showed it
     std::vector<sigslot::scoped_connection> connections_;
 };
 
