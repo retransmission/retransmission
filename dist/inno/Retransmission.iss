@@ -1,7 +1,7 @@
 ; Built by the "pack-inno" target, which passes in the #defines used below.
 
-#if Ver < EncodeVer(6, 6, 0)
-  #error Inno Setup 6.6 or newer is required
+#if Ver < EncodeVer(6, 7, 1)
+  #error Inno Setup 6.7.1 or newer is required
 #endif
 
 [Setup]
@@ -47,16 +47,8 @@ UninstallDisplayIcon={uninstallexe}
 SignedUninstaller=yes
 #endif
 
-[Languages]
-Name: "english"; MessagesFile: "compiler:Default.isl"
-; all the translations that come with Inno Setup
-#define FindHandle
-#define FindResult
-#sub AddLanguage
-  #define FileName FindGetFileName(FindHandle)
-  Name: "{#LowerCase(RemoveFileExt(FileName))}"; MessagesFile: "compiler:Languages\{#FileName}"
-#endsub
-#for {FindHandle = FindResult = FindFirst(AddBackslash(CompilerPath) + "Languages\*.isl", 0); FindResult; FindResult = FindNext(FindHandle)} AddLanguage
+; [Languages]: English and every translation that comes with Inno Setup
+#expr EmitLanguagesSection
 
 [Types]
 ; Setup hides the list of types if there's only one
