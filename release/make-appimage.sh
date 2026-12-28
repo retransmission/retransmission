@@ -39,7 +39,8 @@ cmake -S ../.. -B obj -G Ninja \
     -DENABLE_QT=ON \
     -DENABLE_TESTS=OFF \
     -DENABLE_UTILS=OFF \
-    -DUSE_QT_VERSION=6
+    -DUSE_QT_VERSION=6 \
+    -DUSE_SYSTEM_ARCHIVE=OFF
 cmake --build obj
 cmake --install obj --strip
 (cd ../..; cp -r --parents licenses third-party/*/LICEN* third-party/*/COPYING build/appimage/AppDir/usr/share/doc/retransmission/)
