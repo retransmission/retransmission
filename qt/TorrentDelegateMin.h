@@ -18,6 +18,6 @@ public:
     }
 
 protected:
-    QSize itemSizeHint(QStyleOptionViewItem const& option, Item const& item) const override;
+    [[nodiscard]] int contentHeight(QFont const& font) const override;
     void drawTorrent(QPainter* painter, QStyleOptionViewItem const& option, Item const& item) const override;
 };

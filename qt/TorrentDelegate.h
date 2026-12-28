@@ -53,7 +53,7 @@ protected:
         QColor text_color;
         QStyleOptionProgressBar bar; // all but its rect and label
 
-        void paintIcon(QPainter& painter, QIcon const& icon, QRect const& icon_rect, QRect const& emblem_rect) const;
+        void paintIcon(QPainter& painter, QIcon const& icon, QRect const& icon_rect) const;
     };
 
     [[nodiscard]] static Item item(QModelIndex const& index);
@@ -64,8 +64,12 @@ protected:
     [[nodiscard]] PaintState beginPaint(QPainter& painter, QStyleOptionViewItem const& option, tr::app::RowLook const& look)
         const;
 
-    [[nodiscard]] virtual QSize itemSizeHint(QStyleOptionViewItem const& option, Item const& item) const;
+    // every row's height, less its margins
+    [[nodiscard]] virtual int contentHeight(QFont const& font) const;
     virtual void drawTorrent(QPainter* painter, QStyleOptionViewItem const& option, Item const& item) const;
+
+    // draws one line of text, elided to fit `rect`
+    static void drawLine(QPainter& painter, QFont const& font, QRect const& rect, QString const& text);
 
     [[nodiscard]] static QString statusString(tr::app::Torrent const& tor);
     [[nodiscard]] static QString progressString(tr::app::Torrent const& tor);

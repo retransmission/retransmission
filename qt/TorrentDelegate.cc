@@ -5,7 +5,7 @@
 
 #include "TorrentDelegate.h"
 
-#include <utility>
+#include <algorithm>
 
 #include <QtCore/QModelIndex>
 
@@ -66,110 +66,40 @@ struct BarColors {
     return Silver;
 }
 
-class ItemLayout
-{
-private:
-    QString name_text_;
-    QString status_text_;
-    QString progress_text_;
+// where a row's parts go, which depends on its fonts but not on its text
+struct ItemLayout {
+    ItemLayout(QFont const& base_font, Qt::LayoutDirection direction, QPoint const& top_left, int width);
 
-public:
     QFont name_font;
-    QFont status_font;
-    QFont progress_font;
+    QFont small_font;
 
     QRect icon_rect;
-    QRect emblem_rect;
     QRect name_rect;
-    QRect status_rect;
-    QRect bar_rect;
     QRect progress_rect;
-
-    ItemLayout(
-        QString name_text,
-        QString status_text,
-        QString progress_text,
-        QIcon const& emblem_icon,
-        QFont const& base_font,
-        Qt::LayoutDirection direction,
-        QPoint const& top_left,
-        int width);
-
-    [[nodiscard]] QSize size() const
-    {
-        return (icon_rect | name_rect | status_rect | bar_rect | progress_rect).size();
-    }
-
-    [[nodiscard]] QString nameText() const
-    {
-        return elidedText(name_font, name_text_, name_rect.width());
-    }
-
-    [[nodiscard]] QString statusText() const
-    {
-        return elidedText(status_font, status_text_, status_rect.width());
-    }
-
-    [[nodiscard]] QString progressText() const
-    {
-        return elidedText(progress_font, progress_text_, progress_rect.width());
-    }
-
-private:
-    [[nodiscard]] QString elidedText(QFont const& font, QString const& text, int width) const
-    {
-        return QFontMetrics{ font }.elidedText(text, Qt::ElideRight, width);
-    }
+    QRect bar_rect;
+    QRect status_rect;
 };
 
-ItemLayout::ItemLayout(
-    QString name_text,
-    QString status_text,
-    QString progress_text,
-    QIcon const& emblem_icon,
-    QFont const& base_font,
-    Qt::LayoutDirection direction,
-    QPoint const& top_left,
-    int width)
-    : name_text_{ std::move(name_text) }
-    , status_text_{ std::move(status_text) }
-    , progress_text_{ std::move(progress_text) }
-    , name_font{ base_font }
-    , status_font{ base_font }
-    , progress_font{ base_font }
+ItemLayout::ItemLayout(QFont const& base_font, Qt::LayoutDirection const direction, QPoint const& top_left, int const width)
+    : name_font{ base_font }
+    , small_font{ Utils::scaledFont(base_font, 0.9) }
 {
-    QStyle const* style = QApplication::style();
-    int const icon_size(style->pixelMetric(QStyle::PM_LargeIconSize));
-
+    int const icon_size = QApplication::style()->pixelMetric(QStyle::PM_LargeIconSize);
     name_font.setWeight(QFont::Bold);
-    auto const name_fm = QFontMetrics{ name_font };
-    auto const name_size = name_fm.size(0, name_text_);
-
-    status_font = Utils::scaledFont(status_font, 0.9);
-    auto const status_fm = QFontMetrics{ status_font };
-    auto const status_size = status_fm.size(0, status_text_);
-
-    progress_font = Utils::scaledFont(progress_font, 0.9);
-    auto const progress_fm = QFontMetrics{ progress_font };
-    auto const progress_size = progress_fm.size(0, progress_text_);
+    auto const small_height = QFontMetrics{ small_font }.height();
 
     auto base_rect = QRect{ top_left, QSize{ width, 0 } };
     Utils::narrowRect(base_rect, icon_size + GuiPad, 0, direction);
 
-    name_rect = base_rect.adjusted(0, 0, 0, name_size.height());
-    status_rect = name_rect.adjusted(0, name_rect.height() + 1, 0, status_size.height() + 1);
-    bar_rect = status_rect.adjusted(0, status_rect.height() + 1, 0, BarHeight + 1);
-    progress_rect = bar_rect.adjusted(0, bar_rect.height() + 1, 0, progress_size.height() + 1);
+    name_rect = base_rect.adjusted(0, 0, 0, QFontMetrics{ name_font }.height());
+    progress_rect = name_rect.adjusted(0, name_rect.height() + 1, 0, small_height + 1);
+    bar_rect = progress_rect.adjusted(0, progress_rect.height() + 1, 0, BarHeight + 1);
+    status_rect = bar_rect.adjusted(0, bar_rect.height() + 1, 0, small_height + 1);
     icon_rect = QStyle::alignedRect(
         direction,
         Qt::AlignLeft | Qt::AlignVCenter,
         QSize{ icon_size, icon_size },
-        QRect{ top_left, QSize{ width, progress_rect.bottom() - name_rect.top() } });
-    emblem_rect = QStyle::alignedRect(
-        direction,
-        Qt::AlignRight | Qt::AlignBottom,
-        emblem_icon.actualSize(icon_rect.size() * tr::app::ErrorEmblemScale, QIcon::Normal, QIcon::On),
-        icon_rect);
+        QRect{ top_left, QSize{ width, status_rect.bottom() - name_rect.top() } });
 }
 
 } // namespace
@@ -430,29 +360,18 @@ QString TorrentDelegate::statusString(Torrent const& tor)
     return lineText(tr::app::status_line(tor), tor, tr(" - "));
 }
 
-QSize TorrentDelegate::itemSizeHint(QStyleOptionViewItem const& option, Item const& item) const
+int TorrentDelegate::contentHeight(QFont const& font) const
 {
-    auto const m = Margin;
-    auto const layout = ItemLayout{ item.name,
-                                    progressString(item.torrent),
-                                    statusString(item.torrent),
-                                    QIcon{},
-                                    option.font,
-                                    option.direction,
-                                    QPoint{ 0, 0 },
-                                    option.rect.width() - (m.width() * 2) };
-    return layout.size() + m * 2;
+    auto const layout = ItemLayout{ font, Qt::LeftToRight, QPoint{}, 0 };
+    return std::max(layout.icon_rect.bottom(), layout.status_rect.bottom()) -
+        std::min(layout.icon_rect.top(), layout.name_rect.top()) + 1;
 }
 
-QSize TorrentDelegate::sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const
+QSize TorrentDelegate::sizeHint(QStyleOptionViewItem const& option, QModelIndex const& /*index*/) const
 {
-    if (height_font_ != option.font) {
+    if (!height_hint_ || height_font_ != option.font) {
         height_font_ = option.font;
-        height_hint_.reset();
-    }
-
-    if (!height_hint_) {
-        height_hint_ = itemSizeHint(option, item(index)).height();
+        height_hint_ = contentHeight(option.font) + (Margin.height() * 2);
     }
 
     return { option.rect.width(), *height_hint_ };
@@ -466,15 +385,16 @@ void TorrentDelegate::paint(QPainter* painter, QStyleOptionViewItem const& optio
     painter->restore();
 }
 
-void TorrentDelegate::PaintState::paintIcon(
-    QPainter& painter,
-    QIcon const& icon,
-    QRect const& icon_rect,
-    QRect const& emblem_rect) const
+void TorrentDelegate::PaintState::paintIcon(QPainter& painter, QIcon const& icon, QRect const& icon_rect) const
 {
     icon.paint(&painter, icon_rect, Qt::AlignCenter, icon_mode, icon_state);
 
     if (!emblem.isNull()) {
+        auto const emblem_rect = QStyle::alignedRect(
+            bar.direction,
+            Qt::AlignRight | Qt::AlignBottom,
+            emblem.actualSize(icon_rect.size() * tr::app::ErrorEmblemScale, QIcon::Normal, QIcon::On),
+            icon_rect);
         emblem.paint(&painter, emblem_rect, Qt::AlignCenter, emblem_mode, icon_state);
     }
 }
@@ -539,25 +459,30 @@ TorrentDelegate::PaintState TorrentDelegate::beginPaint(
     return state;
 }
 
+void TorrentDelegate::drawLine(QPainter& painter, QFont const& font, QRect const& rect, QString const& text)
+{
+    painter.setFont(font);
+    // A name or a tracker's message can hold a newline, or a script whose glyphs are taller than the font's lines.
+    painter.drawText(
+        rect,
+        Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine | Qt::TextDontClip,
+        painter.fontMetrics().elidedText(text, Qt::ElideRight, rect.width()));
+}
+
 void TorrentDelegate::drawTorrent(QPainter* painter, QStyleOptionViewItem const& option, Item const& item) const
 {
     auto const& tor = item.torrent;
     auto state = beginPaint(*painter, option, tr::app::row_look(tor));
 
-    // layout
     auto const m = Margin;
     auto const content_rect = QRect{ option.rect.adjusted(m.width(), m.height(), -m.width(), -m.height()) };
-    auto const layout = ItemLayout{ item.name,   progressString(tor), statusString(tor),      state.emblem,
-                                    option.font, option.direction,    content_rect.topLeft(), content_rect.width() };
+    auto const layout = ItemLayout{ option.font, option.direction, content_rect.topLeft(), content_rect.width() };
 
     painter->setPen(state.text_color);
-    state.paintIcon(*painter, item.icon, layout.icon_rect, layout.emblem_rect);
-    painter->setFont(layout.name_font);
-    painter->drawText(layout.name_rect, Qt::AlignLeft | Qt::AlignVCenter, layout.nameText());
-    painter->setFont(layout.status_font);
-    painter->drawText(layout.status_rect, Qt::AlignLeft | Qt::AlignVCenter, layout.statusText());
-    painter->setFont(layout.progress_font);
-    painter->drawText(layout.progress_rect, Qt::AlignLeft | Qt::AlignVCenter, layout.progressText());
+    state.paintIcon(*painter, item.icon, layout.icon_rect);
+    drawLine(*painter, layout.name_font, layout.name_rect, item.name);
+    drawLine(*painter, layout.small_font, layout.progress_rect, progressString(tor));
+    drawLine(*painter, layout.small_font, layout.status_rect, statusString(tor));
     state.bar.rect = layout.bar_rect;
     StyleHelper::drawProgressBar(*painter, state.bar);
 }
