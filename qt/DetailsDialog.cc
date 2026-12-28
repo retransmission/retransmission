@@ -81,6 +81,12 @@ namespace
 
 using tr::app::TrackerTextForm;
 
+// a title's "[*]" marks where a modified window shows '*'; "[*][*]" shows "[*]"
+[[nodiscard]] QString escapeTitle(QString title)
+{
+    return title.replace(QStringLiteral("[*]"), QStringLiteral("[*][*]"));
+}
+
 // stays open until the session takes the edit, so a bad line or a refused edit can be fixed
 class TrackersDialog : public BaseDialog
 {
@@ -104,7 +110,7 @@ public:
 
         if (mode == TrackerTextForm::Mode::Edit) {
             auto const& torrent = *torrents.front();
-            setWindowTitle(TR_FORMAT("{torrent_name} - Edit Trackers", fmt::arg("torrent_name", torrent.name())));
+            setWindowTitle(escapeTitle(TR_FORMAT("{torrent_name} - Edit Trackers", fmt::arg("torrent_name", torrent.name()))));
             ui_.trackerList->setPlainText(Utils::qstringFromUtf8(torrent.tracker_list().sv()));
         } else {
             setWindowTitle(tr("Add URL(s)"));
@@ -664,9 +670,7 @@ void DetailsDialog::refreshTitle(std::vector<Torrent const*> const& torrents)
     if (torrents.empty()) {
         setWindowTitle(tr("Torrent Properties"));
     } else if (torrents.size() == 1U) {
-        // a title's "[*]" marks where a modified window shows '*'; "[*][*]" shows "[*]"
-        auto title = TR_FORMAT("{torrent_name} Properties", fmt::arg("torrent_name", torrents.front()->name()));
-        setWindowTitle(title.replace(QStringLiteral("[*]"), QStringLiteral("[*][*]")));
+        setWindowTitle(escapeTitle(TR_FORMAT("{torrent_name} Properties", fmt::arg("torrent_name", torrents.front()->name()))));
     } else {
         setWindowTitle(TR_FORMAT_N(
             "Properties - {torrent_count:L} Torrent(s)",
