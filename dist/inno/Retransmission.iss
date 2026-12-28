@@ -202,22 +202,11 @@ const
   SERVICE_STOP = $0020;
   DELETE_ACCESS = $00010000;
   SERVICE_STOPPED = 1;
-  SERVICE_STOP_PENDING = 3;
   SERVICE_CONTROL_STOP = 1;
   SC_STATUS_PROCESS_INFO = 0;
   SYNCHRONIZE = $00100000;
 
 type
-  TServiceStatus = record
-    dwServiceType: DWORD;
-    dwCurrentState: DWORD;
-    dwControlsAccepted: DWORD;
-    dwWin32ExitCode: DWORD;
-    dwServiceSpecificExitCode: DWORD;
-    dwCheckPoint: DWORD;
-    dwWaitHint: DWORD;
-  end;
-
   TServiceStatusProcess = record
     dwServiceType: DWORD;
     dwCurrentState: DWORD;
@@ -239,7 +228,8 @@ function OpenSCManager(MachineName, DatabaseName: THandle; DesiredAccess: DWORD)
   external 'OpenSCManagerW@advapi32.dll stdcall';
 function OpenService(SCManager: THandle; ServiceName: String; DesiredAccess: DWORD): THandle;
   external 'OpenServiceW@advapi32.dll stdcall';
-function ControlService(Service: THandle; Control: DWORD; var ServiceStatus: TServiceStatus): BOOL;
+// fills only the record's first seven fields, which are a SERVICE_STATUS
+function ControlService(Service: THandle; Control: DWORD; var ServiceStatus: TServiceStatusProcess): BOOL;
   external 'ControlService@advapi32.dll stdcall';
 function DeleteService(Service: THandle): BOOL;
   external 'DeleteService@advapi32.dll stdcall';
@@ -267,19 +257,16 @@ end;
 
 function StopDaemonService(const RemoveService: Boolean): Boolean;
 var
-  Access, BytesNeeded, LastCheckPoint: DWORD;
-  IdleSteps, TotalSteps: Integer;
+  Access, BytesNeeded: DWORD;
   Manager, Service, Process: THandle;
   Status: TServiceStatusProcess;
+  Step: Integer;
   StopSent: Boolean;
-  StopStatus: TServiceStatus;
 begin
+  Result := False;
   Manager := OpenSCManager(0, 0, SC_MANAGER_CONNECT);
   if Manager = 0 then
-  begin
-    Result := False;
     Exit;
-  end;
   try
     Access := SERVICE_QUERY_STATUS or SERVICE_STOP;
     if RemoveService then
@@ -291,45 +278,25 @@ begin
       Exit;
     end;
     Process := 0;
-    BytesNeeded := 0;
-    Result := False;
+    StopSent := False;
     try
-      if QueryServiceStatusEx(Service, SC_STATUS_PROCESS_INFO, Status, SizeOf(Status), BytesNeeded) then
+      for Step := 1 to 600 do // two minutes
       begin
-        if Status.dwProcessId <> 0 then
-          Process := OpenProcess(SYNCHRONIZE, False, Status.dwProcessId);
-        StopSent := (Status.dwCurrentState = SERVICE_STOPPED) or (Status.dwCurrentState = SERVICE_STOP_PENDING);
-        if not StopSent then
-          StopSent := ControlService(Service, SERVICE_CONTROL_STOP, StopStatus);
-        LastCheckPoint := Status.dwCheckPoint;
-        IdleSteps := 0;
-        TotalSteps := 0;
-        while (Status.dwCurrentState <> SERVICE_STOPPED) and (IdleSteps < 175) and (TotalSteps < 600) do
-        begin
-          Sleep(200);
-          TotalSteps := TotalSteps + 1;
-          if not QueryServiceStatusEx(Service, SC_STATUS_PROCESS_INFO, Status, SizeOf(Status), BytesNeeded) then
-            Break;
-          if (Process = 0) and (Status.dwProcessId <> 0) then
-            Process := OpenProcess(SYNCHRONIZE, False, Status.dwProcessId);
-          if not StopSent then
-          begin
-            StopSent := ControlService(Service, SERVICE_CONTROL_STOP, StopStatus);
-            if StopSent then
-              IdleSteps := 0;
-          end;
-          if Status.dwCheckPoint <> LastCheckPoint then
-          begin
-            LastCheckPoint := Status.dwCheckPoint;
-            IdleSteps := 0;
-          end
-          else
-            IdleSteps := IdleSteps + 1;
-        end;
+        if not QueryServiceStatusEx(Service, SC_STATUS_PROCESS_INFO, Status, SizeOf(Status), BytesNeeded) then
+          Break;
         Result := Status.dwCurrentState = SERVICE_STOPPED;
-        if Result and (Process <> 0) then
-          WaitForSingleObject(Process, 15000);
+        if Result then
+          Break;
+        if (Process = 0) and (Status.dwProcessId <> 0) then
+          Process := OpenProcess(SYNCHRONIZE, False, Status.dwProcessId);
+        // a service that is still starting refuses to stop, so ask until it accepts
+        if not StopSent then
+          StopSent := ControlService(Service, SERVICE_CONTROL_STOP, Status);
+        Sleep(200);
       end;
+      // the service reports that it stopped shortly before its process exits and lets go of its files
+      if Result and (Process <> 0) then
+        WaitForSingleObject(Process, 15000);
       if RemoveService then
         DeleteService(Service);
     finally
