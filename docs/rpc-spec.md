@@ -623,6 +623,11 @@ Response parameters: `path`, `name`, and `id`, holding the torrent ID integer
 | `cache_size_mib` | number |**DEPRECATED** This property will be removed in Transmission 5.0.0. Clients should stop using this property now.
 | `config_dir` | string | location of transmission's configuration directory
 | `default_trackers` | string | announce URLs, one per line, and a blank line between [tiers](https://www.bittorrent.org/beps/bep_0012.html).
+| `default_trackers_date` | number | Unix time of the last successful tracker list download, or 0 if never (read-only)
+| `default_trackers_size` | number | number of usable trackers in the last downloaded tracker list (read-only)
+| `default_trackers_updates_enabled` | boolean | true means `default_trackers_url` is periodically re-downloaded on its own
+| `default_trackers_url` | string | location of the tracker list to use for `default_trackers_update`
+| `default_trackers_url_enabled` | boolean | true means public torrents also get `default_trackers_url`'s trackers after `default_trackers`
 | `dht_enabled` | boolean | true means allow DHT in public torrents
 | `download_dir` | string | default path to download torrents
 | `download_dir_free_space` | number |  **DEPRECATED** Use the `free_space` method instead.
@@ -696,6 +701,8 @@ except:
 * `blocklist_date`
 * `blocklist_size`
 * `config_dir`
+* `default_trackers_date`
+* `default_trackers_size`
 * `recent_download_paths`
 * `recent_relocate_paths`
 * `rpc_version_minimum`,
@@ -888,6 +895,22 @@ A bandwidth group description object has:
 | `speed_limit_down_enabled` | boolean | true means enabled
 | `speed_limit_up` | integer | max global upload speed (kB/s)
 | `speed_limit_up_enabled` | boolean | true means enabled
+
+### 4.9 Default trackers
+Method name: `default_trackers_update`
+
+Request parameters: none
+
+Response parameters: a number `default_trackers_size`
+
+Downloads `default_trackers_url` and returns how many usable trackers it held.
+While `default_trackers_url_enabled` is true, public torrents also get those
+trackers in tiers after `default_trackers` (a tracker matching an existing
+host and path joins that tracker's tier). The list uses `default_trackers`
+format, may be compressed as for `blocklist_update`, and skips unusable lines.
+On failure, including a list with no usable tracker, returns a JSON-RPC error
+and keeps the previous list. Overlapping requests behave as for
+`blocklist_update`.
 
 ## 5 Protocol versions
 This section lists the changes that have been made to the RPC protocol.
@@ -1229,6 +1252,15 @@ Transmission 4.2.0 (`rpc_version_semver` 6.1.0, `rpc_version`: 20)
 | `session_get` | new arg `blocklist_date`
 | `session_get` | new arg `blocklist_updates_enabled`
 | `session_set` | new arg `blocklist_updates_enabled`
+| `default_trackers_update` | new method
+| `session_get` | new arg `default_trackers_date`
+| `session_get` | new arg `default_trackers_size`
+| `session_get` | new arg `default_trackers_updates_enabled`
+| `session_set` | new arg `default_trackers_updates_enabled`
+| `session_get` | new arg `default_trackers_url`
+| `session_set` | new arg `default_trackers_url`
+| `session_get` | new arg `default_trackers_url_enabled`
+| `session_set` | new arg `default_trackers_url_enabled`
 | `session_stats` | :warning: **DEPRECATED** `active_torrent_count`. Use `unpaused_torrent_count` instead; it will be removed in Transmission 5.0.0.
 | `session_get` | :warning: **DEPRECATED** `cache_size_mib`. The memory cache is being removed, making this setting moot. The setting will still be gettable and settable via RPC `session_get` and `session_set` until Transmission 5.0.0 to avoid client breakage, but it will be otherwise unused in libtransmission. Clients should stop using this key.
 | `torrent_get` | new arg `known_peers`

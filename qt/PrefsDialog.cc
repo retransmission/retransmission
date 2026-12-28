@@ -10,7 +10,6 @@
 #include <optional>
 
 #include <QtCore/QCoreApplication>
-#include <QtCore/QDateTime>
 #include <QtCore/QLocale>
 #include <QtCore/QTime>
 #include <QtCore/QUrl>
@@ -40,6 +39,7 @@
 #include <libtransmission-app/session.h>
 
 #include "ColumnResizer.h"
+#include "Formatter.h"
 #include "FreeSpaceLabel.h"
 #include "SessionErrors.h"
 #include "Speed.h"
@@ -67,6 +67,11 @@ void selectItemData(QComboBox* const combo, T const val)
 [[nodiscard]] int minutesFromTime(QTime const& time)
 {
     return time.msecsSinceStartOfDay() / (1000 * 60);
+}
+
+[[nodiscard]] QString listUpdateText(QString const& headline, QString const& detail)
+{
+    return QStringLiteral("<b>%1</b><p>%2</p>").arg(headline, detail);
 }
 
 } // namespace
@@ -334,10 +339,12 @@ void PrefsDialog::initNetworkTab()
     initFormWidget(ui_.enableDhtCheck, TR_KEY_dht_enabled);
     initFormWidget(ui_.enableLpdCheck, TR_KEY_lpd_enabled);
     initFormWidget(ui_.defaultTrackersPlainTextEdit, TR_KEY_default_trackers);
+    initListSection(tr::app::Session::ListKind::DefaultTrackers);
 
     auto* cr = new ColumnResizer{ this };
     cr->addLayout(ui_.incomingPeersSectionLayout);
     cr->addLayout(ui_.peerLimitsSectionLayout);
+    cr->addLayout(ui_.defaultTrackersSectionLayout);
     cr->update();
 
     connect(ui_.testPeerPortButton, &QAbstractButton::clicked, this, [this] { form_.test_port(); });
@@ -346,58 +353,81 @@ void PrefsDialog::initNetworkTab()
     updatePortStatusLabel();
 }
 
-void PrefsDialog::onUpdateBlocklistClicked()
+void PrefsDialog::initListSection(tr::app::Session::ListKind const kind)
 {
-    if (blocklist_box_ != nullptr) {
-        blocklist_box_->close();
-    }
+    auto const keys = tr::app::Session::list_keys(kind);
+    auto const is_blocklist = kind == tr::app::Session::ListKind::Blocklist;
+    auto* const url_edit = is_blocklist ? ui_.blocklistEdit : ui_.defaultTrackersUrlEdit;
+    auto* const update_button = is_blocklist ? ui_.updateBlocklistButton : ui_.updateDefaultTrackersButton;
 
-    blocklist_box_ = new QMessageBox{
-        QMessageBox::Information,
-        QString{},
-        QStringLiteral("<b>%1</b><p>%2</p>").arg(tr("Update Blocklist"), tr("Getting new blocklist…")),
-        QMessageBox::Close,
-        this
+    initFormWidget(is_blocklist ? ui_.blocklistCheck : ui_.defaultTrackersUrlCheck, keys.enabled);
+    initFormWidget(url_edit, keys.url);
+    initFormWidget(is_blocklist ? ui_.autoUpdateBlocklistCheck : ui_.autoUpdateDefaultTrackersCheck, keys.updates_enabled);
+    bindFormEnabled(
+        { is_blocklist ? ui_.blocklistStatusLabel : ui_.defaultTrackersStatusLabel,
+          is_blocklist ? ui_.blocklistDateLabel : ui_.defaultTrackersDateLabel },
+        keys.url);
+
+    auto const refresh_button = [this, kind, update_button, url_edit] {
+        update_button->setEnabled(form_.can_update_list(kind, url_edit->text().toStdString()));
     };
-    blocklist_box_->setAttribute(Qt::WA_DeleteOnClose);
-    blocklist_box_->setTextFormat(Qt::RichText);
-    blocklist_box_->show();
+    connect(url_edit, &QLineEdit::textChanged, this, refresh_button);
+    binder_.follow_state(keys.url, [refresh_button](tr::app::ControlState const& /*state*/) { refresh_button(); });
+    connect(update_button, &QAbstractButton::clicked, this, [this, kind] { onUpdateListClicked(kind); });
 
-    form_.update_blocklist();
+    updateListLabel(kind);
 }
 
-// follows the URL as typed, before it commits
-void PrefsDialog::updateBlocklistButton() const
+void PrefsDialog::onUpdateListClicked(tr::app::Session::ListKind const kind)
 {
-    ui_.updateBlocklistButton->setEnabled(form_.can_update_blocklist(ui_.blocklistEdit->text().toStdString()));
-}
-
-void PrefsDialog::onBlocklistUpdated(int64_t const rule_count) const
-{
-    if (blocklist_box_ != nullptr) {
-        blocklist_box_->setText(TR_FORMAT_N(
-            "<b>Update succeeded!</b><p>Blocklist now has {count:L} rule(s).</p>",
-            static_cast<int>(rule_count),
-            fmt::arg("count", rule_count)));
+    auto& box = list_boxes_[static_cast<size_t>(kind)];
+    if (box != nullptr) {
+        box->close();
     }
+
+    auto const is_blocklist = kind == tr::app::Session::ListKind::Blocklist;
+    box = new QMessageBox{ QMessageBox::Information,
+                           QString{},
+                           listUpdateText(
+                               is_blocklist ? tr("Update Blocklist") : tr("Update Tracker List"),
+                               is_blocklist ? tr("Getting new blocklist…") : tr("Getting new tracker list…")),
+                           QMessageBox::Close,
+                           this };
+    box->setAttribute(Qt::WA_DeleteOnClose);
+    box->setTextFormat(Qt::RichText);
+    box->show();
+
+    form_.update_list(kind);
 }
 
-void PrefsDialog::onBlocklistUpdateFailed(std::optional<tr::app::RequestError> const& error) const
+void PrefsDialog::onListUpdated(tr::app::Session::ListKind const kind, int64_t const count) const
 {
-    if (blocklist_box_ == nullptr) {
+    auto const& box = list_boxes_[static_cast<size_t>(kind)];
+    if (box == nullptr) {
         return;
     }
 
-    // Keep markup out of the translatable strings (assemble it here) and match the
-    // macOS client's wording. The detail line says why the request failed, when
-    // anything does, or is a generic fallback otherwise.
-    //
+    auto const detail = kind == tr::app::Session::ListKind::Blocklist ?
+        TR_FORMAT_N("Blocklist now has {count:L} rule(s).", count, fmt::arg("count", count)) :
+        TR_FORMAT_N("Tracker list now has {count:L} tracker(s).", count, fmt::arg("count", count));
+    box->setText(listUpdateText(tr("Update succeeded!"), detail));
+}
+
+void PrefsDialog::onListUpdateFailed(tr::app::Session::ListKind const kind, std::optional<tr::app::RequestError> const& error)
+    const
+{
+    auto const& box = list_boxes_[static_cast<size_t>(kind)];
+    if (box == nullptr) {
+        return;
+    }
+
     // SECURITY: `error`'s message originates from the session -- a remote daemon can be hostile --
-    // and this dialog renders RichText, so toHtmlEscaped() is load-bearing: it stops a
-    // malicious daemon from injecting markup here. Don't drop it.
+    // and this dialog renders RichText, so toHtmlEscaped() stops markup injection.
+    auto const is_blocklist = kind == tr::app::Session::ListKind::Blocklist;
     auto const why = error ? SessionErrors::errorText(*error) : QString{};
-    auto const detail = why.isEmpty() ? tr("Couldn't update blocklist") : why.toHtmlEscaped();
-    blocklist_box_->setText(QStringLiteral("<b>%1</b><p>%2</p>").arg(tr("Download of the blocklist failed."), detail));
+    auto const fallback = is_blocklist ? tr("Couldn't update blocklist") : tr("Couldn't update tracker list");
+    auto const headline = is_blocklist ? tr("Download of the blocklist failed.") : tr("Download of the tracker list failed.");
+    box->setText(listUpdateText(headline, why.isEmpty() ? fallback : why.toHtmlEscaped()));
 }
 
 void PrefsDialog::initPrivacyTab()
@@ -407,32 +437,12 @@ void PrefsDialog::initPrivacyTab()
     ui_.encryptionModeCombo->addItem(tr("Require encryption"), TR_ENCRYPTION_REQUIRED);
     initFormCombo<tr_encryption_mode>(ui_.encryptionModeCombo, TR_KEY_encryption);
 
-    initFormWidget(ui_.blocklistCheck, TR_KEY_blocklist_enabled);
-    initFormWidget(ui_.blocklistEdit, TR_KEY_blocklist_url);
-    initFormWidget(ui_.autoUpdateBlocklistCheck, TR_KEY_blocklist_updates_enabled);
-    bindFormEnabled({ ui_.blocklistStatusLabel, ui_.blocklistDateLabel }, TR_KEY_blocklist_url);
-
-    connect(ui_.blocklistEdit, &QLineEdit::textChanged, this, &PrefsDialog::updateBlocklistButton);
-    binder_.follow_state(TR_KEY_blocklist_url, [this](tr::app::ControlState const& /*state*/) { updateBlocklistButton(); });
+    initListSection(tr::app::Session::ListKind::Blocklist);
 
     auto* cr = new ColumnResizer{ this };
     cr->addLayout(ui_.encryptionSectionLayout);
     cr->addLayout(ui_.blocklistSectionLayout);
     cr->update();
-
-    connect(ui_.updateBlocklistButton, &QAbstractButton::clicked, this, &PrefsDialog::onUpdateBlocklistClicked);
-    blocklist_updated_connection_ = session_.blocklist_updated.connect_scoped(&PrefsDialog::onBlocklistUpdated, this);
-    blocklist_update_failed_connection_ = session_.blocklist_update_failed.connect_scoped(
-        &PrefsDialog::onBlocklistUpdateFailed,
-        this);
-    // the stop ends an update unreported, and a result shown is the stopped session's
-    stopped_connection_ = session_.stopped.connect_scoped([this] {
-        if (blocklist_box_ != nullptr) {
-            blocklist_box_->close();
-        }
-    });
-
-    updateBlocklistLabel();
 }
 
 void PrefsDialog::initSeedingTab()
@@ -548,7 +558,17 @@ PrefsDialog::PrefsDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidg
     updateLocality();
 
     type_changed_connection_ = session_.type_changed.connect_scoped(&PrefsDialog::updateLocality, this);
-    blocklist_info_connection_ = session_.blocklist_info_changed.connect_scoped(&PrefsDialog::updateBlocklistLabel, this);
+    list_info_connection_ = session_.list_info_changed.connect_scoped(&PrefsDialog::updateListLabel, this);
+    list_updated_connection_ = session_.list_updated.connect_scoped(&PrefsDialog::onListUpdated, this);
+    list_update_failed_connection_ = session_.list_update_failed.connect_scoped(&PrefsDialog::onListUpdateFailed, this);
+    // the stop ends an update unreported, and a result shown is the stopped session's
+    stopped_connection_ = session_.stopped.connect_scoped([this] {
+        for (auto const& box : list_boxes_) {
+            if (box != nullptr) {
+                box->close();
+            }
+        }
+    });
 
     adjustSize();
 }
@@ -560,25 +580,34 @@ PrefsDialog::~PrefsDialog()
     hide();
 }
 
-void PrefsDialog::updateBlocklistLabel()
+void PrefsDialog::updateListLabel(tr::app::Session::ListKind const kind)
 {
     // PrefsDialog.ui italicizes both labels, so their msgids carry no markup and other clients can share them
-    using Updated = tr::app::Session::BlocklistInfo::Updated;
-    auto const& info = session_.blocklist_info();
+    using Updated = tr::app::Session::ListInfo::Updated;
+    auto const& info = session_.list_info(kind);
+    auto const is_blocklist = kind == tr::app::Session::ListKind::Blocklist;
+    auto* const status_label = is_blocklist ? ui_.blocklistStatusLabel : ui_.defaultTrackersStatusLabel;
+    auto* const date_label = is_blocklist ? ui_.blocklistDateLabel : ui_.defaultTrackersDateLabel;
 
-    auto const rule_count = info.rule_count;
-    ui_.blocklistStatusLabel->setVisible(rule_count.has_value());
-    if (rule_count) {
-        ui_.blocklistStatusLabel->setText(
-            TR_FORMAT_N("Blocklist contains {count:L} rule(s)", static_cast<int>(*rule_count), fmt::arg("count", *rule_count)));
+    status_label->setVisible(info.count.has_value());
+    if (info.count) {
+        status_label->setText(
+            is_blocklist ?
+                TR_FORMAT_N("Blocklist contains {count:L} rule(s)", *info.count, fmt::arg("count", *info.count)) :
+                TR_FORMAT_N("Tracker list contains {count:L} tracker(s)", *info.count, fmt::arg("count", *info.count)));
     }
 
-    ui_.blocklistDateLabel->setVisible(info.updated != Updated::Unknown);
+    auto date_text = QString{};
     if (info.updated == Updated::Never) {
-        ui_.blocklistDateLabel->setText(tr("Blocklist has never been updated"));
+        date_text = is_blocklist ? tr("Blocklist has never been updated") : tr("Tracker list has never been updated");
     } else if (info.updated == Updated::At) {
-        auto const date = QDateTime::fromSecsSinceEpoch(info.updated_at.time_since_epoch().count());
-        ui_.blocklistDateLabel->setText(
-            TR_FORMAT("Blocklist last updated {date}", fmt::arg("date", date.toString(Qt::TextDate))));
+        if (auto const date = Formatter::dateTimeToString(info.updated_at.time_since_epoch().count())) {
+            date_text = is_blocklist ? TR_FORMAT("Blocklist last updated {date}", fmt::arg("date", *date)) :
+                                       TR_FORMAT("Tracker list last updated {date}", fmt::arg("date", *date));
+        }
+    }
+    date_label->setVisible(!date_text.isEmpty());
+    if (!date_text.isEmpty()) {
+        date_label->setText(date_text);
     }
 }

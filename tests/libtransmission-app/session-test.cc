@@ -266,38 +266,51 @@ TEST_F(AppSessionTest, importingSettingsIgnoresAppPrefs)
     EXPECT_EQ(123U, prefs_.get<size_t>(TR_KEY_peer_limit_global));
 }
 
-// A session_get response reports the blocklist info;
+// A session_get response reports each downloaded list's info;
 // a response without it keeps the info from before.
-TEST_F(AppSessionTest, importingSettingsReadsBlocklistInfo)
+TEST_F(AppSessionTest, importingSettingsReadsListInfo)
 {
-    using Updated = Session::BlocklistInfo::Updated;
-    auto changes = Emissions{ session_.blocklist_info_changed };
-    EXPECT_FALSE(session_.blocklist_info().rule_count.has_value());
-    EXPECT_EQ(Updated::Unknown, session_.blocklist_info().updated);
+    using Kind = Session::ListKind;
+    using Updated = Session::ListInfo::Updated;
 
-    auto settings = tr_variant::Map{ 2U };
+    auto changed = Emissions{ session_.list_info_changed };
+
+    for (auto const kind : Session::ListKinds) {
+        EXPECT_FALSE(session_.list_info(kind).count.has_value());
+        EXPECT_EQ(Updated::Unknown, session_.list_info(kind).updated);
+    }
+
+    auto settings = tr_variant::Map{ 4U };
     settings.insert_or_assign(TR_KEY_blocklist_size, 42);
     settings.insert_or_assign(TR_KEY_blocklist_date, 1700000000);
+    settings.insert_or_assign(TR_KEY_default_trackers_size, 7);
+    settings.insert_or_assign(TR_KEY_default_trackers_date, 1700000001);
     session_.import_session_settings(settings);
     session_.import_session_settings(tr_variant::Map{});
-    EXPECT_EQ(1U, std::size(changes));
+    EXPECT_EQ((std::vector<Kind>{ Kind::Blocklist, Kind::DefaultTrackers }), changed);
 
-    auto const& info = session_.blocklist_info();
-    EXPECT_EQ(info.rule_count, 42);
-    EXPECT_EQ(Updated::At, info.updated);
-    // Compare the counts, not the sys_seconds.
-    // Printing a sys_seconds on failure needs std::to_chars for floating point, which old macOS lacks.
-    EXPECT_EQ(info.updated_at.time_since_epoch().count(), 1700000000);
+    EXPECT_EQ(42, session_.list_info(Kind::Blocklist).count);
+    EXPECT_EQ(Updated::At, session_.list_info(Kind::Blocklist).updated);
+    // Compare counts, not sys_seconds (printing sys_seconds needs floating-point to_chars, which old macOS lacks).
+    EXPECT_EQ(1700000000, session_.list_info(Kind::Blocklist).updated_at.time_since_epoch().count());
+    EXPECT_EQ(7, session_.list_info(Kind::DefaultTrackers).count);
+    EXPECT_EQ(1700000001, session_.list_info(Kind::DefaultTrackers).updated_at.time_since_epoch().count());
 
+    settings.insert_or_assign(TR_KEY_blocklist_size, -1);
     settings.insert_or_assign(TR_KEY_blocklist_date, 0);
+    settings.insert_or_assign(TR_KEY_default_trackers_date, -5);
     session_.import_session_settings(settings);
-    EXPECT_EQ(Updated::Never, session_.blocklist_info().updated);
-    EXPECT_EQ(2U, std::size(changes));
+    EXPECT_FALSE(session_.list_info(Kind::Blocklist).count.has_value());
+    EXPECT_EQ(Updated::Never, session_.list_info(Kind::Blocklist).updated);
+    EXPECT_EQ(Updated::Unknown, session_.list_info(Kind::DefaultTrackers).updated);
+    EXPECT_EQ(4U, std::size(changed));
 
     session_.clear_session_info();
-    EXPECT_FALSE(session_.blocklist_info().rule_count.has_value());
-    EXPECT_EQ(Updated::Unknown, session_.blocklist_info().updated);
-    EXPECT_EQ(3U, std::size(changes));
+    for (auto const kind : Session::ListKinds) {
+        EXPECT_FALSE(session_.list_info(kind).count.has_value());
+        EXPECT_EQ(Updated::Unknown, session_.list_info(kind).updated);
+    }
+    EXPECT_EQ(6U, std::size(changed));
 }
 
 // The recent download folders are the session's, so a forgotten session, or one that doesn't
@@ -2272,18 +2285,20 @@ protected:
     int source_changes_ = 0;
     int stops_ = 0;
     int contentions_ = 0;
-    std::vector<int64_t> updated_;
-    std::vector<std::string> failed_;
+    std::vector<std::pair<Session::ListKind, int64_t>> updated_;
+    std::vector<std::pair<Session::ListKind, std::string>> failed_;
 
 private:
     sigslot::scoped_connection source_changed_connection_ = session_.source_changed.connect_scoped(
         [this] { ++source_changes_; });
     sigslot::scoped_connection stopped_connection_ = session_.stopped.connect_scoped([this] { ++stops_; });
     sigslot::scoped_connection contended_connection_ = session_.config_dir_contended.connect_scoped([this] { ++contentions_; });
-    sigslot::scoped_connection updated_connection_ = session_.blocklist_updated.connect_scoped(
-        [this](int64_t const n) { updated_.push_back(n); });
-    sigslot::scoped_connection failed_connection_ = session_.blocklist_update_failed.connect_scoped(
-        [this](std::optional<RequestError> const& error) { failed_.emplace_back(error ? error->message : std::string{}); });
+    sigslot::scoped_connection updated_connection_ = session_.list_updated.connect_scoped(
+        [this](Session::ListKind const kind, int64_t const n) { updated_.emplace_back(kind, n); });
+    sigslot::scoped_connection failed_connection_ = session_.list_update_failed.connect_scoped(
+        [this](Session::ListKind const kind, std::optional<RequestError> const& error) {
+            failed_.emplace_back(kind, error ? error->message : std::string{});
+        });
 };
 
 TEST_F(AppSessionLifecycleTest, startsAnEmbeddedSessionWhenPrefsNameNoRemote)
@@ -3042,36 +3057,69 @@ TEST_F(AppSessionLifecycleTest, destroyingASessionFinishesItsClose)
     EXPECT_TRUE(session_.is_embedded());
 }
 
-TEST_F(AppSessionLifecycleTest, aBlocklistUpdateReportsTheRuleCountAndRefreshesTheInfo)
+TEST_F(AppSessionLifecycleTest, aListUpdateReportsItsCountAndRefreshesTheInfo)
 {
-    auto server = MockRpcServer{ /*advertise_tr5=*/true };
-    start_negotiated(server);
-    server.set_body_override(R"({"jsonrpc":"2.0","id":1,"result":{"blocklist_size":42}})");
+    struct LocalCase {
+        Session::ListKind kind = Session::ListKind::Blocklist;
+        std::string_view method;
+        std::string_view reply;
+        int64_t count = 0;
+    };
 
-    auto changes = Emissions{ session_.blocklist_update_changed };
-    session_.update_blocklist();
-    EXPECT_TRUE(session_.blocklist_update_pending());
-    EXPECT_EQ(1U, std::size(changes));
+    static auto constexpr Cases = std::to_array<LocalCase>({
+        { .kind = Session::ListKind::Blocklist,
+          .method = R"("blocklist_update")"sv,
+          .reply = R"({"jsonrpc":"2.0","id":1,"result":{"blocklist_size":42}})"sv,
+          .count = 42 },
+        { .kind = Session::ListKind::DefaultTrackers,
+          .method = R"("default_trackers_update")"sv,
+          .reply = R"({"jsonrpc":"2.0","id":1,"result":{"default_trackers_size":7}})"sv,
+          .count = 7 },
+    });
 
-    EXPECT_TRUE(loop_.pump_until([this] { return session_.blocklist_info().rule_count.has_value(); }));
-    EXPECT_FALSE(session_.blocklist_update_pending());
-    EXPECT_EQ(2U, std::size(changes));
-    EXPECT_EQ(std::vector<int64_t>{ 42 }, updated_);
-    EXPECT_TRUE(std::empty(failed_));
-    EXPECT_EQ(42, session_.blocklist_info().rule_count);
+    for (auto const& tc : Cases) {
+        auto server = MockRpcServer{ /*advertise_tr5=*/true };
+        start_negotiated(server);
+        server.set_body_override(std::string{ tc.reply });
+        updated_.clear();
+        failed_.clear();
+
+        auto changes = Emissions{ session_.list_update_changed };
+        session_.update_list(tc.kind);
+        EXPECT_TRUE(session_.list_update_pending(tc.kind));
+        EXPECT_EQ(std::vector{ tc.kind }, changes);
+
+        EXPECT_TRUE(loop_.pump_until([this, kind = tc.kind] { return session_.list_info(kind).count.has_value(); }));
+        EXPECT_FALSE(session_.list_update_pending(tc.kind));
+        EXPECT_EQ((std::vector{ tc.kind, tc.kind }), changes);
+        EXPECT_EQ((std::vector{ std::pair{ tc.kind, tc.count } }), updated_);
+        EXPECT_TRUE(std::empty(failed_));
+        EXPECT_EQ(tc.count, session_.list_info(tc.kind).count);
+        EXPECT_TRUE(std::ranges::any_of(server.request_bodies(), [method = tc.method](auto const& body) {
+            return body.contains(method);
+        }));
+
+        session_.stop();
+        loop_.drain();
+    }
 }
 
-TEST_F(AppSessionLifecycleTest, aBlocklistUpdateErrorReportsItsMessage)
+TEST_F(AppSessionLifecycleTest, aListUpdateErrorReportsItsMessage)
 {
     struct LocalTest {
+        Session::ListKind kind = Session::ListKind::Blocklist;
         bool advertise_tr5 = false;
         std::string_view body;
         std::string_view expected;
     };
 
     static auto constexpr Tests = std::to_array<LocalTest>({
-        { .advertise_tr5 = true, .body = ErrorBody, .expected = "nope"sv },
-        { .advertise_tr5 = false, .body = R"({"result":"Not Found","arguments":{}})"sv, .expected = "Not Found"sv },
+        { .kind = Session::ListKind::Blocklist, .advertise_tr5 = true, .body = ErrorBody, .expected = "nope"sv },
+        { .kind = Session::ListKind::Blocklist,
+          .advertise_tr5 = false,
+          .body = R"({"result":"Not Found","arguments":{}})"sv,
+          .expected = "Not Found"sv },
+        { .kind = Session::ListKind::DefaultTrackers, .advertise_tr5 = true, .body = ErrorBody, .expected = "nope"sv },
     });
 
     for (auto const& test : Tests) {
@@ -3079,10 +3127,10 @@ TEST_F(AppSessionLifecycleTest, aBlocklistUpdateErrorReportsItsMessage)
         start_on(server);
         failed_.clear();
 
-        session_.update_blocklist();
+        session_.update_list(test.kind);
 
         EXPECT_TRUE(loop_.pump_until([this] { return !std::empty(failed_); }));
-        EXPECT_EQ(std::vector<std::string>{ std::string{ test.expected } }, failed_);
+        EXPECT_EQ((std::vector{ std::pair{ test.kind, std::string{ test.expected } } }), failed_);
         EXPECT_TRUE(std::empty(updated_));
 
         session_.stop();
@@ -3090,38 +3138,116 @@ TEST_F(AppSessionLifecycleTest, aBlocklistUpdateErrorReportsItsMessage)
     }
 }
 
-TEST_F(AppSessionLifecycleTest, aBlocklistUpdateWithoutARuleCountFails)
+TEST_F(AppSessionLifecycleTest, aListUpdateWithoutACountFails)
 {
     auto server = MockRpcServer{ /*advertise_tr5=*/true };
     start_on(server);
 
-    session_.update_blocklist();
+    session_.update_list(Session::ListKind::Blocklist);
 
+    EXPECT_TRUE(loop_.pump_until([this] { return !std::empty(failed_); }));
+    EXPECT_TRUE(std::empty(updated_));
+
+    failed_.clear();
+    server.set_body_override(R"({"jsonrpc":"2.0","id":1,"result":{"default_trackers_size":-3}})"s);
+    session_.update_list(Session::ListKind::DefaultTrackers);
     EXPECT_TRUE(loop_.pump_until([this] { return !std::empty(failed_); }));
     EXPECT_TRUE(std::empty(updated_));
 }
 
 // The update was the stopped session's, so the next one may start its own.
-TEST_F(AppSessionLifecycleTest, aStopEndsAPendingBlocklistUpdateUnreported)
+TEST_F(AppSessionLifecycleTest, aStopEndsAPendingListUpdateUnreported)
 {
     auto server = MockRpcServer{ /*advertise_tr5=*/true };
     start_negotiated(server);
     server.answer_nothing();
 
-    session_.update_blocklist();
+    session_.update_list(Session::ListKind::Blocklist);
     ASSERT_TRUE(loop_.pump_until([&server] {
         return std::ranges::any_of(server.request_bodies(), [](auto const& body) { return body.contains("blocklist_update"); });
     }));
 
-    auto changes = Emissions{ session_.blocklist_update_changed };
+    auto changes = Emissions{ session_.list_update_changed };
     session_.stop();
-    EXPECT_FALSE(session_.blocklist_update_pending());
-    EXPECT_EQ(1U, std::size(changes));
+    EXPECT_FALSE(session_.list_update_pending(Session::ListKind::Blocklist));
+    EXPECT_EQ(std::vector{ Session::ListKind::Blocklist }, changes);
 
     loop_.drain();
     EXPECT_TRUE(std::empty(failed_));
     EXPECT_TRUE(std::empty(updated_));
     EXPECT_EQ(1U, std::size(changes));
+}
+
+// A newly typed URL must reach a remote daemon before the list update fetches from it.
+TEST_F(AppSessionLifecycleTest, aListUpdateWaitsForItsInFlightUrlSessionSet)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_negotiated(server);
+    server.set_body_override(R"({"jsonrpc":"2.0","id":1,"result":{"default_trackers_size":7}})"s);
+
+    prefs_.set(TR_KEY_default_trackers_url, "https://example.com/new-trackers.txt"s);
+    session_.update_list(Session::ListKind::DefaultTrackers);
+    EXPECT_TRUE(session_.list_update_pending(Session::ListKind::DefaultTrackers));
+
+    EXPECT_TRUE(loop_.pump_until([this] { return !std::empty(updated_); }));
+    EXPECT_FALSE(session_.list_update_pending(Session::ListKind::DefaultTrackers));
+    EXPECT_EQ((std::vector{ std::pair{ Session::ListKind::DefaultTrackers, int64_t{ 7 } } }), updated_);
+
+    auto const bodies = server.request_bodies();
+    auto const set_it = std::ranges::find_if(bodies, [](auto const& body) {
+        return body.contains(R"("session_set")") && body.contains("new-trackers.txt");
+    });
+    auto const upd_it = std::ranges::find_if(bodies, [](auto const& body) {
+        return body.contains(R"("default_trackers_update")");
+    });
+    ASSERT_NE(std::end(bodies), set_it);
+    ASSERT_NE(std::end(bodies), upd_it);
+    EXPECT_LT(set_it, upd_it);
+
+    session_.stop();
+    loop_.drain();
+}
+
+TEST_F(AppSessionLifecycleTest, aDeferredListUpdateFailsWhenItsUrlSessionSetFails)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_negotiated(server);
+    server.set_body_override(std::string{ ErrorBody });
+
+    prefs_.set(TR_KEY_default_trackers_url, "https://example.com/new-trackers.txt"s);
+    session_.update_list(Session::ListKind::DefaultTrackers);
+
+    EXPECT_TRUE(loop_.pump_until([this] { return !std::empty(failed_); }));
+    EXPECT_FALSE(session_.list_update_pending(Session::ListKind::DefaultTrackers));
+    EXPECT_EQ((std::vector{ std::pair{ Session::ListKind::DefaultTrackers, "nope"s } }), failed_);
+    EXPECT_TRUE(std::ranges::none_of(server.request_bodies(), [](auto const& body) {
+        return body.contains(R"("default_trackers_update")");
+    }));
+
+    session_.stop();
+    loop_.drain();
+}
+
+TEST_F(AppSessionLifecycleTest, reentrantStopDuringListUpdateChangedStaysSilent)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    start_negotiated(server);
+
+    auto const tag = session_.list_update_changed.connect_scoped([this](Session::ListKind const kind) {
+        if (session_.list_update_pending(kind)) {
+            session_.stop();
+        }
+    });
+
+    session_.update_list(Session::ListKind::DefaultTrackers);
+    loop_.drain();
+
+    EXPECT_FALSE(session_.list_update_pending(Session::ListKind::DefaultTrackers));
+    EXPECT_TRUE(std::empty(updated_));
+    EXPECT_TRUE(std::empty(failed_));
+    EXPECT_TRUE(std::ranges::none_of(server.request_bodies(), [](auto const& body) {
+        return body.contains(R"("default_trackers_update")");
+    }));
 }
 
 // Stopping or switching sessions cancels an in-flight relocate's or stats reset's error signal.
@@ -3219,9 +3345,9 @@ TEST_F(AppSessionLifecycleTest, aRestartEndsAPendingEmbeddedBlocklistUpdateUnrep
     session_.start();
     ASSERT_TRUE(session_.is_embedded());
 
-    session_.update_blocklist();
+    session_.update_list(Session::ListKind::Blocklist);
     session_.restart();
-    EXPECT_FALSE(session_.blocklist_update_pending());
+    EXPECT_FALSE(session_.list_update_pending(Session::ListKind::Blocklist));
 
     ASSERT_TRUE(pump_until_closed());
     loop_.drain();
@@ -3313,7 +3439,7 @@ TEST_F(AppSessionLifecycleTest, nothingFailsAfterAShutDown)
     auto const prompt_tag = session_.torrent_add_prompt.connect_scoped(
         [&prompts](AddData const& /*add*/, AddOptions const& /*options*/) { ++prompts; });
     session_.add_torrent(AddData{ MagnetLink });
-    session_.update_blocklist();
+    session_.update_list(Session::ListKind::Blocklist);
     session_.rename_torrent_path({ 1 }, "old", "new");
     session_.set_torrent_location({ 1 }, "/new/location", true);
     session_.test_port();
@@ -3324,7 +3450,7 @@ TEST_F(AppSessionLifecycleTest, nothingFailsAfterAShutDown)
     loop_.drain();
 
     EXPECT_FALSE(session_.port_test_pending());
-    EXPECT_FALSE(session_.blocklist_update_pending());
+    EXPECT_FALSE(session_.list_update_pending(Session::ListKind::Blocklist));
     EXPECT_EQ(0U, session_.pending_session_sets(TR_KEY_peer_limit_global));
     EXPECT_EQ(0, failures);
     EXPECT_TRUE(std::empty(failed_));
@@ -3340,7 +3466,7 @@ TEST_F(AppSessionLifecycleTest, nothingFailsAfterAShutDown)
     session_.resolve_add(bad_file, wanted, [&failures](std::optional<AddData> const& /*resolved*/) { ++failures; });
     session_.add_torrent(AddData{ "http://127.0.0.1:1/a.torrent" });
     session_.test_port();
-    session_.update_blocklist();
+    session_.update_list(Session::ListKind::Blocklist);
     prefs_.set(TR_KEY_peer_limit_global, int64_t{ 99 });
     session_.send(TR_KEY_session_stats, {}, [&failures](RpcResponse const& /*response*/) { ++failures; });
     EXPECT_EQ(Session::Tag{}, session_.set_torrents({ 1 }, {}));
@@ -3350,7 +3476,7 @@ TEST_F(AppSessionLifecycleTest, nothingFailsAfterAShutDown)
     EXPECT_FALSE(session_.is_started());
     EXPECT_FALSE(session_.add_fetch_pending());
     EXPECT_FALSE(session_.port_test_pending());
-    EXPECT_FALSE(session_.blocklist_update_pending());
+    EXPECT_FALSE(session_.list_update_pending(Session::ListKind::Blocklist));
     EXPECT_EQ(0U, session_.pending_session_sets(TR_KEY_peer_limit_global));
     EXPECT_EQ(0, prompts);
     EXPECT_EQ(0, failures);
@@ -3528,13 +3654,17 @@ TEST_F(AppSessionLifecycleTest, shutDownWithdrawsThenLeavesTheScreenThenSaves)
 // The next session never shows the previous one's values, and numbers its torrents from 1 too.
 TEST_F(AppSessionLifecycleTest, stopForgetsTheSessionsInfoAndTorrents)
 {
-    auto server = replying(R"({"blocklist_date":1700000000,"blocklist_size":42,"version":"9.9.9"})");
+    auto server = replying(
+        R"({"blocklist_date":1700000000,"blocklist_size":42,)"
+        R"("default_trackers_date":1700000000,"default_trackers_size":7,"version":"9.9.9"})");
     start_on(server);
 
     session_.refresh_session_info();
     ASSERT_TRUE(loop_.pump_until([this] { return !std::empty(session_.session_version()); }));
-    EXPECT_EQ(42, session_.blocklist_info().rule_count);
-    EXPECT_EQ(Session::BlocklistInfo::Updated::At, session_.blocklist_info().updated);
+    EXPECT_EQ(42, session_.list_info(Session::ListKind::Blocklist).count);
+    EXPECT_EQ(Session::ListInfo::Updated::At, session_.list_info(Session::ListKind::Blocklist).updated);
+    EXPECT_EQ(7, session_.list_info(Session::ListKind::DefaultTrackers).count);
+    EXPECT_EQ(Session::ListInfo::Updated::At, session_.list_info(Session::ListKind::DefaultTrackers).updated);
     EXPECT_EQ("9.9.9"sv, session_.session_version());
 
     auto row = make_row(1, kv(TR_KEY_name, "kept"sv));
@@ -3543,7 +3673,8 @@ TEST_F(AppSessionLifecycleTest, stopForgetsTheSessionsInfoAndTorrents)
 
     session_.stop();
     EXPECT_EQ(1, stops_);
-    EXPECT_EQ(Session::BlocklistInfo{}, session_.blocklist_info());
+    EXPECT_EQ(Session::ListInfo{}, session_.list_info(Session::ListKind::Blocklist));
+    EXPECT_EQ(Session::ListInfo{}, session_.list_info(Session::ListKind::DefaultTrackers));
     EXPECT_TRUE(std::empty(session_.session_version()));
     EXPECT_EQ(0U, session_.torrents().size());
 }

@@ -4,6 +4,7 @@
    License text can be found in the licenses/ folder. */
 
 import { Formatter } from './formatter.js';
+import { getErrorMessage } from './remote.js';
 import {
   createTextualTabsContainer,
   makeUUID,
@@ -72,10 +73,132 @@ export class PrefsDialog extends EventTarget {
     }
   }
 
-  _setBlocklistButtonEnabled(b) {
-    const e = this.elements.peers.blocklist_update_button;
-    setEnabled(e, b);
-    e.value = b ? 'Update' : 'Updating...';
+  _renderListSize(prefix, element, value) {
+    if (value === null || value === undefined) {
+      setTextContent(element, '');
+    } else if (prefix === 'blocklist') {
+      const n = Formatter.number(value);
+      element.innerHTML = `Blocklist has <span class="blocklist-size-number">${n}</span> rules`;
+    } else {
+      const trackers = Formatter.countString('tracker', 'trackers', value);
+      setTextContent(element, `Tracker list has ${trackers}`);
+    }
+  }
+
+  _bindListUpdate(prefix, page, name) {
+    const check = page[`${prefix}_enabled_check`];
+    const url_input = page[`${prefix}_url_input`];
+    const size_label = page[`${prefix}_size_label`];
+    const button = page[`${prefix}_update_button`];
+    const url_key = `${prefix}_url`;
+    const size_key = `${prefix}_size`;
+    const failed_text = `Couldn't update ${name}`;
+    const { remote } = this;
+    const state = {
+      awaited_save: null,
+      has_error: false,
+      last_size: null,
+      save_tail: null,
+      saved_url: null,
+      updating: false,
+    };
+    this._list_updates[prefix] = state;
+
+    const sync_enabled = () => {
+      setEnabled(button, check.checked && !state.updating);
+    };
+    check.addEventListener('session-change', sync_enabled);
+    sync_enabled();
+
+    const finish = (response) => {
+      if (this.closed) {
+        return;
+      }
+      state.updating = false;
+      setTextContent(button, 'Update');
+      sync_enabled();
+
+      const err_msg = response ? getErrorMessage(response) : null;
+      if (err_msg !== null) {
+        state.has_error = true;
+        setTextContent(
+          size_label,
+          err_msg ? `${failed_text}: ${err_msg}` : failed_text,
+        );
+        return;
+      }
+
+      const count = response?.result?.[size_key] ?? state.last_size;
+      if (count !== null && count !== undefined) {
+        state.last_size = count;
+        this._renderListSize(prefix, size_label, count);
+      }
+    };
+
+    button.addEventListener('click', async () => {
+      if (state.updating || !check.checked) {
+        return;
+      }
+      if (state.has_error) {
+        state.has_error = false;
+        this._renderListSize(prefix, size_label, state.last_size);
+      }
+      state.updating = true;
+      setTextContent(button, `Updating ${name}...`);
+      sync_enabled();
+
+      const url = url_input.value;
+      let save = null;
+      if (state.save_tail && state.saved_url === url) {
+        save = state.save_tail;
+      } else if (
+        state.save_tail ||
+        url !== (this.session_manager.session_properties?.[url_key] ?? '')
+      ) {
+        save = this._saveListUrl(prefix, url_key, url);
+      }
+      if (save) {
+        state.awaited_save = save;
+        if (!(await save)) {
+          finish(null);
+          return;
+        }
+      }
+      remote.updateList(`${prefix}_update`, finish);
+    });
+  }
+
+  _saveListUrl(prefix, key, url) {
+    const state = this._list_updates[prefix];
+    const { remote, session_manager } = this;
+    const prev = state.save_tail ?? Promise.resolve();
+    const save = prev.then(
+      () =>
+        new Promise((resolve) => {
+          remote.savePrefs(
+            { [key]: url },
+            () => resolve(true),
+            () => resolve(false),
+            false,
+          );
+        }),
+    );
+    state.save_tail = save;
+    state.saved_url = url;
+    save.then((ok) => {
+      const awaited = state.awaited_save === save;
+      if (awaited) {
+        state.awaited_save = null;
+      }
+      if (state.save_tail === save) {
+        state.save_tail = null;
+        state.saved_url = null;
+        if (ok && !awaited) {
+          session_manager.loadDaemonPrefs();
+        }
+      }
+    });
+    return save;
   }
 
   static _getValue(e) {
@@ -117,6 +240,10 @@ export class PrefsDialog extends EventTarget {
   // immediately, like checkboxs, radioboxes, and selects
   _onControlChanged(event_) {
     const { key } = event_.target.dataset;
+    if (key.endsWith('_url') && key.slice(0, -4) in this._list_updates) {
+      this._saveListUrl(key.slice(0, -4), key, event_.target.value);
+      return;
+    }
     this.remote.savePrefs({
       [key]: PrefsDialog._getValue(event_.target),
     });
@@ -129,18 +256,22 @@ export class PrefsDialog extends EventTarget {
 
   // update the dialog's controls
   _update() {
-    this._setBlocklistButtonEnabled(true);
-
     for (const [key, value] of Object.entries(
       this.session_manager.session_properties,
     )) {
       for (const element of this.elements.root.querySelectorAll(
         `[data-key="${key}"]`,
       )) {
-        if (key === 'blocklist_size') {
-          const n = Formatter.number(value);
-          element.innerHTML = `Blocklist has <span class="blocklist-size-number">${n}</span> rules`;
-          setTextContent(this.elements.peers.blocklist_update_button, 'Update');
+        if (key.endsWith('_size') && key.slice(0, -5) in this._list_updates) {
+          const prefix = key.slice(0, -5);
+          const state = this._list_updates[prefix];
+          if (state.last_size !== value) {
+            state.has_error = false;
+            state.last_size = value;
+          }
+          if (!state.has_error) {
+            this._renderListSize(prefix, element, value);
+          }
         } else {
           switch (element.type) {
             case 'checkbox':
@@ -152,10 +283,13 @@ export class PrefsDialog extends EventTarget {
             case 'url':
             case 'email':
             case 'number':
-            case 'search':
-              // don't change the text if the user's editing it.
+            case 'search': {
+              const saving_list_url =
+                key.endsWith('_url') &&
+                Boolean(this._list_updates[key.slice(0, -4)]?.save_tail);
+              // don't change the text if the user's editing it or saving it.
               // it's very annoying when that happens!
-              if (element !== document.activeElement) {
+              if (element !== document.activeElement && !saving_list_url) {
                 // eslint-disable-next-line eqeqeq
                 if (element.value != value) {
                   this._onMaybePortChanged(key);
@@ -163,6 +297,7 @@ export class PrefsDialog extends EventTarget {
                 element.value = value;
               }
               break;
+            }
             case 'select-one':
               element.value = value;
               break;
@@ -196,7 +331,7 @@ export class PrefsDialog extends EventTarget {
 
   static _enableIfChecked(element, check) {
     const callback = () => {
-      if (element.tagName === 'INPUT') {
+      if ('disabled' in element) {
         setEnabled(element, check.checked);
       } else {
         element.classList.toggle('disabled', !check.checked);
@@ -532,6 +667,51 @@ export class PrefsDialog extends EventTarget {
     };
   }
 
+  static _createListControls(
+    root,
+    prefix,
+    enabledKey,
+    checkLabel,
+    defaultUrl,
+    urlTitle,
+  ) {
+    const css = prefix.replaceAll('_', '-');
+    const cal = PrefsDialog._createCheckAndLabel(
+      `${enabledKey.replaceAll('_', '-')}-div`,
+      checkLabel,
+    );
+    cal.check.dataset.key = enabledKey;
+    root.append(cal.root);
+
+    const url_input = document.createElement('input');
+    url_input.type = 'url';
+    url_input.value = defaultUrl;
+    url_input.dataset.key = `${prefix}_url`;
+    if (urlTitle) {
+      url_input.title = urlTitle;
+    }
+    root.append(url_input);
+    PrefsDialog._enableIfChecked(url_input, cal.check);
+
+    const size_label = document.createElement('label');
+    size_label.dataset.key = `${prefix}_size`;
+    size_label.classList.add(`${css}-size-label`);
+    PrefsDialog._enableIfChecked(size_label, cal.check);
+    root.append(size_label);
+
+    const update_button = document.createElement('button');
+    update_button.classList.add(`${css}-update-button`);
+    update_button.textContent = 'Update';
+    root.append(update_button);
+
+    return {
+      [`${prefix}_enabled_check`]: cal.check,
+      [`${prefix}_size_label`]: size_label,
+      [`${prefix}_update_button`]: update_button,
+      [`${prefix}_url_input`]: url_input,
+    };
+  }
+
   static _createPeersPage() {
     const root = document.createElement('div');
     root.classList.add('prefs-peers-page');
@@ -619,40 +799,14 @@ export class PrefsDialog extends EventTarget {
     label.classList.add('section-label');
     root.append(label);
 
-    cal = PrefsDialog._createCheckAndLabel(
-      'blocklist-enabled-div',
-      'Enable blocklist:',
-    );
-    cal.check.dataset.key = 'blocklist_enabled';
-    root.append(cal.root);
-    const blocklist_enabled_check = cal.check;
-
-    input = document.createElement('input');
-    input.type = 'url';
-    input.value = 'http://www.example.com/blocklist';
-    input.dataset.key = 'blocklist_url';
-    root.append(input);
-    PrefsDialog._enableIfChecked(input, cal.check);
-    const blocklist_url_input = input;
-
-    label = document.createElement('label');
-    label.textContent = 'Blocklist has {n} rules';
-    label.dataset.key = 'blocklist_size';
-    label.classList.add('blocklist-size-label');
-    PrefsDialog._enableIfChecked(label, cal.check);
-    root.append(label);
-
-    const button = document.createElement('button');
-    button.classList.add('blocklist-update-button');
-    button.textContent = 'Update';
-    root.append(button);
-    PrefsDialog._enableIfChecked(button, cal.check);
-    const blocklist_update_button = button;
-
     return {
-      blocklist_enabled_check,
-      blocklist_update_button,
-      blocklist_url_input,
+      ...PrefsDialog._createListControls(
+        root,
+        'blocklist',
+        'blocklist_enabled',
+        'Enable blocklist:',
+        'http://www.example.com/blocklist',
+      ),
       dht_check,
       encryption_select,
       lpd_check,
@@ -757,6 +911,14 @@ export class PrefsDialog extends EventTarget {
     const default_trackers_textarea = textarea;
 
     return {
+      ...PrefsDialog._createListControls(
+        root,
+        'default_trackers',
+        'default_trackers_url_enabled',
+        'Enable tracker list:',
+        'http://www.example.com/trackers',
+        'The address of a list of trackers to add to the ones above.',
+      ),
       default_trackers_textarea,
       port_forwarding_check,
       port_input,
@@ -797,13 +959,12 @@ export class PrefsDialog extends EventTarget {
     this.update_from_session = () => this._update();
 
     this.elements = PrefsDialog._create();
-    this.elements.peers.blocklist_update_button.addEventListener(
-      'click',
-      (event_) => {
-        setTextContent(event_.target, 'Updating blocklist...');
-        this.remote.updateBlocklist();
-        this._setBlocklistButtonEnabled(false);
-      },
+    this._list_updates = {};
+    this._bindListUpdate('blocklist', this.elements.peers, 'blocklist');
+    this._bindListUpdate(
+      'default_trackers',
+      this.elements.network,
+      'tracker list',
     );
     this.elements.torrents.register_handler_button.addEventListener(
       'click',

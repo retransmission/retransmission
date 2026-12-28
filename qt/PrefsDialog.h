@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <array>
 #include <cstdint> // int64_t
 #include <optional>
 
@@ -44,11 +45,11 @@ private:
     [[nodiscard]] static QString getScheduleDayText(tr_sched_day day, QLocale const& locale);
     [[nodiscard]] static QString getUnsupportedText(tr::app::PrefGate gate);
 
-    void onUpdateBlocklistClicked();
-    void updateBlocklistButton() const;
-    void onBlocklistUpdated(int64_t rule_count) const;
-    void onBlocklistUpdateFailed(std::optional<tr::app::RequestError> const& error) const;
-    void updateBlocklistLabel();
+    void initListSection(tr::app::Session::ListKind kind);
+    void onUpdateListClicked(tr::app::Session::ListKind kind);
+    void onListUpdated(tr::app::Session::ListKind kind, int64_t count) const;
+    void onListUpdateFailed(tr::app::Session::ListKind kind, std::optional<tr::app::RequestError> const& error) const;
+    void updateListLabel(tr::app::Session::ListKind kind);
     void updateLocality();
     void updateWebClientButton();
 
@@ -84,14 +85,14 @@ private:
 
     Ui::PrefsDialog ui_ = {};
 
-    // the box showing the latest blocklist update, while it is open
-    QPointer<QMessageBox> blocklist_box_;
+    // the boxes showing the latest list updates, while they are open
+    std::array<QPointer<QMessageBox>, std::size(tr::app::Session::ListKinds)> list_boxes_;
 
     sigslot::scoped_connection type_changed_connection_;
-    sigslot::scoped_connection blocklist_info_connection_;
+    sigslot::scoped_connection list_info_connection_;
     sigslot::scoped_connection web_client_connection_;
     sigslot::scoped_connection port_test_connection_;
-    sigslot::scoped_connection blocklist_updated_connection_;
-    sigslot::scoped_connection blocklist_update_failed_connection_;
+    sigslot::scoped_connection list_updated_connection_;
+    sigslot::scoped_connection list_update_failed_connection_;
     sigslot::scoped_connection stopped_connection_;
 };

@@ -409,18 +409,21 @@ TEST_F(AppPrefsFormTest, speedLimitsOfferTheSharedRange)
     }
 }
 
-TEST_F(AppPrefsFormTest, updatingTheBlocklistNeedsItOnAndAURL)
+TEST_F(AppPrefsFormTest, updatingAListNeedsItOnAndAURL)
 {
-    prefs_.set(TR_KEY_blocklist_enabled, true);
-    EXPECT_TRUE(form_->can_update_blocklist("https://example.com/blocklist.gz"));
-    EXPECT_FALSE(form_->can_update_blocklist(""));
-    EXPECT_FALSE(form_->can_update_blocklist("example"));
+    for (auto const kind : Session::ListKinds) {
+        auto const enabled_key = Session::list_keys(kind).enabled;
+        prefs_.set(enabled_key, true);
+        EXPECT_TRUE(form_->can_update_list(kind, "https://example.com/list.gz"));
+        EXPECT_FALSE(form_->can_update_list(kind, ""));
+        EXPECT_FALSE(form_->can_update_list(kind, "example"));
 
-    prefs_.set(TR_KEY_blocklist_enabled, false);
-    EXPECT_FALSE(form_->can_update_blocklist("https://example.com/blocklist.gz"));
+        prefs_.set(enabled_key, false);
+        EXPECT_FALSE(form_->can_update_list(kind, "https://example.com/list.gz"));
+    }
 }
 
-TEST_F(AppPrefsFormTest, anotherBlocklistUpdateWaitsForTheSessionsAnswer)
+TEST_F(AppPrefsFormTest, anotherListUpdateWaitsForTheSessionsAnswer)
 {
     auto answers = std::vector<std::function<void()>>{};
     auto toolkit = TestToolkit{ [&answers](std::function<void()> fn) { answers.push_back(std::move(fn)); } };
@@ -431,13 +434,13 @@ TEST_F(AppPrefsFormTest, anotherBlocklistUpdateWaitsForTheSessionsAnswer)
     prefs.set(TR_KEY_blocklist_enabled, true);
     auto constexpr Url = std::string_view{ "https://example.com/blocklist.gz" };
 
-    form.update_blocklist();
-    EXPECT_FALSE(form.can_update_blocklist(Url));
+    form.update_list(Session::ListKind::Blocklist);
+    EXPECT_FALSE(form.can_update_list(Session::ListKind::Blocklist, Url));
 
     for (auto& answer : std::exchange(answers, {})) {
         answer();
     }
-    EXPECT_TRUE(form.can_update_blocklist(Url));
+    EXPECT_TRUE(form.can_update_list(Session::ListKind::Blocklist, Url));
 }
 
 // a port edited mid-test would make its result meaningless
@@ -487,14 +490,17 @@ TEST_F(AppPrefsFormTest, theWebClientUrlCommitsTheChosenPort)
 }
 
 // e.g. after a mnemonic, which leaves focus in the URL field
-TEST_F(AppPrefsFormTest, updatingTheBlocklistCommitsTheTypedURL)
+TEST_F(AppPrefsFormTest, updatingAListCommitsTheTypedURL)
 {
-    prefs_.set(TR_KEY_blocklist_url, std::string{ "https://example.com/old.gz" });
-    form_->edit(TR_KEY_blocklist_url, std::string{ "https://example.com/new.gz" });
+    for (auto const kind : Session::ListKinds) {
+        auto const url_key = Session::list_keys(kind).url;
+        prefs_.set(url_key, std::string{ "https://example.com/old.gz" });
+        form_->edit(url_key, std::string{ "https://example.com/new.gz" });
 
-    form_->update_blocklist();
+        form_->update_list(kind);
 
-    EXPECT_EQ("https://example.com/new.gz", prefs_.get<std::string>(TR_KEY_blocklist_url));
+        EXPECT_EQ("https://example.com/new.gz", prefs_.get<std::string>(url_key));
+    }
 }
 
 // ---
