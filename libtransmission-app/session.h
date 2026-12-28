@@ -626,6 +626,12 @@ public:
     // may not get it before the process ends; once `shut_down()` returns, nothing is sent.
     void send(tr_quark method, tr_variant::Map params = {}, RpcClient::ResponseFunc on_done = {});
 
+    // as `RpcClient::fetch()`, so `on_done` never runs once `stopped` has fired
+    void fetch(std::string url, std::chrono::seconds const timeout, std::function<void(tr_web::FetchResponse const&)> on_done)
+    {
+        rpc_.fetch(std::move(url), timeout, std::move(on_done));
+    }
+
     // Copies `settings` into Prefs without echoing them back to the session.
     // Skips a key with a `session_set` of ours in flight: a `session_get` sent before it has the old value.
     // Also refreshes the blocklist info, recent paths, and an embedded session's bound peer port.

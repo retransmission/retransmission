@@ -18,7 +18,7 @@
 namespace tr::app
 {
 
-class TorrentList;
+class Session;
 
 namespace detail
 {
@@ -29,13 +29,12 @@ class FaviconFetcher
 public:
     struct Options {
         std::string user_cache_dir; // the user's cache folder, which holds a folder per app
-        std::function<void(std::function<void()>)> run_on_ui_thread;
         // Whether a fetched response is `sitename`'s icon. Only an accepted one is kept.
         std::function<bool(std::string_view sitename, std::string_view bytes)> accept;
         std::chrono::seconds fetch_timeout = std::chrono::seconds{ 15 };
     };
 
-    FaviconFetcher(TorrentList& torrents, Options options);
+    FaviconFetcher(Session& session, Options options);
     ~FaviconFetcher();
     FaviconFetcher(FaviconFetcher&&) = delete;
     FaviconFetcher(FaviconFetcher const&) = delete;
@@ -55,7 +54,7 @@ private:
 } // namespace detail
 
 // Each tracker site's icon, kept on disk across launches. A site is asked once, from the host
-// of its first tracker in `torrents`, and its answer, icon or none, is remembered.
+// of its first tracker in the session's torrents, and its answer, icon or none, is remembered.
 // An icon on disk is decoded when a view first asks for it.
 template<typename Icon>
 class FaviconCache : private detail::FaviconFetcher
@@ -67,17 +66,14 @@ public:
     // the icon in `bytes`, or a default `Icon` if they aren't one
     using Decode = std::function<Icon(std::string_view bytes)>;
 
-    // `run_on_ui_thread` queues a task for the UI thread's loop; one that runs after the cache is destroyed does nothing
     FaviconCache(
-        TorrentList& torrents,
+        Session& session,
         std::string_view const user_cache_dir,
-        std::function<void(std::function<void()>)> const& run_on_ui_thread,
         Decode decode,
         std::chrono::seconds const fetch_timeout = std::chrono::seconds{ 15 })
         : FaviconFetcher{
-            torrents,
+            session,
             { .user_cache_dir = std::string{ user_cache_dir },
-              .run_on_ui_thread = run_on_ui_thread,
               .accept = [this](std::string_view const sitename, std::string_view const bytes) { return keep(sitename, bytes); },
               .fetch_timeout = fetch_timeout }
         }

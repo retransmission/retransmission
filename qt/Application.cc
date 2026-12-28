@@ -6,7 +6,6 @@
 #include "Application.h"
 
 #include <algorithm>
-#include <functional>
 #include <iterator>
 #include <string_view>
 #include <utility>
@@ -255,9 +254,8 @@ Application::Application(
     session_ = std::make_unique<tr::app::Session>(config_dir.toStdString(), prefs_, toolkit_);
     session_errors_ = std::make_unique<SessionErrors>(*session_);
     favicon_cache_ = std::make_unique<tr::app::FaviconCache<QPixmap>>(
-        session_->torrents(),
+        *session_,
         QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation).toStdString(),
-        [this](std::function<void()> func) { toolkit_.run_on_ui_thread(std::move(func)); },
         &decodeFavicon);
     model_ = std::make_unique<TorrentModel>(session_->torrents());
     window_ = std::make_unique<MainWindow>(*session_, prefs_, *model_, minimized);
