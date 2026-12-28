@@ -64,7 +64,7 @@ public:
         Ids added; // by this client, or by another after a complete response listed some; each is reported once, when named
         Ids completed; // `is_done()` became true, after downloading something
         Ids edited; // the session's copy of the metainfo changed: `edit_date` moved, or the metadata arrived
-        Ids need_info; // first seen without a name, e.g. a new magnet or a stats-only row; fetch their info
+        Ids need_info; // nameless, e.g. a stats-only row: when first seen, and in each complete response; fetch their info
         // the rows the response's `removed` named, those a complete response omitted, those whose
         // torrent a row lists under another id, and those `remove()` dropped
         Ids removed;

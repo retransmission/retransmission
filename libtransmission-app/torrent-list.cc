@@ -338,9 +338,6 @@ void TorrentList::report(std::span<Seen const> const seen, Ids removed, Coverage
         if (item.is_new) {
             // the torrent itself is the news; its first row's values aren't changes
             changes.inserted.push_back(row);
-            if (!tor.has_name()) {
-                changes.need_info.push_back(item.id);
-            }
         } else {
             if (item.fields.any()) {
                 changes.changed.push_back({ .id = item.id, .row = row, .fields = item.fields });
@@ -357,6 +354,11 @@ void TorrentList::report(std::span<Seen const> const seen, Ids removed, Coverage
             if ((item.fields & Torrent::is_done_fields()).any() && tor.is_done() && !tor.downloaded_ever().is_zero()) {
                 changes.completed.push_back(item.id);
             }
+        }
+
+        // The reply that would have named it may have been lost, so a complete response asks again.
+        if (!tor.has_name() && (item.is_new || coverage == Coverage::Complete)) {
+            changes.need_info.push_back(item.id);
         }
 
         // the notification shows the name, so a stats-only row waits for it
