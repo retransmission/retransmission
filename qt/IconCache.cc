@@ -91,7 +91,9 @@ QIcon IconCache::getMimeTypeIcon(QString const& mime_type_name, bool const is_fo
     }
 
     auto const mime_icon = getMimeTypeIcon(mime_type_name, false);
-    for (auto const& size : { QSize{ 24, 24 }, QSize{ 32, 32 }, QSize{ 48, 48 } }) {
+    for (int const extent : { 24, 32, 48, 64, 96 }) { // the last two for high-DPI screens
+        auto const size = QSize{ extent, extent };
+
         // upper left corner
         auto const folder_size = size * tr::app::FolderIconScale;
         auto const folder_rect = QRect{ QPoint{}, folder_size };
