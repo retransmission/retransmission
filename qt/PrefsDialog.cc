@@ -5,7 +5,6 @@
 
 #include "PrefsDialog.h"
 
-#include <cassert>
 #include <cstdint> // int64_t
 #include <optional>
 
@@ -21,7 +20,6 @@
 #include <QtWidgets/QComboBox>
 #include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QDoubleSpinBox>
-#include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMessageBox>
@@ -46,8 +44,6 @@
 #include "TrFormat.h"
 #include "Utils.h"
 #include "VariantHelpers.h"
-
-using namespace tr;
 
 namespace
 {
