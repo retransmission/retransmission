@@ -143,12 +143,9 @@ public:
     TorrentDetails& operator=(TorrentDetails const&) = delete;
 
     // Returns false, doing nothing, if `ids` are already shown; else shows their files in `files()`,
-    // then fires `ids_changed`.
-    bool set_ids(Ids ids);
-
-    // As `set_ids(ids)`, but first commits `typed_labels`, the labels field's text, to the
-    // torrents shown until now, as `set_labels()` does: a typed labels edit is for them.
-    bool set_ids(Ids ids, LabelsField& labels_field, std::string_view typed_labels);
+    // then fires `ids_changed`. `typed_labels`, the labels field's text, may hold an edit of the
+    // torrents shown until now, so it goes to them first, as `set_labels()` does.
+    bool set_ids(Ids ids, std::optional<std::string_view> typed_labels = {});
 
     // the shown torrents that `Session::torrents()` holds, in id order
     [[nodiscard]] std::vector<Torrent const*> torrents() const;
@@ -159,15 +156,19 @@ public:
     // nullopt while the Options tab holds still: no shown torrent is listed, or `edits_pending(DetailsPart::Options)`
     [[nodiscard]] std::optional<TorrentOptions> options() const;
 
-    // the shown torrents' labels, or nullopt when no shown torrent is in the list
-    [[nodiscard]] std::optional<TorrentLabels> labels() const;
+    // the labels that the view's field last showed or sent
+    [[nodiscard]] constexpr LabelsField const& labels_field() const noexcept
+    {
+        return labels_field_;
+    }
 
-    // sends what `field` commits for `text` to the shown torrents the list holds
-    void set_labels(LabelsField& field, std::string_view text);
+    // sends what the field commits for `text`, its text, to the shown torrents the list holds
+    void set_labels(std::string_view text);
 
-    // Shows `labels()` in `field`, unless that would undo an edit: one in `text`, the field's, or a pending one.
-    // Returns whether the view must redraw the field.
-    [[nodiscard]] bool show_labels(LabelsField& field, std::string_view text) const;
+    // Shows the shown torrents' labels in the field, or none when the list holds no shown torrent, unless
+    // that would undo an edit: one in `text`, the field's, or a pending one. Returns whether the view must
+    // redraw the field.
+    [[nodiscard]] bool show_labels(std::string_view text);
 
     // An Options tab edit: `Session::set_torrents()` for the shown torrents that the list holds.
     // A shown torrent that has left the list may have left the session, and its id may name another by then.
@@ -222,6 +223,9 @@ private:
     // the shown torrents that the list holds, which the edits go to
     [[nodiscard]] Ids listed_ids() const;
 
+    // the shown torrents' labels, or nullopt when no shown torrent is in the list
+    [[nodiscard]] std::optional<TorrentLabels> labels() const;
+
     // `Session::set_torrents()` for `listed_ids()`, which `edits_pending(part)` counts until answered
     template<typename Val>
     void set_torrents(tr_quark const key, Val const& val, DetailsPart const part)
@@ -244,6 +248,7 @@ private:
     };
 
     std::vector<Edit> pending_; // edits to the torrents shown now
+    LabelsField labels_field_;
     FileTreeController files_{ session_, *this };
     std::unique_ptr<tr::Timer> const timer_;
     sigslot::scoped_connection torrents_connection_;

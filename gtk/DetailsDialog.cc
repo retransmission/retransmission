@@ -352,7 +352,6 @@ private:
     Gtk::Label* destination_lb_ = nullptr;
     Glib::RefPtr<Gtk::TextBuffer> comment_buffer_;
     Gtk::Entry* labels_entry_ = nullptr;
-    tr::app::LabelsField labels_field_;
 
     // a peer's row, and the item that its sort and tooltip read
     struct PeerRow {
@@ -777,21 +776,22 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
 
 void DetailsDialog::Impl::refreshLabels()
 {
-    if (!details_.show_labels(labels_field_, labels_entry_->get_text().raw())) {
+    if (!details_.show_labels(labels_entry_->get_text().raw())) {
         return;
     }
 
-    auto const mixed = labels_field_.mixed();
-    labels_entry_->set_text(labels_field_.text());
+    auto const& field = details_.labels_field();
+    auto const mixed = field.mixed();
+    labels_entry_->set_text(field.text());
     labels_entry_->set_placeholder_text(mixed ? _("Mixed") : _("None"));
     set_accessible_description(*labels_entry_, mixed ? _("Mixed") : "");
-    labels_entry_->set_editable(labels_field_.editable());
+    labels_entry_->set_editable(field.editable());
     labels_entry_->set_sensitive(!mixed);
 }
 
 void DetailsDialog::Impl::commitLabels()
 {
-    details_.set_labels(labels_field_, labels_entry_->get_text().raw());
+    details_.set_labels(labels_entry_->get_text().raw());
     refreshLabels(); // the typed text may have held back a redraw
 }
 
@@ -1816,7 +1816,7 @@ void DetailsDialog::set_torrents(std::vector<tr_torrent_id_t> const& ids)
 
 void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> ids)
 {
-    details_.set_ids(std::move(ids), labels_field_, labels_entry_->get_text().raw());
+    details_.set_ids(std::move(ids), labels_entry_->get_text().raw());
 }
 
 void DetailsDialog::Impl::reset()

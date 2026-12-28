@@ -461,7 +461,7 @@ void DetailsDialog::resizeEvent(QResizeEvent* event)
 
 void DetailsDialog::setIds(tr::app::TorrentList::Ids ids)
 {
-    details_.set_ids(std::move(ids), labels_field_, ui_.labelsLineEdit->text().toStdString());
+    details_.set_ids(std::move(ids), ui_.labelsLineEdit->text().toStdString());
 }
 
 void DetailsDialog::resetUI()
@@ -529,22 +529,23 @@ void DetailsDialog::scheduleRefreshUI(tr::app::DetailsParts const& parts)
 
 void DetailsDialog::commitLabels()
 {
-    details_.set_labels(labels_field_, ui_.labelsLineEdit->text().toStdString());
+    details_.set_labels(ui_.labelsLineEdit->text().toStdString());
     refreshLabels(); // the typed text may have held back a redraw
 }
 
 void DetailsDialog::refreshLabels()
 {
-    if (!details_.show_labels(labels_field_, ui_.labelsLineEdit->text().toStdString())) {
+    if (!details_.show_labels(ui_.labelsLineEdit->text().toStdString())) {
         return;
     }
 
+    auto const& field = details_.labels_field();
     auto const mixed = tr("Mixed");
-    ui_.labelsLineEdit->setText(Utils::qstringFromUtf8(labels_field_.text()));
-    ui_.labelsLineEdit->setPlaceholderText(labels_field_.mixed() ? mixed : tr("None"));
-    ui_.labelsLineEdit->setAccessibleDescription(labels_field_.mixed() ? mixed : QString{});
-    ui_.labelsLineEdit->setReadOnly(!labels_field_.editable());
-    ui_.labelsLineEdit->setEnabled(!labels_field_.mixed());
+    ui_.labelsLineEdit->setText(Utils::qstringFromUtf8(field.text()));
+    ui_.labelsLineEdit->setPlaceholderText(field.mixed() ? mixed : tr("None"));
+    ui_.labelsLineEdit->setAccessibleDescription(field.mixed() ? mixed : QString{});
+    ui_.labelsLineEdit->setReadOnly(!field.editable());
+    ui_.labelsLineEdit->setEnabled(!field.mixed());
 }
 
 void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts, bool const reset)

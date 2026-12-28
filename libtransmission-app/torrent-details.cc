@@ -141,11 +141,15 @@ TorrentDetails::TorrentDetails(Session& session, tr::TimerMaker& timer_maker)
     timer_->start_repeating(PollInterval);
 }
 
-bool TorrentDetails::set_ids(Ids ids)
+bool TorrentDetails::set_ids(Ids ids, std::optional<std::string_view> const typed_labels)
 {
     TorrentList::normalize(ids);
     if (ids == ids_) {
         return false;
+    }
+
+    if (typed_labels) {
+        set_labels(*typed_labels);
     }
 
     ids_ = std::move(ids);
@@ -154,17 +158,6 @@ bool TorrentDetails::set_ids(Ids ids)
     files_.follow();
     ids_changed();
     return true;
-}
-
-bool TorrentDetails::set_ids(Ids ids, LabelsField& labels_field, std::string_view const typed_labels)
-{
-    TorrentList::normalize(ids);
-    if (ids == ids_) {
-        return false;
-    }
-
-    set_labels(labels_field, typed_labels);
-    return set_ids(std::move(ids));
 }
 
 bool TorrentDetails::is_shown(tr_torrent_id_t const id) const noexcept
@@ -233,25 +226,25 @@ std::optional<TorrentLabels> TorrentDetails::labels() const
     return result;
 }
 
-void TorrentDetails::set_labels(LabelsField& field, std::string_view const text)
+void TorrentDetails::set_labels(std::string_view const text)
 {
     if (std::empty(listed_ids())) {
         return;
     }
 
-    if (auto const labels = field.commit(text)) {
+    if (auto const labels = labels_field_.commit(text)) {
         set_torrents(TR_KEY_labels, *labels, DetailsPart::Labels);
     }
 }
 
-bool TorrentDetails::show_labels(LabelsField& field, std::string_view const text) const
+bool TorrentDetails::show_labels(std::string_view const text)
 {
     auto labels = this->labels();
-    if (labels && (field.holds(*labels) || field.has_typed(text) || edits_pending(DetailsPart::Labels))) {
+    if (labels && (labels_field_.holds(*labels) || labels_field_.has_typed(text) || edits_pending(DetailsPart::Labels))) {
         return false;
     }
 
-    field.show(std::move(labels));
+    labels_field_.show(std::move(labels));
     return true;
 }
 

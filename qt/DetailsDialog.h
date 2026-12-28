@@ -120,7 +120,6 @@ private:
 
     QTimer ui_debounce_timer_;
     tr::app::DetailsParts pending_parts_; // to redraw when the debounce timer fires
-    tr::app::LabelsField labels_field_;
     std::optional<QString> comment_text_;
 
     TrackerDelegate* tracker_delegate_ = {};

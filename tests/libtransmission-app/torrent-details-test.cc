@@ -423,19 +423,17 @@ TEST_F(AppTorrentDetailsTest, anEditCommittedAsOrAfterTheSessionStopsSendsNothin
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1 });
     std::ignore = take_requests(1U);
-    auto field = LabelsField{};
-    field.show(details.labels());
-    ASSERT_TRUE(field.editable());
+    EXPECT_TRUE(details.show_labels({}));
+    ASSERT_TRUE(details.labels_field().editable());
 
     auto const sets = Emissions{ session_.torrent_set_done };
-    auto const tag = session_.torrents().rows_removed.connect_scoped(
-        [&details, &field](size_t const /*row*/, size_t const /*count*/) {
-            details.set_torrents(TR_KEY_peer_limit, 7);
-            EXPECT_TRUE(details.set_ids({}, field, "iso"));
-        });
+    auto const tag = session_.torrents().rows_removed.connect_scoped([&details](size_t const /*row*/, size_t const /*count*/) {
+        details.set_torrents(TR_KEY_peer_limit, 7);
+        EXPECT_TRUE(details.set_ids({}, "iso"));
+    });
     session_.stop();
 
-    details.set_labels(field, "iso, debian");
+    details.set_labels("iso, debian");
     details.set_torrents(TR_KEY_peer_limit, 8);
     loop_.drain();
     EXPECT_TRUE(std::empty(sets));
@@ -450,7 +448,7 @@ TEST_F(AppTorrentDetailsTest, aStopShowsNoTorrent)
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1 });
     std::ignore = take_requests(1U);
-    ASSERT_TRUE(details.labels());
+    ASSERT_TRUE(details.options());
 
     auto fired = size_t{};
     auto const tag = details.ids_changed.connect_scoped([&details, &fired] {
@@ -461,7 +459,6 @@ TEST_F(AppTorrentDetailsTest, aStopShowsNoTorrent)
     session_.stop();
     EXPECT_EQ(1U, fired);
     EXPECT_TRUE(std::empty(details.torrents()));
-    EXPECT_EQ(std::nullopt, details.labels());
     EXPECT_EQ(std::nullopt, details.options());
 
     // a poll asks the stopped session for nothing
@@ -607,22 +604,30 @@ TEST_F(AppTorrentDetailsTest, labelsAreTheOnesEveryShownTorrentHas)
         make_row(5, kv(TR_KEY_labels, make_list("iso"sv, "linux"sv)))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
-    EXPECT_EQ(std::nullopt, details.labels()) << "no torrent is shown";
+    auto const& field = details.labels_field();
+    auto const show = [&details, &field](Ids ids) {
+        details.set_ids(std::move(ids));
+        EXPECT_TRUE(details.show_labels(field.text()));
+    };
 
-    details.set_ids({ 9 });
-    EXPECT_EQ(std::nullopt, details.labels()) << "the shown torrent is not in the list";
+    show({ 1, 2 });
+    EXPECT_EQ("linux, iso", field.text());
+    EXPECT_TRUE(field.editable());
 
-    details.set_ids({ 1, 2 });
-    EXPECT_EQ((TorrentLabels{ .labels = { "linux", "iso" }, .mixed = false }), details.labels());
+    show({ 9 }); // not in the list
+    EXPECT_EQ("", field.text());
+    EXPECT_FALSE(field.editable());
 
-    details.set_ids({ 4 });
-    EXPECT_EQ((TorrentLabels{ .labels = {}, .mixed = false }), details.labels()) << "no labels";
+    show({ 4 }); // no labels
+    EXPECT_EQ("", field.text());
+    EXPECT_TRUE(field.editable());
 
-    details.set_ids({ 1, 3 });
-    EXPECT_EQ((TorrentLabels{ .labels = {}, .mixed = true }), details.labels());
+    show({ 1, 3 });
+    EXPECT_TRUE(field.mixed());
 
-    details.set_ids({ 1, 5 });
-    EXPECT_EQ((TorrentLabels{ .labels = {}, .mixed = true }), details.labels()) << "the same labels in another order";
+    show({ 1 });
+    show({ 1, 5 }); // the same labels in another order
+    EXPECT_TRUE(field.mixed());
 }
 
 TEST_F(AppTorrentDetailsTest, aLabelsEditSetsTheTypedLabelsOnEveryShownTorrent)
@@ -633,13 +638,12 @@ TEST_F(AppTorrentDetailsTest, aLabelsEditSetsTheTypedLabelsOnEveryShownTorrent)
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1, 2 });
     std::ignore = take_requests(1U);
-    auto field = LabelsField{};
-    field.show(details.labels());
+    EXPECT_TRUE(details.show_labels({}));
 
-    details.set_labels(field, "linux");
+    details.set_labels("linux");
     EXPECT_TRUE(no_requests()) << "the shown labels are no edit";
 
-    details.set_labels(field, "linux, iso");
+    details.set_labels("linux, iso");
 
     // the set, then its re-fetch
     auto const requests = take_requests(2U);
@@ -652,7 +656,7 @@ TEST_F(AppTorrentDetailsTest, aLabelsEditSetsTheTypedLabelsOnEveryShownTorrent)
         tr::serializer::to_value<std::vector<std::string>>(set->params, TR_KEY_labels));
 
     // e.g. committed on focus-out, then again on close
-    details.set_labels(field, "linux, iso");
+    details.set_labels("linux, iso");
     EXPECT_TRUE(no_requests());
 }
 
@@ -665,14 +669,13 @@ TEST_F(AppTorrentDetailsTest, switchingTorrentsCommitsTheTypedLabelsToTheOnesSho
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1 });
     std::ignore = take_requests(1U);
-    auto field = LabelsField{};
-    field.show(details.labels());
+    EXPECT_TRUE(details.show_labels({}));
 
     // the same ids switch nothing, so the edit stays typed
-    EXPECT_FALSE(details.set_ids({ 1 }, field, "linux, iso"));
+    EXPECT_FALSE(details.set_ids({ 1 }, "linux, iso"));
     EXPECT_TRUE(no_requests());
 
-    EXPECT_TRUE(details.set_ids({ 2 }, field, "linux, iso"));
+    EXPECT_TRUE(details.set_ids({ 2 }, "linux, iso"));
     auto const requests = take_requests(2U);
     auto const get = std::ranges::find(requests, "torrent_get"sv, &Request::method);
     ASSERT_NE(std::end(requests), get);
@@ -692,12 +695,11 @@ TEST_F(AppTorrentDetailsTest, aLabelsEditSendsNothingOnceNoShownTorrentIsInTheLi
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1 });
     std::ignore = take_requests(1U);
-    auto field = LabelsField{};
-    field.show(details.labels());
-    ASSERT_TRUE(field.editable());
+    EXPECT_TRUE(details.show_labels({}));
+    ASSERT_TRUE(details.labels_field().editable());
 
     update_list({}, Ids{ 1 });
-    details.set_labels(field, "iso");
+    details.set_labels("iso");
     EXPECT_TRUE(no_requests());
 }
 
@@ -710,13 +712,12 @@ struct LabelsView {
 
     void refresh()
     {
-        if (details.show_labels(field, text)) {
-            text = field.text();
+        if (details.show_labels(text)) {
+            text = details.labels_field().text();
         }
     }
 
     TorrentDetails& details;
-    LabelsField field;
     std::string text; // as typed
 
     sigslot::scoped_connection ids_changed = details.ids_changed.connect_scoped([this] { refresh(); });
@@ -738,7 +739,7 @@ TEST_F(AppTorrentDetailsTest, aRefusedLabelsEditRevertsAndCanBeSentAgain)
 
     server_.set_body_override(R"({"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"nope"}})");
     view.text = "linux, iso";
-    details.set_labels(view.field, view.text);
+    details.set_labels(view.text);
     EXPECT_TRUE(details.edits_pending(DetailsPart::Labels));
     update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("bsd"sv))))); // e.g. a poll sent before the edit
     EXPECT_EQ("linux, iso", view.text);
@@ -747,7 +748,7 @@ TEST_F(AppTorrentDetailsTest, aRefusedLabelsEditRevertsAndCanBeSentAgain)
     std::ignore = take_requests(1U);
 
     view.text = "linux, iso";
-    details.set_labels(view.field, view.text);
+    details.set_labels(view.text);
     EXPECT_EQ("torrent_set", take_requests(1U).front().method);
 }
 
@@ -788,7 +789,7 @@ TEST_F(AppTorrentDetailsTest, typedLabelsStayWhenOneOfTheShownTorrentsIsRemoved)
 
     update_list({}, Ids{ 1 });
     EXPECT_EQ("", view.text);
-    EXPECT_FALSE(view.field.editable());
+    EXPECT_FALSE(details.labels_field().editable());
 }
 
 // The session reads an empty file list as every file, so an edit of no files sends nothing.
@@ -857,9 +858,8 @@ TEST_F(AppTorrentDetailsTest, anEditHoldsItsPartForTheShownTorrents)
     std::ignore = take_requests(1U);
     server_.answer_nothing(); // every edit stays pending
 
-    auto field = LabelsField{};
-    field.show(details.labels());
-    details.set_labels(field, "iso");
+    EXPECT_TRUE(details.show_labels({}));
+    details.set_labels("iso");
     EXPECT_FALSE(details.edits_pending(DetailsPart::Options));
     EXPECT_TRUE(details.options()) << "a labels edit holds the Options tab";
 
@@ -904,8 +904,7 @@ TEST_F(AppTorrentDetailsTest, aRemovedTorrentIsNotAdoptedWhenItsIdReturns)
     details.set_ids({ 1 });
     std::ignore = take_requests(1U);
 
-    auto field = LabelsField{};
-    field.show(details.labels());
+    EXPECT_TRUE(details.show_labels({}));
     auto ids_changes = Emissions{ details.ids_changed };
 
     update_list({}, Ids{ 1 });
@@ -913,8 +912,8 @@ TEST_F(AppTorrentDetailsTest, aRemovedTorrentIsNotAdoptedWhenItsIdReturns)
     EXPECT_TRUE(std::empty(details.torrents()));
 
     // committing labels while nothing is listed sends nothing and leaves the field untouched
-    details.set_labels(field, "iso");
-    EXPECT_EQ("linux"sv, field.text());
+    details.set_labels("iso");
+    EXPECT_EQ("linux"sv, details.labels_field().text());
     EXPECT_TRUE(no_requests());
 
     // a new torrent at id 1 (e.g. after a restart while the list was empty) is not shown or polled
