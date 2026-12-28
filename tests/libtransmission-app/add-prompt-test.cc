@@ -141,6 +141,19 @@ TEST_F(AppAddPromptTest, namingTheSameSourceAgainChangesNothing)
     EXPECT_TRUE(std::empty(watcher.types));
 }
 
+// a field the user leaves alone has the name as the link spells it
+TEST_F(AppAddPromptTest, aNameMayStartOrEndWithSpaces)
+{
+    auto prompt = AddPrompt{ session_, AddData{ fmt::format("{:s}%20", MagnetLink) } };
+    auto const watcher = Watcher{ prompt };
+    EXPECT_EQ("Example "sv, prompt.source_text());
+
+    prompt.set_source("Example "sv);
+
+    EXPECT_TRUE(std::empty(watcher.types));
+    EXPECT_EQ(Type::Magnet, prompt.add().type);
+}
+
 TEST_F(AppAddPromptTest, aListedTorrentIsDroppedAndReported)
 {
     add_and_list(Arch);

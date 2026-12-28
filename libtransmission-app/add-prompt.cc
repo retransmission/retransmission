@@ -56,7 +56,7 @@ bool AddPrompt::name_source(std::string_view key)
     typed_.reset();
     key = tr_strv_strip(key);
     // e.g. re-picking the file: readying it again would reset the user's file choices
-    if (key == source_text_ || (add_.type == AddData::Type::File && tr_sys_path_is_same(key, add_.source))) {
+    if (key == tr_strv_strip(source_text_) || (add_.type == AddData::Type::File && tr_sys_path_is_same(key, add_.source))) {
         return false;
     }
 
