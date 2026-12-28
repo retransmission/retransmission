@@ -154,6 +154,7 @@ protected:
     // the variables these tests change, put back after each test
     EnvRestore const restore_ssl_no_verify_{ "TR_CURL_SSL_NO_VERIFY" };
     EnvRestore const restore_http_proxy_{ "http_proxy" };
+    EnvRestore const restore_https_proxy_{ "https_proxy" };
     EnvRestore const restore_no_proxy_{ "no_proxy" };
     EnvRestore const restore_upper_no_proxy_{ "NO_PROXY" };
 
@@ -167,7 +168,7 @@ protected:
     return parsed ? std::string{ parsed->sitename } : std::string{};
 }
 
-// the test servers listen elsewhere, so no fetch here finds an icon
+// the test servers listen elsewhere, so no direct fetch here finds an icon
 auto constexpr AnnounceUrl = "http://127.0.0.1:80/announce";
 
 } // namespace
@@ -276,6 +277,17 @@ TEST_F(FaviconCacheTest, anAnsweredSiteIsNotAskedAgain)
 // e.g. after a launch without a network
 TEST_F(FaviconCacheTest, aSiteThatNeverRepliedIsAskedAgainAtTheNextLaunch)
 {
+    // The proxy keeps these fetches away from any web server on this machine.
+    // GitHub's Windows runners have one on port 80.
+    auto proxy = tr::test::LoopbackServer::create();
+    ASSERT_TRUE(proxy);
+    proxy->setHandler(
+        [](evhttp_request* const req) { tr::test::LoopbackServer::reply(req, HTTP_SERVUNAVAIL, "Service Unavailable", {}); });
+    setenv("http_proxy", proxy->url("").c_str(), 1);
+    setenv("https_proxy", proxy->url("").c_str(), 1);
+    unsetenv("no_proxy");
+    unsetenv("NO_PROXY");
+
     list(1, { AnnounceUrl });
     {
         auto cache = TestFaviconCache{ session_, sandbox_dir() };
@@ -284,17 +296,11 @@ TEST_F(FaviconCacheTest, aSiteThatNeverRepliedIsAskedAgainAtTheNextLaunch)
     }
     answers_.clear();
 
-    auto server = tr::test::LoopbackServer::create();
-    ASSERT_TRUE(server);
-    server->setHandler(reply_icon);
-    auto const announce_url = server->url("/announce");
-    ASSERT_EQ(sitename_of(AnnounceUrl), sitename_of(announce_url));
-    list(1, { announce_url });
-
+    proxy->setHandler(reply_icon);
     auto cache = TestFaviconCache{ session_, sandbox_dir() };
     auto const recording = record_answers(cache);
-    EXPECT_TRUE(wait_for_answer(sitename_of(announce_url)));
-    EXPECT_TRUE(cache.find(sitename_of(announce_url)));
+    EXPECT_TRUE(wait_for_answer(sitename_of(AnnounceUrl)));
+    EXPECT_TRUE(cache.find(sitename_of(AnnounceUrl)));
     loop_.drain();
 }
 
