@@ -55,12 +55,14 @@
 SqueezeLabel::SqueezeLabel(QWidget* parent)
     : QLabel{ parent }
 {
+    setTextFormat(Qt::PlainText);
+    setTextInteractionFlags(Qt::TextBrowserInteraction | Qt::TextSelectableByKeyboard);
 }
 
 void SqueezeLabel::paintEvent(QPaintEvent* paint_event)
 {
 #if QT_CONFIG(accessibility)
-    // NOTE: QLabel doesn't notify on text/cursor changes so we're checking for it when repaint is requested
+    // NOTE: QLabel doesn't notify on text changes so we're checking for it when repaint is requested
     updateAccessibilityIfNeeded();
 #endif
 
