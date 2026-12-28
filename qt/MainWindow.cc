@@ -853,7 +853,7 @@ void MainWindow::toggleWindow()
 
 void MainWindow::trayActivated(QSystemTrayIcon::ActivationReason reason)
 {
-    if (reason == QSystemTrayIcon::Trigger || reason == QSystemTrayIcon::DoubleClick) {
+    if (reason == QSystemTrayIcon::Trigger) { // a double-click's first click sends this too
         toggleWindow();
     }
 }
