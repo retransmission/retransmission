@@ -17,14 +17,15 @@ on:
     branches: [ main ]
   workflow_dispatch: {}
 
-permissions:
-  contents: write   # create / update the release
-  actions: read     # read + download the source run's artifacts
+permissions: {}
 
 jobs:
   publish:
     name: Publish nightly build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write   # create / update the release
+      actions: read     # read + download the source run's artifacts
     outputs:
       sha: ${{ steps.src.outputs.sha }}
     # Only the real repo, and (for workflow_run) only a green push-triggered run.
@@ -191,6 +192,8 @@ jobs:
     concurrency:
       group: nightly-appimage
       cancel-in-progress: false
-    uses: ./.github/workflows/appimage.yml
+    permissions:
+      contents: write   # upload to the release
+    uses: $/.github/workflows/appimage.yml
     with:
       ref: ${{ needs.publish.outputs.sha }}
