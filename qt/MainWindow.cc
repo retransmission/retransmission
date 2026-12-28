@@ -23,6 +23,7 @@
 #include <QtGui/QCloseEvent>
 #include <QtGui/QDesktopServices>
 #include <QtGui/QIcon>
+#include <QtGui/QKeySequence>
 #include <QtGui/QPainter>
 
 #include <QtWidgets/QCheckBox>
@@ -179,6 +180,9 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     connect(ui_.listView, &QAbstractItemView::activated, this, [this] {
         runTorrentAction(tr::app::TorrentAction::Properties);
     });
+    // "Enter" is the keypad's key
+    ui_.action_Properties->setShortcuts(
+        { QKeySequence{ QStringLiteral("Alt+Return") }, QKeySequence{ QStringLiteral("Alt+Enter") } });
     connect(ui_.action_Quit, &QAction::triggered, qApp, &QCoreApplication::quit);
 
     auto selection_changed = [this] {

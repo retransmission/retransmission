@@ -345,9 +345,6 @@
    <property name="toolTip">
     <string>Torrent properties</string>
    </property>
-   <property name="shortcut">
-    <string notr="true">Alt+Enter</string>
-   </property>
   </action>
   <action name="action_OpenFolder">
    <property name="text">
