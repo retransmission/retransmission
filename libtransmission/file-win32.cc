@@ -84,6 +84,7 @@ constexpr bool to_bool(BOOL value) noexcept
     info.size |= size_low;
 
     info.last_modified_at = filetime_to_unix_time(mtime);
+    info.last_changed_at = info.last_modified_at;
 
     return info;
 }

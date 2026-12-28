@@ -9,16 +9,15 @@
 #error only the wathcdir module should #include this header.
 #endif
 
-#include <algorithm>
 #include <chrono>
+#include <cstdint>
+#include <ctime>
 #include <map>
 #include <memory>
-#include <ranges>
 #include <set>
 #include <string>
 #include <string_view>
 #include <utility>
-#include <vector>
 
 #include "libtransmission/error.h"
 #include "libtransmission/timer.h"
@@ -56,9 +55,10 @@ public:
     }
 
 protected:
-    // Offers each file to the callback, and forgets the files that have left.
+    // Offers the callback each new file, and each one it couldn't use that has changed since.
+    // Forgets the files that have left.
     void scan();
-    void processFile(std::string_view basename);
+    void processFile(std::string_view basename, bool is_retry = false);
 
     // For a file that has left the directory, so that a later file of that name is offered again.
     void forgetFile(std::string_view basename);
@@ -67,50 +67,18 @@ protected:
     void logWatchError(int error_code) const;
 
 private:
-    using Timestamp = std::chrono::time_point<std::chrono::steady_clock>;
+    static constexpr auto RetryInterval = std::chrono::seconds{ 5 };
 
-    static constexpr auto RetryDuration = std::chrono::seconds{ 5 };
+    // how many retries in a row may find a file unchanged before the next one waits for a change
+    static constexpr auto MaxRetries = 3;
 
-    // how long a file may keep asking for a retry before it's given up on
-    static constexpr auto TimeoutDuration = std::chrono::seconds{ 15 };
-
+    // a file that the callback couldn't use
     struct Pending {
-        Timestamp first_kick_at;
-        Timestamp last_kick_at;
+        std::pair<time_t, uint64_t> stamp; // its `last_changed_at` and size
+        int n_retries = 0; // since they changed
     };
 
-    void restartTimerIfPending()
-    {
-        if (std::empty(pending_)) {
-            return;
-        }
-
-        using namespace std::chrono;
-        auto const next_kick_at = std::ranges::min(pending_ | std::views::values, {}, &Pending::last_kick_at).last_kick_at +
-            RetryDuration;
-        // never negative: a GlibTimer reads a negative interval as weeks
-        auto const delay = std::max(milliseconds{}, duration_cast<milliseconds>(next_kick_at - steady_clock::now()));
-        retry_timer_->start_single_shot(delay);
-    }
-
-    void onRetryTimer()
-    {
-        auto const now = std::chrono::steady_clock::now();
-
-        // processFile() keeps a retried file's entry, and with it the file's first try
-        auto due = std::vector<std::string>{};
-        for (auto const& [basename, info] : pending_) {
-            if (info.last_kick_at + RetryDuration <= now) {
-                due.push_back(basename);
-            }
-        }
-
-        for (auto const& basename : due) {
-            processFile(basename);
-        }
-
-        restartTimerIfPending();
-    }
+    void onRetryTimer();
 
     std::string const dirname_;
     Callback const callback_;
