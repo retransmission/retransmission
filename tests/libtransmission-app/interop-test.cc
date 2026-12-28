@@ -257,16 +257,6 @@ TEST_F(InteropTest, aSymlinkAndItsTargetNameOneInstance)
 }
 #endif
 
-TEST_F(InteropTest, comparesConfigDirsThatDoNotResolveAsSpelled)
-{
-    auto const missing = sandboxDir() + "/missing";
-
-    auto script = Script{ missing };
-    auto coordinator = make_coordinator(missing, &script);
-
-    EXPECT_EQ(0, coordinator->delegate(Intent::Present, {}));
-}
-
 // e.g. a stuck client on another config dir, which would add the torrents to the wrong session
 TEST_F(InteropTest, ignoresAnInstanceThatNamesNoConfigDir)
 {
@@ -441,8 +431,8 @@ TEST_F(InteropTest, canonicalConfigDirIsAbsolute)
 }
 
 // The Windows lookup key, tested on every platform because every platform can.
-// A launch on Windows finds a running client only when the two build this string identically,
-// and nothing on that path re-canonicalizes it the way the D-Bus comparison does.
+// A launch on Windows finds a running client only when the two build this string identically:
+// the lookup matches it exactly.
 TEST_F(InteropTest, comMonikerItemCarriesTheSharedPrefix)
 {
     auto const item = interop::com_config_moniker_item(sandboxDir());

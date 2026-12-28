@@ -126,7 +126,7 @@ private:
     [[nodiscard]] virtual std::optional<std::string> call_string(std::string_view method) = 0;
 };
 
-// the rule in interop-names.h; every ConfigDir() answer, comparison and COM moniker item uses it
+// the rule in interop-names.h; every ConfigDir() answer and COM moniker item uses it
 [[nodiscard]] std::string canonical_config_dir(std::string_view config_dir);
 
 // `named`, else the shared default. Created if missing: only an existing dir resolves,

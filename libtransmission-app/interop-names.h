@@ -75,7 +75,7 @@ inline constexpr std::string_view MethodConfigDir = TR_INTEROP_METHOD_CONFIG_DIR
 //              on-disk spelling, so the filesystem decides its case, not the caller
 // A dir that doesn't exist yet canonicalizes to itself made absolute, and no further.
 // `tr::interop::canonical_config_dir()` implements this rule. Nothing else should.
-// D-Bus re-canonicalizes both ends before comparing; COM matches the moniker item exactly.
+// D-Bus compares the dirs themselves; COM matches the moniker item exactly.
 
 // in the config dir; see dbus-peer-record.h
 inline constexpr std::string_view PeerRecordFilename = "dbus-peer";

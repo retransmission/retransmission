@@ -13,6 +13,8 @@
 #include <string_view>
 #include <vector>
 
+#include <libtransmission/lock-file.h>
+
 #include "libtransmission-app/interop.h" // Instance, Intent, Transport
 
 namespace tr::interop
@@ -32,7 +34,7 @@ public:
     StartupCoordinator(StartupCoordinator const&) = delete;
     StartupCoordinator& operator=(StartupCoordinator&&) = delete;
     StartupCoordinator& operator=(StartupCoordinator const&) = delete;
-    ~StartupCoordinator();
+    ~StartupCoordinator() = default;
 
     // an exit code when this launch must end, e.g. once another instance took it; nullopt to keep starting
     [[nodiscard]] std::optional<int> delegate(
@@ -50,8 +52,9 @@ public:
     void withdraw();
 
 private:
-    class Impl;
-    std::unique_ptr<Impl> const impl_;
+    std::string const config_dir_;
+    std::unique_ptr<Transport> transport_;
+    tr_lock_file lock_;
 };
 
 // Tells the user that a process this launch can't delegate to holds the dir. Returns the exit code.
