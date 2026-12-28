@@ -201,7 +201,7 @@ enum class StartupDecision : uint8_t {
         std::this_thread::sleep_for(50ms);
     }
 
-    // whoever released the lock published first, so give that peer one last chance
+    // whoever held the lock may have published before letting go, so give that peer one last chance
     return delegate();
 }
 

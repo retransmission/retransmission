@@ -19,7 +19,8 @@ class Torrent;
 // the session's files are on this machine, and `tor` has its metadata
 [[nodiscard]] bool can_open_path(Session const& session, Torrent const& tor) noexcept;
 
-// The functions below return nullopt unless `can_open_path()`, or when `current_dir()` is missing or relative.
+// The functions below that return a path need `can_open_path()`, and `current_dir()` to be
+// an absolute path to a folder. Without either, they return nullopt.
 
 enum class PathKind : uint8_t {
     Folder,

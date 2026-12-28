@@ -117,7 +117,7 @@ private:
 // and the COM moniker lookup needs every launch to spell it the same.
 [[nodiscard]] std::string launch_config_dir(std::string_view named);
 
-// The running-object-table item a Windows client registers and a launch looks up, matched exactly,
+// The running-object-table item a Windows client registers and a launch looks up, matched as a string,
 // so this canonicalizes `config_dir` itself rather than trust the caller to have done it.
 // Declared here rather than in the Windows code so that every platform can test it.
 [[nodiscard]] std::string com_config_moniker_item(std::string_view config_dir);

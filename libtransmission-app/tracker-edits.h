@@ -52,7 +52,7 @@ struct TrackerRef {
 [[nodiscard]] bool can_edit_trackers(Torrent const& torrent);
 
 // Each URL in `text`, as `tr_announce_list::parse()` takes it, gets a tier of its own after the torrent's
-// trackers, unless it differs from one of them only in scheme and joins that one's tier.
+// trackers, unless one of them has its host and path, e.g. `udp://` beside `https://`; then it joins that one's tier.
 // A torrent skips a URL it already has. Torrents left with the same list share a set;
 // a torrent that gains nothing, or that `!can_edit_trackers()`, gets none.
 [[nodiscard]] TrackerEdit plan_tracker_add(std::span<Torrent const* const> torrents, std::string_view text);

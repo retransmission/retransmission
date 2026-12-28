@@ -68,7 +68,7 @@ struct AddData {
 
 class Prefs;
 
-// where it was last used, if that folder still exists, else empty for the toolkit's default
+// where the open dialog last picked a file, if that folder still exists, else empty for the toolkit's default
 [[nodiscard]] std::string open_dialog_dir(Prefs const& prefs);
 
 // the folder of `first_file`, not the dialog's: with the XDG portal, the dialog reports the folder it started in.

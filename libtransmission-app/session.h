@@ -167,7 +167,8 @@ public:
         return config_dir_contended_;
     }
 
-    // Blocks until a close has finished, then fires `shut_down_finished` if this is a shut-down.
+    // Blocks until a close has finished, then fires `shut_down_finished` if this is a shut-down,
+    // or runs the start that waited for the close, if any.
     // For a process that can't get back to its event loop, e.g. during an OS shutdown.
     void wait_for_close();
 
@@ -208,7 +209,8 @@ public:
         return rpc_.url();
     }
 
-    // where a browser finds the session's web client, with any credentials the session needs
+    // Where a browser finds the session's web client. A remote session's URL has its credentials in it;
+    // an embedded session keeps only a hash of its password, so the browser asks for one if it's needed.
     [[nodiscard]] std::string web_client_url() const;
 
     // an embedded session's while its RPC server is enabled; a remote one's once its url is known
@@ -405,7 +407,7 @@ public:
     // each list is in name order, ignoring ASCII case, with no entry twice
     struct AddReport {
         struct Failure {
-            std::string name; // the add's `readable_name()`
+            std::string name; // the add's `readable_name()`, or the text that can't be added
             RequestError error;
 
             [[nodiscard]] auto operator<=>(Failure const&) const = default;
@@ -512,8 +514,8 @@ public:
     }
 
     // Asks the session to download its blocklist, unless an update is pending already.
-    // One of the two signals below answers each update sent, unless the session stops first,
-    // which ends the update unreported. A success also refreshes the session info, for the new size and date.
+    // `blocklist_updated` or `blocklist_update_failed` answers each update sent, unless the session stops
+    // first, which ends the update unreported. A success also refreshes the session info, for the new size and date.
     void update_blocklist();
 
     [[nodiscard]] constexpr bool blocklist_update_pending() const noexcept
@@ -538,8 +540,8 @@ public:
     // over IPv4 and IPv6; sends nothing while a test is pending
     void test_port();
 
-    // `Unknown` until a test, and again after the peer port changes, a start, `stop()`
-    // or `forget_port_status()`.
+    // `Unknown` until a test, and again once the port may be another: after an edit of it, a start,
+    // a `stop()`, a reconnect or a renumbering.
     [[nodiscard]] constexpr PortStatus port_status(tr_address_type const ip_protocol) const noexcept
     {
         return port_status_[ip_protocol];

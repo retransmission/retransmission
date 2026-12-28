@@ -433,8 +433,7 @@ TEST_F(InteropTest, canonicalConfigDirIsAbsolute)
 }
 
 // The Windows lookup key, tested on every platform because every platform can.
-// A launch on Windows finds a running client only when the two build this string identically:
-// the lookup matches it exactly.
+// A launch on Windows finds a running client only if both build the same string.
 TEST_F(InteropTest, comMonikerItemCarriesTheSharedPrefix)
 {
     auto const item = interop::com_config_moniker_item(sandboxDir());

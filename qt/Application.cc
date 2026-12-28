@@ -357,7 +357,6 @@ void Application::beginShutdown()
             [this](tr_disk_activity const& activity) { window_->setClosingStatus(tr::app::closing_status(activity)); });
 
         // A dialog commits its pending edits when it hides, so this comes before the save.
-        // The save still misses a session key's edit that the session hasn't applied yet.
         setQuitOnLastWindowClosed(false);
         for (auto* const widget : topLevelWidgets()) {
             widget->hide();

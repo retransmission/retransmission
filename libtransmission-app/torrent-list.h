@@ -87,7 +87,7 @@ public:
     // so a complete response doesn't remove a torrent that a later fetch was the first to list.
     // Skips a row without a usable id, which also stops a complete response removing by absence,
     // and a row whose id `removed` names: the session is still closing it.
-    // A slot must not call `update()` or `clear()`.
+    // A slot must not call `update()`, `remove()` or `clear()`.
     bool update(tr_variant::Map const& args, Coverage coverage, time_t now, uint64_t fetch = 0U);
 
     // for a removal this client asked for and the session confirmed; the rows are reported through

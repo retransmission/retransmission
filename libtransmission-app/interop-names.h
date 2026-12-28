@@ -18,10 +18,11 @@
 //   TR_PROJ_SHARED_RPC_VERSION_HEADER     the version header it reads back
 
 // Macros, because Q_CLASSINFO and QStringLiteral need a literal token, not a constexpr value.
+//
 // The interface is spelled out, not derived from the service name, so a fork that renames
 // the service can decide whether to rename the interface too.
-// Ours alone, not Transmission's: two products on one bus name would fight over it, and a
-// desktop matches a window to its launcher by the application id built from them.
+//
+// These names are this product's alone: two products on one bus name would fight over it.
 // A caller reads the running client's names from its `dbus-peer` record, so handoff still crosses
 // products; a client that publishes no record is reachable only by one built with these names.
 #define TR_INTEROP_DBUS_SERVICE_NAME "org.retransmission.Retransmission"
@@ -75,7 +76,7 @@ inline constexpr std::string_view MethodConfigDir = TR_INTEROP_METHOD_CONFIG_DIR
 //              on-disk spelling, so the filesystem decides its case, not the caller
 // A dir that doesn't exist yet canonicalizes to itself made absolute, and no further.
 // `tr::interop::canonical_config_dir()` implements this rule. Nothing else should.
-// D-Bus compares the dirs themselves; COM matches the moniker item exactly.
+// D-Bus compares the dirs themselves; COM, only the strings.
 
 // in the config dir; see dbus-peer-record.h
 inline constexpr std::string_view PeerRecordFilename = "dbus-peer";

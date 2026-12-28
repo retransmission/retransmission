@@ -37,7 +37,7 @@ namespace
     return std::weak_order(ratio_sort_key(a.upload_ratio()), ratio_sort_key(b.upload_ratio()));
 }
 
-// progress toward the seed ratio; a torrent without a ratio to reach sorts after one still working on it
+// progress toward the seed ratio; a torrent without a ratio to reach compares greater than one still working on it
 [[nodiscard]] std::weak_ordering compare_seed_progress(Torrent const& a, Torrent const& b)
 {
     // working toward its limit, no limit, limit met, a limit that isn't positive
