@@ -62,7 +62,11 @@ OptionsDialog::OptionsDialog(
             updateAcceptButton();
         });
         connect(ui_.sourceEdit, &QLineEdit::editingFinished, this, [this] {
-            prompt_.set_source(ui_.sourceEdit->text().toStdString());
+            // Not while a click on Open or Cancel is under way: the files of a source named now would push
+            // the button out from under the mouse.
+            if (!ui_.dialogButtons->isAncestorOf(focusWidget())) {
+                prompt_.set_source(ui_.sourceEdit->text().toStdString());
+            }
         });
     }
 
