@@ -165,11 +165,6 @@ public:
         return tr::interop::RemoteInstance::present_window({});
     }
 
-    [[nodiscard]] std::string description() const override
-    {
-        return "COM running object " TR_INTEROP_COM_CLASS_ID;
-    }
-
 private:
     // dynamicCall() reports every failure as an invalid QVariant, so a wedged client looks dead;
     // server_reachable() tells them apart

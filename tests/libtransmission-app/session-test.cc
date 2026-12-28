@@ -3455,27 +3455,32 @@ TEST_F(AppSessionLifecycleTest, shuttingDownFiresStoppingOnceTheScreenIsLeft)
 namespace
 {
 
-// Sets `withdrawn` when the coordinator lets go of it, which `withdraw()` does.
-class WithdrawnTransport final : public tr::interop::Transport
+struct TransportLog {
+    tr::interop::Instance* published = nullptr;
+    bool withdrawn = false; // the coordinator let go of the transport, as `withdraw()` does
+};
+
+class LoggingTransport final : public tr::interop::Transport
 {
 public:
-    explicit WithdrawnTransport(bool& withdrawn) noexcept
-        : withdrawn_{ withdrawn }
+    explicit LoggingTransport(TransportLog& log) noexcept
+        : log_{ log }
     {
     }
 
-    WithdrawnTransport(WithdrawnTransport&&) = delete;
-    WithdrawnTransport(WithdrawnTransport const&) = delete;
-    WithdrawnTransport& operator=(WithdrawnTransport&&) = delete;
-    WithdrawnTransport& operator=(WithdrawnTransport const&) = delete;
+    LoggingTransport(LoggingTransport&&) = delete;
+    LoggingTransport(LoggingTransport const&) = delete;
+    LoggingTransport& operator=(LoggingTransport&&) = delete;
+    LoggingTransport& operator=(LoggingTransport const&) = delete;
 
-    ~WithdrawnTransport() override
+    ~LoggingTransport() override
     {
-        withdrawn_ = true;
+        log_.withdrawn = true;
     }
 
-    void publish(tr::interop::Instance& /*self*/) noexcept override
+    void publish(tr::interop::Instance& self) noexcept override
     {
+        log_.published = &self;
     }
 
     [[nodiscard]] std::unique_ptr<tr::interop::Instance> find_other_instance() noexcept override
@@ -3484,33 +3489,48 @@ public:
     }
 
 private:
-    bool& withdrawn_;
+    TransportLog& log_;
 };
 
+[[nodiscard]] std::unique_ptr<tr::interop::StartupCoordinator> make_coordinator(std::string config_dir, TransportLog& log)
+{
+    return std::make_unique<tr::interop::StartupCoordinator>(std::move(config_dir), std::make_unique<LoggingTransport>(log));
+}
+
 } // namespace
+
+// Another product's launch may compare the answer, as text, with its own canonical dir.
+TEST_F(AppSessionLifecycleTest, publishesItsCanonicalConfigDir)
+{
+    auto log = TransportLog{};
+    auto prefs = Prefs{ sandbox_dir() };
+    auto session = TestSession{ fmt::format("{:s}/./", sandbox_dir()), prefs, toolkit_ };
+
+    session.publish(make_coordinator(sandbox_dir(), log), [](std::string_view /*activation_token*/) {});
+    ASSERT_NE(nullptr, log.published);
+    EXPECT_EQ(tr::interop::canonical_config_dir(sandbox_dir()), log.published->config_dir());
+}
 
 // A launch that arrives while the client leaves the screen waits for this process to exit,
 // and a dialog that commits its edits as it hides gets them into the save.
 TEST_F(AppSessionLifecycleTest, shutDownWithdrawsThenLeavesTheScreenThenSaves)
 {
-    auto withdrawn = false;
+    auto log = TransportLog{};
     auto prefs = Prefs{ sandbox_dir() };
     auto session = TestSession{ sandbox_dir(), prefs, toolkit_ };
     auto stops = 0;
     auto const stop_tag = session.stopped.connect_scoped([&stops] { ++stops; });
 
     session.start();
-    session.publish(
-        std::make_unique<tr::interop::StartupCoordinator>(sandbox_dir(), std::make_unique<WithdrawnTransport>(withdrawn)),
-        [](std::string_view /*activation_token*/) {});
-    ASSERT_FALSE(withdrawn);
+    session.publish(make_coordinator(sandbox_dir(), log), [](std::string_view /*activation_token*/) {});
+    ASSERT_FALSE(log.withdrawn);
 
     auto const old_toolbar = prefs.get<bool>(TR_KEY_show_toolbar);
     auto const new_peer_limit = prefs.get<int64_t>(TR_KEY_peer_limit_global) + 1;
     auto left_screen = false;
     session.shut_down([&] {
         left_screen = true;
-        EXPECT_TRUE(withdrawn);
+        EXPECT_TRUE(log.withdrawn);
         EXPECT_TRUE(session.is_shutting_down());
         EXPECT_EQ(0, stops);
         prefs.set(TR_KEY_show_toolbar, !old_toolbar); // an app pref committed as a dialog hides

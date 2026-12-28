@@ -258,11 +258,6 @@ public:
         return config_dir_;
     }
 
-    [[nodiscard]] std::string description() const override
-    {
-        return "recording instance";
-    }
-
     int presents = 0;
     std::string present_token;
     std::vector<std::string> adds;

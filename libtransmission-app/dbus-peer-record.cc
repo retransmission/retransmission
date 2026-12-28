@@ -282,11 +282,6 @@ DBusPeer::DBusPeer(DBusPeerRecord record, int const timeout_msec) noexcept
 {
 }
 
-std::string DBusPeer::description() const
-{
-    return fmt::format("D-Bus peer {:s} ({:s} {:s})", record_.bus_name, record_.interface, record_.path);
-}
-
 std::unique_ptr<Instance> find_dbus_peer(
     std::string_view const config_dir,
     std::string_view const bus_id,

@@ -77,8 +77,6 @@ public:
     // `timeout_msec` goes to every call: -1 for the binding's default, which a merely busy client must be given.
     explicit DBusPeer(DBusPeerRecord record, int timeout_msec = -1) noexcept;
 
-    [[nodiscard]] std::string description() const override;
-
 protected:
     DBusPeerRecord const record_;
     int const timeout_msec_;

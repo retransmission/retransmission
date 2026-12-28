@@ -138,7 +138,7 @@ namespace
 {
 
 // This process, as a later launch reaches it through the startup coordinator
-class LocalInstance final : public tr::interop::ThisProcess
+class LocalInstance final : public tr::interop::Instance
 {
 public:
     LocalInstance(
@@ -146,8 +146,7 @@ public:
         std::function<void(std::string_view)> present_window,
         AddOptions handed_options,
         std::function<void()> on_handed_add)
-        : ThisProcess{ session.config_dir() }
-        , session_{ session }
+        : session_{ session }
         , present_window_{ std::move(present_window) }
         , handed_options_{ std::move(handed_options) }
         , on_handed_add_{ std::move(on_handed_add) }
@@ -176,6 +175,12 @@ public:
         }
 
         return tr::interop::Reply::Yes;
+    }
+
+    [[nodiscard]] std::string config_dir() override
+    {
+        // canonical, however this process was configured
+        return tr::interop::canonical_config_dir(session_.config_dir());
     }
 
 private:

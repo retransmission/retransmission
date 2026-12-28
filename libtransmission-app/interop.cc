@@ -54,22 +54,6 @@ std::string launch_config_dir(std::string_view const named)
     return canonical_config_dir(dir);
 }
 
-ThisProcess::ThisProcess(std::string config_dir) noexcept
-    : config_dir_{ std::move(config_dir) }
-{
-}
-
-std::string ThisProcess::config_dir()
-{
-    // an Instance's answer must be canonical, however this process was configured
-    return canonical_config_dir(config_dir_);
-}
-
-std::string ThisProcess::description() const
-{
-    return "this process";
-}
-
 Reply RemoteInstance::present_window(std::string_view const activation_token)
 {
     return std::empty(activation_token) ? call_bool(MethodPresentWindow, std::nullopt) :

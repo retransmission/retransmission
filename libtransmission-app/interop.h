@@ -67,9 +67,6 @@ public:
     // A client attached to a remote session answers with the config dir it was launched on;
     // torrents handed to it land in the session its window shows.
     [[nodiscard]] virtual std::string config_dir() = 0;
-
-    // For log messages. Never parsed.
-    [[nodiscard]] virtual std::string description() const = 0;
 };
 
 class Transport
@@ -94,21 +91,8 @@ public:
 // D-Bus, or COM on Windows; each client defines it in the transport file its build compiles
 [[nodiscard]] std::unique_ptr<Transport> make_transport(std::string_view config_dir);
 
-// a client subclasses it to add its window and its way to add a torrent
-class ThisProcess : public Instance
-{
-public:
-    explicit ThisProcess(std::string config_dir) noexcept;
-
-    [[nodiscard]] std::string config_dir() override;
-    [[nodiscard]] std::string description() const override;
-
-private:
-    std::string const config_dir_;
-};
-
 // Maps each Instance method onto its wire method in interop-names.h;
-// a transport supplies only how one call travels, and description().
+// a transport supplies only how one call travels.
 class RemoteInstance : public Instance
 {
 public:

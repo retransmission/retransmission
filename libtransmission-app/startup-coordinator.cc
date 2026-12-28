@@ -15,7 +15,6 @@
 
 #include <libtransmission/file.h>
 #include <libtransmission/lock-file.h>
-#include <libtransmission/log.h>
 #include <libtransmission/tr-assert.h>
 #include <libtransmission/tr-strbuf.h>
 
@@ -54,8 +53,6 @@ enum class StartupDecision : uint8_t {
     if (!other || !tr_sys_path_is_same(other->config_dir(), config_dir)) {
         return StartupDecision::Start;
     }
-
-    tr_logAddDebug(fmt::format("handing this launch to {:s}", other->description()));
 
     // only silence, or an instance that has gone, leaves the launch with us
     switch (intent) {

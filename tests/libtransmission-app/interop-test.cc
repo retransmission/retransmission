@@ -102,11 +102,6 @@ public:
         return script_.config_dir;
     }
 
-    [[nodiscard]] std::string description() const override
-    {
-        return "scripted instance";
-    }
-
 private:
     Script& script_;
 };
@@ -562,38 +557,6 @@ TEST_F(InteropTest, launchConfigDirIsTheNamedDirOrTheDefaultCreated)
     EXPECT_EQ(interop::canonical_config_dir(home), launched);
 }
 
-namespace
-{
-
-// A client's ThisProcess, minus the window and the adds.
-class Launched final : public interop::ThisProcess
-{
-public:
-    using ThisProcess::ThisProcess;
-
-    [[nodiscard]] interop::Reply present_window(std::string_view /*activation_token*/) noexcept override
-    {
-        return interop::Reply::Yes;
-    }
-
-    [[nodiscard]] interop::Reply add_metainfo(std::string_view /*metainfo*/) noexcept override
-    {
-        return interop::Reply::Yes;
-    }
-};
-
-} // namespace
-
-// A later launch compares the answer with its own canonical dir, however this process spelled its own.
-TEST_F(InteropTest, thisProcessAnswersItsCanonicalConfigDir)
-{
-    auto const dir = sandboxDir() + "/launched";
-    ASSERT_TRUE(tr_sys_dir_create(dir, TR_SYS_DIR_CREATE_PARENTS, 0700));
-
-    auto self = Launched{ dir + "/./" };
-    EXPECT_EQ(interop::canonical_config_dir(dir), self.config_dir());
-}
-
 #ifndef _WIN32
 // The creation is what makes the difference. An unresolved dir keeps the caller's
 // spelling, and a resolved one does not. A first launch that skipped the creation would
@@ -824,11 +787,6 @@ public:
     std::deque<interop::Reply> bool_answers;
     std::optional<std::string> string_answer;
     std::vector<std::string> calls;
-
-    [[nodiscard]] std::string description() const override
-    {
-        return "scripted wire";
-    }
 
 private:
     [[nodiscard]] interop::Reply call_bool(std::string_view const method, std::optional<std::string_view> const arg) override
