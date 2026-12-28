@@ -82,7 +82,7 @@ void TorrentView::resizeEvent(QResizeEvent* event)
 {
     QListView::resizeEvent(event);
 
-    if (header_widget_->isVisible()) {
+    if (!header_widget_->isHidden()) { // not isVisible(), which is false while the window is hidden
         adjustHeaderPosition();
     }
 }
