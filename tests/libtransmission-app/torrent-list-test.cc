@@ -994,7 +994,7 @@ TEST_F(AppTorrentListTest, editedFollowsTheArrivalOfMetadata)
     EXPECT_EQ(recorder_.last_changes().edited, (Ids{ 1 }));
 }
 
-TEST_F(AppTorrentListTest, completedNeedsLeftUntilDoneToReachZeroAfterDownloading)
+TEST_F(AppTorrentListTest, completedNeedsATorrentToBecomeDoneAfterDownloading)
 {
     auto const has_metadata = [] {
         return kv(TR_KEY_metadata_percent_complete, 1.0);
@@ -1031,6 +1031,22 @@ TEST_F(AppTorrentListTest, completedNeedsLeftUntilDoneToReachZeroAfterDownloadin
         Coverage::Partial,
         Now);
     EXPECT_EQ(recorder_.last_changes().completed, (Ids{ 4 }));
+}
+
+// A magnet has nothing left to download until its metadata says otherwise, and the data may come before the next poll.
+TEST_F(AppTorrentListTest, aMagnetMayCompleteAsItsMetadataArrives)
+{
+    list_.update(
+        make_args(make_list(make_row(1, kv(TR_KEY_metadata_percent_complete, 0.0), kv(TR_KEY_downloaded_ever, 0)))),
+        Coverage::Complete,
+        Now);
+    recorder_.reset();
+
+    list_.update(
+        make_args(make_list(make_row(1, kv(TR_KEY_metadata_percent_complete, 1.0), kv(TR_KEY_downloaded_ever, 100)))),
+        Coverage::Partial,
+        Now);
+    EXPECT_EQ(recorder_.last_changes().completed, (Ids{ 1 }));
 }
 
 // --- clear

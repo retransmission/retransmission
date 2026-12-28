@@ -467,6 +467,11 @@ public:
         return metadata_percent_complete().is_complete();
     }
 
+    [[nodiscard]] static consteval TorrentFieldSet is_done_fields() noexcept
+    {
+        return metadata_percent_complete_fields() | fields<TR_KEY_left_until_done>();
+    }
+
     // has everything it wants; false until the metadata says what that is
     [[nodiscard]] bool is_done() const noexcept
     {
@@ -799,9 +804,7 @@ public:
 
     [[nodiscard]] static consteval TorrentFieldSet seed_ratio_percent_done_fields() noexcept
     {
-        return effective_seed_ratio_fields() |
-            metadata_percent_complete_fields() |
-            fields<TR_KEY_is_finished, TR_KEY_left_until_done, TR_KEY_upload_ratio>();
+        return effective_seed_ratio_fields() | is_done_fields() | fields<TR_KEY_is_finished, TR_KEY_upload_ratio>();
     }
 
     // `upload_ratio` over the limit; complete unless done, unfinished, with a nonzero ratio to meet.

@@ -356,8 +356,7 @@ void TorrentList::report(std::span<Seen const> const seen, Ids removed, time_t c
                 changes.edited.push_back(item.id);
             }
 
-            if ((item.fields & Torrent::fields<TR_KEY_left_until_done>()).any() && tor.is_done() &&
-                !tor.downloaded_ever().is_zero()) {
+            if ((item.fields & Torrent::is_done_fields()).any() && tor.is_done() && !tor.downloaded_ever().is_zero()) {
                 changes.completed.push_back(item.id);
             }
         }
