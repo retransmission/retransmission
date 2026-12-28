@@ -785,14 +785,14 @@ public:
     }
 
     // The seed ratio that applies to this torrent: its own, the session's, or none.
-    [[nodiscard]] std::optional<double> effective_seed_ratio() const;
+    [[nodiscard]] std::optional<double> effective_seed_ratio() const noexcept;
 
     [[nodiscard]] static consteval TorrentFieldSet is_seeding_toward_ratio_fields() noexcept
     {
         return effective_seed_ratio_fields() | fields<TR_KEY_status>();
     }
 
-    [[nodiscard]] bool is_seeding_toward_ratio() const
+    [[nodiscard]] bool is_seeding_toward_ratio() const noexcept
     {
         return is_seeding() && effective_seed_ratio().has_value();
     }

@@ -78,7 +78,7 @@ RpcClient::~RpcClient()
     ui_gate_->alive.store(false, std::memory_order_release);
 }
 
-void RpcClient::start(tr_session* session) noexcept
+void RpcClient::start(tr_session* const session) noexcept
 {
     session_ = session;
 }

@@ -240,7 +240,7 @@ struct SessionPrefs {
     };
 };
 
-[[nodiscard]] constexpr bool prefs_is_core(tr_quark const key)
+[[nodiscard]] constexpr bool prefs_is_core(tr_quark const key) noexcept
 {
     return tr::serializer::has_key<SessionPrefs>(key);
 }

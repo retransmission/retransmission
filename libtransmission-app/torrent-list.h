@@ -138,7 +138,7 @@ public:
 
     [[nodiscard]] std::optional<size_t> row_of(tr_torrent_id_t id) const noexcept;
 
-    [[nodiscard]] auto torrents() const
+    [[nodiscard]] auto torrents() const noexcept
     {
         return entries_ | std::views::transform(&Entry::get);
     }

@@ -156,7 +156,7 @@ bool Torrent::includes_tracker(std::string_view const sitename) const noexcept
     return std::ranges::binary_search(sitenames_, sitename, {}, &tr::shared_string::sv);
 }
 
-std::optional<double> Torrent::effective_seed_ratio() const
+std::optional<double> Torrent::effective_seed_ratio() const noexcept
 {
     switch (seed_ratio_mode_) {
     case TR_RATIOLIMIT_SINGLE:
