@@ -270,6 +270,7 @@ private slots:
         auto const& button = child<PathButton>(*dialog, QStringLiteral("destinationButton"));
         QVERIFY(child<QStackedWidget>(*dialog, QStringLiteral("destinationStack")).currentWidget() == &button);
         QCOMPARE(button.path(), QDir::toNativeSeparators(client.download_dir));
+        QCOMPARE(button.accessibleName(), QStringLiteral("downloads"));
 
         auto* const menu = button.menu();
         QVERIFY(menu != nullptr);

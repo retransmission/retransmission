@@ -59,6 +59,7 @@ private slots:
 private:
     void updateAppearance();
 
+    [[nodiscard]] QString displayName() const;
     [[nodiscard]] bool isDirMode() const;
     [[nodiscard]] QString effectiveTitle() const;
 

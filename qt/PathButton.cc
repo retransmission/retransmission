@@ -109,17 +109,19 @@ void PathButton::paintEvent(QPaintEvent* /*event*/)
         text_width -= style()->pixelMetric(QStyle::PM_MenuButtonIndicator, &option, this);
     }
 
-    if (path_.isEmpty()) {
-        option.text = tr("(None)");
-    } else if (auto const info = QFileInfo{ path_ }; !info.fileName().isEmpty()) {
-        option.text = info.fileName();
-    } else {
-        option.text = path_;
-    }
-
-    option.text = escapeMnemonics(fontMetrics().elidedText(option.text, Qt::ElideMiddle, text_width));
+    option.text = escapeMnemonics(fontMetrics().elidedText(displayName(), Qt::ElideMiddle, text_width));
 
     painter.drawComplexControl(QStyle::CC_ToolButton, option);
+}
+
+QString PathButton::displayName() const
+{
+    if (path_.isEmpty()) {
+        return tr("(None)");
+    }
+
+    auto const name = QFileInfo{ path_ }.fileName();
+    return name.isEmpty() ? path_ : name;
 }
 
 void PathButton::onClicked()
@@ -209,6 +211,7 @@ void PathButton::updateAppearance()
     setIconSize(QSize{ icon_size, icon_size });
     setIcon(icon);
     setToolTip(path_);
+    setAccessibleName(displayName()); // text() is only a placeholder
 
     update();
 }
