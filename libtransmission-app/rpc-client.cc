@@ -301,6 +301,7 @@ void RpcClient::send_remote_request(std::shared_ptr<tr_variant const> req, int64
     auto styled = req->clone(); // the closure keeps `req`, for a resend in another style
     api_compat::convert(styled, network_style_);
     options.body = tr_variant_serde::json().compact().to_string(styled);
+    options.body->shrink_to_fit(); // the writer leaves room for six times as much
     options.auth_scheme = tr_web::FetchOptions::AuthScheme::Any;
     options.headers.insert_or_assign("Content-Type", "application/json; charset=UTF-8");
     options.headers.insert_or_assign("User-Agent", TR_USER_AGENT);

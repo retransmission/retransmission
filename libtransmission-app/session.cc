@@ -1100,6 +1100,10 @@ void Session::add_torrent(AddData add, AddOptions options)
         break;
 
     case AddData::Type::File:
+        // moved out, since the reply needs only its path
+        args.insert_or_assign(TR_KEY_metainfo, tr_base64_encode(std::exchange(add.metainfo, {})));
+        break;
+
     case AddData::Type::Metainfo:
         args.insert_or_assign(TR_KEY_metainfo, tr_base64_encode(add.metainfo));
         break;
