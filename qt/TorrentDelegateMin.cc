@@ -104,7 +104,7 @@ ItemLayout::ItemLayout(
     auto const name_fm = QFontMetrics{ name_font };
     auto const name_size = name_fm.size(0, name_text_);
 
-    status_font.setPointSize(static_cast<int>(status_font.pointSize() * 0.85));
+    status_font = Utils::scaledFont(status_font, 0.85);
     auto const status_fm = QFontMetrics{ status_font };
     QSize const status_size(status_fm.size(0, status_text_));
 

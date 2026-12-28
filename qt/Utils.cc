@@ -5,6 +5,7 @@
 
 #include "Utils.h"
 
+#include <algorithm>
 #include <string>
 #include <string_view>
 
@@ -17,6 +18,7 @@
 #include <QtCore/QRect>
 
 #include <QtGui/QColor>
+#include <QtGui/QFont>
 #include <QtGui/QTextCursor>
 
 #include <QtWidgets/QAbstractItemView>
@@ -93,6 +95,17 @@ QColor Utils::getFadedColor(QColor const& color)
     QColor faded_color(color);
     faded_color.setAlpha(128);
     return faded_color;
+}
+
+QFont Utils::scaledFont(QFont font, double const scale)
+{
+    if (font.pixelSize() > 0) {
+        font.setPixelSize(std::max(1, static_cast<int>(font.pixelSize() * scale)));
+    } else {
+        font.setPointSize(static_cast<int>(font.pointSize() * scale));
+    }
+
+    return font;
 }
 
 void Utils::updateSpinBoxFormat(QSpinBox* spinBox, char const* context, char const* format, std::string_view const field)

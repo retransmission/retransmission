@@ -145,11 +145,11 @@ ItemLayout::ItemLayout(
     auto const name_fm = QFontMetrics{ name_font };
     auto const name_size = name_fm.size(0, name_text_);
 
-    status_font.setPointSize(static_cast<int>(status_font.pointSize() * 0.9));
+    status_font = Utils::scaledFont(status_font, 0.9);
     auto const status_fm = QFontMetrics{ status_font };
     auto const status_size = status_fm.size(0, status_text_);
 
-    progress_font.setPointSize(static_cast<int>(progress_font.pointSize() * 0.9));
+    progress_font = Utils::scaledFont(progress_font, 0.9);
     auto const progress_fm = QFontMetrics{ progress_font };
     auto const progress_size = progress_fm.size(0, progress_text_);
 

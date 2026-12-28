@@ -17,6 +17,7 @@
 
 class QAbstractItemView;
 class QColor;
+class QFont;
 class QHeaderView;
 class QPlainTextEdit;
 class QRect;
@@ -44,6 +45,9 @@ public:
     [[nodiscard]] static int measureHeaderItem(QHeaderView const* view, QString const& text);
 
     [[nodiscard]] static QColor getFadedColor(QColor const& color);
+
+    // `font` at `scale` times its size, whether that's set in points or in pixels
+    [[nodiscard]] static QFont scaledFont(QFont font, double scale);
 
     template<typename DialogT, typename... ArgsT>
     static void openDialog(QPointer<DialogT>& dialog, ArgsT&&... args)
