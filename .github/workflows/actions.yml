@@ -1203,6 +1203,9 @@ jobs:
         run: cmake --build obj --config Release --target pack-inno
       - name: Test Installer
         if: ${{ steps.package.outcome == 'success' }}
+        env:
+          # the unit tests use "offscreen", which isn't in the installer
+          QT_QPA_PLATFORM: windows
         run: |
           $AppDir = 'C:\Installer Test'
           $Flags = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
