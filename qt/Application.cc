@@ -336,11 +336,8 @@ Application::Application(
 
 #endif
 
-    // Publish whichever session this client shows. A launch handed here lands in that
-    // session, a remote one included; the click reaches the window the user has open
-    // on this config dir rather than starting a second client beside it.
-    // Show and unminimize the window rather than just alert the user.
-    // We took over another launch, and a launch that produces no window did nothing.
+    // Another launch on this config dir hands itself to this client, whichever session it shows.
+    // Show the window rather than just alert: a launch that shows nothing looks broken.
     session_->publish(
         std::move(startup_coordinator),
         [this](std::string_view const activation_token) { window_->presentWindow(Utils::qstringFromUtf8(activation_token)); },
@@ -379,7 +376,7 @@ void Application::shutdown()
 {
     beginShutdown();
 
-    // An event loop rather than wait_for_close(), so that the tray icon stays responsive.
+    // An event loop rather than wait_for_close(), so that the tray icon can show the closing's progress.
     if (!session_->has_shut_down()) {
         auto loop = QEventLoop{};
         auto const finished_connection = session_->shut_down_finished.connect_scoped([&loop] { loop.quit(); });

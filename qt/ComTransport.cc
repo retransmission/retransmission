@@ -36,7 +36,7 @@ QAXFACTORY_BEGIN("{1e405fc2-1a3a-468b-8bd6-bfbb58770390}", "{792d1aac-53cc-4dc9-
 QAXCLASS(InteropObject)
 QAXFACTORY_END() // NOLINT
 
-// These are ActiveQt internals; declaring here as I don't like their WinMain much...
+// ActiveQt internals that its own WinMain(), which this program doesn't use, would set up
 extern bool qAxOutProcServer; // NOLINT
 extern wchar_t qAxModuleFilename[MAX_PATH]; // NOLINT
 extern QString qAxInit(); // NOLINT
@@ -151,7 +151,6 @@ public:
 private:
     // dynamicCall() reports every failure as an invalid QVariant, so a wedged client looks dead;
     // server_reachable() tells them apart
-    // dynamicCall() names a method with its parameter types, e.g. "ConfigDir()"
     [[nodiscard]] QVariant call(std::string_view const method, std::optional<std::string_view> const arg)
     {
         if (!arg) {
@@ -261,7 +260,6 @@ public:
 
         // Two clients can publish for one config dir: a remote session's client holds no dir lock.
         // Which registration a later lookup reaches is undefined, not first or last.
-        // D-Bus differs: its record is a file, and the last writer holds it.
         if (auto* moniker = createConfigMoniker(moniker_item_); moniker != nullptr) {
             if (SUCCEEDED(::GetRunningObjectTable(0, &table_)) && table_ != nullptr &&
                 FAILED(table_->Register(ROTFLAGS_REGISTRATIONKEEPSALIVE, wrapper_, moniker, &config_cookie_))) {

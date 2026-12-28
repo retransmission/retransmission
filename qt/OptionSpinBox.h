@@ -20,8 +20,8 @@
 
 #include <libtransmission-app/option-field.h>
 
-// While the torrents differ, it is blank as Qt's `clear()` leaves it: the units stay,
-// and its arrows step from the first torrent's value.
+// A spin box for an option of one or more torrents. While they differ, it is blank as Qt's `clear()`
+// leaves it: the units stay, and its arrows step from the first torrent's value.
 template<typename Base>
 class OptionSpinBoxBase : public Base
 {

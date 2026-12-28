@@ -376,13 +376,7 @@ void PrefsDialog::onBlocklistUpdateFailed(std::optional<tr::app::RequestError> c
         return;
     }
 
-    // Keep markup out of the translatable strings (assemble it here) and match the
-    // macOS client's wording. The detail line says why the request failed, when
-    // anything does, or is a generic fallback otherwise.
-    //
-    // SECURITY: `error`'s message originates from the session -- a remote daemon can be hostile --
-    // and this dialog renders RichText, so toHtmlEscaped() is load-bearing: it stops a
-    // malicious daemon from injecting markup here. Don't drop it.
+    // SECURITY: `error` can hold a hostile daemon's text, and this box renders rich text, so escape it.
     auto const why = error ? SessionErrors::errorText(*error) : QString{};
     auto const detail = why.isEmpty() ? tr("Couldn't update blocklist") : why.toHtmlEscaped();
     blocklist_box_->setText(QStringLiteral("<b>%1</b><p>%2</p>").arg(tr("Download of the blocklist failed."), detail));

@@ -205,7 +205,7 @@ struct Info {
 // - KDE: an icon on every button and menu item, and no icon shared by two visible ones.
 //   https://develop.kde.org/hig/icons/#icons-for-menu-items-and-buttons-with-text
 // - QStyle::StandardPixmap is the fallback that gives every toolbar action an icon,
-//   even on old Windows and macOS without Segoe or SF Symbols. It's very limited;
+//   even on an old Windows without Segoe. It's very limited;
 //   https://github.com/transmission/transmission/pull/2283 has galleries.
 [[nodiscard]] constexpr Info getInfo(Type const type)
 {
