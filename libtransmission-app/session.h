@@ -6,6 +6,7 @@
 #pragma once
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <compare>
 #include <cstddef> // size_t
@@ -60,11 +61,18 @@ class SessionPoller;
 class Toolkit;
 class WatchDir;
 
-// long enough for a slow close, and shorter than a waiting launch's patience, so that launch still gets to start
+// How long a shut-down may make no progress: `tr_sessionClose()` can hang on a stuck disk, and a user with
+// no window can't quit. Shorter than a waiting launch's patience, so that a stuck close doesn't outlast it.
 inline constexpr auto ShutdownGracePeriod = std::chrono::seconds{ 60 };
 
-// `tr_sessionClose()` can hang on a stuck disk, and a user with no window can't quit
-void exit_process_after(std::chrono::milliseconds delay = ShutdownGracePeriod);
+// How long it may make none while files are moving: to finish a big one, a network drive may flush
+// gigabytes, which shows no progress. A waiting launch may give up before then.
+inline constexpr auto MoveGracePeriod = std::chrono::minutes{ 10 };
+
+using ExitDeadline = std::atomic<std::chrono::steady_clock::time_point>;
+
+// Ends the process at `deadline`, which any thread may move meanwhile.
+void exit_process_at(std::shared_ptr<ExitDeadline const> deadline);
 
 class Session
 {
@@ -137,8 +145,9 @@ public:
 
     // The exit every client shares; the Session can't start again. On the first call only:
     // - no request gets a reply, so nothing fails in front of a user who has quit; the process ends
-    //   after `ShutdownGracePeriod`
-    // - `publish()`'s coordinator withdraws, so a later launch waits for this process to exit
+    //   once it makes no progress for `ShutdownGracePeriod`, or for `MoveGracePeriod` while files are
+    //   moving, however long a close takes
+    // - `publish()`'s coordinator withdraws, so a later launch waits a while for this process to exit
     // - `leave_screen` runs, then `stopping` fires; edits made at either still reach the session
     // - saves settings.json unless a start or `change_source()` found the config dir held by another
     //   process and no embedded session has held it since, when the settings there are that
@@ -796,6 +805,7 @@ private:
     tr_quark importing_key_ = TR_KEY_NONE; // the pref that `import_session_settings()` is setting
     bool shutting_down_ = false;
     bool shut_down_finished_ = false;
+    std::shared_ptr<ExitDeadline> const exit_deadline_ = std::make_shared<ExitDeadline>(); // a shut-down's
     bool config_dir_contended_ = false; // by the last start
     bool settings_are_elsewhere_ = false; // see `shut_down()`'s save
     bool last_location_move_ = true;

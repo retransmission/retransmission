@@ -1997,14 +1997,33 @@ TEST_F(AppSessionRpcTest, aSessionOnThisMachineReachedOverRpcIsLocal)
     EXPECT_FALSE(session_.is_embedded());
 }
 
-TEST(AppExitTest, exitProcessAfterEndsTheProcess)
+TEST(AppExitTest, exitProcessAtEndsTheProcessOnceItsDeadlineStays)
 {
     GTEST_FLAG_SET(death_test_style, "threadsafe");
 
     EXPECT_EXIT(
         {
-            exit_process_after(10ms);
+            auto const start = std::chrono::steady_clock::now();
+            auto const deadline = std::make_shared<ExitDeadline>(start + 20ms);
+            exit_process_at(deadline);
+            *deadline = start + 200ms;
+            std::this_thread::sleep_until(start + 100ms);
+            fmt::print(stderr, "still here; ");
             std::this_thread::sleep_for(1min);
+        },
+        ::testing::ExitedWithCode(EXIT_FAILURE),
+        "still here;.*exiting anyway");
+
+    // e.g. once the files that were moving have moved
+    EXPECT_EXIT(
+        {
+            auto const start = std::chrono::steady_clock::now();
+            auto const deadline = std::make_shared<ExitDeadline>(start + 1min);
+            exit_process_at(deadline);
+            std::this_thread::sleep_until(start + 100ms);
+            *deadline = start;
+            std::this_thread::sleep_for(10s);
+            std::_Exit(EXIT_SUCCESS);
         },
         ::testing::ExitedWithCode(EXIT_FAILURE),
         "exiting anyway");

@@ -68,11 +68,14 @@ using namespace std::string_view_literals;
 namespace tr::app
 {
 
-void exit_process_after(std::chrono::milliseconds const delay)
+void exit_process_at(std::shared_ptr<ExitDeadline const> deadline)
 {
-    std::thread{ [delay] {
-        std::this_thread::sleep_for(delay);
-        fmt::print(stderr, "Still shutting down after {:d} ms; exiting anyway.\n", delay.count());
+    std::thread{ [deadline = std::move(deadline)] {
+        while (std::chrono::steady_clock::now() < deadline->load()) {
+            std::this_thread::sleep_until(std::min(deadline->load(), std::chrono::steady_clock::now() + 1s));
+        }
+
+        fmt::print(stderr, "Shutting down makes no progress; exiting anyway.\n");
         std::_Exit(EXIT_FAILURE);
     } }.detach();
 }
@@ -428,11 +431,21 @@ void Session::stop_session()
     session_sets_in_flight_.clear();
 
     if (session != nullptr) {
+        using Op = tr_disk_activity::Op;
+
         close_thread_ = std::thread{ [this, session] {
             tr_sessionClose(
                 session,
                 TrSessionCloseTimeoutSecs,
-                [this, alive = std::weak_ptr{ alive_ }](tr_disk_activity const& activity) {
+                [this, alive = std::weak_ptr{ alive_ }, last = tr_disk_activity{}](tr_disk_activity const& activity) mutable {
+                    if (activity != last) {
+                        last = activity;
+                        auto const is_moving = std::ranges::find(last.in_flight, Op::Kind::Move, &Op::kind) !=
+                            std::end(last.in_flight);
+                        *exit_deadline_ = std::chrono::steady_clock::now() +
+                            (is_moving ? MoveGracePeriod : ShutdownGracePeriod);
+                    }
+
                     // A plain `activity` capture would be const, so moving the lambda would copy it, which can throw.
                     toolkit_.run_on_ui_thread([this, alive, activity = activity] {
                         if (alive.lock()) {
@@ -544,6 +557,11 @@ void Session::shut_down(std::function<void()> const& leave_screen)
         return;
     }
 
+    // an earlier close may still be moving files, which has longer
+    if (auto const deadline = std::chrono::steady_clock::now() + ShutdownGracePeriod;
+        !is_closing() || exit_deadline_->load() < deadline) {
+        *exit_deadline_ = deadline;
+    }
     exit_if_shutdown_hangs();
 
     if (startup_coordinator_) {
@@ -584,7 +602,7 @@ void Session::finish_shut_down()
 
 void Session::exit_if_shutdown_hangs()
 {
-    exit_process_after();
+    exit_process_at(exit_deadline_);
 }
 
 void Session::wait_for_close()

@@ -48,7 +48,8 @@ public:
     void publish(Instance& self);
 
     // For an instance on its way out, which holds its config dir lock until it exits: stops answering
-    // and holds the startup lock until then, so a new launch waits for this process to exit, then starts.
+    // and holds the startup lock until then, so a new launch waits for this process to exit, then starts,
+    // unless its `patience` runs out first.
     void withdraw();
 
 private:
