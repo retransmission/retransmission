@@ -210,8 +210,8 @@ Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, bool co
     , poller_{ with_poller ? std::make_unique<SessionPoller>(*this, toolkit.timer_maker()) : nullptr }
     , watch_dir_{ std::make_unique<WatchDir>(*this, prefs, toolkit) }
 {
-    torrents_connection_ = torrents_.changed.connect_scoped(&Session::on_torrents_changed, this);
-    reconnected_connection_ = rpc_.reconnected.connect_scoped([this] {
+    torrents_.changed.connect(&Session::on_torrents_changed, this);
+    rpc_.reconnected.connect([this] {
         // The daemon may have restarted on another port. A test still pending will tell.
         std::ranges::replace_if(
             port_status_,
@@ -220,15 +220,15 @@ Session::Session(std::string config_dir, Prefs& prefs, Toolkit& toolkit, bool co
         port_test_changed();
         reconnected();
     });
-    auth_required_connection_ = rpc_.auth_required.connect_scoped([this] {
+    rpc_.auth_required.connect([this] {
         stop();
         credentials_rejected();
     });
-    data_send_connection_ = rpc_.data_send_progress.connect_scoped([this] {
+    rpc_.data_send_progress.connect([this] {
         last_send_ = ConnectionStatus::Clock::now();
         update_connection_status();
     });
-    network_response_connection_ = rpc_.network_response.connect_scoped([this](bool const answered) {
+    rpc_.network_response.connect([this](bool const answered) {
         if (answered) {
             last_reply_ = ConnectionStatus::Clock::now();
         }
@@ -366,11 +366,10 @@ void Session::start_embedded(bool const paused)
     }
 
     // Runs on whichever thread handles the request, e.g. the session thread for the RPC server's.
-    // `session_alive_` ignores a `session_close` that arrives after `stop()`.
-    auto on_rpc = [this, alive = std::weak_ptr{ session_alive_ }](tr_rpc_callback_type const type, auto /*tor_id*/) {
+    auto on_rpc = [this, session, alive = std::weak_ptr{ alive_ }](tr_rpc_callback_type const type, auto /*tor_id*/) {
         if (type == TR_RPC_SESSION_CLOSE) {
-            toolkit_.run_on_ui_thread([this, alive] {
-                if (!alive.expired()) {
+            toolkit_.run_on_ui_thread([this, session, alive] {
+                if (!alive.expired() && embedded_session_ == session) { // else `stop()` came first
                     close_requested();
                 }
             });
@@ -423,7 +422,6 @@ void Session::stop_session()
     last_send_.reset();
     auto* const session = std::exchange(embedded_session_, nullptr);
 
-    session_alive_ = std::make_shared<std::monostate const>();
     add_report_ = {};
     adds_in_flight_ = 0U;
     added_ids_.clear();
@@ -581,10 +579,8 @@ void Session::shut_down(std::function<void()> const& leave_screen)
     stopping();
 
     prefs_connection_.disconnect();
-    reconnected_connection_.disconnect();
     save_prefs();
     stop_session();
-    torrents_connection_.disconnect();
 
     // An embedded session's close finishes in `wait_for_close()`.
     if (!is_closing()) {
@@ -730,13 +726,11 @@ detail::ConnectionStatusAt detail::make_connection_status(
 
 void Session::send(tr_quark const method, tr_variant::Map params, RpcClient::ResponseFunc on_done)
 {
-    auto wrapped = on_done ? RpcClient::ResponseFunc{ [this, on_done = std::move(on_done)](RpcResponse response) {
-        if (!shutting_down_) {
-            on_done(std::move(response));
-        }
-    } } :
-                             RpcClient::ResponseFunc{};
-    rpc_.exec(method, std::move(params), std::move(wrapped));
+    if (shutting_down_) {
+        on_done = {}; // a user who has quit hears of no failure
+    }
+
+    rpc_.exec(method, std::move(params), std::move(on_done));
 }
 
 // Only `All` lets the reply remove by absence.
@@ -1250,9 +1244,9 @@ void Session::schedule_add_report()
         return;
     }
 
-    toolkit_.run_on_ui_thread([this, alive = std::weak_ptr{ session_alive_ }] {
+    toolkit_.run_on_ui_thread([this, alive = std::weak_ptr{ alive_ }] {
         // Nothing to report if an add started since then, which ends the batch later,
-        // or if another of these already fired the report.
+        // or if another of these already fired the report, or a stop dropped it.
         if (!alive.expired() && !adds_pending() && !add_report_.empty()) {
             auto report = std::exchange(add_report_, {});
             sort_and_dedupe(report.failed);

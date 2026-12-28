@@ -837,18 +837,10 @@ private:
     Ids added_ids_; // what they added, to fetch in one go once none is in flight
     size_t add_fetches_in_flight_ = 0U; // URL fetches: `resolve_add()`'s, and the session's for a URL sent to it
 
-    // Like `alive_`, but replaced by each stop: a UI task that captured it before the stop does nothing.
-    std::shared_ptr<std::monostate const> session_alive_ = std::make_shared<std::monostate const>();
-
     // UI tasks hold a weak_ptr to this, so one that runs after this Session is destroyed does nothing
     std::shared_ptr<std::monostate const> const alive_ = std::make_shared<std::monostate const>();
 
     sigslot::scoped_connection prefs_connection_;
-    sigslot::scoped_connection torrents_connection_;
-    sigslot::scoped_connection reconnected_connection_;
-    sigslot::scoped_connection auth_required_connection_;
-    sigslot::scoped_connection data_send_connection_;
-    sigslot::scoped_connection network_response_connection_;
 
     std::unique_ptr<tr::Timer> const connection_status_timer_; // `update_connection_status()` at the next change
 
