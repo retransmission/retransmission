@@ -78,6 +78,7 @@ private:
     void onReset();
     void onChanged(tr::app::FileTree::Changes const& changes);
     void onDestroyed();
+    // one `dataChanged()` per span of adjacent rows; `ids` are in Id order
     void emitRowsChanged(std::span<Id const> ids, int first_column, int last_column);
 
     tr::app::FileTreeController* files_;

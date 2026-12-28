@@ -288,7 +288,18 @@ void FileTreeModel::onDestroyed()
 
 void FileTreeModel::emitRowsChanged(std::span<Id const> const ids, int const first_column, int const last_column)
 {
-    for (auto const id : ids) {
-        emit dataChanged(indexOf(id, first_column), indexOf(id, last_column));
+    for (auto it = std::begin(ids), end = std::end(ids); it != end;) {
+        auto const first = indexOf(*it, first_column);
+        auto last = indexOf(*it, last_column);
+
+        for (++it; it != end; ++it) {
+            auto const next = indexOf(*it, last_column);
+            if (next.row() != last.row() + 1 || next.parent() != last.parent()) {
+                break;
+            }
+            last = next;
+        }
+
+        emit dataChanged(first, last);
     }
 }
