@@ -1151,7 +1151,6 @@ list(APPEND CPACK_SOURCE_IGNORE_FILES
 
 if(MSVC AND ENABLE_DAEMON AND ENABLE_QT AND ENABLE_UTILS AND WITH_CRYPTO STREQUAL "openssl" AND INSTALL_WEB)
     add_subdirectory(dist/inno)
-    add_subdirectory(dist/msi)
 endif()
 
 ## Code Formatting
