@@ -7,6 +7,8 @@ name: Nightly
 # permanent pre-release tagged `nightly` -- so it never clutters the releases
 # list with a new entry per day. Also runnable by hand (workflow_dispatch)
 # against the latest successful main run, for testing.
+#
+# The AppImages are built afterwards, from the same commit.
 
 on:
   workflow_run: # zizmor: ignore[dangerous-triggers] publishes only successful push runs on main
@@ -19,20 +21,21 @@ permissions:
   contents: write   # create / update the release
   actions: read     # read + download the source run's artifacts
 
-concurrency:
-  group: nightly
-  cancel-in-progress: false   # let an in-progress publish finish
-
 jobs:
   publish:
     name: Publish nightly build
     runs-on: ubuntu-latest
+    outputs:
+      sha: ${{ steps.src.outputs.sha }}
     # Only the real repo, and (for workflow_run) only a green push-triggered run.
     if: >-
       github.repository == 'retransmission/retransmission' &&
       (github.event_name == 'workflow_dispatch' ||
        (github.event.workflow_run.conclusion == 'success' &&
         github.event.workflow_run.event == 'push'))
+    concurrency:
+      group: nightly
+      cancel-in-progress: false   # let an in-progress publish finish
     env:
       GH_TOKEN: ${{ github.token }}
     steps:
@@ -176,3 +179,13 @@ jobs:
           gh release edit nightly --repo "$repo" --draft=false --prerelease --notes-file "$notes"
         env:
           STEPS_SRC_OUTPUTS_SHA: ${{ steps.src.outputs.sha }}
+
+  appimage:
+    needs: publish
+    # Spans the build, so that overlapping runs upload in order.
+    concurrency:
+      group: nightly-appimage
+      cancel-in-progress: false
+    uses: ./.github/workflows/appimage.yml
+    with:
+      ref: ${{ needs.publish.outputs.sha }}
