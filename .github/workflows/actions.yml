@@ -1218,10 +1218,7 @@ jobs:
             Rename-Item $Env:DEPS_PREFIX (Split-Path $HiddenDepsPrefix -Leaf)
             foreach ($Pass in 'install', 'upgrade') {
               $Install = Start-Process $Setup ($Flags + @('/COMPONENTS=qt,daemon,cli,web', "/DIR=`"$AppDir`"", "/LOG=`"$Log`"")) -Wait -PassThru
-              if ($Install.ExitCode -ne 0) {
-                Get-Content -Raw $Log -ErrorAction SilentlyContinue
-                throw "the $Pass exited with $($Install.ExitCode)"
-              }
+              if ($Install.ExitCode -ne 0) { throw "the $Pass exited with $($Install.ExitCode)" }
               (Get-Service Retransmission).WaitForStatus('Running', '00:00:30')
             }
             $Service = Get-Service Retransmission
@@ -1243,16 +1240,13 @@ jobs:
             if ($Client.HasExited -or ($Client.MainWindowTitle -cnotmatch '^Retransmission($| - )')) {
               throw "the app did not open its main window (exited=$($Client.HasExited), title='$($Client.MainWindowTitle)')"
             }
-            $Refused = Start-Process "$AppDir\unins000.exe" $Flags -Wait -PassThru
+            $Refused = Start-Process "$AppDir\unins000.exe" ($Flags + @("/LOG=`"$Log`"")) -Wait -PassThru
             if ($Refused.ExitCode -eq 0) { throw 'uninstalled the app while it was running' }
             $Client.Kill()
             $Client.WaitForExit()
             $Client = $null
             $Uninstall = Start-Process "$AppDir\unins000.exe" ($Flags + @("/LOG=`"$Log`"")) -Wait -PassThru
-            if ($Uninstall.ExitCode -ne 0) {
-              Get-Content -Raw $Log -ErrorAction SilentlyContinue
-              throw "uninstall exited with $($Uninstall.ExitCode)"
-            }
+            if ($Uninstall.ExitCode -ne 0) { throw "uninstall exited with $($Uninstall.ExitCode)" }
             # The uninstaller exits before its temporary helper deletes unins000.exe and $AppDir.
             for ($i = 0; ($i -lt 50) -and (Test-Path $AppDir); $i++) {
               Start-Sleep -Milliseconds 200
@@ -1263,6 +1257,10 @@ jobs:
             if (Get-ItemProperty HKLM:\Software\RegisteredApplications -Name Retransmission -ErrorAction Ignore) {
               throw 'the app is still in RegisteredApplications'
             }
+          } catch {
+            # Setup exits with 0 even if a service command failed, and only its log has that command's output.
+            Get-Content -Raw $Log -ErrorAction SilentlyContinue
+            throw
           } finally {
             if ($Client -and -not $Client.HasExited) {
               $Client.Kill()
