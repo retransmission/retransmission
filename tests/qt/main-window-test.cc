@@ -69,6 +69,7 @@ private slots:
     void theDetailsDialogEmptiesWhenTheSessionStops();
     void theTrayIconSaysWhatTheCloseIsWaitingFor();
     void aDroppedFileThatIsGoneIsReported();
+    void aDraggedTextIsCopiedRatherThanMoved();
 
 private:
     // Built per test so neither one inherits the other's window state.
@@ -385,6 +386,22 @@ void MainWindowTest::aDroppedFileThatIsGoneIsReported()
 
     QTRY_COMPARE(std::size(failed), size_t{ 1U });
     QCOMPARE(QString::fromStdString(failed.front()), path);
+}
+
+void MainWindowTest::aDraggedTextIsCopiedRatherThanMoved()
+{
+    auto client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+
+    auto mime = QMimeData{};
+    mime.setText(QStringLiteral("https://example.com/download?id=1"));
+    // Shift proposes a move, as a text editor does without it
+    auto event = QDragEnterEvent{ QPoint{ 1, 1 }, Qt::CopyAction | Qt::MoveAction, &mime, Qt::LeftButton, Qt::ShiftModifier };
+    QCOMPARE(event.proposedAction(), Qt::MoveAction);
+
+    QApplication::sendEvent(&client->window, &event);
+    QVERIFY(event.isAccepted());
+    QCOMPARE(event.dropAction(), Qt::CopyAction);
 }
 
 } // namespace

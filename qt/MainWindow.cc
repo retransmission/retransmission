@@ -1195,12 +1195,10 @@ void MainWindow::refreshNetworkIndicator() const
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* event)
 {
-    QMimeData const* mime = event->mimeData();
-
-    if (mime->hasFormat(QStringLiteral("application/x-bittorrent")) || mime->hasUrls() ||
-        mime->text().trimmed().endsWith(QStringLiteral(".torrent"), Qt::CaseInsensitive) ||
-        tr_magnet_metainfo{}.parseMagnet(mime->text().toStdString())) {
-        event->acceptProposedAction();
+    // Also true for URLs. The drop checks what the text names, since that can take reading a file.
+    if (event->mimeData()->hasText()) {
+        event->setDropAction(Qt::CopyAction); // a text editor deletes what it takes to be moved
+        event->accept();
     }
 }
 
