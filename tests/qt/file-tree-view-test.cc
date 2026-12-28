@@ -201,6 +201,27 @@ private slots:
         QCOMPARE(shown.each(&TorrentFile::priority), (std::vector{ TR_PRI_HIGH, TR_PRI_NORMAL, TR_PRI_HIGH }));
     }
 
+    static void renamesTheSelectedRowRatherThanTheCurrentOne()
+    {
+        auto shown = Shown{};
+        QVERIFY(QTest::qWaitForWindowExposed(&shown.view));
+        shown.view.setEditTriggers(QAbstractItemView::EditKeyPressed);
+
+        shown.click(shown.readme, FileTreeModel::COL_NAME);
+        shown.click(shown.video, FileTreeModel::COL_NAME, Qt::ControlModifier);
+        shown.click(shown.video, FileTreeModel::COL_NAME, Qt::ControlModifier);
+        QVERIFY(shown.isSelected(shown.readme));
+        QCOMPARE(shown.view.currentIndex().siblingAtColumn(FileTreeModel::COL_NAME), shown.video);
+
+#ifdef Q_OS_MACOS
+        auto constexpr EditKey = Qt::Key_Return;
+#else
+        auto constexpr EditKey = Qt::Key_F2;
+#endif
+        QTest::keyClick(&shown.view, EditKey);
+        QCOMPARE(shown.view.currentIndex(), shown.readme);
+    }
+
     static void theNameColumnGetsTheWidthTheOthersLeave()
     {
         auto shown = Shown{};

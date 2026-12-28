@@ -244,13 +244,15 @@ void FileTreeView::contextMenuEvent(QContextMenuEvent* event)
     context_menu_->popup(event->globalPos());
 }
 
-bool FileTreeView::edit(QModelIndex const& index, EditTrigger trigger, QEvent* event)
+bool FileTreeView::edit(QModelIndex const& /*index*/, EditTrigger trigger, QEvent* event)
 {
-    if (selectionModel()->selectedRows().size() != 1) {
+    // the current row needn't be the selected one, e.g. after Ctrl+click deselects a row
+    auto const names = selectionModel()->selectedRows(FileTreeModel::COL_NAME);
+    if (names.size() != 1) {
         return false;
     }
 
-    QModelIndex const name_index = index.sibling(index.row(), FileTreeModel::COL_NAME);
+    QModelIndex const name_index = names.front();
 
     if (editTriggers().testFlag(trigger)) {
         selectionModel()->setCurrentIndex(name_index, QItemSelectionModel::NoUpdate);
@@ -276,7 +278,9 @@ void FileTreeView::onlyCheckSelectedItems()
 
 void FileTreeView::openSelectedItem()
 {
-    openItem(currentId());
+    if (auto const ids = selectedIds(); std::size(ids) == 1U) {
+        openItem(ids.front());
+    }
 }
 
 void FileTreeView::openItem(tr::app::FileTree::Id const id)
