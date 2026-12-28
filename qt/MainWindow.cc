@@ -849,11 +849,7 @@ void MainWindow::presentWindow(QString const& activation_token)
     }
 
     raise();
-#if QT_VERSION >= QT_VERSION_CHECK(6, 4, 0)
-    this->activateWindow();
-#else
-    QApplication::setActiveWindow(this);
-#endif
+    activateWindow();
 }
 
 void MainWindow::toggleWindow()
