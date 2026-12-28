@@ -1197,10 +1197,23 @@ jobs:
           }
       - name: Install
         run: cmake --install obj --config Release
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ matrix.publish }}
+        with:
+          name: binaries-${{ github.job }}-${{ matrix.arch }}-${{ matrix.runner }}
+          path: pfx/**/*
+      - name: Finalize ccache
+        uses: $/.github/actions/finalize-ccache
       - name: Package
         id: package
         if: ${{ matrix.publish && (needs.what-to-make.outputs.make-dist == 'true' || (needs.what-to-make.outputs.make-daemon == 'true' && needs.what-to-make.outputs.make-qt == 'true')) }}
         run: cmake --build obj --config Release --target pack-inno
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ steps.package.outcome == 'success' }}
+        with:
+          name: binaries-${{ github.job }}-${{ matrix.arch }}-${{ matrix.runner }}-installer
+          path: obj/dist/inno/*-setup.exe
+          compression-level: 0
       - name: Test Installer
         if: ${{ steps.package.outcome == 'success' }}
         env:
@@ -1270,20 +1283,6 @@ jobs:
               Rename-Item $HiddenDepsPrefix (Split-Path $Env:DEPS_PREFIX -Leaf)
             }
           }
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ matrix.publish }}
-        with:
-          name: binaries-${{ github.job }}-${{ matrix.arch }}-${{ matrix.runner }}
-          path: pfx/**/*
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        # even if its test failed, so it can be tried by hand
-        if: ${{ !cancelled() && steps.package.outcome == 'success' }}
-        with:
-          name: binaries-${{ github.job }}-${{ matrix.arch }}-${{ matrix.runner }}-installer
-          path: obj/dist/inno/*-setup.exe
-          compression-level: 0
-      - name: Finalize ccache
-        uses: $/.github/actions/finalize-ccache
 
   make-source-tarball:
     runs-on: ubuntu-latest
