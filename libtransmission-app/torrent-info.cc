@@ -137,27 +137,6 @@ template<typename Getter>
     };
 }
 
-[[nodiscard]] TorrentInfo::Origin origin(Torrent const& tor) noexcept
-{
-    using Phrase = TorrentInfo::Origin::Phrase;
-
-    auto const creator = tr_strv_strip(tor.creator().sv());
-    auto const date = std::max(tor.date_created(), time_t{});
-    auto const has_creator = !std::empty(creator);
-    auto const has_date = date > 0;
-
-    auto phrase = Phrase::Unknown;
-    if (has_creator && has_date) {
-        phrase = Phrase::CreatedByOn;
-    } else if (has_creator) {
-        phrase = Phrase::CreatedBy;
-    } else if (has_date) {
-        phrase = Phrase::CreatedOn;
-    }
-
-    return { .phrase = phrase, .creator = creator, .date = date };
-}
-
 } // namespace
 
 std::optional<TorrentInfo> torrent_info(Torrents const torrents, time_t const now)
@@ -199,7 +178,10 @@ std::optional<TorrentInfo> torrent_info(Torrents const torrents, time_t const no
     }
     info.hash = uniform_value(torrents, &Torrent::hash_string);
     info.is_private = uniform_value(torrents, &Torrent::is_private);
-    info.origin = uniform_value(torrents, [](Torrent const& tor) { return origin(tor); });
+    info.origin = uniform_value(torrents, [](Torrent const& tor) {
+        return TorrentInfo::Origin{ .creator = tr_strv_strip(tor.creator().sv()),
+                                    .date = std::max(tor.date_created(), time_t{}) };
+    });
     info.added = uniform_value(torrents, [](Torrent const& tor) { return std::max(tor.added_date(), time_t{}); });
     if (auto const comment = uniform_value(torrents, &Torrent::comment)) {
         info.comment = comment->sv();

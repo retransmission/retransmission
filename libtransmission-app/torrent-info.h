@@ -118,17 +118,9 @@ struct TorrentInfo {
     };
 
     struct Origin {
-        enum class Phrase : uint8_t {
-            CreatedByOn, // `creator`, `date`
-            CreatedBy, // `creator`
-            CreatedOn, // `date`
-            Unknown,
-        };
-
-        Phrase phrase = Phrase::Unknown;
-        // without surrounding whitespace
+        // without surrounding whitespace; empty if unknown
         std::string_view creator = {}; // NOLINT(readability-redundant-member-init): lets designated initializers omit it
-        time_t date = 0;
+        time_t date = 0; // 0 if unknown
 
         [[nodiscard]] constexpr bool operator==(Origin const&) const noexcept = default;
     };

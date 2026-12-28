@@ -646,29 +646,22 @@ void gtr_text_buffer_set_text(Glib::RefPtr<Gtk::TextBuffer> const& b, Glib::ustr
 
 [[nodiscard]] Glib::ustring originString(tr::app::TorrentInfo::Origin const& origin)
 {
-    using Phrase = tr::app::TorrentInfo::Origin::Phrase;
+    auto const has_creator = !std::empty(origin.creator);
+    auto const date = format_local_time(origin.date, "%x");
 
-    switch (origin.phrase) {
-    case Phrase::CreatedByOn:
-        if (auto const date = format_local_time(origin.date, "%x")) {
-            return fmt::format(
-                fmt::runtime(_("Created by {creator} on {date}")),
-                fmt::arg("creator", origin.creator),
-                fmt::arg("date", *date));
-        }
-        [[fallthrough]];
+    if (has_creator && date) {
+        return fmt::format(
+            fmt::runtime(_("Created by {creator} on {date}")),
+            fmt::arg("creator", origin.creator),
+            fmt::arg("date", *date));
+    }
 
-    case Phrase::CreatedBy:
+    if (has_creator) {
         return fmt::format(fmt::runtime(_("Created by {creator}")), fmt::arg("creator", origin.creator));
+    }
 
-    case Phrase::CreatedOn:
-        if (auto const date = format_local_time(origin.date, "%x")) {
-            return fmt::format(fmt::runtime(_("Created on {date}")), fmt::arg("date", *date));
-        }
-        break;
-
-    case Phrase::Unknown:
-        break;
+    if (date) {
+        return fmt::format(fmt::runtime(_("Created on {date}")), fmt::arg("date", *date));
     }
 
     return _("N/A");

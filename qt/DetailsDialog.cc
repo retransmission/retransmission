@@ -860,26 +860,19 @@ QString DetailsDialog::sizeString(tr::app::TorrentInfo::Size const& size)
 
 QString DetailsDialog::originString(tr::app::TorrentInfo::Origin const& origin)
 {
-    using Phrase = tr::app::TorrentInfo::Origin::Phrase;
+    auto const has_creator = !std::empty(origin.creator);
+    auto const date = dateTimeString(origin.date);
 
-    switch (origin.phrase) {
-    case Phrase::CreatedByOn:
-        if (auto const date = dateTimeString(origin.date)) {
-            return TR_FORMAT("Created by {creator} on {date}", fmt::arg("creator", origin.creator), fmt::arg("date", *date));
-        }
-        [[fallthrough]];
+    if (has_creator && date) {
+        return TR_FORMAT("Created by {creator} on {date}", fmt::arg("creator", origin.creator), fmt::arg("date", *date));
+    }
 
-    case Phrase::CreatedBy:
+    if (has_creator) {
         return TR_FORMAT("Created by {creator}", fmt::arg("creator", origin.creator));
+    }
 
-    case Phrase::CreatedOn:
-        if (auto const date = dateTimeString(origin.date)) {
-            return TR_FORMAT("Created on {date}", fmt::arg("date", *date));
-        }
-        break;
-
-    case Phrase::Unknown:
-        break;
+    if (date) {
+        return TR_FORMAT("Created on {date}", fmt::arg("date", *date));
     }
 
     return tr("N/A");

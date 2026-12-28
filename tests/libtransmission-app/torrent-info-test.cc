@@ -420,10 +420,9 @@ TEST_F(AppTorrentInfoTest, transfersAreSummed)
     EXPECT_EQ((Ratio{ 300, 200 }), info.ratio);
 }
 
-TEST_F(AppTorrentInfoTest, originPhraseFollowsTheTrimmedCreatorAndTheDate)
+TEST_F(AppTorrentInfoTest, originIsTheTrimmedCreatorAndTheDate)
 {
     using Origin = TorrentInfo::Origin;
-    using Phrase = Origin::Phrase;
 
     auto const* const both = add(1, kv(TR_KEY_creator, " mktorrent 1.1 "sv), kv(TR_KEY_date_created, int64_t{ Now }));
     auto const* const blank_creator = add(2, kv(TR_KEY_creator, "  "sv), kv(TR_KEY_date_created, int64_t{ Now }));
@@ -431,12 +430,12 @@ TEST_F(AppTorrentInfoTest, originPhraseFollowsTheTrimmedCreatorAndTheDate)
     auto const* const neither = add(4);
     auto const* const negative_date = add(5, kv(TR_KEY_date_created, int64_t{ -5 }));
 
-    EXPECT_EQ((Origin{ .phrase = Phrase::CreatedByOn, .creator = "mktorrent 1.1"sv, .date = Now }), info_of({ both }).origin);
-    EXPECT_EQ((Origin{ .phrase = Phrase::CreatedOn, .date = Now }), info_of({ blank_creator }).origin);
-    EXPECT_EQ((Origin{ .phrase = Phrase::CreatedBy, .creator = "mktorrent 1.1"sv }), info_of({ creator_only }).origin);
-    EXPECT_EQ((Origin{ .phrase = Phrase::Unknown }), info_of({ neither }).origin);
-    EXPECT_EQ((Origin{ .phrase = Phrase::Unknown }), info_of({ negative_date }).origin);
-    EXPECT_EQ((Origin{ .phrase = Phrase::Unknown }), info_of({ neither, negative_date }).origin) << "unknown dates agree";
+    EXPECT_EQ((Origin{ .creator = "mktorrent 1.1"sv, .date = Now }), info_of({ both }).origin);
+    EXPECT_EQ(Origin{ .date = Now }, info_of({ blank_creator }).origin);
+    EXPECT_EQ(Origin{ .creator = "mktorrent 1.1"sv }, info_of({ creator_only }).origin);
+    EXPECT_EQ(Origin{}, info_of({ neither }).origin);
+    EXPECT_EQ(Origin{}, info_of({ negative_date }).origin);
+    EXPECT_EQ(Origin{}, info_of({ neither, negative_date }).origin) << "unknown dates agree";
     EXPECT_EQ(info_of({ both }).origin, info_of({ both, both }).origin);
     EXPECT_FALSE(info_of({ both, creator_only }).origin) << "the dates differ";
 }
