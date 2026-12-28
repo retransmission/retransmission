@@ -78,7 +78,7 @@ void expect_a_stop_ends_the_request(RpcClient& client, UiLoop& loop)
 // A caller that counts replies, e.g. a dialog holding its widgets until a
 // torrent_set completes, needs one reply per exec() whether or not the client
 // is connected yet.
-TEST_F(AppRpcClientTest, answersARequestMadeBeforeStartWithANetworkError)
+TEST_F(AppRpcClientTest, answersARequestMadeBeforeStart)
 {
     auto loop = UiLoop{};
     auto client = RpcClient{ loop.marshaler() };

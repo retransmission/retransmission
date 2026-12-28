@@ -471,7 +471,7 @@ public:
     // which `TrackerEditor` reports.
     sigslot::signal<RequestError const&> torrent_edit_failed;
 
-    // as `torrent_edit_failed`, for the prefs sent to the session
+    // As `torrent_edit_failed`, for the prefs sent to the session. With no session, each one fails.
     sigslot::signal<RequestError const&> session_set_failed;
 
     void refresh_session_stats();

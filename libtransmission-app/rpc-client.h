@@ -30,6 +30,8 @@ namespace tr::app
 // Why a request failed. Each client maps `kind` to its own sentence, filled from the fields that kind names.
 struct RequestError {
     enum class Kind : uint8_t {
+        NotConnected, // the client isn't started
+
         // the request was turned down
         Refused, // `message`: the session refused the request, for this reason
         RequestTooLarge, // HTTP 413: the request is over the server's `rpc_max_request_body_size`
@@ -39,7 +41,6 @@ struct RequestError {
         NotBitTorrent, // a magnet link for something other than BitTorrent
 
         // the network errors: the session couldn't be reached, or didn't answer in JSON-RPC
-        NotConnected, // the client isn't started
         TimedOut,
         CouldNotConnect,
         ConnectionLost,
@@ -54,8 +55,7 @@ struct RequestError {
 
     [[nodiscard]] constexpr bool is_network_error() const noexcept
     {
-        return kind != Kind::Refused && kind != Kind::RequestTooLarge && kind != Kind::NotATorrent &&
-            kind != Kind::NotBitTorrent;
+        return kind >= Kind::TimedOut;
     }
 
     [[nodiscard]] auto operator<=>(RequestError const&) const = default;
@@ -129,8 +129,7 @@ public:
     }
 
     // Every request gets exactly one reply, unless stop() comes first, this client is destroyed or a signal handler throws.
-    // One that no session can answer, since the client isn't started, reaches `on_done` as a network error,
-    // without firing signals or changing client state.
+    // A client that isn't started answers with `NotConnected`, without firing signals or changing its state.
     // exec() never waits for the session, embedded or remote.
     // `args` outlives the call, so any `tr_variant::unmanaged_string()` in it must be of static storage.
     void exec(tr_quark method, tr_variant::Map args, ResponseFunc on_done);

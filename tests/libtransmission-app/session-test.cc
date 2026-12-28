@@ -705,11 +705,14 @@ TEST_F(AppSessionRpcTest, aStopClearsTheGuardOfASessionSetInFlight)
     EXPECT_EQ(0U, session_.pending_session_sets(TR_KEY_peer_limit_global));
 }
 
-// A set sent before the client starts is answered at once, so it can't pin its key.
-TEST_F(AppSessionTest, aSessionSetBeforeStartDoesNotGuardItsKey)
+// The next session's settings replace it, so say so. It fails at once, so it can't pin its key.
+TEST_F(AppSessionTest, aSessionSetWithNoSessionIsReported)
 {
+    auto failures = Emissions{ session_.session_set_failed };
     prefs_.set(TR_KEY_peer_limit_global, size_t{ 111 });
     EXPECT_EQ(0U, session_.pending_session_sets(TR_KEY_peer_limit_global));
+    ASSERT_EQ(1U, std::size(failures));
+    EXPECT_EQ(RequestError::Kind::NotConnected, failures.front().kind);
 
     auto settings = tr_variant::Map{ 1U };
     settings.insert_or_assign(TR_KEY_peer_limit_global, 50);
