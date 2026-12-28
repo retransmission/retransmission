@@ -5,8 +5,9 @@
 
 #pragma once
 
+#include <algorithm> // std::clamp()
 #include <optional>
-#include <type_traits> // std::remove_cvref_t
+#include <type_traits> // std::is_floating_point_v, std::remove_cvref_t
 #include <utility> // std::declval(), std::move()
 
 #include <QtCore/QObject>
@@ -44,14 +45,13 @@ public:
         mixed_description_ = std::move(description);
     }
 
-    // Shows `number`. Emits `valueChanged()` if the value changes, but sends nothing.
+    // Shows `number`, unless the spin box already shows it: a refresh leaves the user's typing alone.
+    // Emits `valueChanged()` if the value changes, but sends nothing.
     void setNumber(tr::app::OptionNumber<Value> const& number)
     {
-        // hold the value as the spin box does, within range and rounded to its
-        // decimals, so that leaving the spin box untouched commits no change
-        Base::setValue(number.value);
-        field_.show({ .value = Base::value(), .mixed = number.mixed });
-        redraw(field_.mixed());
+        if (field_.show({ .value = held(number.value), .mixed = number.mixed })) {
+            redraw(field_.mixed());
+        }
     }
 
     // Shows the field's number again, dropping any text typed into the spin box.
@@ -71,6 +71,18 @@ public:
     }
 
 private:
+    // `value` as the spin box holds it: within range, and rounded to its decimals.
+    // The field holds the same, so leaving the spin box untouched commits no change.
+    [[nodiscard]] Value held(Value const value) const
+    {
+        auto const in_range = std::clamp(value, this->minimum(), this->maximum());
+        if constexpr (std::is_floating_point_v<Value>) {
+            return QString::number(in_range, 'f', this->decimals()).toDouble();
+        } else {
+            return in_range;
+        }
+    }
+
     void redraw(bool const blank)
     {
         Base::setValue(field_.value());

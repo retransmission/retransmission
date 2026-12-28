@@ -46,7 +46,6 @@
 #include <libtransmission/types.h>
 #include <libtransmission/values.h>
 
-#include <libtransmission-app/option-field.h>
 #include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/rpc-client.h>
@@ -180,22 +179,11 @@ int constexpr DebounceIntervalMSec = 100;
     return std::max(item_width, header_width);
 }
 
-// unless the user is editing it, and without echoing the value back through its signals
-void setIfIdle(QComboBox* const box, int const index)
+// `value` is nullopt while the torrents differ. Doesn't echo it back through the box's signals.
+void setCombo(QComboBox* const box, std::optional<int> const value)
 {
-    if (!box->hasFocus()) {
-        auto const blocker = QSignalBlocker{ box };
-        box->setCurrentIndex(index);
-    }
-}
-
-// A spin box sends only what its `commit()` returns, so it needs no blocker.
-template<typename SpinBox>
-void setIfIdle(SpinBox* const spin, tr::app::OptionNumber<typename SpinBox::Value> const& number)
-{
-    if (!spin->hasFocus()) {
-        spin->setNumber(number);
-    }
+    auto const blocker = QSignalBlocker{ box };
+    box->setCurrentIndex(value ? box->findData(*value) : -1);
 }
 
 // a limit check's `spin` is editable only while the check is checked
@@ -472,7 +460,11 @@ void DetailsDialog::resetUI()
 
     comment_text_.reset();
 
-    refreshUI(tr::app::AllDetailsParts, /*reset=*/true);
+    // Typed for the torrents shown until now. The redraw may disable the Options tab, which takes
+    // focus from a spin box, which would then read the text and keep showing it.
+    dropSpinTyping();
+
+    refreshUI(tr::app::AllDetailsParts);
 }
 
 void DetailsDialog::refreshPref(tr_quark const key)
@@ -548,7 +540,7 @@ void DetailsDialog::refreshLabels()
     ui_.labelsLineEdit->setEnabled(!field.mixed());
 }
 
-void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts, bool const reset)
+void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts)
 {
     using tr::app::DetailsPart;
 
@@ -567,7 +559,7 @@ void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts, bool const res
     }
 
     if (parts.contains(DetailsPart::Options)) {
-        refreshOptions(torrents, reset);
+        refreshOptions(torrents);
     }
 
     if (parts.contains(DetailsPart::Trackers)) {
@@ -589,52 +581,26 @@ void DetailsDialog::dropSpinTyping()
     ui_.peerLimitSpin->dropTyping();
 }
 
-void DetailsDialog::refreshOptions(std::vector<Torrent const*> const& torrents, bool const reset)
+void DetailsDialog::refreshOptions(std::vector<Torrent const*> const& torrents)
 {
-    // With no torrent shown, e.g. after the session stops, an edit would go to none. Each spin box first
-    // drops text typed for the torrents shown before: disabling the tab takes focus from the spin box,
-    // which would then read that text and keep showing it, though no torrent gets it.
-    if (std::empty(torrents)) {
-        if (ui_.optionsTab->isEnabled()) {
-            dropSpinTyping();
-            ui_.optionsTab->setEnabled(false);
-        }
-        return;
-    }
-    ui_.optionsTab->setEnabled(true);
+    // with no torrent shown, e.g. after the session stops, an edit would go to none
+    ui_.optionsTab->setEnabled(!std::empty(torrents));
 
     if (auto const opts = details_.options()) {
-        // Update checks, combos, and spin visibility first: `setCheck()` and `refreshSeedLimitSpins()`
-        // drop typed text before disabling or hiding a focused spin, and the now-unfocused spin then
-        // takes the refreshed value below.
         setCheck(ui_.sessionLimitCheck, opts->honors_session_limits);
         setCheck(ui_.singleDownCheck, opts->download_limited, ui_.singleDownSpin);
         setCheck(ui_.singleUpCheck, opts->upload_limited, ui_.singleUpSpin);
 
-        auto const& priority = opts->bandwidth_priority;
-        setIfIdle(ui_.bandwidthPriorityCombo, priority ? ui_.bandwidthPriorityCombo->findData(*priority) : -1);
-
-        auto const& ratio_mode = opts->seed_ratio_mode;
-        setIfIdle(ui_.ratioCombo, ratio_mode ? ui_.ratioCombo->findData(*ratio_mode) : -1);
-
-        auto const& idle_mode = opts->seed_idle_mode;
-        setIfIdle(ui_.idleCombo, idle_mode ? ui_.idleCombo->findData(*idle_mode) : -1);
-
+        setCombo(ui_.bandwidthPriorityCombo, opts->bandwidth_priority);
+        setCombo(ui_.ratioCombo, opts->seed_ratio_mode);
+        setCombo(ui_.idleCombo, opts->seed_idle_mode);
         refreshSeedLimitSpins();
 
-        auto const set_spin = [reset](auto* const spin, auto const& number) {
-            if (reset) {
-                spin->setNumber(number);
-            } else {
-                setIfIdle(spin, number);
-            }
-        };
-
-        set_spin(ui_.singleDownSpin, opts->download_limit);
-        set_spin(ui_.singleUpSpin, opts->upload_limit);
-        set_spin(ui_.peerLimitSpin, opts->peer_limit);
-        set_spin(ui_.ratioSpin, opts->seed_ratio_limit);
-        set_spin(ui_.idleSpin, opts->seed_idle_limit);
+        ui_.singleDownSpin->setNumber(opts->download_limit);
+        ui_.singleUpSpin->setNumber(opts->upload_limit);
+        ui_.peerLimitSpin->setNumber(opts->peer_limit);
+        ui_.ratioSpin->setNumber(opts->seed_ratio_limit);
+        ui_.idleSpin->setNumber(opts->seed_idle_limit);
         onIdleLimitChanged();
     }
 }
