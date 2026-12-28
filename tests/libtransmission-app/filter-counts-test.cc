@@ -283,6 +283,19 @@ TEST_F(AppFilterCountsTest, clearsATrackerFilterThatOtherSitesAreListedWithout)
     EXPECT_EQ(FilterCounts::AllRow, counts.selected_tracker_row());
 }
 
+// e.g. the first torrent that the user adds after removing them all
+TEST_F(AppFilterCountsTest, clearsTheTrackerFilterWhenAnEmptySessionGetsATorrent)
+{
+    prefs_.set(TR_KEY_filter_trackers, "gone.example"s);
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
+
+    update();
+    EXPECT_EQ("gone.example"s, filter_trackers());
+
+    list_.update(make_args(make_list(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }))), TorrentList::Coverage::Partial);
+    EXPECT_EQ(""s, filter_trackers());
+}
+
 TEST_F(AppFilterCountsTest, clearsTheTrackerFilterWhenItsSiteGoes)
 {
     update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }), make_torrent(2, TR_STATUS_SEED, { "b.example"sv }));
