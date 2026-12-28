@@ -503,7 +503,7 @@ public:
 
     void refresh_session_info();
 
-    // Applies a full `session_get` reply: `import_session_settings()`, the session's
+    // Applies the reply to `refresh_session_info()`: `import_session_settings()`, the session's
     // `version`, and its type from `session_id` (Embedded while an embedded session is
     // set, else Local or Remote by `tr_session_id::is_local()`, else unknown).
     void import_session_info(tr_variant::Map const& args);

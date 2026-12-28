@@ -172,8 +172,8 @@ TEST_F(AppSessionPollerTest, refreshNowFetchesEverythingAndRestartsTheTick)
     EXPECT_TRUE(has_every_key(active_get, TorrentKeySet::MainStats)) << active_get;
     EXPECT_FALSE(std::empty(the_request(bodies, "session_stats")));
     auto const session_get = the_request(bodies, "session_get");
-    EXPECT_FALSE(std::empty(session_get));
-    EXPECT_FALSE(has_key(session_get, "fields")) << session_get;
+    EXPECT_TRUE(has_key(session_get, "alt_speed_enabled")) << session_get;
+    EXPECT_FALSE(has_key(session_get, "download_dir_free_space")) << session_get;
 }
 
 } // namespace

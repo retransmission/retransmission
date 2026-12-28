@@ -1342,7 +1342,23 @@ void Session::import_session_stats(tr_variant::Map const& args)
 
 void Session::refresh_session_info()
 {
-    send(TR_KEY_session_get, {}, [this](RpcResponse const& response) {
+    // What `import_session_info()` reads. A session leaves out the prefs it doesn't report, e.g. `rpc_password`.
+    // Asked for everything, it would also ask the disk for the download dir's free space, on its own thread.
+    static constexpr auto Keys = std::apply(
+        [](auto const&... field) {
+            return std::to_array<tr_quark>({ TR_KEY_blocklist_date,
+                                             TR_KEY_blocklist_size,
+                                             TR_KEY_recent_download_paths,
+                                             TR_KEY_recent_relocate_paths,
+                                             TR_KEY_session_id,
+                                             TR_KEY_version,
+                                             field.key... });
+        },
+        SessionPrefs::Fields);
+
+    auto params = tr_variant::Map{ 1U };
+    params.try_emplace(TR_KEY_fields, make_fields(Keys));
+    send(TR_KEY_session_get, std::move(params), [this](RpcResponse const& response) {
         if (auto const* const args = response.result_map()) {
             import_session_info(*args);
         }
