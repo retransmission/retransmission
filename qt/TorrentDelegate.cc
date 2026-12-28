@@ -192,10 +192,6 @@ TorrentDelegate::Item TorrentDelegate::item(QModelIndex const& index)
 
 QString TorrentDelegate::statusText(TorrentStatus const& status)
 {
-    auto const active_count = static_cast<int>(status.active_count);
-    auto const connected_count = static_cast<int>(status.connected_count);
-    auto const plural_count = static_cast<int>(status.plural_count());
-
     switch (status.phrase) {
     case TorrentStatus::Phrase::Paused:
         return tr("Paused");
@@ -227,36 +223,36 @@ QString TorrentDelegate::statusText(TorrentStatus const& status)
     case TorrentStatus::Phrase::DownloadingMetadata:
         return TR_FORMAT_N(
             "Downloading metadata from {active_count:L} connected peer(s) ({percent_done}% done)",
-            plural_count,
-            fmt::arg("active_count", active_count),
+            status.plural_count(),
+            fmt::arg("active_count", status.active_count),
             fmt::arg("percent_done", status.percent.to_string()));
 
     case TorrentStatus::Phrase::DownloadingFromPeers:
         return TR_FORMAT_N(
             "Downloading from {active_count:L} of {connected_count:L} connected peer(s)",
-            plural_count,
-            fmt::arg("active_count", active_count),
-            fmt::arg("connected_count", connected_count));
+            status.plural_count(),
+            fmt::arg("active_count", status.active_count),
+            fmt::arg("connected_count", status.connected_count));
 
     case TorrentStatus::Phrase::DownloadingFromWebseeds:
         return TR_FORMAT_N(
             "Downloading from {active_count:L} webseed(s)",
-            plural_count,
-            fmt::arg("active_count", active_count));
+            status.plural_count(),
+            fmt::arg("active_count", status.active_count));
 
     case TorrentStatus::Phrase::DownloadingFromPeersAndWebseeds:
         return TR_FORMAT_N(
             "Downloading from {active_count:L} of {connected_count:L} connected peer(s) and webseed(s)",
-            plural_count,
-            fmt::arg("active_count", active_count),
-            fmt::arg("connected_count", connected_count));
+            status.plural_count(),
+            fmt::arg("active_count", status.active_count),
+            fmt::arg("connected_count", status.connected_count));
 
     case TorrentStatus::Phrase::SeedingToPeers:
         return TR_FORMAT_N(
             "Seeding to {active_count:L} of {connected_count:L} connected peer(s)",
-            plural_count,
-            fmt::arg("active_count", active_count),
-            fmt::arg("connected_count", connected_count));
+            status.plural_count(),
+            fmt::arg("active_count", status.active_count),
+            fmt::arg("connected_count", status.connected_count));
 
     case TorrentStatus::Phrase::Ratio:
         return TR_FORMAT("Ratio: {ratio}", fmt::arg("ratio", status.ratio.to_string()));

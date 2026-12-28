@@ -83,5 +83,5 @@ void StatsDialog::updateStats()
     ui_.totalDurationValueLabel->setText(Formatter::timeToString(total.secondsActive));
 
     ui_.startCountLabel->setText(
-        TR_FORMAT_N("Started {count:L} time(s)", static_cast<int>(total.sessionCount), fmt::arg("count", total.sessionCount)));
+        TR_FORMAT_N("Started {count:L} time(s)", total.sessionCount, fmt::arg("count", total.sessionCount)));
 }

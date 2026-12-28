@@ -373,7 +373,7 @@ void PrefsDialog::onBlocklistUpdated(int64_t const rule_count) const
     if (blocklist_box_ != nullptr) {
         blocklist_box_->setText(TR_FORMAT_N(
             "<b>Update succeeded!</b><p>Blocklist now has {count:L} rule(s).</p>",
-            static_cast<int>(rule_count),
+            rule_count,
             fmt::arg("count", rule_count)));
     }
 }
@@ -566,7 +566,7 @@ void PrefsDialog::updateBlocklistLabel()
     ui_.blocklistStatusLabel->setVisible(rule_count.has_value());
     if (rule_count) {
         ui_.blocklistStatusLabel->setText(
-            TR_FORMAT_N("Blocklist contains {count:L} rule(s)", static_cast<int>(*rule_count), fmt::arg("count", *rule_count)));
+            TR_FORMAT_N("Blocklist contains {count:L} rule(s)", *rule_count, fmt::arg("count", *rule_count)));
     }
 
     ui_.blocklistDateLabel->setVisible(info.updated != Updated::Unknown);

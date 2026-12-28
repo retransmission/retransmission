@@ -194,7 +194,7 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line)
         //: {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration
         return TR_FORMAT_N(
             "Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago",
-            static_cast<int>(line.peer_count),
+            line.peer_count,
             fmt::arg("markup_begin", success_markup_begin),
             fmt::arg("peer_count", line.peer_count),
             fmt::arg("markup_end", success_markup_end),
@@ -248,7 +248,7 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line)
             //: {markup_begin} and {markup_end} are replaced with HTML markup
             auto str = TR_FORMAT_N(
                 "Tracker had{markup_begin} {seeder_count:L} seeder(s){markup_end}",
-                static_cast<int>(line.seeder_count),
+                line.seeder_count,
                 fmt::arg("markup_begin", success_markup_begin),
                 fmt::arg("seeder_count", line.seeder_count),
                 fmt::arg("markup_end", success_markup_end));
@@ -257,7 +257,7 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line)
             //: notice that leading space (before "and") is included here
             str += TR_FORMAT_N(
                 " and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago",
-                static_cast<int>(line.leecher_count),
+                line.leecher_count,
                 fmt::arg("markup_begin", success_markup_begin),
                 fmt::arg("leecher_count", line.leecher_count),
                 fmt::arg("markup_end", success_markup_end),

@@ -1068,7 +1068,7 @@ void MainWindow::removeTorrents(tr::app::TorrentList::Ids const& ids, bool const
         return;
     }
 
-    auto const question_text = [count = static_cast<int>(prompt->count())](Question const question) -> QString {
+    auto const question_text = [count = prompt->count()](Question const question) -> QString {
         switch (question) {
         case Question::RemoveOne:
             return tr("Remove torrent?");

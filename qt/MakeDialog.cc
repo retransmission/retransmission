@@ -262,14 +262,8 @@ void MakeDialog::updatePiecesLabel()
         auto const& builder = creator_->builder();
         auto const file_count = builder.file_count();
         auto const piece_count = builder.piece_count();
-        auto const files = TR_FORMAT_N(
-            "{file_count:L} File(s)",
-            static_cast<int>(file_count),
-            fmt::arg("file_count", file_count));
-        auto const pieces = TR_FORMAT_N(
-            "{piece_count:L} Piece(s)",
-            static_cast<int>(piece_count),
-            fmt::arg("piece_count", piece_count));
+        auto const files = TR_FORMAT_N("{file_count:L} File(s)", file_count, fmt::arg("file_count", file_count));
+        auto const pieces = TR_FORMAT_N("{piece_count:L} Piece(s)", piece_count, fmt::arg("piece_count", piece_count));
         //: {files} is "{file_count} File(s)" and {pieces} is "{piece_count} Piece(s)"
         text = TR_FORMAT(
             "{total_size} in {files}; {pieces} @ {piece_size}",
