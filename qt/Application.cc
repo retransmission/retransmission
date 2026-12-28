@@ -507,19 +507,13 @@ void Application::showNotice(tr::app::Notice const& notice)
 
 void Application::saveGeometry() const
 {
-    if (window_ != nullptr) {
-        bool const is_maximized = window_->isMaximized();
-        prefs_.set(TR_KEY_main_window_is_maximized, is_maximized);
+    prefs_.set(TR_KEY_main_window_is_maximized, window_->isMaximized());
 
-        // a maximized window keeps the saved normal geometry, to restore when un-maximized
-        if (!is_maximized) {
-            auto const geometry = window_->geometry();
-            prefs_.set(TR_KEY_main_window_height, std::max(100, geometry.height()));
-            prefs_.set(TR_KEY_main_window_width, std::max(100, geometry.width()));
-            prefs_.set(TR_KEY_main_window_x, geometry.x());
-            prefs_.set(TR_KEY_main_window_y, geometry.y());
-        }
-    }
+    auto const geometry = window_->normalGeometry();
+    prefs_.set(TR_KEY_main_window_height, std::max(100, geometry.height()));
+    prefs_.set(TR_KEY_main_window_width, std::max(100, geometry.width()));
+    prefs_.set(TR_KEY_main_window_x, geometry.x());
+    prefs_.set(TR_KEY_main_window_y, geometry.y());
 }
 
 void Application::addTorrent(tr::app::AddData add) const

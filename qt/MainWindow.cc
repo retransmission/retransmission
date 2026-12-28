@@ -264,11 +264,20 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     connect(&filter_model_, &TorrentFilter::modelReset, this, refresh_header_soon);
     connect(ui_.listView, &TorrentView::headerDoubleClicked, filter_bar, &FilterBar::clear);
 
+    // in this order: `setGeometry()` clears the maximized state
+    setGeometry(
+        prefs_.get<int>(TR_KEY_main_window_x),
+        prefs_.get<int>(TR_KEY_main_window_y),
+        prefs_.get<int>(TR_KEY_main_window_width),
+        prefs_.get<int>(TR_KEY_main_window_height));
+    if (prefs_.get<bool>(TR_KEY_main_window_is_maximized)) {
+        // not showMaximized(), so a window started minimized to tray stays hidden
+        setWindowState(windowState() | Qt::WindowMaximized);
+    }
+
     static auto constexpr InitKeys = std::to_array<tr_quark>({
         TR_KEY_alt_speed_enabled, //
         TR_KEY_compact_view, //
-        TR_KEY_main_window_is_maximized, //
-        TR_KEY_main_window_x, //
         TR_KEY_read_clipboard, //
         TR_KEY_show_filterbar, //
         TR_KEY_show_notification_area_icon, //
@@ -926,24 +935,6 @@ void MainWindow::refreshPref(tr_quark const key)
         b = prefs_.get<bool>(key);
         ui_.action_CompactView->setChecked(b);
         ui_.listView->setItemDelegate(b ? torrent_delegate_min_ : torrent_delegate_);
-        break;
-
-    case TR_KEY_main_window_x:
-    case TR_KEY_main_window_y:
-    case TR_KEY_main_window_width:
-    case TR_KEY_main_window_height:
-        setGeometry(
-            prefs_.get<int>(TR_KEY_main_window_x),
-            prefs_.get<int>(TR_KEY_main_window_y),
-            prefs_.get<int>(TR_KEY_main_window_width),
-            prefs_.get<int>(TR_KEY_main_window_height));
-        break;
-
-    case TR_KEY_main_window_is_maximized:
-        if (prefs_.get<bool>(key)) {
-            // not showMaximized(), so a hidden window, e.g. one started minimized to tray, stays hidden
-            setWindowState(windowState() | Qt::WindowMaximized);
-        }
         break;
 
     case TR_KEY_alt_speed_enabled:
