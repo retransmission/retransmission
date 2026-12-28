@@ -7,6 +7,7 @@
 
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t
+#include <deque>
 #include <iterator> // std::empty()
 #include <map>
 #include <optional>
@@ -176,7 +177,7 @@ public:
     void refresh();
 
     // by torrent id, then tier, a tier's current tracker before its backups, then announce URL
-    [[nodiscard]] constexpr std::span<TrackerRow const> rows() const noexcept
+    [[nodiscard]] constexpr std::deque<TrackerRow> const& rows() const noexcept
     {
         return rows_;
     }
@@ -207,7 +208,7 @@ private:
     Session& session_;
     TorrentDetails const& details_;
     Prefs const& prefs_;
-    std::vector<TrackerRow> rows_;
+    std::deque<TrackerRow> rows_; // a smaller selection erases thousands from the front, one by one
     TrackerEditor editor_;
     sigslot::scoped_connection prefs_connection_;
 };
