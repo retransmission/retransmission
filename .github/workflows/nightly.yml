@@ -52,6 +52,11 @@ jobs:
               --jq '.workflow_runs[0] | "\(.id) \(.head_sha)"')
           fi
           [ -n "$rid" ] || { echo '::error::no successful Sanity run found'; exit 1; }
+          # Sanity runs can finish out of order. Don't replace a newer nightly.
+          if [ "$(gh api "repos/${{ github.repository }}/compare/nightly...$sha" --jq .status || true)" = behind ]; then
+            echo "::error::$sha is older than the current nightly"
+            exit 1
+          fi
           {
             echo "rid=$rid"
             echo "sha=$sha"
