@@ -7,7 +7,6 @@
 #include <array>
 #include <cstddef> // ptrdiff_t, size_t
 #include <cstdint> // int64_t
-#include <ctime>
 #include <deque>
 #include <iterator> // std::begin()
 #include <memory>
@@ -71,8 +70,6 @@ using tr::app::TrackerTextForm;
 using ParseError = tr_announce_list::ParseError;
 using Submitted = TrackerTextForm::Submitted;
 
-constexpr auto Now = time_t{ 1'700'000'000 };
-
 auto constexpr A = "https://a.example/announce"sv;
 auto constexpr B = "https://b.example/announce"sv;
 auto constexpr C = "udp://c.example:6969/announce"sv;
@@ -112,8 +109,7 @@ protected:
         auto const tracker_list = std::string{ find(from)->tracker_list().sv() };
         session_.torrents().update(
             make_args(make_list(), std::vector<tr_torrent_id_t>{ from }),
-            TorrentList::Coverage::Partial,
-            Now);
+            TorrentList::Coverage::Partial);
         add_torrent(to, tracker_list, from);
     }
 
@@ -166,7 +162,7 @@ protected:
 
     void update(tr_variant::Map row)
     {
-        session_.torrents().update(make_args(make_list(std::move(row))), TorrentList::Coverage::Partial, Now);
+        session_.torrents().update(make_args(make_list(std::move(row))), TorrentList::Coverage::Partial);
     }
 
     // Sends two tracker sets against a server that answers `replies` then hangs, waits for one set
@@ -705,7 +701,7 @@ TEST_F(AppTrackerEditsTest, aFormWhoseTorrentsAreNotListedSendsNothing)
     auto edit = TrackerTextForm{ session_, TrackerTextForm::Mode::Edit, shown({ 1 }) };
     renumber(1, 7);
     std::ignore = take_requests(1U); // the info fetch for the renumbered row
-    session_.torrents().update(make_args(make_list(), std::vector<tr_torrent_id_t>{ 7 }), TorrentList::Coverage::Partial, Now);
+    session_.torrents().update(make_args(make_list(), std::vector<tr_torrent_id_t>{ 7 }), TorrentList::Coverage::Partial);
 
     EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::NotListed }), add.submit(B));
     EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::NotListed }), edit.submit(B));

@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <cstddef> // size_t
 #include <cstdint>
-#include <ctime>
 #include <memory>
 #include <optional>
 #include <string>
@@ -45,8 +44,6 @@ using tr::app::TorrentDetails;
 using tr::app::TorrentFile;
 using tr::app::TorrentList;
 using Ids = TorrentList::Ids;
-
-constexpr auto Now = time_t{ 1'700'000'000 };
 
 // the row named `name` below `parent`
 [[nodiscard]] FileTree::Id child(FileTree const& tree, FileTree::Id const parent, std::string_view const name)
@@ -96,7 +93,7 @@ protected:
     // applies `rows`, as a fetch for some torrents would
     void update_list(tr_variant::Vector rows)
     {
-        session_.torrents().update(make_args(std::move(rows)), TorrentList::Coverage::Partial, Now);
+        session_.torrents().update(make_args(std::move(rows)), TorrentList::Coverage::Partial);
     }
 };
 

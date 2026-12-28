@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cstdint> // int64_t
-#include <ctime>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -93,8 +92,7 @@ private:
                     kv(TR_KEY_seed_ratio_mode, int64_t{ TR_RATIOLIMIT_GLOBAL }),
                     kv(TR_KEY_tracker_list, ""sv),
                     kv(TR_KEY_files, make_list(make_file_row("alpha/one", 10)))))),
-                tr::app::TorrentList::Coverage::Partial,
-                std::time(nullptr));
+                tr::app::TorrentList::Coverage::Partial);
         }
 
         QTemporaryDir dir;
@@ -106,8 +104,7 @@ private:
         {
             session.torrents().update(
                 make_args(make_list(make_row(id, std::move(keyvals)...))),
-                tr::app::TorrentList::Coverage::Partial,
-                std::time(nullptr));
+                tr::app::TorrentList::Coverage::Partial);
         }
 
         tr::app::Session session;
@@ -173,8 +170,7 @@ void DetailsDialogTest::aPeersClientAndEncryptionFollowTheSession()
         peer.try_emplace(TR_KEY_is_encrypted, is_encrypted);
         client->session.torrents().update(
             make_args(make_list(make_row(1, kv(TR_KEY_peers, make_list(std::move(peer)))))),
-            tr::app::TorrentList::Coverage::Partial,
-            std::time(nullptr));
+            tr::app::TorrentList::Coverage::Partial);
     };
 
     update_peer("guess"sv, false);
@@ -239,8 +235,7 @@ void DetailsDialogTest::aTrackerDialogKeepsItsTextWhileItsTorrentIsNotListed()
 
     client->session.torrents().update(
         make_args({}, std::vector<tr_torrent_id_t>{ 1 }),
-        tr::app::TorrentList::Coverage::Partial,
-        std::time(nullptr));
+        tr::app::TorrentList::Coverage::Partial);
     child<QDialogButtonBox>(*trackers_dialog, QStringLiteral("dialogButtons")).button(QDialogButtonBox::Ok)->click();
 
     QVERIFY(!trackers_dialog.isNull());
@@ -340,8 +335,7 @@ void DetailsDialogTest::aStopReportsNoTrackerRemovalItCutShort()
             kv(TR_KEY_tracker_list, Announce),
             kv(TR_KEY_tracker_stats, make_list(make_tracker(Announce))),
             kv(TR_KEY_trackers, make_list(make_tracker(Announce)))))),
-        tr::app::TorrentList::Coverage::Partial,
-        std::time(nullptr));
+        tr::app::TorrentList::Coverage::Partial);
 
     auto dialog = DetailsDialog{ session, client.prefs };
     dialog.setIds({ 1 });
@@ -411,8 +405,7 @@ void DetailsDialogTest::switchingTorrentsDropsTheTextTypedIntoASpin()
         make_args(make_list(
             make_row(1, kv(TR_KEY_peer_limit, int64_t{ 50 })),
             make_row(2, kv(TR_KEY_peer_limit, int64_t{ peer_limit })))),
-        tr::app::TorrentList::Coverage::Partial,
-        std::time(nullptr));
+        tr::app::TorrentList::Coverage::Partial);
 
     auto dialog = DetailsDialog{ client->session, client->prefs };
     dialog.setIds({ 1 });

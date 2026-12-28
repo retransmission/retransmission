@@ -8,7 +8,6 @@
 #include <chrono>
 #include <cstddef> // size_t
 #include <cstdlib> // setenv(), unsetenv()
-#include <ctime> // time_t
 #include <memory>
 #include <optional>
 #include <string>
@@ -135,7 +134,7 @@ protected:
         }
 
         auto args = make_args(make_list(make_row(id, kv(TR_KEY_trackers, std::move(trackers)))));
-        session_.torrents().update(args, tr::app::TorrentList::Coverage::Partial, now_++);
+        session_.torrents().update(args, tr::app::TorrentList::Coverage::Partial);
     }
 
     // records in `answers_` each site that `cache` answers
@@ -159,7 +158,6 @@ protected:
     EnvRestore const restore_upper_no_proxy_{ "NO_PROXY" };
 
     std::vector<std::string> answers_;
-    time_t now_ = 1;
 };
 
 // the sitename of a tracker at `url`, which `FaviconCache` files its icon under

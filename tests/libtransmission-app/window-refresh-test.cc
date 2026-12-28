@@ -7,7 +7,6 @@
 #include <chrono>
 #include <cstddef> // size_t
 #include <cstdint> // int64_t
-#include <ctime> // std::time()
 #include <iterator> // std::empty(), std::size()
 #include <optional>
 #include <ostream>
@@ -71,7 +70,7 @@ protected:
             rows.emplace_back(
                 make_row(id, kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_SEED)), kv(TR_KEY_peers_connected, n_peers)));
         }
-        session_.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Complete, std::time(nullptr));
+        session_.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Complete);
     }
 
     // runs the UI loop's next turn, and returns what it refreshed; nullopt if nothing
@@ -170,7 +169,7 @@ TEST_F(AppWindowRefreshTest, theTorrentsRefreshTheSpeedsAndTheActions)
     // the speeds that the statusbar and the tray show come with the refresh
     auto rows = tr_variant::Vector{};
     rows.emplace_back(make_row(1, kv(TR_KEY_rate_download, int64_t{ 2000 })));
-    session_.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Partial, std::time(nullptr));
+    session_.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Partial);
     EXPECT_EQ(Parts, next_turn());
     EXPECT_LT(0U, refresh_.transfer_stats().speed_down.base_quantity());
 

@@ -4,7 +4,6 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
-#include <ctime>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -302,10 +301,7 @@ private slots:
         auto& session = client.session;
 
         auto row = make_row(1, kv(TR_KEY_hash_string, ListedHash.toStdString()), kv(TR_KEY_name, std::string_view{ "listed" }));
-        session.torrents().update(
-            make_args(make_list(std::move(row))),
-            tr::app::TorrentList::Coverage::Partial,
-            std::time(nullptr));
+        session.torrents().update(make_args(make_list(std::move(row))), tr::app::TorrentList::Coverage::Partial);
         QCOMPARE(session.torrents().size(), size_t{ 1U });
 
         auto duplicates = QStringList{};

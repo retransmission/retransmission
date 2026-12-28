@@ -12,7 +12,6 @@
 #include <cstdint>
 #include <cstdio> // stderr
 #include <cstdlib> // std::_Exit(), EXIT_FAILURE
-#include <ctime> // std::time()
 #include <functional>
 #include <iterator> // std::back_inserter(), std::end()
 #include <memory>
@@ -800,7 +799,7 @@ void Session::fetch_torrents(TorrentKeySet const keys, TorrentScope const& scope
                 // The reply, not `reconnected`, shows a renumbering: a network error can end with
                 // the daemon still running, and a daemon can restart between two polls without one.
                 if (auto const* const args = response.result_map();
-                    args != nullptr && !torrents_.update(*args, coverage, std::time(nullptr), seq)) {
+                    args != nullptr && !torrents_.update(*args, coverage, seq)) {
                     clear_caches();
                     renumbered();
                 }
@@ -1213,6 +1212,7 @@ void Session::on_torrent_add_reply(AddData const& add, RpcResponse const& respon
 
         if (auto const id = added->value_if<int64_t>(TR_KEY_id)) {
             added_ids_.push_back(static_cast<tr_torrent_id_t>(*id));
+            torrents_.expect(added_ids_.back());
         }
     } else if (auto const* const duplicate = result->find_if<tr_variant::Map>(TR_KEY_torrent_duplicate)) {
         drop_duplicate(add, duplicate->value_if<std::string_view>(TR_KEY_hash_string).value_or(std::string_view{}));

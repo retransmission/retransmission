@@ -75,7 +75,7 @@ protected:
     // applies `rows`, and the `removed` ids, as a fetch for some torrents would
     void update_list(tr_variant::Vector rows, std::optional<Ids> const& removed = {})
     {
-        session_.torrents().update(make_args(std::move(rows), removed), TorrentList::Coverage::Partial, Now);
+        session_.torrents().update(make_args(std::move(rows), removed), TorrentList::Coverage::Partial);
     }
 };
 

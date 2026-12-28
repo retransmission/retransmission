@@ -6,7 +6,6 @@
 #include <array>
 #include <cstddef> // size_t
 #include <cstdint>
-#include <ctime> // time_t
 #include <initializer_list>
 #include <iterator>
 #include <optional>
@@ -116,7 +115,7 @@ protected:
     template<typename... Rows>
     void update(Rows&&... rows)
     {
-        list_.update(make_args(make_list(std::forward<Rows>(rows)...)), TorrentList::Coverage::Complete, now_++);
+        list_.update(make_args(make_list(std::forward<Rows>(rows)...)), TorrentList::Coverage::Complete);
     }
 
     [[nodiscard]] std::string filter_trackers() const
@@ -138,7 +137,6 @@ protected:
     tr::app::Prefs prefs_;
     TorrentList list_{ prefs_ };
     tr::test::FakeTimerMaker timer_maker_;
-    time_t now_ = 1;
 };
 
 [[nodiscard]] int count(FilterCounts const& counts, ShowMode const mode)
@@ -229,14 +227,13 @@ TEST_F(AppFilterCountsTest, recountsWhenAFieldTheCountsReadChanges)
     auto recounts = 0;
     auto const tag = counts.mode_counts_changed.connect_scoped([&recounts] { ++recounts; });
 
-    list_.update(make_args(make_list(make_row(1, kv(TR_KEY_comment, "edited"sv)))), TorrentList::Coverage::Partial, now_++);
+    list_.update(make_args(make_list(make_row(1, kv(TR_KEY_comment, "edited"sv)))), TorrentList::Coverage::Partial);
     EXPECT_EQ(0, recounts);
     EXPECT_TRUE(std::empty(mirror.log()));
 
     list_.update(
         make_args(make_list(make_row(1, kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_DOWNLOAD))))),
-        TorrentList::Coverage::Partial,
-        now_++);
+        TorrentList::Coverage::Partial);
     EXPECT_EQ(1, recounts);
     EXPECT_EQ(1, count(counts, ShowMode::ShowDownloading));
     EXPECT_TRUE(std::empty(mirror.log()));
@@ -265,10 +262,7 @@ TEST_F(AppFilterCountsTest, keepsTheTrackerFilterUntilTheWholeListLoads)
     prefs_.set(TR_KEY_filter_trackers, "b.example"s);
     auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
 
-    list_.update(
-        make_args(make_list(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }))),
-        TorrentList::Coverage::Partial,
-        now_++);
+    list_.update(make_args(make_list(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }))), TorrentList::Coverage::Partial);
     EXPECT_EQ("b.example"s, filter_trackers());
 
     // the whole list has no more sites

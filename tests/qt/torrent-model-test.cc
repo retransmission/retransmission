@@ -4,7 +4,6 @@
 // License text can be found in the licenses/ folder.
 
 #include <cstdint>
-#include <ctime> // time_t
 #include <iterator>
 #include <string_view>
 #include <utility>
@@ -40,16 +39,13 @@ using Coverage = tr::app::TorrentList::Coverage;
 namespace
 {
 
-auto constexpr Now = time_t{ 1'700'000'000 };
-
-// an object-format `torrent_get` row, dated long enough ago that it isn't "added"
+// an object-format `torrent_get` row
 [[nodiscard]] tr_variant::Map make_row(tr_torrent_id_t const id, std::string_view const name, int64_t const rate_download = 0)
 {
-    auto row = tr_variant::Map{ 4U };
+    auto row = tr_variant::Map{ 3U };
     row.try_emplace(TR_KEY_id, id);
     row.try_emplace(TR_KEY_name, name);
     row.try_emplace(TR_KEY_rate_download, rate_download);
-    row.try_emplace(TR_KEY_added_date, Now - 86400);
     return row;
 }
 
@@ -124,8 +120,7 @@ private slots:
 
         client.list.update(
             make_args(make_row(5, "echo"sv), make_row(1, "alpha"sv), make_row(3, "charlie"sv)),
-            Coverage::Complete,
-            Now);
+            Coverage::Complete);
 
         QCOMPARE(client.model.rowCount(), 3);
         QCOMPARE(client.model.rowCount(client.model.index(0, 0)), 0);
@@ -141,7 +136,7 @@ private slots:
     static void refiltersWhenAFilterPrefChanges()
     {
         auto client = Client{};
-        client.list.update(make_args(make_row(1, "Éclair"sv), make_row(3, "charlie"sv)), Coverage::Complete, Now);
+        client.list.update(make_args(make_row(1, "Éclair"sv), make_row(3, "charlie"sv)), Coverage::Complete);
         QCOMPARE(client.filter.rowCount(), 2);
 
         client.prefs.set(TR_KEY_filter_text, QStringLiteral("éCLAIR"));
@@ -161,8 +156,7 @@ private slots:
         auto client = Client{};
         client.list.update(
             make_args(make_row(1, "alpha"sv), make_row(3, "charlie"sv), make_row(5, "echo"sv)),
-            Coverage::Complete,
-            Now);
+            Coverage::Complete);
 
         auto spans = Spans{};
         QObject::connect(
@@ -175,8 +169,7 @@ private slots:
         // two new rows and one changed one
         client.list.update(
             make_args(make_row(2, "bravo"sv), make_row(6, "foxtrot"sv), make_row(1, "alpha"sv, 100)),
-            Coverage::Partial,
-            Now);
+            Coverage::Partial);
         QCOMPARE(
             names_of(client.model),
             (QStringList{ QStringLiteral("alpha"),
@@ -189,8 +182,7 @@ private slots:
         spans.clear();
         client.list.update(
             make_args(make_row(1, "alpha"sv, 200), make_row(2, "bravo"sv, 200), make_row(6, "foxtrot"sv, 200)),
-            Coverage::Partial,
-            Now);
+            Coverage::Partial);
         QVERIFY(spans == (Spans{ { 0, 4 } }));
     }
 
@@ -211,8 +203,7 @@ private slots:
                 make_row(3, "c"sv, 30),
                 make_row(4, "d"sv, 40),
                 make_row(5, "e"sv, 50)),
-            Coverage::Complete,
-            Now);
+            Coverage::Complete);
         QCOMPARE(
             names_of(filter),
             (QStringList{ QStringLiteral("e"),
@@ -223,7 +214,7 @@ private slots:
 
         // "c" jumps to the front as "n" arrives: the proxy first places "n" by
         // searching past the slot "c" still holds, so it must place it again
-        list.update(make_args(make_row(3, "c"sv, 100), make_row(6, "n"sv, 45)), Coverage::Partial, Now);
+        list.update(make_args(make_row(3, "c"sv, 100), make_row(6, "n"sv, 45)), Coverage::Partial);
         QCOMPARE(
             names_of(filter),
             (QStringList{ QStringLiteral("c"),
@@ -245,11 +236,10 @@ private slots:
 
         list.update(
             make_args(make_row(1, "a"sv, 20), make_row(2, "b"sv, 10), make_row(3, "c"sv, 30), make_row(4, "d"sv, 40)),
-            Coverage::Complete,
-            Now);
+            Coverage::Complete);
         QVERIFY(ids_of(filter) == (Ids{ 4, 3, 1, 2 }));
 
-        list.update(make_args(make_row(1, "a"sv, 45), make_row(3, "c"sv, 55)), Coverage::Partial, Now);
+        list.update(make_args(make_row(1, "a"sv, 45), make_row(3, "c"sv, 55)), Coverage::Partial);
         QVERIFY(ids_of(filter) == (Ids{ 3, 1, 4, 2 }));
     }
 
@@ -280,8 +270,7 @@ private slots:
                 with_hash(make_row(4, "same"sv), Low),
                 with_hash(make_row(5, "alpha"sv), High),
                 with_hash(make_row(6, "Alpha"sv), Low)),
-            Coverage::Complete,
-            Now);
+            Coverage::Complete);
 
         // case is ignored, so the hash decides between "alpha" and "Alpha"
         QVERIFY(ids_of(client.filter) == (Ids{ 6, 5, 2, 4, 3, 1 }));
@@ -293,10 +282,10 @@ private slots:
     static void showsARenamedTorrentUnderItsNewName()
     {
         auto client = Client{};
-        client.list.update(make_args(make_row(1, "alpha"sv)), Coverage::Complete, Now);
+        client.list.update(make_args(make_row(1, "alpha"sv)), Coverage::Complete);
         QCOMPARE(client.model.index(0, 0).data(Qt::DisplayRole).toString(), QStringLiteral("alpha"));
 
-        client.list.update(make_args(make_row(1, "zulu"sv)), Coverage::Partial, Now);
+        client.list.update(make_args(make_row(1, "zulu"sv)), Coverage::Partial);
         QCOMPARE(client.model.index(0, 0).data(Qt::DisplayRole).toString(), QStringLiteral("zulu"));
         QCOMPARE(client.filter.index(0, 0).data(Qt::DisplayRole).toString(), QStringLiteral("zulu"));
     }
@@ -306,14 +295,13 @@ private slots:
         auto client = Client{};
         client.list.update(
             make_args(make_row(1, "alpha"sv), make_row(2, "bravo"sv), make_row(3, "charlie"sv)),
-            Coverage::Complete,
-            Now);
+            Coverage::Complete);
         QCOMPARE(
             names_of(client.filter),
             (QStringList{ QStringLiteral("alpha"), QStringLiteral("bravo"), QStringLiteral("charlie") }));
 
         // the proxy places the new row by the name the same update just gave the old one
-        client.list.update(make_args(make_row(1, "zulu"sv), make_row(4, "delta"sv)), Coverage::Partial, Now);
+        client.list.update(make_args(make_row(1, "zulu"sv), make_row(4, "delta"sv)), Coverage::Partial);
         QCOMPARE(
             names_of(client.filter),
             (QStringList{ QStringLiteral("bravo"),
@@ -327,8 +315,7 @@ private slots:
         auto client = Client{};
         client.list.update(
             make_args(make_row(1, "alpha"sv), make_row(2, "bravo"sv), make_row(3, "charlie"sv), make_row(4, "delta"sv)),
-            Coverage::Complete,
-            Now);
+            Coverage::Complete);
 
         auto selection = QItemSelectionModel{ &client.filter };
         for (int row = 0; row < client.filter.rowCount(); ++row) {
@@ -343,7 +330,7 @@ private slots:
         auto removed = tr_variant::Vector{};
         removed.emplace_back(3);
         args.try_emplace(TR_KEY_removed, std::move(removed));
-        client.list.update(args, Coverage::Complete, Now);
+        client.list.update(args, Coverage::Complete);
 
         QCOMPARE(names_of(client.filter), (QStringList{ QStringLiteral("alpha"), QStringLiteral("delta") }));
         QCOMPARE(selection.selectedRows().size(), 1);
@@ -353,7 +340,7 @@ private slots:
     static void clearRemovesEveryRow()
     {
         auto client = Client{};
-        client.list.update(make_args(make_row(1, "alpha"sv), make_row(2, "bravo"sv)), Coverage::Complete, Now);
+        client.list.update(make_args(make_row(1, "alpha"sv), make_row(2, "bravo"sv)), Coverage::Complete);
 
         auto selection = QItemSelectionModel{ &client.filter };
         selection.setCurrentIndex(client.filter.index(0, 0), QItemSelectionModel::SelectCurrent | QItemSelectionModel::Rows);
@@ -366,7 +353,7 @@ private slots:
 
         client.list.clear(); // nothing left to do
 
-        client.list.update(make_args(make_row(3, "charlie"sv)), Coverage::Complete, Now);
+        client.list.update(make_args(make_row(3, "charlie"sv)), Coverage::Complete);
         QCOMPARE(names_of(client.filter), QStringList{ QStringLiteral("charlie") });
     }
 

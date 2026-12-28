@@ -571,7 +571,7 @@ protected:
     void seed_unedited_row(tr_torrent_id_t const id)
     {
         auto row = make_row(id, kv(TR_KEY_edit_date, 0), kv(TR_KEY_name, "unedited"sv));
-        session_.torrents().update(make_args(make_list(std::move(row))), TorrentList::Coverage::Partial, std::time(nullptr));
+        session_.torrents().update(make_args(make_list(std::move(row))), TorrentList::Coverage::Partial);
     }
 
     [[nodiscard]] tr_torrent_activity activity(tr_torrent_id_t const id) const
@@ -839,7 +839,7 @@ TEST_F(AppSessionErrorReplyTest, leavesTheListAlone)
     rpc_.start(server.url());
 
     auto const row = make_row(1, kv(TR_KEY_name, "kept"sv));
-    session_.torrents().update(make_args(make_list(row.clone())), TorrentList::Coverage::Partial, std::time(nullptr));
+    session_.torrents().update(make_args(make_list(row.clone())), TorrentList::Coverage::Partial);
     ASSERT_EQ(1U, session_.torrents().size());
 
     session_.refresh_all_torrents(TorrentKeySet::MainAll);
@@ -859,8 +859,7 @@ TEST_F(AppSessionErrorReplyTest, aReplyAfterANetworkErrorKeepsTheList)
 
     session_.torrents().update(
         make_args(make_list(make_row(1, kv(TR_KEY_name, "listed"sv), kv(TR_KEY_hash_string, AlphaHash)))),
-        TorrentList::Coverage::Partial,
-        std::time(nullptr));
+        TorrentList::Coverage::Partial);
     auto info = tr_variant::Map{ 1U };
     info.try_emplace(TR_KEY_version, "4.0"sv);
     session_.import_session_info(info);
@@ -900,8 +899,7 @@ TEST_F(AppSessionErrorReplyTest, aReplyThatRenumbersTheTorrentsClearsTheListAndT
 
     session_.torrents().update(
         make_args(make_list(make_row(1, kv(TR_KEY_name, "listed"sv), kv(TR_KEY_hash_string, AlphaHash)))),
-        TorrentList::Coverage::Partial,
-        std::time(nullptr));
+        TorrentList::Coverage::Partial);
     auto const recent = std::vector<std::string>{ "/a" };
     auto info = tr_variant::Map{ 3U };
     info.try_emplace(TR_KEY_version, "4.0"sv);
@@ -951,8 +949,7 @@ TEST_F(AppSessionErrorReplyTest, aRenumberingReplyMayEndANetworkError)
 
     session_.torrents().update(
         make_args(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_hash_string, AlphaHash)))),
-        TorrentList::Coverage::Partial,
-        std::time(nullptr));
+        TorrentList::Coverage::Partial);
     std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
     ASSERT_TRUE(session_.has_network_error());
 
@@ -992,8 +989,7 @@ TEST_F(AppSessionErrorReplyTest, aReconnectingSetKeepsItsFollowUpRefetch)
     session_.torrents().update(
         make_args(
             make_list(make_row(1, kv(TR_KEY_name, "listed"sv), kv(TR_KEY_hash_string, AlphaHash), kv(TR_KEY_peer_limit, 7)))),
-        TorrentList::Coverage::Partial,
-        std::time(nullptr));
+        TorrentList::Coverage::Partial);
     std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
     ASSERT_TRUE(session_.has_network_error());
 
@@ -1151,8 +1147,7 @@ protected:
             make_args(make_list(
                 make_row(alpha_id, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_hash_string, AlphaHash)),
                 make_row(bravo_id, kv(TR_KEY_name, "bravo"sv), kv(TR_KEY_hash_string, BravoHash)))),
-            TorrentList::Coverage::Complete,
-            std::time(nullptr));
+            TorrentList::Coverage::Complete);
     }
 
     // waits until a `torrent_remove` is answered, then returns every `torrent_remove` sent since the previous call
@@ -1209,8 +1204,7 @@ TEST_F(AppSessionRemoveTest, aRemoveLeavesTheTorrentAddedAgainMeanwhile)
     session_.remove_torrents({ tr_sha1_from_string(AlphaHash).value_or(tr_sha1_digest_t{}) }, false);
     session_.torrents().update(
         make_args(make_list(make_row(3, kv(TR_KEY_hash_string, AlphaHash)))),
-        TorrentList::Coverage::Partial,
-        std::time(nullptr));
+        TorrentList::Coverage::Partial);
     ASSERT_EQ(nullptr, session_.torrents().find(1));
 
     ASSERT_EQ(1U, std::size(answered_removes()));
@@ -1398,6 +1392,22 @@ TEST_F(AppSessionRpcTest, startAllAfterStopRemovesNothing)
 
     std::ignore = loop_.quiet_for(50ms);
     EXPECT_EQ(2U, session_.torrents().size());
+}
+
+// The user hears of each torrent they add, even one that the session's first list already has.
+TEST_F(AppSessionRpcTest, anAddMadeBeforeTheFirstListIsReportedAsAdded)
+{
+    auto added = std::vector<tr_torrent_id_t>{};
+    auto const tag = session_.torrents().changed.connect_scoped([&added](TorrentList::Changes const& changes) {
+        added.insert(std::end(added), std::begin(changes.added), std::end(changes.added));
+    });
+
+    session_.add_torrent(AddData{ copy_asset(Arch) });
+    session_.refresh_all_torrents(TorrentKeySet::MainAll);
+    ASSERT_TRUE(loop_.pump_until([&added] { return !std::empty(added); }));
+    session_.refresh_all_torrents(TorrentKeySet::MainAll);
+    pump_replies();
+    EXPECT_EQ(1U, std::size(added));
 }
 
 TEST_F(AppSessionRpcTest, queueMoveReFetchesEachPositionItShifts)
@@ -3573,7 +3583,7 @@ TEST_F(AppSessionLifecycleTest, stopForgetsTheSessionsInfoAndTorrents)
     EXPECT_EQ("9.9.9"sv, session_.session_version());
 
     auto row = make_row(1, kv(TR_KEY_name, "kept"sv));
-    session_.torrents().update(make_args(make_list(std::move(row))), TorrentList::Coverage::Partial, std::time(nullptr));
+    session_.torrents().update(make_args(make_list(std::move(row))), TorrentList::Coverage::Partial);
     ASSERT_EQ(1U, session_.torrents().size());
 
     session_.stop();

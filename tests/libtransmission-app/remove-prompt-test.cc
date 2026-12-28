@@ -4,7 +4,6 @@
 // License text can be found in the licenses/ folder.
 
 #include <cstdint> // int64_t
-#include <ctime> // time_t
 #include <initializer_list>
 #include <optional>
 #include <ostream>
@@ -84,7 +83,7 @@ protected:
                 kv(TR_KEY_metadata_percent_complete, spec.magnet ? 0.0 : 1.0),
                 kv(TR_KEY_peers_connected, int64_t{ spec.connected ? 1 : 0 })));
         }
-        list_.update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Complete, time_t{ 1 });
+        list_.update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Complete);
     }
 
     [[nodiscard]] std::optional<RemovePrompt> prompt(std::vector<tr_torrent_id_t> const& ids, bool const delete_files = false)
@@ -123,7 +122,7 @@ TEST_F(AppRemovePromptTest, promptsForNothingWithoutTorrents)
 
 TEST_F(AppRemovePromptTest, skipsListedTorrentsWithoutAKnownHash)
 {
-    list_.update(make_args(make_list(make_row(1))), tr::app::TorrentList::Coverage::Complete, time_t{ 1 });
+    list_.update(make_args(make_list(make_row(1))), tr::app::TorrentList::Coverage::Complete);
 
     EXPECT_FALSE(prompt({ 1 }));
 }
