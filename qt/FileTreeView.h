@@ -18,7 +18,6 @@ class QAction;
 class QMenu;
 class QSortFilterProxyModel;
 
-class FileTreeDelegate;
 class FileTreeModel;
 
 namespace tr::app
@@ -50,12 +49,6 @@ protected:
 private slots:
     void onClicked(QModelIndex const& index);
 
-    void checkSelectedItems();
-    void uncheckSelectedItems();
-    void onlyCheckSelectedItems();
-    void openSelectedItem();
-    void renameSelectedItem();
-
     void refreshContextMenuActionsSensitivity();
 
 private:
@@ -70,7 +63,6 @@ private:
 
     FileTreeModel* model_ = {};
     QSortFilterProxyModel* proxy_ = {};
-    FileTreeDelegate* delegate_ = {};
 
     QMenu* context_menu_ = {};
     QMenu* priority_menu_ = {};

@@ -52,13 +52,12 @@ namespace
 FileTreeView::FileTreeView(QWidget* parent)
     : QTreeView{ parent }
     , proxy_{ new QSortFilterProxyModel{ this } }
-    , delegate_{ new FileTreeDelegate{ this } }
 {
     proxy_->setSortRole(FileTreeModel::SortRole);
     proxy_->setSortCaseSensitivity(Qt::CaseInsensitive);
 
     setModel(proxy_);
-    setItemDelegate(delegate_);
+    setItemDelegate(new FileTreeDelegate{ this });
     sortByColumn(FileTreeModel::COL_NAME, Qt::AscendingOrder);
 
     connect(this, &QAbstractItemView::clicked, this, &FileTreeView::onClicked);
@@ -261,38 +260,11 @@ bool FileTreeView::edit(QModelIndex const& /*index*/, EditTrigger trigger, QEven
     return QTreeView::edit(name_index, trigger, event);
 }
 
-void FileTreeView::checkSelectedItems()
-{
-    files()->set_wanted(selectedIds(), true);
-}
-
-void FileTreeView::uncheckSelectedItems()
-{
-    files()->set_wanted(selectedIds(), false);
-}
-
-void FileTreeView::onlyCheckSelectedItems()
-{
-    files()->want_only(selectedIds());
-}
-
-void FileTreeView::openSelectedItem()
-{
-    if (auto const ids = selectedIds(); std::size(ids) == 1U) {
-        openItem(ids.front());
-    }
-}
-
 void FileTreeView::openItem(tr::app::FileTree::Id const id)
 {
     if (auto const path = files()->open_path(id); path) {
         QDesktopServices::openUrl(QUrl::fromLocalFile(Utils::qstringFromUtf8(*path)));
     }
-}
-
-void FileTreeView::renameSelectedItem()
-{
-    QTreeView::edit(currentIndex());
 }
 
 void FileTreeView::refreshContextMenuActionsSensitivity()
@@ -317,25 +289,33 @@ void FileTreeView::initContextMenu()
 {
     context_menu_ = new QMenu{ this };
 
-    check_selected_action_ = context_menu_->addAction(tr("Check Selected"), this, SLOT(checkSelectedItems()));
-    uncheck_selected_action_ = context_menu_->addAction(tr("Uncheck Selected"), this, SLOT(uncheckSelectedItems()));
-    only_check_selected_action_ = context_menu_->addAction(tr("Only Check Selected"), this, SLOT(onlyCheckSelectedItems()));
+    check_selected_action_ = context_menu_->addAction(tr("Check Selected"), this, [this] {
+        files()->set_wanted(selectedIds(), true);
+    });
+    uncheck_selected_action_ = context_menu_->addAction(tr("Uncheck Selected"), this, [this] {
+        files()->set_wanted(selectedIds(), false);
+    });
+    only_check_selected_action_ = context_menu_->addAction(tr("Only Check Selected"), this, [this] {
+        files()->want_only(selectedIds());
+    });
 
     context_menu_->addSeparator();
 
     priority_menu_ = context_menu_->addMenu(tr("Priority"));
     for (auto const priority : { TR_PRI_HIGH, TR_PRI_NORMAL, TR_PRI_LOW }) {
-        connect(
-            priority_menu_->addAction(FileTreeModel::priorityString(priority)),
-            &QAction::triggered,
-            this,
-            [this, priority] { files()->set_priority(selectedIds(), priority); });
+        priority_menu_->addAction(FileTreeModel::priorityString(priority), this, [this, priority] {
+            files()->set_priority(selectedIds(), priority);
+        });
     }
 
     context_menu_->addSeparator();
 
-    open_action_ = context_menu_->addAction(tr("Open"), this, SLOT(openSelectedItem()));
-    rename_action_ = context_menu_->addAction(tr("Rename…"), this, SLOT(renameSelectedItem()));
+    open_action_ = context_menu_->addAction(tr("Open"), this, [this] {
+        if (auto const ids = selectedIds(); std::size(ids) == 1U) {
+            openItem(ids.front());
+        }
+    });
+    rename_action_ = context_menu_->addAction(tr("Rename…"), this, [this] { QTreeView::edit(currentIndex()); });
 
     connect(context_menu_, &QMenu::aboutToShow, this, &FileTreeView::refreshContextMenuActionsSensitivity);
 }
