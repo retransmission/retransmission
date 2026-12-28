@@ -42,22 +42,6 @@ namespace
     return static_cast<int>(std::min(speed.count(Torrent::Speed::Units::KByps), Max));
 }
 
-// what a poll asks for while the view shows `part`
-[[nodiscard]] constexpr TorrentKeySet poll_keys(DetailsPart const part) noexcept
-{
-    switch (part) {
-    case DetailsPart::Info:
-    case DetailsPart::Files:
-        return TorrentKeySet::DetailPollFiles;
-    case DetailsPart::Peers:
-        return TorrentKeySet::DetailPollPeers;
-    case DetailsPart::Trackers:
-        return TorrentKeySet::DetailPollTrackers;
-    default:
-        return TorrentKeySet::DetailPoll;
-    }
-}
-
 [[nodiscard]] DetailsParts parts_showing(TorrentFieldSet const& fields) noexcept
 {
     auto const shows = [&fields](TorrentFieldSet const& part_fields) {
@@ -259,6 +243,21 @@ TorrentDetails::Ids TorrentDetails::listed_ids() const
         }
     }
     return ids;
+}
+
+TorrentKeySet TorrentDetails::poll_keys(DetailsPart const part) noexcept
+{
+    switch (part) {
+    case DetailsPart::Info:
+    case DetailsPart::Files:
+        return TorrentKeySet::DetailPollFiles;
+    case DetailsPart::Peers:
+        return TorrentKeySet::DetailPollPeers;
+    case DetailsPart::Trackers:
+        return TorrentKeySet::DetailPollTrackers;
+    default:
+        return TorrentKeySet::DetailPoll;
+    }
 }
 
 void TorrentDetails::show_part(DetailsPart const part)

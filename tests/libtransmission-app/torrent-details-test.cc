@@ -829,6 +829,7 @@ TEST_F(AppTorrentDetailsTest, aFileEditSendsItsKeyForSomeFiles)
     // each set, then its re-fetch
     auto requests = take_requests(10U);
     ASSERT_EQ(10U, std::size(requests));
+    EXPECT_EQ(5, std::ranges::count(requests, field_names(TorrentKeySet::DetailPollFiles), &Request::fields));
     std::erase_if(requests, [](Request const& req) { return req.method != "torrent_set"sv; });
     ASSERT_EQ(5U, std::size(requests));
 
@@ -887,6 +888,9 @@ TEST_F(AppTorrentDetailsTest, anEditGoesOnlyToTheShownTorrentsTheListHolds)
     auto const set = std::ranges::find(requests, "torrent_set"sv, &Request::method);
     ASSERT_NE(std::end(requests), set);
     EXPECT_EQ((Ids{ 1 }), set->ids);
+    auto const get = std::ranges::find(requests, "torrent_get"sv, &Request::method);
+    ASSERT_NE(std::end(requests), get);
+    EXPECT_EQ(field_names(TorrentKeySet::DetailPoll), get->fields) << "the files, peers and trackers may take megabytes";
     ASSERT_FALSE(details.edits_pending(DetailsPart::Options));
 
     update_list({}, Ids{ 1 });

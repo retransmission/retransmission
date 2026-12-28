@@ -1240,7 +1240,7 @@ void Session::dispose_source_file(AddData const& add) const
     }
 }
 
-Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
+Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params, TorrentKeySet const keys)
 {
     auto scope = TorrentScope::of(std::move(ids));
     if (!scope) {
@@ -1263,7 +1263,7 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
     send(
         TR_KEY_torrent_set,
         std::move(params),
-        [this, tag, is_tracker_edit, generation = torrents_.generation(), scope = std::move(*scope)](
+        [this, tag, is_tracker_edit, keys, generation = torrents_.generation(), scope = std::move(*scope)](
             RpcResponse const& response) {
             auto const refusal = is_tracker_edit ? std::nullopt : torrent_edits_.on_reply(response);
 
@@ -1272,7 +1272,7 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params)
             } else if (generation != torrents_.generation()) {
                 torrent_set_done(tag, SetResult{});
             } else {
-                fetch_torrents(TorrentKeySet::DetailStats, scope, [this, tag](RpcResponse const& /*fetched*/) {
+                fetch_torrents(keys, scope, [this, tag](RpcResponse const& /*fetched*/) {
                     torrent_set_done(tag, SetResult{});
                 });
             }

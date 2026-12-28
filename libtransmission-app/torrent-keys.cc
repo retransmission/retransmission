@@ -171,10 +171,11 @@ template<auto Lhs, auto Rhs>
 constexpr auto DetailPollFilesKeys = merge_keys<DetailPollKeys, DetailFilesKeys>();
 constexpr auto DetailPollPeersKeys = merge_keys<DetailPollKeys, DetailPeersKeys>();
 constexpr auto DetailPollTrackersKeys = merge_keys<DetailPollKeys, DetailTrackersKeys>();
-constexpr auto DetailStatsKeys = merge_keys<merge_keys<DetailPollFilesKeys, DetailPeersKeys>(), DetailTrackersKeys>();
 
 constexpr auto MainAllKeys = merge_keys<MainInfoKeys, MainStatsKeys>();
-constexpr auto DetailAllKeys = merge_keys<DetailInfoKeys, DetailStatsKeys>();
+constexpr auto DetailAllKeys = merge_keys<
+    merge_keys<DetailInfoKeys, DetailPollFilesKeys>(),
+    merge_keys<DetailPollPeersKeys, DetailPollTrackersKeys>()>();
 
 // Sorted, unique, carries `id` and `hash_string`, and every other key feeds a `Torrent` member.
 // `Torrent::Fields` has no `id` entry: the id places the row, it is not a field.
@@ -192,7 +193,6 @@ template<size_t N>
 static_assert(is_valid_key_set(MainStatsKeys));
 static_assert(is_valid_key_set(MainAllKeys));
 static_assert(is_valid_key_set(DetailInfoKeys));
-static_assert(is_valid_key_set(DetailStatsKeys));
 static_assert(is_valid_key_set(DetailAllKeys));
 static_assert(is_valid_key_set(RenameKeys));
 static_assert(is_valid_key_set(DetailPollKeys));
@@ -211,8 +211,6 @@ std::span<tr_quark const> torrent_keys(TorrentKeySet const set) noexcept
         return MainAllKeys;
     case TorrentKeySet::DetailInfo:
         return DetailInfoKeys;
-    case TorrentKeySet::DetailStats:
-        return DetailStatsKeys;
     case TorrentKeySet::DetailAll:
         return DetailAllKeys;
     case TorrentKeySet::Rename:

@@ -220,6 +220,9 @@ private:
     // redraws the shown part if it has text relative to now
     void redraw_times();
 
+    // what a poll asks for while the view shows `part`, and an edit of `part` re-fetches
+    [[nodiscard]] static TorrentKeySet poll_keys(DetailsPart part) noexcept;
+
     // the shown torrents that the list holds, which the edits go to
     [[nodiscard]] Ids listed_ids() const;
 
@@ -231,7 +234,7 @@ private:
     void set_torrents(tr_quark const key, Val const& val, DetailsPart const part)
     {
         // 0 means nothing was sent, and never fires
-        if (auto const tag = session_.set_torrents(listed_ids(), key, val); tag != Session::Tag{}) {
+        if (auto const tag = session_.set_torrents(listed_ids(), key, val, poll_keys(part)); tag != Session::Tag{}) {
             pending_.push_back({ .tag = tag, .part = part });
         }
     }

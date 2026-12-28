@@ -39,7 +39,12 @@ TEST(TorrentKeysTest, aPollLeavesOutWhatHiddenTabsShow)
 // would ask the session to send every name every few seconds.
 TEST(TorrentKeysTest, statsSetsOmitTheInfoOnlyFields)
 {
-    for (auto const set : { TorrentKeySet::MainStats, TorrentKeySet::DetailStats }) {
+    for (
+        auto const set : { TorrentKeySet::MainStats,
+                           TorrentKeySet::DetailPoll,
+                           TorrentKeySet::DetailPollFiles,
+                           TorrentKeySet::DetailPollPeers,
+                           TorrentKeySet::DetailPollTrackers }) {
         EXPECT_FALSE(has(set, TR_KEY_name));
         EXPECT_FALSE(has(set, TR_KEY_added_date));
     }
@@ -50,7 +55,7 @@ TEST(TorrentKeysTest, statsSetsOmitTheInfoOnlyFields)
 TEST(TorrentKeysTest, carriesTheFieldsBothClientsShow)
 {
     EXPECT_TRUE(has(TorrentKeySet::MainStats, TR_KEY_is_stalled));
-    EXPECT_TRUE(has(TorrentKeySet::DetailStats, TR_KEY_webseeds_ex));
+    EXPECT_TRUE(has(TorrentKeySet::DetailPollPeers, TR_KEY_webseeds_ex));
 }
 
 // A completion move out of `incomplete_dir` changes `current_dir` on its own and
@@ -60,7 +65,7 @@ TEST(TorrentKeysTest, currentDirIsPolled)
 {
     EXPECT_TRUE(has(TorrentKeySet::MainStats, TR_KEY_current_dir));
     EXPECT_TRUE(has(TorrentKeySet::MainAll, TR_KEY_current_dir));
-    EXPECT_TRUE(has(TorrentKeySet::DetailStats, TR_KEY_current_dir));
+    EXPECT_TRUE(has(TorrentKeySet::DetailPoll, TR_KEY_current_dir));
     EXPECT_TRUE(has(TorrentKeySet::DetailAll, TR_KEY_current_dir));
 }
 
@@ -77,15 +82,27 @@ TEST(TorrentKeysTest, renameRefreshesThePrimaryMimeType)
     EXPECT_TRUE(has(TorrentKeySet::Rename, TR_KEY_primary_mime_type));
 }
 
-// `edit_date` tells a `torrent_set` re-fetch that the metainfo changed; `labels`
-// and `tracker_list` show an edit even when the date did not move; the seed ratio
-// keys let the dialog's ratio widgets settle on that same re-fetch.
-TEST(TorrentKeysTest, detailStatsSettleATorrentSet)
+// A `torrent_set` re-fetches the set that a poll for its tab asks for, and the widgets then show the result.
+// `edit_date` tells that the metainfo changed; `labels` and `tracker_list` show it even when the date did not move.
+TEST(TorrentKeysTest, aPollShowsWhatItsTabEdits)
 {
-    EXPECT_TRUE(has(TorrentKeySet::DetailStats, TR_KEY_edit_date));
-    EXPECT_TRUE(has(TorrentKeySet::DetailStats, TR_KEY_labels));
-    EXPECT_TRUE(has(TorrentKeySet::DetailStats, TR_KEY_tracker_list));
-    EXPECT_TRUE(has(TorrentKeySet::DetailStats, TR_KEY_seed_ratio_limit));
-    EXPECT_TRUE(has(TorrentKeySet::DetailStats, TR_KEY_seed_ratio_mode));
+    for (
+        auto const key : { TR_KEY_bandwidth_priority,
+                           TR_KEY_download_limit,
+                           TR_KEY_download_limited,
+                           TR_KEY_edit_date,
+                           TR_KEY_honors_session_limits,
+                           TR_KEY_labels,
+                           TR_KEY_peer_limit,
+                           TR_KEY_seed_idle_limit,
+                           TR_KEY_seed_idle_mode,
+                           TR_KEY_seed_ratio_limit,
+                           TR_KEY_seed_ratio_mode,
+                           TR_KEY_upload_limit,
+                           TR_KEY_upload_limited }) {
+        EXPECT_TRUE(has(TorrentKeySet::DetailPoll, key)) << tr_quark_get_string_view(key);
+    }
+    EXPECT_TRUE(has(TorrentKeySet::DetailPollFiles, TR_KEY_file_stats));
+    EXPECT_TRUE(has(TorrentKeySet::DetailPollTrackers, TR_KEY_tracker_list));
     EXPECT_TRUE(has(TorrentKeySet::MainStats, TR_KEY_edit_date));
 }

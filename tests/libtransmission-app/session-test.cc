@@ -974,7 +974,7 @@ TEST_F(AppSessionErrorReplyTest, aReconnectingSetKeepsItsFollowUpRefetch)
     ASSERT_TRUE(server);
     server->setHandler([srv = server.get()](evhttp_request* const req) {
         auto const body = srv->lastRequest().body;
-        // only `DetailStats` asks for `peer_limit`; `MainAll` gets an empty result so it cannot mask a dropped refetch
+        // only `DetailPoll` asks for `peer_limit`; `MainAll` gets an empty result so it cannot mask a dropped refetch
         auto const reply = body.contains("\"peer_limit\"") && body.contains("\"torrent_get\"") ? DetailBody : EmptyBody;
         tr::test::LoopbackServer::reply(req, 200, "OK", reply);
     });
@@ -1845,7 +1845,7 @@ TEST_F(AppSessionRpcTest, resolveAddDropsAFileThatIsNotATorrent)
     EXPECT_EQ(RequestError{ .kind = RequestError::Kind::NotATorrent }, reports_.front().failed.front().error);
 }
 
-// `peer_limit` is in `DetailStats` but not `MainAll`, so only the set's re-fetch can bring it.
+// `peer_limit` is in `DetailPoll` but not `MainAll`, so only the set's re-fetch can bring it.
 TEST_F(AppSessionRpcTest, setTorrentsFiresItsTagAfterTheReFetchLands)
 {
     auto const id = add_torrent(Debian);

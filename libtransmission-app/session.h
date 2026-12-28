@@ -451,19 +451,24 @@ public:
         }
     };
 
-    // On success re-fetches `DetailStats` for `ids`, then fires `torrent_set_done` with the returned tag.
-    // By then `torrents()` holds what the set changed, so a dialog can hold its widgets until then.
+    // On success re-fetches `keys`, which must hold what the set changes, for `ids`, then fires
+    // `torrent_set_done` with the returned tag. By then `torrents()` has the new values, so a dialog
+    // can hold its widgets until then.
     // The tag fires on failure too, without the re-fetch, but never inside this call,
     // after `stop()`, or after `shut_down()`.
-    [[nodiscard]] Tag set_torrents(Ids ids, tr_variant::Map params);
+    [[nodiscard]] Tag set_torrents(Ids ids, tr_variant::Map params, TorrentKeySet keys = TorrentKeySet::DetailPoll);
 
     // `val` goes through `tr::serializer::to_variant()`, so a toolkit type needs its converter visible
     template<typename Val>
-    [[nodiscard]] Tag set_torrents(Ids ids, tr_quark const key, Val const& val)
+    [[nodiscard]] Tag set_torrents(
+        Ids ids,
+        tr_quark const key,
+        Val const& val,
+        TorrentKeySet const keys = TorrentKeySet::DetailPoll)
     {
         auto params = tr_variant::Map{ 2U };
         params.insert_or_assign(key, tr::serializer::to_variant(val));
-        return set_torrents(std::move(ids), std::move(params));
+        return set_torrents(std::move(ids), std::move(params), keys);
     }
 
     sigslot::signal<Tag, SetResult const&> torrent_set_done;
