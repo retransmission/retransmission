@@ -1343,7 +1343,7 @@ TEST_F(AppSessionRpcTest, startAllAfterStopRemovesNothing)
     EXPECT_EQ(2U, session_.torrents().size());
 }
 
-TEST_F(AppSessionRpcTest, queueMoveReFetchesThePosition)
+TEST_F(AppSessionRpcTest, queueMoveReFetchesEachPositionItShifts)
 {
     auto const id1 = add_torrent(Debian);
     auto const id2 = add_torrent(Arch);
@@ -1352,6 +1352,7 @@ TEST_F(AppSessionRpcTest, queueMoveReFetchesThePosition)
 
     session_.send_torrent_verb(TR_KEY_queue_move_top, { id2 });
     EXPECT_TRUE(loop_.pump_until([this, id2] { return session_.torrents().find(id2)->queue_position() == 0U; }));
+    EXPECT_EQ(1U, session_.torrents().find(id1)->queue_position());
 }
 
 TEST_F(AppSessionRpcTest, removeDropsTheRowsAtOnce)

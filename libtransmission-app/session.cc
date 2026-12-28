@@ -851,6 +851,12 @@ void Session::send_torrent_verb_to(tr_quark const method, TorrentScope scope)
     auto params = tr_variant::Map{ 1U };
     scope.add_to(params);
 
+    // a queue move shifts other torrents too, and the session counts each of them as recently active
+    if (method == TR_KEY_queue_move_top || method == TR_KEY_queue_move_up || method == TR_KEY_queue_move_down ||
+        method == TR_KEY_queue_move_bottom) {
+        scope = TorrentScope::recently_active();
+    }
+
     send(
         method,
         std::move(params),

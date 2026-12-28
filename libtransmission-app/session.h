@@ -299,8 +299,8 @@ public:
     // Fetches `keys` for `ids`. Sends nothing when `ids` is empty.
     void refresh_torrents(Ids ids, TorrentKeySet keys);
 
-    // Sends a torrent verb such as `TR_KEY_torrent_start`, then re-fetches `MainStats` for the same
-    // ids so `torrents()` shows the new state without waiting for a poll. A verb given no ids sends
+    // Sends a torrent verb such as `TR_KEY_torrent_start`, then re-fetches `MainStats` for what it changed,
+    // so `torrents()` shows the new state without waiting for a poll. A verb given no ids sends
     // nothing: "every torrent" is `send_torrent_verb_to_all()`. `run_torrent_action()` picks the verb.
     void send_torrent_verb(tr_quark method, Ids ids);
     void send_torrent_verb_to_all(tr_quark method);
