@@ -26,7 +26,7 @@
 #include <libtransmission/transmission.h>
 #include <libtransmission/types.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using AnnouncerTest = ::tr::test::TransmissionTest;
 

@@ -23,6 +23,7 @@
 
 #include "Utils.h"
 
+#include "../libtransmission-app/session-fixtures.h"
 #include "test-fixtures.h"
 
 using namespace std::literals;

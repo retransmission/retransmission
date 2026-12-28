@@ -17,9 +17,11 @@
 
 #include <fmt/core.h>
 
+#include <libtransmission/constants.h> // TrDefaultPeerPort
 #include <libtransmission/crypto-utils.h> // tr_rand_int()
 #include <libtransmission/net.h>
 #include <libtransmission/log.h>
+#include <libtransmission/peer-mgr.h> // tr_pex
 #include <libtransmission/quark.h>
 #include <libtransmission/serializer.h>
 #include <libtransmission/variant.h>

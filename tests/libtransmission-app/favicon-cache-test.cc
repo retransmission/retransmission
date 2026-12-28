@@ -43,7 +43,7 @@
 #include "libtransmission-app/torrent-list.h"
 
 #include "../libtransmission/loopback-server.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 #include "torrent-get-helpers.h"
 
 using namespace std::literals;

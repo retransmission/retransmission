@@ -30,18 +30,18 @@
 #include "libtransmission/digest.h" // tr_sha1_digest_t
 #include "libtransmission/quark.h"
 #include "libtransmission/serializer.h"
-#include "libtransmission/transmission.h"
 #include "libtransmission/types.h" // tr_address_type, tr_session_stats
 #include "libtransmission/variant.h"
 
 #include "libtransmission-app/add-data.h"
 #include "libtransmission-app/rpc-client.h"
-#include "libtransmission-app/session-source.h"
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent-list.h"
 
+struct tr_disk_activity;
 struct tr_error;
 struct tr_session;
+struct tr_web_fetch_response;
 
 namespace tr
 {
@@ -59,6 +59,7 @@ namespace tr::app
 
 class Prefs;
 class SessionPoller;
+struct SessionSource;
 class Toolkit;
 class WatchDir;
 
@@ -637,7 +638,7 @@ public:
     void send(tr_quark method, tr_variant::Map params = {}, RpcClient::ResponseFunc on_done = {});
 
     // as `RpcClient::fetch()`, so `on_done` never runs once `stopped` has fired
-    void fetch(std::string url, std::chrono::seconds const timeout, std::function<void(tr_web::FetchResponse const&)> on_done)
+    void fetch(std::string url, std::chrono::seconds const timeout, std::function<void(tr_web_fetch_response const&)> on_done)
     {
         rpc_.fetch(std::move(url), timeout, std::move(on_done));
     }

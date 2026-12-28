@@ -31,7 +31,7 @@
 #include <libtransmission/values.h>
 #include <libtransmission/variant.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using TorrentTest = tr::test::SessionTest;
 using tr::Values::Percent;

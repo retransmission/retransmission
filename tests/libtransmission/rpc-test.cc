@@ -41,7 +41,7 @@
 #include <libtransmission/variant.h>
 #include <libtransmission/values.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 struct tr_session;
 

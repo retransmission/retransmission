@@ -5,6 +5,8 @@
 
 #pragma once
 
+#include <concepts>
+
 #include <QtCore/QString>
 
 #include <libtransmission/values.h>

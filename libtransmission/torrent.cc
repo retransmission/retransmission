@@ -29,7 +29,7 @@
 #include "libtransmission/bandwidth.h"
 #include "libtransmission/block-data.h"
 #include "libtransmission/completion.h"
-#include "libtransmission/crypto-utils.h" // for tr_sha1()
+#include "libtransmission/crypto-utils.h" // for tr_rand_obj(), tr_sha1()
 #include "libtransmission/error.h"
 #include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
@@ -975,6 +975,13 @@ namespace
     return ret;
 }
 } // namespace
+
+tr_torrent::tr_torrent(tr_torrent_metainfo&& tm)
+    : metainfo_{ std::move(tm) }
+    , completion_{ this, &metainfo_.block_info() }
+    , announce_key_{ tr_rand_obj<tr_announce_key_t>() }
+{
+}
 
 void tr_torrent::init(tr_torrent_builder const& builder)
 {
@@ -2958,7 +2965,8 @@ void tr_torrent::on_block_written(tr_block_index_t const block, tr_error const& 
     }
 
     if (error) {
-        if (!error_.is_local_error()) {
+        // An earlier error, e.g. an unsaved resume file, may have left the torrent running.
+        if (!error_.is_local_error() || is_running_) {
             error_.set_local_error(error.message());
             tr_torrentStop(this);
         }

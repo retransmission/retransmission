@@ -19,11 +19,11 @@
 
 #include <sigslot/signal.hpp>
 
-#include "libtransmission/web-utils.h" // tr_url_parsed_t
-#include "libtransmission/web.h"
-
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
+
+struct tr_url_parsed_t;
+struct tr_web_fetch_response;
 
 namespace tr::app
 {
@@ -66,7 +66,7 @@ private:
     void ask_sites(Torrent const& tor, TorrentFieldSet const& fields); // for the lists in `fields`
     void ask(tr_url_parsed_t const& url);
     void ask_waiting();
-    void on_response(Site site, tr_web::FetchResponse const& response);
+    void on_response(Site site, tr_web_fetch_response const& response);
 
     [[nodiscard]] std::string filename_of(std::string_view sitename) const;
 

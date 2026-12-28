@@ -17,7 +17,7 @@
 #include <libtransmission/torrent-magnet.h>
 #include <libtransmission/torrent-metainfo.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 namespace tr::test
 {

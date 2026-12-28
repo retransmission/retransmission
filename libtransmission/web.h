@@ -20,35 +20,37 @@
 #include "libtransmission/constants.h"
 #include "libtransmission/types.h"
 
+// The response struct passed to the user's tr_web::FetchDoneFunc callback
+// when a fetch() finishes.
+struct tr_web_fetch_response {
+    // which failure `errmsg` describes, if it's one that a caller may have its own words for
+    enum class Failure : uint8_t {
+        Other, // or no failure
+        CouldNotConnect,
+        ConnectionLost, // before the whole response came
+    };
+
+    std::string request_url;
+    std::optional<std::string> errmsg; // empty if no error
+
+    long status = 0; // http server response, e.g. 200
+    std::map<std::string, std::string> headers; // keys are lowercased
+    std::string body;
+    std::string primary_ip;
+    bool did_connect = false;
+    bool did_timeout = false;
+    Failure failure = Failure::Other;
+
+    void* user_data = nullptr; // from tr_web::FetchOptions::done_func_user_data
+
+    // Case-insensitive lookup of a response header value.
+    [[nodiscard]] std::optional<std::string_view> header(std::string_view name) const;
+};
+
 class tr_web
 {
 public:
-    // The response struct passed to the user's FetchDoneFunc callback
-    // when a fetch() finishes.
-    struct FetchResponse {
-        // which failure `errmsg` describes, if it's one that a caller may have its own words for
-        enum class Failure : uint8_t {
-            Other, // or no failure
-            CouldNotConnect,
-            ConnectionLost, // before the whole response came
-        };
-
-        std::string request_url;
-        std::optional<std::string> errmsg; // empty if no error
-
-        long status = 0; // http server response, e.g. 200
-        std::map<std::string, std::string> headers; // keys are lowercased
-        std::string body;
-        std::string primary_ip;
-        bool did_connect = false;
-        bool did_timeout = false;
-        Failure failure = Failure::Other;
-
-        void* user_data = nullptr; // from FetchOptions::done_func_user_data
-
-        // Case-insensitive lookup of a response header value.
-        [[nodiscard]] std::optional<std::string_view> header(std::string_view name) const;
-    };
+    using FetchResponse = tr_web_fetch_response;
 
     // Callback to invoke when fetch() is done
     using FetchDoneFunc = std::function<void(FetchResponse const&)>;

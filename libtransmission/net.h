@@ -78,7 +78,19 @@ struct tr_error;
 
 [[nodiscard]] std::string_view tr_ip_protocol_to_sv(tr_address_type type);
 [[nodiscard]] int tr_ip_protocol_to_af(tr_address_type type);
-[[nodiscard]] tr_address_type tr_af_to_ip_protocol(int af);
+
+[[nodiscard]] constexpr tr_address_type tr_af_to_ip_protocol(int const af) noexcept
+{
+    switch (af) {
+    case AF_INET:
+        return TR_AF_INET;
+    case AF_INET6:
+        return TR_AF_INET6;
+    default:
+        TR_ASSERT_MSG(false, "invalid address family");
+        return NUM_TR_AF_INET_TYPES;
+    }
+}
 
 struct tr_address {
     [[nodiscard]] static std::optional<tr_address> from_string(std::string_view address_sv);
