@@ -228,9 +228,7 @@ TEST_F(AppRpcClientTest, reportsNetworkErrorWhenServerIsUnreachable)
 
     auto const response = exec_and_wait(client, loop, TR_KEY_session_get);
     EXPECT_FALSE(response.success());
-    ASSERT_TRUE(response.error);
-    EXPECT_EQ(RequestError::Kind::Transport, response.error->kind); // curl's error
-    EXPECT_FALSE(std::empty(response.error->message));
+    EXPECT_EQ(RequestError{ .kind = RequestError::Kind::CouldNotConnect }, response.error);
 
     EXPECT_TRUE(client.has_network_error());
     EXPECT_EQ(response.error, signaled_error);
@@ -590,14 +588,13 @@ TEST_F(AppRpcClientTest, transportErrorNamesHowTheExchangeFailed)
     EXPECT_EQ((RequestError{ .kind = Kind::TimedOut }), transport_error(response));
 
     response = {};
-    response.errmsg = "curl error: Couldn't connect to server (7)";
+    response.errmsg = "curl error: Couldn't resolve host name (6)";
     EXPECT_EQ((RequestError{ .kind = Kind::Transport, .message = *response.errmsg }), transport_error(response));
 
-    response = {};
+    // these come with curl's message too
+    response.failure = tr_web::FetchResponse::Failure::CouldNotConnect;
     EXPECT_EQ((RequestError{ .kind = Kind::CouldNotConnect }), transport_error(response));
-
-    response = {};
-    response.did_connect = true;
+    response.failure = tr_web::FetchResponse::Failure::ConnectionLost;
     EXPECT_EQ((RequestError{ .kind = Kind::ConnectionLost }), transport_error(response));
 }
 

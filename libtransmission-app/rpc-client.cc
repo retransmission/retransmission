@@ -358,19 +358,24 @@ RpcResponse RpcClient::parse_response_data(tr_variant& response)
 
 std::optional<RequestError> detail::transport_error(tr_web::FetchResponse const& response)
 {
+    using Failure = tr_web::FetchResponse::Failure;
     using Kind = RequestError::Kind;
 
-    // ahead of `errmsg`, which a timeout has too
+    // `errmsg` last, since the failures with a kind of their own have it too
     if (response.did_timeout) {
         return RequestError{ .kind = Kind::TimedOut };
     }
 
-    if (response.errmsg) {
-        return RequestError{ .kind = Kind::Transport, .message = *response.errmsg };
+    if (response.failure == Failure::CouldNotConnect) {
+        return RequestError{ .kind = Kind::CouldNotConnect };
     }
 
-    if (response.status == 0) {
-        return RequestError{ .kind = response.did_connect ? Kind::ConnectionLost : Kind::CouldNotConnect };
+    if (response.failure == Failure::ConnectionLost) {
+        return RequestError{ .kind = Kind::ConnectionLost };
+    }
+
+    if (response.errmsg) {
+        return RequestError{ .kind = Kind::Transport, .message = *response.errmsg };
     }
 
     return {};

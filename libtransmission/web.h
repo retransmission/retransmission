@@ -26,6 +26,13 @@ public:
     // The response struct passed to the user's FetchDoneFunc callback
     // when a fetch() finishes.
     struct FetchResponse {
+        // which failure `errmsg` describes, if it's one that a caller may have its own words for
+        enum class Failure : uint8_t {
+            Other, // or no failure
+            CouldNotConnect,
+            ConnectionLost, // before the whole response came
+        };
+
         std::string request_url;
         std::optional<std::string> errmsg; // empty if no error
 
@@ -35,6 +42,7 @@ public:
         std::string primary_ip;
         bool did_connect = false;
         bool did_timeout = false;
+        Failure failure = Failure::Other;
 
         void* user_data = nullptr; // from FetchOptions::done_func_user_data
 
