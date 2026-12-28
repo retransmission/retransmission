@@ -10,6 +10,8 @@
 #include <optional>
 #include <set>
 #endif
+#include <span>
+#include <string>
 
 #include <sigslot/signal.hpp>
 
@@ -52,8 +54,8 @@ public:
         std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator,
         bool minimized,
         bool source_given,
-        QString const& config_dir,
-        QStringList const& filenames,
+        std::string const& config_dir,
+        std::span<std::string const> filenames,
         int& argc,
         char** argv);
     Application(Application&&) = delete;

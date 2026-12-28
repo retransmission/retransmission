@@ -228,8 +228,8 @@ Application::Application(
     std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator,
     bool const minimized,
     bool const source_given,
-    QString const& config_dir,
-    QStringList const& filenames,
+    std::string const& config_dir,
+    std::span<std::string const> const filenames,
     int& argc,
     char** argv)
     : QApplication{ argc, argv }
@@ -253,7 +253,7 @@ Application::Application(
     quitOnTerminationSignals(this);
 #endif
 
-    session_ = std::make_unique<tr::app::Session>(config_dir.toStdString(), prefs_, toolkit_);
+    session_ = std::make_unique<tr::app::Session>(config_dir, prefs_, toolkit_);
     session_errors_ = std::make_unique<SessionErrors>(*session_);
     favicon_cache_ = std::make_unique<tr::app::FaviconCache<QPixmap>>(
         session_->torrents(),
@@ -309,8 +309,8 @@ Application::Application(
         window_->openSession();
     }
 
-    for (QString const& filename : filenames) {
-        if (session_->request_add_key(filename.toStdString())) {
+    for (auto const& filename : filenames) {
+        if (session_->request_add_key(filename)) {
             raise();
         }
     }
