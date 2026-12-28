@@ -106,18 +106,6 @@ void SqueezeLabel::updateAccessibilityIfNeeded()
 
         old_text_ = new_text;
     }
-
-    // NOTE: Due to QLabel implementation specifics, this block will never be entered :(
-    if (auto const new_position = selectionStart(); new_position != old_position_ && !hasSelectedText()) {
-        if (QAccessible::isActive()) {
-            QTimer::singleShot(0, this, [this, new_position] {
-                QAccessibleTextCursorEvent event(this, new_position);
-                QAccessible::updateAccessibility(&event);
-            });
-        }
-
-        old_position_ = new_position;
-    }
 }
 
 #endif // QT_CONFIG(accessibility)
