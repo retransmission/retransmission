@@ -69,7 +69,7 @@ void TorrentDelegateMin::drawTorrent(QPainter* painter, QStyleOptionViewItem con
     auto const icon_rect = QStyle::alignedRect(option.direction, leading, QSize{ icon_size, icon_size }, rect);
     auto const bar_rect = QStyle::alignedRect(option.direction, trailing, QSize{ BarWidth, BarHeight }, rect);
     Utils::narrowRect(rect, icon_size + GuiPad, BarWidth + GuiPad, option.direction);
-    auto const status_width = QFontMetrics{ status_font }.size(Qt::TextSingleLine, status).width();
+    auto const status_width = std::min(QFontMetrics{ status_font }.size(Qt::TextSingleLine, status).width(), rect.width());
     auto const status_rect = QStyle::alignedRect(option.direction, trailing, QSize{ status_width, rect.height() }, rect);
     Utils::narrowRect(rect, 0, status_width + GuiPad, option.direction);
 
