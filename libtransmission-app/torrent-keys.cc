@@ -40,8 +40,10 @@ constexpr auto MainInfoKeys = std::to_array<tr_quark>({
     TR_KEY_trackers,
 });
 
-// `current_dir` rides with the stats: a finished download leaves the incomplete dir,
-// and `edit_date` misses that move within the second of the last edit.
+// Two of these rarely change:
+// - `current_dir`: a finished download leaves the incomplete dir, and `edit_date` misses
+//   that move within the second of the last edit
+// - `total_size`: it comes with a magnet's metadata; a torrent with metadata but no size counts as complete
 constexpr auto MainStatsKeys = std::to_array<tr_quark>({
     TR_KEY_checked_bytes,
     TR_KEY_current_dir,
@@ -71,6 +73,7 @@ constexpr auto MainStatsKeys = std::to_array<tr_quark>({
     TR_KEY_seed_ratio_mode,
     TR_KEY_size_when_done,
     TR_KEY_status,
+    TR_KEY_total_size,
     TR_KEY_upload_ratio,
     TR_KEY_uploaded_ever,
     TR_KEY_webseeds_sending_to_us,
@@ -108,6 +111,7 @@ constexpr auto DetailPollKeys = std::to_array<tr_quark>({
     TR_KEY_edit_date,
     TR_KEY_hash_string,
     TR_KEY_have_unchecked,
+    TR_KEY_have_valid,
     TR_KEY_honors_session_limits,
     TR_KEY_id,
     TR_KEY_labels,
@@ -174,11 +178,14 @@ constexpr auto DetailAllKeys = merge_keys<DetailInfoKeys, DetailStatsKeys>();
 
 // Sorted, unique, carries `id` and `hash_string`, and every other key feeds a `Torrent` member.
 // `Torrent::Fields` has no `id` entry: the id places the row, it is not a field.
+// `have_valid` and `have_unchecked` come together: a piece that passes its check moves
+// from one to the other, so with only one of them fetched, their sum would jump.
 template<size_t N>
 [[nodiscard]] consteval bool is_valid_key_set(std::array<tr_quark, N> const& keys)
 {
     return std::ranges::is_sorted(keys) && std::ranges::adjacent_find(keys) == std::end(keys) &&
         std::ranges::binary_search(keys, TR_KEY_id) && std::ranges::binary_search(keys, TR_KEY_hash_string) &&
+        std::ranges::binary_search(keys, TR_KEY_have_valid) == std::ranges::binary_search(keys, TR_KEY_have_unchecked) &&
         std::ranges::all_of(keys, [](tr_quark const key) { return key == TR_KEY_id || tr::serializer::has_key<Torrent>(key); });
 }
 
