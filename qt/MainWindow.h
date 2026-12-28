@@ -92,7 +92,6 @@ private slots:
     void openTorrent();
     void openURL();
     void refreshPref(tr_quark key);
-    void toggleSpeedMode();
     void toggleWindow();
     void trayActivated(QSystemTrayIcon::ActivationReason reason);
 

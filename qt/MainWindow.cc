@@ -233,7 +233,10 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     alt_speed_action_ = new QAction{ tr("Alternative Speed &Limits"), this };
     alt_speed_action_->setIcon(ui_.altSpeedButton->icon());
     alt_speed_action_->setCheckable(true);
-    connect(alt_speed_action_, &QAction::triggered, this, &MainWindow::toggleSpeedMode);
+    connect(alt_speed_action_, &QAction::toggled, this, [this](bool const checked) {
+        prefs_.set(TR_KEY_alt_speed_enabled, checked);
+    });
+    connect(ui_.altSpeedButton, &QAbstractButton::clicked, alt_speed_action_, &QAction::trigger);
 
     auto* menu = new QMenu{ this };
     menu->addAction(ui_.action_OpenFile);
@@ -333,8 +336,6 @@ void MainWindow::initStatusBar()
     ui_.uploadSpeedLabel->setMinimumWidth(minimum_speed_width);
 
     ui_.statsModeButton->setMenu(createStatsModeMenu());
-
-    connect(ui_.altSpeedButton, &QAbstractButton::clicked, this, &MainWindow::toggleSpeedMode);
 }
 
 QMenu* MainWindow::createOptionsMenu()
@@ -832,14 +833,6 @@ void MainWindow::runTorrentAction(tr::app::TorrentAction const action)
     };
 
     tr::app::run_torrent_action(session_, action, getSelectedTorrents(), run_in_client);
-}
-
-void MainWindow::toggleSpeedMode()
-{
-    auto const key = TR_KEY_alt_speed_enabled;
-    auto const checked = !prefs_.get<bool>(key);
-    prefs_.set(key, checked);
-    alt_speed_action_->setChecked(checked);
 }
 
 void MainWindow::presentWindow(QString const& activation_token)
