@@ -665,6 +665,23 @@ uint64_t LocalData::enqueued_write_bytes() const noexcept
     return board_->queued_write_bytes.load(std::memory_order_relaxed);
 }
 
+void LocalData::release_memory_sometimes()
+{
+    static auto constexpr IntervalSeconds = size_t{ 10U };
+    // Fewer blocks than this can't leave enough behind to be worth it.
+    static auto constexpr MinBlocks = uint64_t{ 8U * 1024U * 1024U / TrBlockSize };
+
+    if (!threaded_ || ++seconds_ < IntervalSeconds) {
+        return;
+    }
+    seconds_ = 0U;
+
+    if (auto const written = stats().blocks_written; written - written_at_release_ >= MinBlocks) {
+        written_at_release_ = written;
+        threaded_->release_unused_memory();
+    }
+}
+
 bool LocalData::has_unheld_writes() const
 {
     return threaded_ && threaded_->has_unheld_writes();
