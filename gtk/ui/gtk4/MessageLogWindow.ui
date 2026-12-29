@@ -107,14 +107,7 @@ horizontal]]></property>
               </object>
             </child>
             <child>
-              <object class="GtkComboBox" id="level_combo">
-                <child>
-                  <object class="GtkCellRendererText" id="level_combo_renderer"/>
-                  <attributes>
-                    <attribute name="text">1</attribute>
-                  </attributes>
-                </child>
-              </object>
+              <object class="GtkComboBox" id="level_combo"/>
             </child>
           </object>
         </child>
