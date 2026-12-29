@@ -46,7 +46,7 @@ public:
         }
     };
 
-    static inline auto const PropertyCount = static_cast<PropertyIdType>(PropertyType::N_PROPS);
+    static auto constexpr PropertyCount = static_cast<PropertyIdType>(PropertyType::N_PROPS);
 
 public:
     [[nodiscard]] static DynamicPropertyStore& get() noexcept

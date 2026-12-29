@@ -6,7 +6,7 @@
 #include "FileList.h"
 
 #include "GtkCompat.h"
-#include "HigWorkarea.h" // GUI_PAD, GUI_PAD_BIG
+#include "HigWorkarea.h"
 #include "IconCache.h"
 #include "Utils.h"
 
@@ -477,7 +477,7 @@ FileList::Impl::Impl(
         });
         text_rend->signal_edited().connect(sigc::hide<0>(sigc::mem_fun(*this, &Impl::cell_edited_callback)));
         col->pack_start(*text_rend, true);
-        col->set_spacing(GUI_PAD_SMALL);
+        col->set_spacing(GuiPadSmall);
         col->add_attribute(text_rend->property_text(), file_cols.label);
         col->set_sort_column(file_cols.label);
         view_->append_column(*col);
@@ -487,7 +487,7 @@ FileList::Impl::Impl(
         auto* rend = Gtk::make_managed<Gtk::CellRendererText>();
         rend->property_alignment() = TR_PANGO_ALIGNMENT(RIGHT);
         rend->property_scale() = FileAndSizeScale;
-        rend->property_xpad() = GUI_PAD;
+        rend->property_xpad() = GuiPad;
         rend->property_xalign() = 1.0F;
         auto* col = Gtk::make_managed<Gtk::TreeViewColumn>(_("Size"), *rend);
         col->set_sizing(TR_GTK_TREE_VIEW_COLUMN_SIZING(GROW_ONLY));

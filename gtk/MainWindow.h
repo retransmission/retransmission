@@ -56,7 +56,7 @@ public:
     void select_all();
     void unselect_all();
 
-    void set_busy(bool isBusy);
+    void set_busy(bool is_busy);
     // paints the title, the statusbar and the network indicator, as `parts` names them
     void refresh(tr::app::WindowParts parts, tr::app::TransferStats const& stats);
 

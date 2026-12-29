@@ -41,7 +41,7 @@ using namespace std::literals;
 namespace
 {
 
-auto const ShowOptionsDialogChoice = "show_options_dialog"sv; // TODO(C++20): Use ""s
+auto constexpr ShowOptionsDialogChoice = "show_options_dialog"sv;
 
 } // namespace
 

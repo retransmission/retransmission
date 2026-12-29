@@ -42,7 +42,7 @@
 
 namespace
 {
-auto const* const AppName = MY_NAME;
+auto constexpr AppName = MY_NAME;
 
 [[nodiscard]] Glib::OptionEntry create_option_entry(
     Glib::ustring const& long_name,

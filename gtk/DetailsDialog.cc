@@ -8,7 +8,7 @@
 #include "Actions.h"
 #include "FileList.h"
 #include "GtkCompat.h"
-#include "HigWorkarea.h" // GUI_PAD, GUI_PAD_BIG, GUI_PAD_SMALL
+#include "HigWorkarea.h"
 #include "Prefs.h"
 #include "Timer.h"
 #include "Torrent.h"
@@ -388,10 +388,10 @@ private:
     sigslot::scoped_connection details_ids_tag_;
     sigc::connection page_switch_tag_;
 
-    static guint last_page_;
+    static guint last_page;
 };
 
-guint DetailsDialog::Impl::last_page_ = 0;
+guint DetailsDialog::Impl::last_page = 0;
 
 namespace
 {
@@ -1579,7 +1579,7 @@ void DetailsDialog::Impl::on_trackers_removed(std::optional<tr::app::RequestErro
 
 void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*builder*/)
 {
-    int const pad = (GUI_PAD + GUI_PAD_BIG) / 2;
+    int const pad = (GuiPad + GuiPadBig) / 2;
 
     tracker_store_ = Gtk::ListStore::create(tracker_cols);
     tracker_view_->set_model(tracker_store_);
@@ -1598,8 +1598,8 @@ void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*
 
     {
         auto* r = Gtk::make_managed<Gtk::CellRendererPixbuf>();
-        r->property_width() = 20 + (GUI_PAD_SMALL * 2);
-        r->property_xpad() = GUI_PAD_SMALL;
+        r->property_width() = 20 + (GuiPadSmall * 2);
+        r->property_xpad() = GuiPadSmall;
         r->property_ypad() = pad;
         r->property_yalign() = 0.0F;
         c->pack_start(*r, false);
@@ -1609,7 +1609,7 @@ void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*
     {
         auto* r = Gtk::make_managed<Gtk::CellRendererText>();
         r->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(END);
-        r->property_xpad() = GUI_PAD_SMALL;
+        r->property_xpad() = GuiPadSmall;
         r->property_ypad() = pad;
         c->pack_start(*r, true);
         c->add_attribute(r->property_markup(), tracker_cols.text);
@@ -1811,10 +1811,10 @@ DetailsDialog::Impl::Impl(
     };
 
     auto* const n = gtr_get_widget<Gtk::Notebook>(builder, "dialog_pages");
-    n->set_current_page(static_cast<int>(last_page_));
+    n->set_current_page(static_cast<int>(last_page));
     show_page(n->get_nth_page(n->get_current_page()));
     page_switch_tag_ = n->signal_switch_page().connect([show_page](Gtk::Widget* const page, guint const page_number) {
-        last_page_ = page_number;
+        last_page = page_number;
         show_page(page);
     });
 }

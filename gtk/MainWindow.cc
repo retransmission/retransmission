@@ -846,15 +846,15 @@ void MainWindow::unselect_all()
     impl_->get_selection()->unselect_all();
 }
 
-void MainWindow::set_busy(bool isBusy)
+void MainWindow::set_busy(bool is_busy)
 {
     if (get_realized()) {
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-        auto const cursor = isBusy ? Gdk::Cursor::create(Glib::ustring("wait")) : Glib::RefPtr<Gdk::Cursor>();
+        auto const cursor = is_busy ? Gdk::Cursor::create(Glib::ustring("wait")) : Glib::RefPtr<Gdk::Cursor>();
         set_cursor(cursor);
 #else
         auto const display = get_display();
-        auto const cursor = isBusy ? Gdk::Cursor::create(display, Gdk::WATCH) : Glib::RefPtr<Gdk::Cursor>();
+        auto const cursor = is_busy ? Gdk::Cursor::create(display, Gdk::WATCH) : Glib::RefPtr<Gdk::Cursor>();
         get_window()->set_cursor(cursor);
         display->flush();
 #endif

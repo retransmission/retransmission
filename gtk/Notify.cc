@@ -35,9 +35,9 @@ using UInt32VariantType = Glib::Variant<guint32>;
 namespace
 {
 
-auto const NotificationsDbusName = "org.freedesktop.Notifications"sv; // TODO(C++20): Use ""s
-auto const NotificationsDbusCoreObject = "/org/freedesktop/Notifications"sv; // TODO(C++20): Use ""s
-auto const NotificationsDbusCoreInterface = "org.freedesktop.Notifications"sv; // TODO(C++20): Use ""s
+auto constexpr NotificationsDbusName = "org.freedesktop.Notifications"sv;
+auto constexpr NotificationsDbusCoreObject = "/org/freedesktop/Notifications"sv;
+auto constexpr NotificationsDbusCoreInterface = "org.freedesktop.Notifications"sv;
 
 Glib::RefPtr<Gio::DBus::Proxy> proxy;
 std::map<guint32, tr::app::Session*> active_notifications; // the session each one's action runs on

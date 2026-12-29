@@ -6,7 +6,7 @@
 #include "TorrentCellRenderer.h"
 
 #include "GtkCompat.h"
-#include "HigWorkarea.h" // GUI_PAD, GUI_PAD_SMALL
+#include "HigWorkarea.h"
 #include "Torrent.h"
 
 #include <libtransmission-app/torrent-status.h>
@@ -136,7 +136,7 @@ Gtk::Requisition TorrentCellRenderer::Impl::get_size_compact(Gtk::Widget& widget
     text_renderer_->get_preferred_size(widget, min_size, stat_size);
 
     return {
-        .width = (xpad * 2) + icon_size.width + GUI_PAD + CompactBarWidth + GUI_PAD + stat_size.width,
+        .width = (xpad * 2) + icon_size.width + GuiPad + CompactBarWidth + GuiPad + stat_size.width,
         .height = (ypad * 2) + std::max(name_size.height, BarHeight),
     };
 }
@@ -176,9 +176,8 @@ Gtk::Requisition TorrentCellRenderer::Impl::get_size_full(Gtk::Widget& widget) c
     text_renderer_->get_preferred_size(widget, min_size, stat_size);
 
     return {
-        .width = (xpad * 2) + icon_size.width + GUI_PAD + std::max(prog_size.width, stat_size.width),
-        .height = (ypad * 2) + name_size.height + prog_size.height + GUI_PAD_SMALL + BarHeight + GUI_PAD_SMALL +
-            stat_size.height,
+        .width = (xpad * 2) + icon_size.width + GuiPad + std::max(prog_size.width, stat_size.width),
+        .height = (ypad * 2) + name_size.height + prog_size.height + GuiPadSmall + BarHeight + GuiPadSmall + stat_size.height,
     };
 }
 
@@ -339,7 +338,7 @@ void TorrentCellRenderer::Impl::render_compact(
     prog_area.set_width(CompactBarWidth);
 
     // the status and the name share what the icon and the bar leave
-    auto const text_width = std::max(0, fill_area.get_width() - icon_area.get_width() - prog_area.get_width() - (GUI_PAD * 2));
+    auto const text_width = std::max(0, fill_area.get_width() - icon_area.get_width() - prog_area.get_width() - (GuiPad * 2));
 
     auto stat_area = fill_area;
     text_renderer_->property_text() = gstr_stat;
@@ -349,18 +348,18 @@ void TorrentCellRenderer::Impl::render_compact(
     stat_area.set_width(std::min(width, text_width));
 
     auto name_area = fill_area;
-    name_area.set_width(std::max(0, text_width - stat_area.get_width() - GUI_PAD));
+    name_area.set_width(std::max(0, text_width - stat_area.get_width() - GuiPad));
 
     if ((renderer_.get_state(widget, flags) & TR_GTK_STATE_FLAGS(DIR_RTL)) == Gtk::StateFlags{}) {
         icon_area.set_x(fill_area.get_x());
         prog_area.set_x(fill_area.get_x() + fill_area.get_width() - prog_area.get_width());
-        stat_area.set_x(prog_area.get_x() - stat_area.get_width() - GUI_PAD);
-        name_area.set_x(icon_area.get_x() + icon_area.get_width() + GUI_PAD);
+        stat_area.set_x(prog_area.get_x() - stat_area.get_width() - GuiPad);
+        name_area.set_x(icon_area.get_x() + icon_area.get_width() + GuiPad);
     } else {
         icon_area.set_x(fill_area.get_x() + fill_area.get_width() - icon_area.get_width());
         prog_area.set_x(fill_area.get_x());
-        stat_area.set_x(prog_area.get_x() + prog_area.get_width() + GUI_PAD);
-        name_area.set_x(stat_area.get_x() + stat_area.get_width() + GUI_PAD);
+        stat_area.set_x(prog_area.get_x() + prog_area.get_width() + GuiPad);
+        name_area.set_x(stat_area.get_x() + stat_area.get_width() + GuiPad);
     }
 
     icon_renderer_->property_gicon() = icon;
@@ -452,7 +451,7 @@ void TorrentCellRenderer::Impl::render_full(
     icon_area.set_y(fill_area.get_y() + ((fill_area.get_height() - icon_area.get_height()) / 2));
 
     name_area.set_y(fill_area.get_y());
-    name_area.set_width(fill_area.get_width() - GUI_PAD - icon_area.get_width());
+    name_area.set_width(fill_area.get_width() - GuiPad - icon_area.get_width());
 
     if ((renderer_.get_state(widget, flags) & TR_GTK_STATE_FLAGS(DIR_RTL)) == Gtk::StateFlags{}) {
         icon_area.set_x(fill_area.get_x());
@@ -467,12 +466,12 @@ void TorrentCellRenderer::Impl::render_full(
     prog_area.set_width(name_area.get_width());
 
     prct_area.set_x(prog_area.get_x());
-    prct_area.set_y(prog_area.get_y() + prog_area.get_height() + GUI_PAD_SMALL);
+    prct_area.set_y(prog_area.get_y() + prog_area.get_height() + GuiPadSmall);
     prct_area.set_width(prog_area.get_width());
     prct_area.set_height(BarHeight);
 
     stat_area.set_x(prct_area.get_x());
-    stat_area.set_y(prct_area.get_y() + prct_area.get_height() + GUI_PAD_SMALL);
+    stat_area.set_y(prct_area.get_y() + prct_area.get_height() + GuiPadSmall);
     stat_area.set_width(prct_area.get_width());
 
     icon_renderer_->property_gicon() = icon;
@@ -549,8 +548,8 @@ TorrentCellRenderer::Impl::Impl(TorrentCellRenderer& renderer)
     , progress_renderer_(Gtk::make_managed<Gtk::CellRendererProgress>())
     , icon_renderer_(Gtk::make_managed<Gtk::CellRendererPixbuf>())
 {
-    renderer_.property_xpad() = GUI_PAD_SMALL;
-    renderer_.property_ypad() = GUI_PAD_SMALL;
+    renderer_.property_xpad() = GuiPadSmall;
+    renderer_.property_ypad() = GuiPadSmall;
 
     text_renderer_->property_xpad() = 0;
     text_renderer_->property_ypad() = 0;
