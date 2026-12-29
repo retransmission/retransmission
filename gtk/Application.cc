@@ -655,7 +655,7 @@ void Application::Impl::presentMainWindow(Glib::ustring const& activation_token)
 
     if (!wind_->get_visible()) {
         placeWindowFromPrefs();
-        gtr_widget_set_visible(*wind_, true);
+        gtr_window_set_visible(*wind_, true);
     }
 
     gtr_window_present(wind_);
@@ -667,7 +667,7 @@ void Application::Impl::hideMainWindow()
     gtr_action_set_toggled("toggle-main-window", false);
 
     gtr_window_set_skip_taskbar_hint(*wind_, true);
-    gtr_widget_set_visible(*wind_, false);
+    gtr_window_set_visible(*wind_, false);
     is_hidden_ = true;
 }
 

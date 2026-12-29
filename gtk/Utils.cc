@@ -695,20 +695,14 @@ void gtr_priority_combo_init(Gtk::ComboBox& combo)
         });
 }
 
-void gtr_widget_set_visible(Gtk::Widget& widget, bool const is_visible)
+void gtr_window_set_visible(Gtk::Window& root, bool const is_visible)
 {
     static auto const child_hidden_key = Glib::Quark("gtr-child-hidden");
 
-    auto* const root = dynamic_cast<Gtk::Window*>(&widget);
-    if (root == nullptr) {
-        widget.set_visible(is_visible);
-        return;
-    }
-
     // Collect `root` and its affected transient descendants in parent-before-child order.
     auto const toplevels = Gtk::Window::list_toplevels();
-    auto windows = std::vector<Gtk::Window*>{ root };
-    auto visited = std::unordered_set<Gtk::Window*>{ root };
+    auto windows = std::vector<Gtk::Window*>{ &root };
+    auto visited = std::unordered_set<Gtk::Window*>{ &root };
 
     for (std::size_t i = 0U; i < std::size(windows); ++i) {
         auto* const parent = windows[i];
@@ -741,7 +735,7 @@ void gtr_widget_set_visible(Gtk::Widget& widget, bool const is_visible)
         }
     } else {
         for (auto* const window : std::views::reverse(windows)) {
-            if (window != root) {
+            if (window != &root) {
                 window->set_data(child_hidden_key, GINT_TO_POINTER(1));
             }
             window->set_visible(false);

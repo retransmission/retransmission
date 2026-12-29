@@ -133,9 +133,8 @@ template<typename T>
 void gtr_open_file(std::string_view filename);
 void gtr_open_uri(std::string_view uri);
 
-// Shows or hides `widget`; for a `Gtk::Window`, also hides its transient children and later restores only
-// transient children hidden this way.
-void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible);
+// Shows or hides `root` along with its transient children, restoring only transient children hidden this way.
+void gtr_window_set_visible(Gtk::Window& root, bool is_visible);
 
 [[nodiscard]] Gtk::Window& gtr_widget_get_window(Gtk::Widget& widget);
 

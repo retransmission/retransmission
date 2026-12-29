@@ -183,8 +183,6 @@ private:
         return files_->tree();
     }
 
-    bool getAndSelectEventPath(double view_x, double view_y, Gtk::TreeViewColumn*& col, Gtk::TreeModel::Path& path);
-
     [[nodiscard]] std::vector<FileTree::Id> selected_rows() const;
 
     bool onViewButtonPressed(guint button, TrGdkModifierType state, double view_x, double view_y);
@@ -379,36 +377,32 @@ bool FileList::Impl::onViewPathToggled(Gtk::TreeViewColumn* col, Gtk::TreeModel:
     return true;
 }
 
-bool FileList::Impl::getAndSelectEventPath(double view_x, double view_y, Gtk::TreeViewColumn*& col, Gtk::TreeModel::Path& path)
+bool FileList::Impl::onViewButtonPressed(
+    guint const button,
+    TrGdkModifierType const state,
+    double const view_x,
+    double const view_y)
 {
-    int cell_x = 0;
-    int cell_y = 0;
-
-    if (view_->get_path_at_pos(static_cast<int>(view_x), static_cast<int>(view_y), path, col, cell_x, cell_y)) {
-        if (auto const sel = view_->get_selection(); !sel->is_selected(path)) {
-            sel->unselect_all();
-            sel->select(path);
-        }
-
-        return true;
+    if (button != GDK_BUTTON_PRIMARY ||
+        (state & (TR_GDK_MODIFIED_TYPE(SHIFT_MASK) | TR_GDK_MODIFIED_TYPE(CONTROL_MASK))) != TrGdkModifierType{}) {
+        return false;
     }
 
-    return false;
-}
-
-bool FileList::Impl::onViewButtonPressed(guint button, TrGdkModifierType state, double view_x, double view_y)
-{
     Gtk::TreeViewColumn* col = nullptr;
     Gtk::TreeModel::Path path;
-    bool handled = false;
-
-    if (button == GDK_BUTTON_PRIMARY &&
-        (state & (TR_GDK_MODIFIED_TYPE(SHIFT_MASK) | TR_GDK_MODIFIED_TYPE(CONTROL_MASK))) == TrGdkModifierType{} &&
-        getAndSelectEventPath(view_x, view_y, col, path)) {
-        handled = onViewPathToggled(col, path);
+    int cell_x = 0;
+    int cell_y = 0;
+    if (!view_->get_path_at_pos(static_cast<int>(view_x), static_cast<int>(view_y), path, col, cell_x, cell_y) ||
+        col == nullptr || !is_choice_column(*col)) {
+        return false;
     }
 
-    return handled;
+    view_->grab_focus();
+    if (auto const sel = view_->get_selection(); !sel->is_selected(path)) {
+        view_->set_cursor(path, *col, false);
+    }
+
+    return onViewPathToggled(col, path);
 }
 
 // `Application` reports a failure
