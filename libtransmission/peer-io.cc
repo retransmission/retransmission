@@ -45,10 +45,10 @@ namespace
 {
 [[nodiscard]] size_t get_desired_output_buffer_size(tr_peerIo const* io, uint64_t now)
 {
-    // this is all kind of arbitrary, but what seems to work well is
-    // being large enough to hold the next 15 seconds' worth of output,
-    // within the bounds below. OK to tweak this as needed.
-    static auto constexpr PeriodSecs = uint64_t{ 15U };
+    // Hold the next second of output, within the bounds below.
+    // That keeps the peer busy through a slow disk read. A longer
+    // period costs memory, which adds up when there are many peers.
+    static auto constexpr PeriodSecs = uint64_t{ 1U };
 
     // the 3 is an arbitrary number of blocks;
     // the .5 is to leave room for protocol messages
