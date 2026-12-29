@@ -358,14 +358,22 @@ bool on_item_view_button_pressed(
 namespace
 {
 
-// NOTE: Estimated position (`get_position_from_allocation` vfunc is private)
-[[nodiscard]] std::optional<guint> get_position_from_allocation(Gtk::ListView& view, double const view_x, double const view_y)
+// the row's widget, or nullptr in the empty space below the rows
+[[nodiscard]] Gtk::Widget* find_row(Gtk::ListView& view, double const view_x, double const view_y)
 {
     auto* child = view.pick(view_x, view_y);
     while (child != nullptr && child->get_css_name() != "row") {
         child = child->get_parent();
     }
 
+    return child;
+}
+
+// NOTE: Estimated position (`get_position_from_allocation` vfunc is private)
+// It drifts when rows differ in height, so nullopt doesn't mean that there is no row here: see `find_row()`.
+[[nodiscard]] std::optional<guint> get_position_from_allocation(Gtk::ListView& view, double const view_x, double const view_y)
+{
+    auto* const child = find_row(view, view_x, view_y);
     if (child == nullptr) {
         return {};
     }
@@ -444,7 +452,7 @@ void on_item_view_button_released(Gtk::TreeView& view, double const event_x, dou
 
 void on_item_view_button_released(Gtk::ListView& view, double const event_x, double const event_y)
 {
-    if (!get_position_from_allocation(view, event_x, event_y).has_value()) {
+    if (find_row(view, event_x, event_y) == nullptr) {
         if (auto const selection_model = view.get_model()) {
             selection_model->unselect_all();
         }
