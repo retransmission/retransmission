@@ -18,6 +18,8 @@
 #include <ifaddrs.h>
 #include <net/if.h> // IFF_LOOPBACK, IFF_POINTOPOINT, IFF_UP
 #include <sys/socket.h>
+#include <netinet/in.h> // IPPROTO_TCP
+#include <netinet/tcp.h> // TCP_NODELAY
 #endif
 
 #include <event2/util.h>
@@ -229,6 +231,37 @@ TEST_F(PeerSocketTcpTest, completesWithoutPayloadPollingAndAcceptedSocketIsReady
         },
         5000));
     EXPECT_EQ(Incoming, inbuf.to_string_view());
+}
+
+// The end of the output goes out at once, or a reply can end one round trip late. With more output
+// queued, a segment that is not full may wait for it: under an upload limit that saves many packets.
+TEST_F(PeerSocketTcpTest, lastSegmentWaitsOnlyIfMoreIsQueued)
+{
+    ASSERT_EQ(0, listen(endpoint_sock_, 1));
+    blockingRunInSessionThread([this] {
+        peer_socket_ = tr_peer_socket_tcp::create(*session_, endpoint_, false);
+        ASSERT_TRUE(peer_socket_);
+    });
+    ASSERT_TRUE(acceptPeer());
+
+    blockingRunInSessionThread([this] {
+        auto const sock = std::exchange(remote_sock_, TR_BAD_SOCKET);
+        auto const accepted = tr_peer_socket_tcp::create(*session_, endpoint_, sock);
+        auto const is_nodelay = [sock] {
+            auto val = int{};
+            auto len = socklen_t{ sizeof(val) };
+            EXPECT_EQ(0, getsockopt(sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char*>(&val), &len));
+            return val != 0;
+        };
+
+        static auto constexpr Payload = "payload"sv;
+        for (auto const more_queued : { true, false, true, false }) {
+            auto error = tr_error{};
+            EXPECT_EQ(Payload.size(), accepted->try_write(std::as_bytes(std::span{ Payload }), more_queued, &error));
+            EXPECT_FALSE(error) << error;
+            EXPECT_EQ(!more_queued, is_nodelay());
+        }
+    });
 }
 
 TEST_F(PeerSocketTcpTest, reportsTransportStatsOnceConnected)
