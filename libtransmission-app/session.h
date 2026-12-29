@@ -461,12 +461,21 @@ public:
         }
     };
 
+    enum class RefusalReport : uint8_t {
+        Session, // `torrent_edit_failed`
+        Caller, // the caller reports `SetResult::error` itself
+    };
+
     // On success re-fetches `keys`, which must hold what the set changes, for `ids`, then fires
     // `torrent_set_done` with the returned tag. By then `torrents()` has the new values, so a dialog
     // can hold its widgets until then.
     // The tag fires on failure too, without the re-fetch, but never inside this call,
     // after `stop()`, or after `shut_down()`.
-    [[nodiscard]] Tag set_torrents(Ids ids, tr_variant::Map params, TorrentKeySet keys = TorrentKeySet::DetailPoll);
+    [[nodiscard]] Tag set_torrents(
+        Ids ids,
+        tr_variant::Map params,
+        TorrentKeySet keys = TorrentKeySet::DetailPoll,
+        RefusalReport report = RefusalReport::Session);
 
     // `val` goes through `tr::serializer::to_variant()`, so a toolkit type needs its converter visible
     template<typename Val>
@@ -474,18 +483,18 @@ public:
         Ids ids,
         tr_quark const key,
         Val const& val,
-        TorrentKeySet const keys = TorrentKeySet::DetailPoll)
+        TorrentKeySet const keys = TorrentKeySet::DetailPoll,
+        RefusalReport const report = RefusalReport::Session)
     {
         auto params = tr_variant::Map{ 2U };
         params.insert_or_assign(key, tr::serializer::to_variant(val));
-        return set_torrents(std::move(ids), std::move(params), keys);
+        return set_torrents(std::move(ids), std::move(params), keys, report);
     }
 
     sigslot::signal<Tag, SetResult const&> torrent_set_done;
 
-    // Once no `set_torrents()` with the same `keys` awaits its answer, if the session refused one: the
-    // first refusal, so a burst makes one report. A network error isn't one. Leaves out a set of the
-    // tracker list, which `TrackerEditor` reports.
+    // Once no `set_torrents()` with the same `keys` awaits its answer, if the session refused one
+    // with `RefusalReport::Session`: the first refusal, so a burst makes one report. A network error isn't one.
     sigslot::signal<RequestError const&> torrent_edit_failed;
 
     // As `torrent_edit_failed`, for the prefs sent to the session, whatever their keys. With no session, each one fails.

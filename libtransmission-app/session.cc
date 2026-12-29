@@ -1281,7 +1281,7 @@ void keep_first_refusal(std::optional<RequestError>& refusal, RpcResponse const&
 }
 } // namespace
 
-Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params, TorrentKeySet const keys)
+Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params, TorrentKeySet const keys, RefusalReport const report)
 {
     auto scope = TorrentScope::of(std::move(ids));
     if (!scope) {
@@ -1295,15 +1295,13 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params, TorrentKeySe
     }
 
     auto const tag = next_tag_++;
-    auto const is_tracker_edit = params.contains(TR_KEY_tracker_list);
 
     // `torrent_set_done` fires after the re-fetch is applied, so a listener reads the new values
     ++set_bursts_[keys].n_in_flight;
     send(
         TR_KEY_torrent_set,
         std::move(params),
-        [this, tag, is_tracker_edit, keys, generation = torrents_.generation(), scope = std::move(*scope)](
-            RpcResponse const& response) {
+        [this, tag, report, keys, generation = torrents_.generation(), scope = std::move(*scope)](RpcResponse const& response) {
             auto& burst = set_bursts_[keys];
             --burst.n_in_flight;
 
@@ -1311,7 +1309,7 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params, TorrentKeySe
             if (is_taken) {
                 burst.ids.insert(std::end(burst.ids), std::begin(scope.ids), std::end(scope.ids));
                 burst.tags.push_back(tag);
-            } else if (!is_tracker_edit) {
+            } else if (report == RefusalReport::Session) {
                 keep_first_refusal(burst.refusal, response);
             }
 

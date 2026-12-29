@@ -198,7 +198,12 @@ bool TrackerEditor::send(TrackerListSets const& sets)
 
     for (auto const& [tracker_list, ids] : sets) {
         // 0 names no set: one of no torrents sends nothing
-        if (auto const tag = session_.set_torrents(ids, TR_KEY_tracker_list, tracker_list, TorrentKeySet::DetailPollTrackers);
+        if (auto const tag = session_.set_torrents(
+                ids,
+                TR_KEY_tracker_list,
+                tracker_list,
+                TorrentKeySet::DetailPollTrackers,
+                Session::RefusalReport::Caller);
             tag != Session::Tag{}) {
             pending_.push_back(tag);
             sent = true;

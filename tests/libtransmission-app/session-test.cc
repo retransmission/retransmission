@@ -1291,9 +1291,14 @@ TEST_F(AppSessionErrorReplyTest, aBurstOfRefusedEditsMakesOneReport)
     EXPECT_EQ("no"sv, set_failures.front().message);
     EXPECT_EQ("no"sv, edit_failures.front().message);
 
-    // its editor reports it
+    // the caller reports it
     auto done = Emissions<Session::Tag, Session::SetResult const&>{ session_.torrent_set_done };
-    std::ignore = session_.set_torrents({ 1 }, TR_KEY_tracker_list, "http://example.com/announce"s);
+    std::ignore = session_.set_torrents(
+        { 1 },
+        TR_KEY_tracker_list,
+        "http://example.com/announce"s,
+        TorrentKeySet::DetailPollTrackers,
+        Session::RefusalReport::Caller);
     ASSERT_TRUE(loop_.pump_until([&done] { return !std::empty(done); }));
     EXPECT_EQ(2U, std::size(edit_failures));
 }
