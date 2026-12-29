@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include "GtkCompat.h"
 #include "Utils.h"
 
 #include <libtransmission-app/dbus-peer-record.h>
@@ -26,6 +27,10 @@
 #include <string_view>
 #include <utility>
 #include <vector>
+
+#include <gio/gio.h>
+
+#include <glib.h> // g_utf8_validate()
 
 namespace
 {
@@ -61,6 +66,7 @@ private:
     Glib::RefPtr<Gio::DBus::Connection> connection_;
     std::unique_ptr<Gio::DBus::InterfaceVTable> vtable_;
     guint registration_id_ = 0U;
+    bool owns_service_name_ = false;
 };
 
 // NOLINTBEGIN(bugprone-throwing-static-initialization,cert-err58-cpp)
@@ -74,15 +80,20 @@ auto const bus_driver_path = Glib::ustring{ "/org/freedesktop/DBus" };
 [[nodiscard]] Glib::RefPtr<Gio::DBus::Connection> session_bus()
 {
     try {
-        return Gio::DBus::Connection::get_sync(static_cast<Gio::DBus::BusType>(G_BUS_TYPE_SESSION));
+        return Gio::DBus::Connection::get_sync(TR_GIO_DBUS_BUS_TYPE(SESSION));
     } catch (Glib::Error const&) {
         return {};
     }
 }
 
+[[nodiscard]] bool is_valid_utf8(std::string_view const sv) noexcept
+{
+    return g_utf8_validate(std::data(sv), static_cast<gssize>(std::size(sv)), nullptr) != FALSE;
+}
+
 [[nodiscard]] Glib::ustring to_ustring(std::string_view const sv)
 {
-    return { std::data(sv), std::size(sv) };
+    return { std::string{ sv } };
 }
 
 // nothing when the reply is malformed; throws what the call throws
@@ -101,19 +112,8 @@ template<typename T>
 
     // The interface and path come from another client's peer record, so nothing constrains them.
     // GDBus refuses a name it considers malformed by returning no reply and setting no error,
-    // so check that a reply is there at all before reading it.
-    if (result.gobj() == nullptr || result.get_n_children() == 0U) {
-        return {};
-    }
-
-    // an answer of the wrong type means a client that doesn't speak this interface: no answer
-    auto child = Glib::VariantBase{};
-    result.get_child(child, 0U);
-    if (!child.is_of_type(Glib::Variant<T>::variant_type())) {
-        return {};
-    }
-
-    return Glib::VariantBase::cast_dynamic<Glib::Variant<T>>(child).get();
+    // and an answer of the wrong type means a client that doesn't speak this interface.
+    return gtr_variant_child<T>(result, 0U);
 }
 
 template<typename T>
@@ -157,9 +157,10 @@ template<typename T, typename... Args>
 // True when this connection became the name's primary owner.
 [[nodiscard]] bool request_name(Glib::RefPtr<Gio::DBus::Connection> const& connection, Glib::ustring const& name)
 {
+    auto constexpr DoNotQueue = guint32{ 4U }; // DBUS_NAME_FLAG_DO_NOT_QUEUE
     auto constexpr PrimaryOwner = guint32{ 1U }; // DBUS_REQUEST_NAME_REPLY_PRIMARY_OWNER
 
-    return bus_driver_call<guint32>(connection, "RequestName", name, guint32{ 0U }) == PrimaryOwner;
+    return bus_driver_call<guint32>(connection, "RequestName", name, DoNotQueue) == PrimaryOwner;
 }
 
 class DBusInstance final : public tr::interop::DBusPeer
@@ -176,6 +177,10 @@ private:
     template<typename T>
     [[nodiscard]] std::optional<T> call(std::string_view const method, std::optional<std::string_view> const arg) const
     {
+        if (arg && !is_valid_utf8(*arg)) {
+            return {};
+        }
+
         auto const params = arg ? gtr_variant_tuple(to_ustring(*arg)) : Glib::VariantContainerBase{};
         return first_value_or_throw<T>(
             connection_,
@@ -229,6 +234,28 @@ DBusTransport::~DBusTransport()
     // while we destroy the transport.
     published_ = nullptr;
 
+    // Release the well-known name before unregistering the object so no caller resolves
+    // the name to an exported path that is already gone.
+    if (connection_ && owns_service_name_) {
+        auto* arg = g_variant_new_string(service_name.c_str());
+        if (auto* const reply = g_dbus_connection_call_sync(
+                connection_->gobj(),
+                bus_driver_name.c_str(),
+                bus_driver_path.c_str(),
+                bus_driver_name.c_str(),
+                "ReleaseName",
+                g_variant_new_tuple(&arg, 1),
+                nullptr,
+                G_DBUS_CALL_FLAGS_NONE,
+                -1,
+                nullptr,
+                nullptr);
+            reply != nullptr) {
+            g_variant_unref(reply);
+        }
+        owns_service_name_ = false;
+    }
+
     if (connection_ && registration_id_ != 0U) {
         connection_->unregister_object(registration_id_);
         registration_id_ = 0U;
@@ -247,7 +274,7 @@ void DBusTransport::on_method_call(
     // GDBus dispatches on the main context that registered the object, the GTK mainloop,
     // so the Instance may touch widgets safely.
     auto const reply_bool = [&invocation](bool const value) {
-        invocation->return_value(Glib::VariantContainerBase::create_tuple(Glib::Variant<bool>::create(value)));
+        invocation->return_value(gtr_variant_tuple(value));
     };
 
     auto const& method = method_name.raw();
@@ -264,8 +291,11 @@ void DBusTransport::on_method_call(
         reply_bool(published_ != nullptr && published_->add_metainfo(metainfo.get().raw()) == tr::interop::Reply::Yes);
     } else if (method == tr::interop::MethodConfigDir) {
         auto const dir = published_ != nullptr ? published_->config_dir() : std::string{};
-        invocation->return_value(
-            Glib::VariantContainerBase::create_tuple(Glib::Variant<Glib::ustring>::create(to_ustring(dir))));
+        if (!is_valid_utf8(dir)) {
+            invocation->return_dbus_error("org.freedesktop.DBus.Error.InvalidArgs", "config directory is not valid UTF-8");
+            return;
+        }
+        invocation->return_value(gtr_variant_tuple(to_ustring(dir)));
     } else {
         invocation->return_dbus_error("org.freedesktop.DBus.Error.UnknownMethod", "no such method");
     }
@@ -299,7 +329,10 @@ void DBusTransport::publish(tr::interop::Instance& self)
             connection_ = connection;
             return true;
         },
-        [&connection] { return request_name(connection, service_name); });
+        [this, &connection] {
+            owns_service_name_ = request_name(connection, service_name);
+            return owns_service_name_;
+        });
 }
 
 std::unique_ptr<tr::interop::Instance> DBusTransport::find_other_instance()

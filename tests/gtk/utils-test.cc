@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <cstdint>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -77,9 +78,32 @@ TEST_F(GtkUtilsTest, spinParseNumberReadsTheLocalesDigits)
 
 TEST_F(GtkUtilsTest, spinParseNumberRejectsTextThatIsNotANumber)
 {
+    auto huge_arabic = Glib::ustring{};
+    for (auto i = 0; i < 320; ++i) {
+        huge_arabic += "\u0669"; // Arabic-Indic '9'
+    }
+    EXPECT_FALSE(gtr_spin_parse_number(huge_arabic).has_value());
+    EXPECT_FALSE(gtr_spin_parse_number("-" + huge_arabic).has_value());
+
     for (auto const* const text : { "", " ", "-", "abc", "3o", "1.5x", "\u0664x", "inf", "nan" }) {
         EXPECT_FALSE(gtr_spin_parse_number(text).has_value()) << text;
     }
+}
+
+TEST_F(GtkUtilsTest, openFileIgnoresEmptyAndRelativePaths)
+{
+    EXPECT_NO_THROW(gtr_open_file(""));
+
+    g_test_expect_message(G_LOG_DOMAIN, G_LOG_LEVEL_WARNING, "*relative/path.torrent*");
+    EXPECT_NO_THROW(gtr_open_file("relative/path.torrent"));
+    g_test_assert_expected_messages();
+}
+
+TEST_F(GtkUtilsTest, formatLocalTimeRejectsOutOfRangeTimestamp)
+{
+    EXPECT_FALSE(gtr_format_local_time(INT64_MIN, "%c").has_value());
+    EXPECT_FALSE(gtr_format_local_time(INT64_MAX, "%c").has_value());
+    EXPECT_TRUE(gtr_format_local_time(1'700'000'000, "%Y").has_value());
 }
 
 } // namespace

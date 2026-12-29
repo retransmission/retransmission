@@ -11,7 +11,10 @@
 
 #include <gtkmm/builder.h>
 #include <gtkmm/combobox.h>
+#include <gtkmm/dialog.h>
 #include <gtkmm/label.h>
+#include <gtkmm/nativedialog.h>
+#include <gtkmm/popover.h>
 #include <gtkmm/spinbutton.h>
 #include <gtkmm/textbuffer.h>
 #include <gtkmm/textview.h>
@@ -62,6 +65,13 @@ void gtr_run_on_ui_thread(std::function<void()> func);
 
 [[nodiscard]] Glib::ustring tr_strlsize(guint64 size_in_bytes);
 [[nodiscard]] Glib::ustring tr_strlsize(tr::Values::Storage const& storage);
+[[nodiscard]] Glib::ustring gtr_format_torrent_size(
+    tr::Values::Storage const& total,
+    uint64_t file_count,
+    uint64_t piece_count,
+    std::optional<uint32_t> piece_size);
+
+[[nodiscard]] std::optional<Glib::ustring> gtr_format_local_time(int64_t timestamp, char const* format);
 
 // Use this, not tr::interop::activation_token(): GTK 4 moves the token out of
 // the environment before main() runs, and this knows where it went.
@@ -74,6 +84,22 @@ template<typename... Ts>
 {
     return Glib::VariantContainerBase::create_tuple(
         std::vector<Glib::VariantBase>{ Glib::Variant<std::remove_cvref_t<Ts>>::create(std::forward<Ts>(args))... });
+}
+
+template<typename T>
+[[nodiscard]] std::optional<T> gtr_variant_child(Glib::VariantContainerBase const& tuple, gsize const index)
+{
+    if (!tuple || index >= tuple.get_n_children()) {
+        return {};
+    }
+
+    auto child = Glib::VariantBase{};
+    tuple.get_child(child, index);
+    if (!child.is_of_type(Glib::Variant<T>::variant_type())) {
+        return {};
+    }
+
+    return Glib::VariantBase::cast_dynamic<Glib::Variant<T>>(child).get();
 }
 
 // Clamps a count to `ngettext()`'s `unsigned long` range so large counts don't wrap into a wrong plural form.
@@ -113,13 +139,21 @@ template<typename T>
 void gtr_open_file(std::string_view filename);
 void gtr_open_uri(std::string_view uri);
 
-/* backwards-compatible wrapper around gtk_widget_set_visible() */
+// Shows or hides `widget`; for a `Gtk::Window`, also hides its transient children and later restores only
+// transient children hidden this way.
 void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible);
 
 [[nodiscard]] Gtk::Window& gtr_widget_get_window(Gtk::Widget& widget);
 
-// `widget` can lose focus as it is destroyed: pass a `sigc::trackable` slot or disconnect the result first.
+// `widget` can gain or lose focus as it is shown or destroyed: pass a `sigc::trackable` slot or disconnect the result first.
+sigc::connection gtr_widget_on_focus_enter(Gtk::Widget& widget, sigc::slot<void()> const& callback);
 sigc::connection gtr_widget_on_focus_leave(Gtk::Widget& widget, sigc::slot<void()> const& callback);
+
+void gtr_popover_set_child(Gtk::Popover& popover, Gtk::Widget& child);
+void gtr_popover_unparent(Gtk::Popover& popover);
+[[nodiscard]] sigc::connection gtr_popover_attach(Gtk::Popover& popover, Gtk::Widget& parent);
+
+void gtr_native_dialog_destroy(Gtk::NativeDialog& dialog);
 
 using TrDroppedFiles = std::function<bool(std::vector<Glib::RefPtr<Gio::File>> const&)>;
 using TrDroppedText = std::function<bool(Glib::ustring const&)>;
@@ -149,6 +183,10 @@ void gtr_window_raise(Gtk::Window& window);
 // then drops it if another window holds a modal grab by then, e.g. a dialog just opened.
 void gtr_window_close_now(Gtk::Window& window);
 
+void gtr_window_set_size(Gtk::Window& window, int width, int height);
+void gtr_window_get_size(Gtk::Window const& window, int& width, int& height);
+std::vector<sigc::connection> gtr_window_on_size_changed(Gtk::Window& window, sigc::slot<void()> const& callback);
+
 void gtr_priority_combo_init(Gtk::ComboBox& combo);
 
 void gtr_combo_box_set_enum(Gtk::ComboBox& combo, std::vector<std::pair<Glib::ustring, int>> const& items);
@@ -158,6 +196,10 @@ void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value);
 
 // selects the URL that `error` names, from parsing `view`'s text, and says what is wrong with it
 void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_parse_error const& error);
+
+// Shows a self-owning `dialog`, dismissing it with DELETE_EVENT if `parent` is destroyed first
+// and invoking `on_response` at most once before releasing `dialog`.
+void gtr_dialog_show(std::shared_ptr<Gtk::Dialog> dialog, Gtk::Window& parent, std::function<void(int)> on_response = {});
 
 // a modal error box on `parent`; `secondary` may be empty
 void gtr_show_error(Gtk::Window& parent, Glib::ustring const& primary, Glib::ustring const& secondary = {});
@@ -197,6 +239,8 @@ void setup_item_view_button_event_handling(
 // One that holds no text reads as empty.
 void gtr_read_clipboard_text(
     std::function<void(Glib::ustring const& selection, Glib::ustring const& clipboard)> const& on_read);
+
+void gtr_write_clipboard_text(Glib::ustring const& text);
 
 // fills `buffer` with a tracker announce URL from the primary selection or the clipboard, if either holds one
 void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const& buffer);

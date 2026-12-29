@@ -7,8 +7,10 @@
 
 #include <glibmm/main.h>
 
+#include <algorithm>
 #include <chrono>
 #include <functional>
+#include <limits>
 #include <memory>
 #include <utility>
 
@@ -31,7 +33,16 @@ void GlibTimer::set_callback(std::function<void()> callback)
 
 void GlibTimer::set_repeating(bool const repeating)
 {
+    if (is_repeating_ == repeating) {
+        return;
+    }
+
     is_repeating_ = repeating;
+
+    if (is_running_) {
+        stop();
+        start();
+    }
 }
 
 void GlibTimer::set_interval(std::chrono::milliseconds const interval)
@@ -56,10 +67,13 @@ void GlibTimer::start()
         return;
     }
 
+    auto constexpr MaxInterval = std::chrono::milliseconds{ std::numeric_limits<unsigned int>::max() };
+    auto const msec = std::clamp(interval_, std::chrono::milliseconds::zero(), MaxInterval);
+
     is_running_ = true;
     connection_ = Glib::signal_timeout().connect(
         [this, token = ++source_token_] { return on_timeout(token); },
-        static_cast<unsigned int>(interval_.count()));
+        static_cast<unsigned int>(msec.count()));
 }
 
 std::chrono::milliseconds GlibTimer::interval() const noexcept
