@@ -72,10 +72,12 @@ private:
     // how many retries in a row may find a file unchanged before the next one waits for a change
     static constexpr auto MaxRetries = 3;
 
-    // a file that the callback couldn't use
+    using Stamp = std::pair<time_t, uint64_t>; // a file's `last_changed_at` and size
+
+    // a file that the callback couldn't use, or that can't be read
     struct Pending {
-        std::pair<time_t, uint64_t> stamp; // its `last_changed_at` and size
-        int n_retries = 0; // since they changed
+        Stamp stamp; // `Stamp{}` if it can't be read
+        int n_retries = 0; // since `stamp` changed
     };
 
     void onRetryTimer();

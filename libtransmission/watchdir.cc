@@ -49,6 +49,19 @@ namespace
     return info && info->isFile() ? info : std::nullopt;
 }
 
+[[nodiscard]] bool isReadable(std::string_view const dir, std::string_view const name)
+{
+    auto const fd = tr_sys_file_open(tr_pathbuf{ dir, '/', name }, TR_SYS_FILE_READ, 0);
+    if (fd == TR_BAD_SYS_FILE) {
+        return false;
+    }
+
+    auto byte = char{};
+    auto const ok = tr_sys_file_read(fd, &byte, sizeof(byte), nullptr);
+    tr_sys_file_close(fd);
+    return ok;
+}
+
 } // namespace
 
 namespace impl
@@ -66,12 +79,18 @@ void BaseWatchdir::processFile(std::string_view const basename, bool const is_re
         return;
     }
 
-    auto const stamp = std::pair{ file->last_changed_at, file->size };
+    auto stamp = Stamp{ file->last_changed_at, file->size };
     if (auto const iter = pending_.find(basename); !is_retry && iter != std::end(pending_) && iter->second.stamp == stamp) {
         return;
     }
 
-    auto const action = callback_(dirname_, basename);
+    // an error that ends by itself, e.g. a share's, leaves the file's own stamp as it was
+    auto const is_readable = isReadable(dirname_, basename);
+    if (!is_readable) {
+        stamp = {};
+    }
+
+    auto const action = is_readable ? callback_(dirname_, basename) : Action::Retry;
     tr_logAddDebug(fmt::format("{:s} '{:s}'", action == Action::Done ? "Done with" : "Will retry", basename));
     if (action == Action::Done) {
         forgetFile(basename);
@@ -84,7 +103,9 @@ void BaseWatchdir::processFile(std::string_view const basename, bool const is_re
         pending = { .stamp = stamp };
     } else if (++pending.n_retries == MaxRetries) {
         tr_logAddWarn(fmt::format("Couldn't add torrent file '{path}'", fmt::arg("path", basename)));
-        return;
+        if (is_readable) {
+            return;
+        }
     }
 
     retry_timer_->start_single_shot(RetryInterval);
@@ -94,7 +115,7 @@ void BaseWatchdir::onRetryTimer()
 {
     auto due = std::vector<std::string>{}; // a copy, since processFile() may forget one
     for (auto const& [basename, pending] : pending_) {
-        if (pending.n_retries < MaxRetries) {
+        if (pending.n_retries < MaxRetries || pending.stamp == Stamp{}) {
             due.push_back(basename);
         }
     }

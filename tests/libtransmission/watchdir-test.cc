@@ -17,6 +17,7 @@
 #ifdef _WIN32
 #include <ws2tcpip.h>
 #else
+#include <sys/resource.h> // setrlimit()
 #include <sys/time.h> // timeval
 #endif
 
@@ -328,6 +329,42 @@ TEST_F(WatchDirRetryTest, retriesAFileUntilItStopsChanging)
     EXPECT_EQ(27, n_offers);
 #endif
 }
+
+#ifndef _WIN32
+// e.g. on a share that is down for a minute, which changes neither the file's size nor its times
+TEST_F(WatchDirRetryTest, offersAFileOnceItCanBeRead)
+{
+    auto const path = tr_pathbuf{ sandboxDir(), "/test.torrent"sv };
+    createFileWithContents(path, "a"s);
+
+    auto timer_maker = FakeTimerMaker{};
+    auto n_offers = 0;
+    auto const watchdir = Watchdir::create_generic(
+        sandboxDir(),
+        [&n_offers](std::string_view /*dirname*/, std::string_view /*basename*/) {
+            ++n_offers;
+            return Watchdir::Action::Retry;
+        },
+        timer_maker);
+    auto const* const retry_timer = timer_maker.timers().front();
+    EXPECT_EQ(1, n_offers);
+
+    // with no file descriptors left, nothing can be opened
+    auto old_limit = rlimit{};
+    ASSERT_EQ(0, getrlimit(RLIMIT_NOFILE, &old_limit));
+    auto no_files = old_limit;
+    no_files.rlim_cur = 0;
+    ASSERT_EQ(0, setrlimit(RLIMIT_NOFILE, &no_files));
+    for (int i = 0; i < 10; ++i) {
+        retry_timer->fire();
+    }
+    ASSERT_EQ(0, setrlimit(RLIMIT_NOFILE, &old_limit));
+    EXPECT_EQ(1, n_offers);
+
+    retry_timer->fire();
+    EXPECT_EQ(2, n_offers);
+}
+#endif
 
 INSTANTIATE_TEST_SUITE_P( //
     WatchDir,

@@ -24,6 +24,7 @@ public:
     // Done: once a later file of that name arrives;
     // Retry: it couldn't use the file, e.g. one still being written, so once the file changes,
     // and every few seconds until it has stopped changing.
+    // A file that can't be read, e.g. on a share that is down, isn't offered until it can be.
     enum class Action : uint8_t { Done, Retry };
 
     using Callback = std::function<Action(std::string_view dirname, std::string_view basename)>;
