@@ -8,17 +8,15 @@
 #include <cstdint> // int64_t
 #include <optional>
 
-#include <QtCore/QCoreApplication>
-#include <QtCore/QDateTime>
 #include <QtCore/QLocale>
 #include <QtCore/QTime>
 #include <QtCore/QUrl>
 
 #include <QtGui/QDesktopServices>
 
+#include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QComboBox>
-#include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QDoubleSpinBox>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
@@ -40,6 +38,7 @@
 #include "Formatter.h"
 #include "FreeSpaceLabel.h"
 #include "SessionErrors.h"
+#include "Timer.h"
 #include "TrFormat.h"
 #include "Utils.h"
 #include "VariantHelpers.h"
@@ -427,13 +426,12 @@ void PrefsDialog::initSeedingTab()
     initFormWidget(ui_.doneSeedingScriptButton, TR_KEY_script_torrent_done_seeding_filename);
     initFormWidget(ui_.doneSeedingScriptEdit, TR_KEY_script_torrent_done_seeding_filename);
 
-    auto const update_idle_limit_format = [this] {
-        //: Spin box format, "Stop seeding if idle for: [ 5 minutes ]"
-        auto const* const units_format = QT_TRANSLATE_N_NOOP("PrefsDialog", "{minutes:L} minute(s)");
-        Utils::updateSpinBoxFormat(ui_.idleLimitSpin, "PrefsDialog", units_format, "minutes");
-    };
-    connect(ui_.idleLimitSpin, qOverload<int>(&QSpinBox::valueChanged), this, update_idle_limit_format);
-    update_idle_limit_format();
+    //: Spin box format, "Stop seeding if idle for: [ 5 minutes ]"
+    Utils::bindSpinBoxFormat(
+        ui_.idleLimitSpin,
+        "PrefsDialog",
+        QT_TRANSLATE_N_NOOP("PrefsDialog", "{minutes:L} minute(s)"),
+        "minutes");
 }
 
 void PrefsDialog::initDownloadingTab()
@@ -473,29 +471,27 @@ void PrefsDialog::initDownloadingTab()
 
     Utils::alignFirstColumns({ ui_.addingSectionLayout, ui_.downloadQueueSectionLayout, ui_.incompleteSectionLayout });
 
-    auto const update_queue_stalled_format = [this] {
-        //: Spin box format, "Download is inactive if data sharing stopped: [ 5 minutes ago ]"
-        auto const* const units_format = QT_TRANSLATE_N_NOOP("PrefsDialog", "{minutes_ago:L} minute(s) ago");
-        Utils::updateSpinBoxFormat(ui_.queueStalledMinutesSpin, "PrefsDialog", units_format, "minutes_ago");
-    };
-    connect(ui_.queueStalledMinutesSpin, qOverload<int>(&QSpinBox::valueChanged), this, update_queue_stalled_format);
-    update_queue_stalled_format();
+    //: Spin box format, "Download is inactive if data sharing stopped: [ 5 minutes ago ]"
+    Utils::bindSpinBoxFormat(
+        ui_.queueStalledMinutesSpin,
+        "PrefsDialog",
+        QT_TRANSLATE_N_NOOP("PrefsDialog", "{minutes_ago:L} minute(s) ago"),
+        "minutes_ago");
 }
 
 void PrefsDialog::updateLocality()
 {
     // Path pickers browse this machine, so a remote session's paths get text fields.
     // The watch dir is this client's own, so it keeps its picker.
+    auto const is_local = session_.is_local_filesystem();
     auto const show_editor =
-        [is_local = session_.is_local_filesystem()](QStackedWidget* const stack, QWidget* const button, QWidget* const edit) {
-            stack->setCurrentWidget(is_local ? button : edit);
-            stack->setFixedHeight(stack->currentWidget()->sizeHint().height());
+        [is_local](QStackedWidget* const stack, QWidget* const button, QWidget* const edit, QLabel* const buddy = nullptr) {
+            Utils::showStackPage(stack, is_local ? button : edit, buddy);
         };
-    show_editor(ui_.downloadDirStack, ui_.downloadDirButton, ui_.downloadDirEdit);
+    show_editor(ui_.downloadDirStack, ui_.downloadDirButton, ui_.downloadDirEdit, ui_.downloadDirLabel);
     show_editor(ui_.incompleteDirStack, ui_.incompleteDirButton, ui_.incompleteDirEdit);
     show_editor(ui_.doneDownloadingScriptStack, ui_.doneDownloadingScriptButton, ui_.doneDownloadingScriptEdit);
     show_editor(ui_.doneSeedingScriptStack, ui_.doneSeedingScriptButton, ui_.doneSeedingScriptEdit);
-    ui_.downloadDirLabel->setBuddy(ui_.downloadDirStack->currentWidget());
 }
 
 // ---
@@ -503,8 +499,7 @@ void PrefsDialog::updateLocality()
 PrefsDialog::PrefsDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* const parent)
     : QDialog{ parent }
     , session_{ session }
-    , prefs_{ prefs }
-    , form_{ prefs_, session_, timer_maker_, QSystemTrayIcon::isSystemTrayAvailable() }
+    , form_{ prefs, session_, QtTimerMaker::instance(), QSystemTrayIcon::isSystemTrayAvailable() }
 {
     ui_.setupUi(this);
     setWindowTitle(Utils::withAppName(windowTitle()));
@@ -549,8 +544,7 @@ void PrefsDialog::updateBlocklistLabel()
     if (info.updated == Updated::Never) {
         ui_.blocklistDateLabel->setText(tr("Blocklist has never been updated"));
     } else if (info.updated == Updated::At) {
-        auto const date = QDateTime::fromSecsSinceEpoch(info.updated_at.time_since_epoch().count());
-        ui_.blocklistDateLabel->setText(
-            TR_FORMAT("Blocklist last updated {date}", fmt::arg("date", QLocale{}.toString(date, QLocale::ShortFormat))));
+        auto const date = Formatter::dateTimeToString(info.updated_at.time_since_epoch().count()).value_or(QString{});
+        ui_.blocklistDateLabel->setText(TR_FORMAT("Blocklist last updated {date}", fmt::arg("date", date)));
     }
 }

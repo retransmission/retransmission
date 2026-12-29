@@ -8,12 +8,9 @@
 #include <algorithm>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <QtCore/QCoreApplication>
-#include <QtCore/QDataStream>
-#include <QtCore/QFileInfo>
-#include <QtCore/QMimeDatabase>
-#include <QtCore/QMimeType>
 #include <QtCore/QObject>
 #include <QtCore/QRect>
 
@@ -22,13 +19,13 @@
 #include <QtGui/QTextCursor>
 
 #include <QtWidgets/QAbstractItemView>
-#include <QtWidgets/QApplication>
 #include <QtWidgets/QGridLayout>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QSpinBox>
+#include <QtWidgets/QStackedWidget>
 #include <QtWidgets/QStyle>
 
 #include <libtransmission/announce-list.h>
@@ -49,7 +46,16 @@ namespace
 
 QString Utils::qstringFromUtf8(std::string_view const str)
 {
-    return QString::fromUtf8(str.data(), static_cast<QtrSizeArgType>(str.size()));
+    return QString::fromUtf8(str.data(), static_cast<IF_QT6(qsizetype, int)>(str.size()));
+}
+
+void Utils::showStackPage(QStackedWidget* const stack, QWidget* const page, QLabel* const buddy)
+{
+    stack->setCurrentWidget(page);
+    stack->setFixedHeight(page->sizeHint().height());
+    if (buddy != nullptr) {
+        buddy->setBuddy(page);
+    }
 }
 
 void Utils::alignFirstColumns(std::initializer_list<QGridLayout*> const layouts)
@@ -133,25 +139,34 @@ QFont Utils::scaledFont(QFont font, double const scale)
     return font;
 }
 
-void Utils::updateSpinBoxFormat(QSpinBox* spinBox, char const* context, char const* format, std::string_view const field)
+void Utils::bindSpinBoxFormat(
+    QSpinBox* const spin_box,
+    char const* const context,
+    char const* const format,
+    std::string_view const field)
 {
-    auto const [units_prefix, units_suffix] = trqt::splitAtField(
-        QCoreApplication::translate(context, format, nullptr, spinBox->value()),
-        format,
-        field);
+    auto const update = [spin_box, context, format, field] {
+        auto const [units_prefix, units_suffix] = trqt::splitAtField(
+            QCoreApplication::translate(context, format, nullptr, spin_box->value()),
+            format,
+            field);
 
-    if (spinBox->prefix() != units_prefix) {
-        spinBox->setPrefix(units_prefix);
-    }
-    if (spinBox->suffix() != units_suffix) {
-        spinBox->setSuffix(units_suffix);
-    }
+        if (spin_box->prefix() != units_prefix) {
+            spin_box->setPrefix(units_prefix);
+        }
+        if (spin_box->suffix() != units_suffix) {
+            spin_box->setSuffix(units_suffix);
+        }
+    };
+
+    QObject::connect(spin_box, qOverload<int>(&QSpinBox::valueChanged), spin_box, update);
+    update();
 }
 
-void Utils::narrowRect(QRect& rect, int dx1, int dx2, Qt::LayoutDirection direction)
+void Utils::narrowRect(QRect& rect, int dx1, int dx2, Qt::LayoutDirection const direction)
 {
     if (direction == Qt::RightToLeft) {
-        qSwap(dx1, dx2);
+        std::swap(dx1, dx2);
     }
 
     rect.adjust(dx1, 0, -dx2, 0);
@@ -165,7 +180,7 @@ void Utils::showTrackerTextError(QPlainTextEdit* const edit, tr_announce_list::P
 
     // the URL's UTF-8 bytes in the parsed text, as positions in the edit's UTF-16
     auto const utf8 = edit->toPlainText().toStdString();
-    auto const start = QString::fromUtf8(std::data(utf8), static_cast<QtrSizeArgType>(error.offset)).size();
+    auto const start = qstringFromUtf8(std::string_view{ utf8 }.substr(0, error.offset)).size();
     auto const end = start + qstringFromUtf8(error.url).size();
 
     auto cursor = edit->textCursor();

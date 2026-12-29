@@ -25,20 +25,6 @@
 
 using tr::app::FileTree;
 
-namespace
-{
-
-[[nodiscard]] Qt::CheckState checkState(std::optional<bool> const wanted) noexcept
-{
-    if (!wanted) {
-        return Qt::PartiallyChecked;
-    }
-
-    return *wanted ? Qt::Checked : Qt::Unchecked;
-}
-
-} // namespace
-
 FileTreeModel::FileTreeModel(tr::app::FileTreeController& files, QObject* const parent)
     : QAbstractItemModel{ parent }
     , files_{ &files }
@@ -132,7 +118,7 @@ QVariant FileTreeModel::data(QModelIndex const& index, int role) const
             break;
 
         case COL_WANTED:
-            return role == Qt::DisplayRole ? checkState(node.wanted) : FileTree::wanted_rank(node.wanted);
+            return role == Qt::DisplayRole ? Utils::checkState(node.wanted) : FileTree::wanted_rank(node.wanted);
 
         case COL_PRIORITY:
             return role == Qt::DisplayRole ? QVariant{ priorityString(node.priority) } :

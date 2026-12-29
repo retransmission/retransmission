@@ -6,6 +6,7 @@
 #pragma once
 
 #include <initializer_list>
+#include <optional>
 #include <string_view>
 #include <type_traits> // std::is_floating_point_v
 #include <utility>
@@ -13,6 +14,7 @@
 #include <QtCore/QCoreApplication> // Q_DECLARE_TR_FUNCTIONS
 #include <QtCore/QPointer>
 #include <QtCore/QString>
+#include <QtCore/Qt>
 
 #include <libtransmission-app/option-ranges.h>
 
@@ -21,9 +23,11 @@ class QColor;
 class QFont;
 class QGridLayout;
 class QHeaderView;
+class QLabel;
 class QPlainTextEdit;
 class QRect;
 class QSpinBox;
+class QStackedWidget;
 class QWidget;
 
 // NOLINTNEXTLINE(readability-identifier-naming): libtransmission struct
@@ -35,6 +39,18 @@ class Utils
 
 public:
     [[nodiscard]] static QString qstringFromUtf8(std::string_view str);
+
+    [[nodiscard]] static constexpr Qt::CheckState checkState(std::optional<bool> const checked) noexcept
+    {
+        if (!checked) {
+            return Qt::PartiallyChecked;
+        }
+
+        return *checked ? Qt::Checked : Qt::Unchecked;
+    }
+
+    // Shows `page`, locks `stack` to its height, and points `buddy` (if any) at it.
+    static void showStackPage(QStackedWidget* stack, QWidget* page, QLabel* buddy = nullptr);
 
     // Gives the first columns of `layouts` one width, which fits the widest item in them that spans no other column.
     static void alignFirstColumns(std::initializer_list<QGridLayout*> layouts);
@@ -67,8 +83,8 @@ public:
         }
     }
 
-    // Sets the spin box's prefix and suffix to the translated `format`'s text around its `field`.
-    static void updateSpinBoxFormat(QSpinBox* spinBox, char const* context, char const* format, std::string_view field);
+    // Keeps the spin box's prefix and suffix set to the translated `format`'s text around its `field`.
+    static void bindSpinBoxFormat(QSpinBox* spin_box, char const* context, char const* format, std::string_view field);
 
     // Selects the URL in `edit` that `error` names, ready to fix, and says what is wrong with it.
     // `error` is from parsing `edit->toPlainText()`.

@@ -10,7 +10,6 @@
 #include <cassert>
 #include <ctime>
 #include <initializer_list>
-#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -22,10 +21,8 @@
 #include <fmt/format.h>
 
 #include <QtCore/QCoreApplication> // Q_DECLARE_TR_FUNCTIONS
-#include <QtCore/QDateTime>
 #include <QtCore/QItemSelectionModel>
 #include <QtCore/QList>
-#include <QtCore/QLocale>
 #include <QtCore/QSignalBlocker>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
@@ -40,7 +37,6 @@
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QPlainTextEdit>
-#include <QtWidgets/QStyle>
 #include <QtWidgets/QTreeWidgetItem>
 
 #include <libtransmission/announce-list.h>
@@ -197,11 +193,7 @@ void setCombo(QComboBox* const combo, std::optional<T> const& value)
 // a limit check's `spin` is editable only while the check is checked
 void setCheck(QCheckBox* const check, std::optional<bool> const value, OptionSpinBox* const spin = nullptr)
 {
-    auto state = Qt::PartiallyChecked;
-    if (value) {
-        state = *value ? Qt::Checked : Qt::Unchecked;
-    }
-    check->setCheckState(state);
+    check->setCheckState(Utils::checkState(value));
     check->setTristate(!value); // so a click never cycles back to partly checked
 
     if (spin != nullptr) {
@@ -272,19 +264,6 @@ void setCheck(QCheckBox* const check, std::optional<bool> const value, OptionSpi
     }
 
     return lines.join(QLatin1Char('\n'));
-}
-
-// `t` as a local date and time, or nullopt for 0 or a time that QDateTime cannot hold.
-// Qt 5's `fromSecsSinceEpoch()` multiplies by 1000 unchecked, so huge times are rejected first.
-[[nodiscard]] std::optional<QString> dateTimeString(time_t const t)
-{
-    if (t > 0 && std::cmp_less_equal(t, std::numeric_limits<qint64>::max() / 1000)) {
-        if (auto const dt = QDateTime::fromSecsSinceEpoch(t); dt.isValid()) {
-            return QLocale{}.toString(dt, QLocale::ShortFormat);
-        }
-    }
-
-    return {};
 }
 
 } // namespace
@@ -617,7 +596,6 @@ void DetailsDialog::refreshOptions(std::vector<Torrent const*> const& torrents)
         ui_.peerLimitSpin->setNumber(opts->peer_limit);
         ui_.ratioSpin->setNumber(opts->seed_ratio_limit);
         ui_.idleSpin->setNumber(opts->seed_idle_limit);
-        onIdleLimitChanged();
     }
 }
 
@@ -755,7 +733,7 @@ void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
     ui_.originValueLabel->setText(info->origin ? originString(*info->origin) : mixed);
     ui_.locationValueLabel->setText(info->location ? Utils::qstringFromUtf8(*info->location) : mixed);
 
-    ui_.addedValueLabel->setText(info->added ? dateTimeString(*info->added).value_or(tr("N/A")) : mixed);
+    ui_.addedValueLabel->setText(info->added ? Formatter::dateTimeToString(*info->added).value_or(tr("N/A")) : mixed);
 }
 
 // `setPlainText()` resets the scroll position and the selection, and normalizes line
@@ -845,7 +823,7 @@ QString DetailsDialog::originString(tr::app::TorrentInfo::Origin const& origin)
 
     switch (origin.phrase) {
     case Phrase::CreatedByOn:
-        if (auto const date = dateTimeString(origin.date)) {
+        if (auto const date = Formatter::dateTimeToString(origin.date)) {
             return TR_FORMAT("Created by {creator} on {date}", fmt::arg("creator", origin.creator), fmt::arg("date", *date));
         }
         [[fallthrough]];
@@ -854,7 +832,7 @@ QString DetailsDialog::originString(tr::app::TorrentInfo::Origin const& origin)
         return TR_FORMAT("Created by {creator}", fmt::arg("creator", origin.creator));
 
     case Phrase::CreatedOn:
-        if (auto const date = dateTimeString(origin.date)) {
+        if (auto const date = Formatter::dateTimeToString(origin.date)) {
             return TR_FORMAT("Created on {date}", fmt::arg("date", *date));
         }
         break;
@@ -906,13 +884,6 @@ void DetailsDialog::refreshSeedLimitSpins()
 
     set_visible(ui_.ratioSpin, ui_.ratioCombo->currentData().toInt() == TR_RATIOLIMIT_SINGLE);
     set_visible(ui_.idleSpin, ui_.idleCombo->currentData().toInt() == TR_IDLELIMIT_SINGLE);
-}
-
-void DetailsDialog::onIdleLimitChanged()
-{
-    //: Spin box format, "Stop seeding if idle for: [ 5 minutes ]"
-    auto const* const units_format = QT_TRANSLATE_N_NOOP("DetailsDialog", "{minutes:L} minute(s)");
-    Utils::updateSpinBoxFormat(ui_.idleSpin, "DetailsDialog", units_format, "minutes");
 }
 
 std::vector<size_t> DetailsDialog::selectedTrackerRows() const
@@ -1025,7 +996,12 @@ void DetailsDialog::initOptionsTab()
     bind_spin(ui_.idleSpin, TR_KEY_seed_idle_limit);
     bind_spin(ui_.peerLimitSpin, TR_KEY_peer_limit);
 
-    connect(ui_.idleSpin, qOverload<int>(&QSpinBox::valueChanged), this, &DetailsDialog::onIdleLimitChanged);
+    //: Spin box format, "Stop seeding if idle for: [ 5 minutes ]"
+    Utils::bindSpinBoxFormat(
+        ui_.idleSpin,
+        "DetailsDialog",
+        QT_TRANSLATE_N_NOOP("DetailsDialog", "{minutes:L} minute(s)"),
+        "minutes");
 }
 
 void DetailsDialog::initTrackerTab()

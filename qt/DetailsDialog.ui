@@ -625,11 +625,7 @@
              <widget class="QComboBox" name="idleCombo"/>
             </item>
             <item>
-             <widget class="OptionSpinBox" name="idleSpin">
-              <property name="suffix">
-               <string notr="true"> minute(s)</string>
-              </property>
-             </widget>
+             <widget class="OptionSpinBox" name="idleSpin"/>
             </item>
            </layout>
           </item>

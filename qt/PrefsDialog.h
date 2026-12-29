@@ -20,7 +20,6 @@
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/session.h>
 
-#include "Timer.h"
 #include "ui_PrefsDialog.h"
 
 class QLocale;
@@ -77,9 +76,6 @@ private:
     void initRemoteTab();
 
     tr::app::Session& session_;
-    tr::app::Prefs& prefs_;
-
-    QtTimerMaker timer_maker_;
     tr::app::PrefsForm form_;
     tr::app::PrefsFormBinder binder_{ form_ };
 

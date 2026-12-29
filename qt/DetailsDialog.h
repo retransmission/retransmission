@@ -93,24 +93,17 @@ private:
     [[nodiscard]] static QString originString(tr::app::TorrentInfo::Origin const& origin);
     [[nodiscard]] static QString lastActivityString(tr::app::TorrentInfo::LastActivity const& last_activity);
 
-private slots:
     void refreshPref(tr_quark key);
-
     void commitLabels();
-
     void onAddTrackerClicked();
     void onEditTrackersClicked();
     void onRemoveTrackerClicked();
-
     void refreshSeedLimitSpins();
-    void onIdleLimitChanged();
 
-private:
     tr::app::Session& session_;
     tr::app::Prefs& prefs_;
 
-    QtTimerMaker timer_maker_;
-    tr::app::TorrentDetails details_{ session_, timer_maker_ };
+    tr::app::TorrentDetails details_{ session_, QtTimerMaker::instance() };
 
     Ui::DetailsDialog ui_ = {};
 

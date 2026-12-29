@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint> // int64_t, uint64_t
+#include <optional>
 
 #include <QtCore/QCoreApplication> // Q_DECLARE_TR_FUNCTIONS
 #include <QtCore/QString>
@@ -19,6 +20,7 @@ class Formatter
 public:
     Formatter() = delete;
 
+    [[nodiscard]] static std::optional<QString> dateTimeToString(int64_t seconds_since_epoch);
     [[nodiscard]] static QString memoryToString(uint64_t bytes);
     [[nodiscard]] static QString percentToString(tr::Values::Percent percent); // "50%"
     [[nodiscard]] static QString speedSuffix(); // " kB/s"
