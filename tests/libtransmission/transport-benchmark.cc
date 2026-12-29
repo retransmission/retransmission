@@ -364,27 +364,6 @@ uint64 onUtpAccept(utp_callback_arguments* const args)
         tr_peer_socket_utp::create(*address, args->socket, session->timerMaker(), session->utp_receive_window));
     return 0;
 }
-
-// libutp's built-in clock keeps unguarded process-wide state. A daemon has one µTP context,
-// but this benchmark runs two on two threads, which would race on that state and skew the
-// delay samples that LEDBAT congestion control reacts to.
-uint64 utpMilliseconds(utp_callback_arguments* /*args*/)
-{
-    return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
-}
-
-uint64 utpMicroseconds(utp_callback_arguments* /*args*/)
-{
-    return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count();
-}
-
-void useThreadSafeUtpClock(tr_session* const session)
-{
-    runBlocking(session, [session] {
-        utp_set_callback(session->utp_context, UTP_GET_MILLISECONDS, utpMilliseconds);
-        utp_set_callback(session->utp_context, UTP_GET_MICROSECONDS, utpMicroseconds);
-    });
-}
 #endif
 
 // A TCP listener that the benchmark accepts on itself, bypassing the receiving session's own listener.
@@ -1190,9 +1169,6 @@ int run(int argc, char** argv)
         if (std::ranges::find(options->transports, "tcp"sv) != std::end(options->transports)) {
             listener.emplace(*options->listen);
         }
-#ifdef WITH_UTP
-        useThreadSafeUtpClock(receiver.get());
-#endif
         fmt::print("listening on {}\n", options->listen->display_name());
         (void)std::fflush(stdout);
         for (int round = 0; round < options->repeat && !failed; ++round) {
@@ -1207,9 +1183,6 @@ int run(int argc, char** argv)
         }
     } else if (options->connect) {
         auto const sender = Session{ root / "sender", Bind::Any };
-#ifdef WITH_UTP
-        useThreadSafeUtpClock(sender.get());
-#endif
         for (int round = 0; round < options->repeat && !failed; ++round) {
             for (auto const transport : options->transports) {
                 if (auto result = measureSend(sender, *options->connect, transport, *options)) {
@@ -1242,12 +1215,6 @@ int run(int argc, char** argv)
             utp_transfers.emplace_back(receiver->get(), nullptr);
 #endif
         }
-#ifdef WITH_UTP
-        useThreadSafeUtpClock(sender.get());
-        for (auto const& receiver : receivers) {
-            useThreadSafeUtpClock(receiver->get());
-        }
-#endif
 
         measureIdle("unconnected", *options);
 

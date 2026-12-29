@@ -9,7 +9,7 @@
 #endif
 
 #include <cstddef> // size_t
-#include <cstdint> // uint8_t, uint16_t, uint32_t
+#include <cstdint> // uint8_t, uint16_t, uint32_t, uint64_t
 #include <optional>
 
 #ifndef _WIN32
@@ -22,12 +22,16 @@ struct tr_session;
 
 void tr_utp_init(tr_session* session);
 
+// Hands one datagram to µTP. received_us is when it arrived, in microseconds on std::chrono::steady_clock,
+// which is libutp's clock; 0 if unknown. libutp takes it for its delay and round-trip samples. Returns
+// true for a µTP packet.
 [[nodiscard]] bool tr_utp_packet(
     unsigned char const* buf,
     size_t buflen,
     struct sockaddr const* from,
     socklen_t fromlen,
-    tr_session* ss);
+    tr_session* ss,
+    uint64_t received_us);
 
 void tr_utp_issue_deferred_acks(tr_session* ss);
 

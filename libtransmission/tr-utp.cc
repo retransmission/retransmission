@@ -97,7 +97,8 @@ bool tr_utp_packet(
     size_t /*buflen*/,
     struct sockaddr const* /*from*/,
     socklen_t /*fromlen*/,
-    tr_session* /*ss*/)
+    tr_session* /*ss*/,
+    uint64_t /*received_us*/)
 {
     return false;
 }
@@ -287,12 +288,15 @@ void tr_utp_set_udp_buffers(tr_session* session, int const udp_rcvbuf)
     }
 }
 
-// NOLINTNEXTLINE(misc-const-correctness)
-bool tr_utp_packet(unsigned char const* buf, size_t buflen, struct sockaddr const* from, socklen_t fromlen, tr_session* ss)
+bool tr_utp_packet(
+    unsigned char const* buf,
+    size_t buflen,
+    struct sockaddr const* from,
+    socklen_t fromlen,
+    tr_session* ss,
+    uint64_t const received_us)
 {
-    auto const ret = utp_process_udp(ss->utp_context, buf, buflen, from, fromlen);
-
-    return ret != 0;
+    return utp_process_udp_received(ss->utp_context, buf, buflen, from, fromlen, received_us) != 0;
 }
 
 // NOLINTNEXTLINE(misc-const-correctness)
