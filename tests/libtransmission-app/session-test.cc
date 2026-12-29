@@ -2382,6 +2382,30 @@ TEST_F(AppSessionLifecycleTest, importingInfoKeepsAnEmbeddedSessionEmbedded)
     EXPECT_TRUE(session_.is_embedded());
 }
 
+// e.g. one added through the web client, which this client learns of only from the list
+TEST_F(AppSessionLifecycleTest, theFirstTorrentInAnEmptyEmbeddedSessionIsReportedAsAdded)
+{
+    session_.start();
+    session_.refresh_all_torrents(TorrentKeySet::MainAll);
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().is_loaded(); }));
+    ASSERT_TRUE(session_.torrents().empty());
+
+    auto added = std::vector<tr_torrent_id_t>{};
+    auto const tag = session_.torrents().changed.connect_scoped([&added](TorrentList::Changes const& changes) {
+        added.insert(std::end(added), std::begin(changes.added), std::end(changes.added));
+    });
+    auto builder = tr_torrent_builder{ session_.embedded_session() };
+    ASSERT_TRUE(builder.set_metainfo_from_file(fmt::format("{:s}/{:s}", LIBTRANSMISSION_TEST_ASSETS_DIR, Arch)));
+    builder.set_paused(true);
+    auto const* const tor = tr_torrentNew(&builder, nullptr);
+    ASSERT_NE(nullptr, tor);
+
+    // not just the active ones, which leave out a torrent added in the second that the session loaded
+    session_.refresh_all_torrents(TorrentKeySet::MainAll);
+    ASSERT_TRUE(loop_.pump_until([this] { return !session_.torrents().empty(); }));
+    EXPECT_EQ(std::vector{ tr_torrentId(tor) }, added);
+}
+
 // An add prompt can open before the first `session_get` reply.
 TEST_F(AppSessionLifecycleTest, anEmbeddedStartReadsTheRecentDownloadPaths)
 {

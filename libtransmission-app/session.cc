@@ -796,6 +796,11 @@ void Session::fetch_torrents(
                     args != nullptr && !torrents_.update(*args, coverage, seq)) {
                     clear_caches();
                     renumbered();
+                } else if (
+                    args != nullptr && embedded_session_ != nullptr && coverage == TorrentList::Coverage::Complete &&
+                    torrents_.empty()) {
+                    // unlike a daemon's, this empty list can't mean that the torrents haven't loaded yet
+                    torrents_.expect(1);
                 }
             }
 
