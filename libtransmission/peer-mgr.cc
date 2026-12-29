@@ -597,6 +597,11 @@ public:
         --stats.peer_count;
         --stats.peer_from_count[peer_info->from_first()];
 
+        // what these peers earned says nothing about the next ones
+        if (stats.peer_count == 0U) {
+            earned_upload_slots = 0U;
+        }
+
         // rechokeUploads() picks a new optimistic peer only when there is none.
         if (optimistic == peer.get()) {
             optimistic = nullptr;
@@ -705,6 +710,9 @@ public:
     // A slot counts as rechokeUploads() counts it: a peer other than the optimistic one
     // that holds_upload_slot().
     [[nodiscard]] bool has_free_upload_slot() const;
+
+    // The session's setting, or more if a finished torrent earned more. A setting of 0 stays 0.
+    [[nodiscard]] size_t upload_slots() const noexcept;
 
     // Unchokes a peer that just connected if the swarm has a free upload slot and a piece to offer.
     void unchoke_new_peer(tr_peerMsgs* msgs) const;
@@ -846,6 +854,9 @@ public:
     mutable tr_swarm_stats stats = {};
 
     uint8_t optimistic_unchoke_time_scaler = 0;
+
+    // How many upload slots the recent rechokes found worth having.
+    size_t earned_upload_slots = 0U;
 
     bool is_running = false;
 
@@ -2199,6 +2210,12 @@ std::vector<tr_pex> tr_peerMgrGetPeers(tr_torrent const* tor, uint8_t address_ty
     return pex;
 }
 
+size_t tr_swarm::upload_slots() const noexcept
+{
+    auto const n_slots = manager->session->uploadSlotsPerTorrent();
+    return n_slots == 0U ? 0U : std::max(n_slots, earned_upload_slots);
+}
+
 bool tr_swarm::has_free_upload_slot() const
 {
     if (!tor->client_can_upload() || tor->bandwidth().is_maxed_out(tr_direction::Up, tr_time_msec())) {
@@ -2208,7 +2225,7 @@ bool tr_swarm::has_free_upload_slot() const
     auto const holds_slot = [this](auto const& peer) {
         return peer.get() != optimistic && peer->holds_upload_slot();
     };
-    return std::cmp_less(std::ranges::count_if(peers, holds_slot), manager->session->uploadSlotsPerTorrent());
+    return std::cmp_less(std::ranges::count_if(peers, holds_slot), upload_slots());
 }
 
 void tr_swarm::unchoke_new_peer(tr_peerMsgs* const msgs) const
@@ -2588,6 +2605,22 @@ struct ChokeData {
     return peer->get_piece_speed(now, tr_direction::PeerToClient);
 }
 
+// How many upload slots a finished torrent makes good use of. `peers` are sorted, the fastest first.
+// Slot N pays off while its peer takes at least N x 2 KiB/s, so we don't spread our upload too thin.
+// Half again as many, plus one, let waiting peers show their speed.
+[[nodiscard]] size_t count_earned_slots(std::vector<ChokeData> const& peers) noexcept
+{
+    static auto constexpr StepByps = 2048U;
+
+    auto n = size_t{};
+    for (auto const& peer : peers) {
+        if (peer.msgs_->holds_upload_slot() && peer.rate_.base_quantity() >= (n + 1U) * StepByps) {
+            ++n;
+        }
+    }
+    return n + (n / 2U) + 1U;
+}
+
 // an optimistically unchoked peer is immune from rechoking
 // for this many calls to rechokeUploads().
 auto constexpr OptimisticUnchokeMultiplier = uint8_t{ 4 };
@@ -2600,7 +2633,6 @@ void rechokeUploads(tr_swarm* s, uint64_t const now)
     auto const peer_count = std::size(peers);
     auto choked = std::vector<ChokeData>{};
     choked.reserve(peer_count);
-    auto const* const session = s->manager->session;
     bool const choke_all = !s->tor->client_can_upload();
     bool const is_maxed_out = s->tor->bandwidth().is_maxed_out(tr_direction::Up, now);
 
@@ -2636,6 +2668,21 @@ void rechokeUploads(tr_swarm* s, uint64_t const now)
 
     std::ranges::sort(choked);
 
+    if (s->tor->is_done()) {
+        auto const old_slots = s->earned_upload_slots;
+        auto earned_slots = count_earned_slots(choked);
+        if (s->tor->bandwidth().was_limit_used_up(tr_direction::Up)) {
+            // more slots would only split the same speed further
+            earned_slots = std::min(earned_slots, old_slots);
+        }
+
+        // The average keeps the count from swinging.
+        // The floor keeps one slow sample from choking many peers.
+        s->earned_upload_slots = std::max({ earned_slots, (old_slots + earned_slots) / 2U, old_slots * 3U / 4U });
+    } else {
+        s->earned_upload_slots = 0U; // the rates above include what peers send us
+    }
+
     /**
      * Reciprocation and number of uploads capping is managed by unchoking
      * the N peers which have the best upload rate and are interested.
@@ -2663,7 +2710,7 @@ void rechokeUploads(tr_swarm* s, uint64_t const now)
             continue;
         }
 
-        if (unchoked_interested >= session->uploadSlotsPerTorrent()) {
+        if (unchoked_interested >= s->upload_slots()) {
             break;
         }
 

@@ -58,7 +58,7 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
  * **speed_limit_down_enabled:** Boolean (default = false)
  * **speed_limit_up:** Number (kB/s, default = 100)
  * **speed_limit_up_enabled:** Boolean (default = false)
- * **upload_slots_per_torrent:** Number (default = 8)
+ * **upload_slots_per_torrent:** Number (default = 8): how many interested peers each torrent uploads to at once, plus one picked at random. A finished torrent uploads to more when its peers download fast enough.
 
 #### [Blocklists](./Blocklists.md)
 

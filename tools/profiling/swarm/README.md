@@ -398,10 +398,11 @@ kills from `memory.events`.
   the daemon.
 - The page cache serves each block to every leecher after the first reads
   it. `EVICT_CACHE=1` makes only that first read come from the disk.
-- Both seeds unchoke 8 peers at a time by default (Transmission's
-  `upload_slots_per_torrent`, libtorrent's `unchoke_slots_limit`), so with
-  more leechers some wait for a slot; the first-byte spread shows it. With
-  `LEECHER_DOWNLOAD_MBIT`, the seed uploads at no more than 8 times the cap.
+- Both seeds start with 8 upload slots (`upload_slots_per_torrent`,
+  libtorrent's `unchoke_slots_limit`), so with more leechers some wait for a
+  slot; the first-byte spread shows it. Our daemon adds slots while the
+  leechers are fast. libtorrent doesn't, so with `LEECHER_DOWNLOAD_MBIT` it
+  uploads at no more than 8 times the cap.
 - Not covered: network latency, CPU pinning, and more than one torrent.
 - µTP's congestion control backs off as queuing delay grows, and the rig's
   network adds no delay of its own: a `utp` run measures µTP's per-packet
