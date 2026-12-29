@@ -46,6 +46,7 @@
 
 #ifdef QT_DBUS_LIB
 #include <QtCore/QUrl>
+#include <QtCore/QVariant>
 
 #include <QtGui/QDesktopServices>
 
@@ -75,6 +76,7 @@
 #include "OptionsDialog.h"
 #include "QtCompat.h"
 #include "TorrentModel.h"
+#include "TrFormat.h"
 #include "Utils.h"
 
 namespace
@@ -113,13 +115,9 @@ auto const FDONotificationsInterfaceName = QStringLiteral("org.freedesktop.Notif
     QLocale const& locale,
     QStringList const& search_directories)
 {
-    for (QString const& directory : search_directories) {
-        if (translator.load(locale, name, QStringLiteral("_"), directory)) {
-            return true;
-        }
-    }
-
-    return false;
+    return std::ranges::any_of(search_directories, [&](QString const& directory) {
+        return translator.load(locale, name, QStringLiteral("_"), directory);
+    });
 }
 
 void initUnits()
@@ -350,8 +348,6 @@ Application::~Application() = default;
 void Application::beginShutdown()
 {
     session_->shut_down([this] {
-        saveGeometry();
-
         auto const message = tr("Shutting down…");
         window_->setShuttingDown(message);
         closing_progress_connection_ = session_->closing_progress.connect_scoped(
@@ -488,7 +484,7 @@ void Application::showNotice(tr::app::Notice const& notice)
 
     auto const title = notice.kind == Notice::Kind::Added ?
         tr("Torrent Added") :
-        tr("Torrent(s) Completed", nullptr, static_cast<int>(std::size(notice.names)));
+        tr("Torrent(s) Completed", nullptr, trqt::pluralCount(std::size(notice.names)));
 
 #ifdef QT_DBUS_LIB
     if (sendDBusNotice(notice, title)) {
@@ -497,17 +493,6 @@ void Application::showNotice(tr::app::Notice const& notice)
 #endif
 
     window_->trayIcon().showMessage(title, Utils::qstringFromUtf8(tr::app::NoticeService{}.body(notice)));
-}
-
-void Application::saveGeometry() const
-{
-    prefs_.set(TR_KEY_main_window_is_maximized, window_->isMaximized());
-
-    auto const geometry = window_->normalGeometry();
-    prefs_.set(TR_KEY_main_window_height, std::max(100, geometry.height()));
-    prefs_.set(TR_KEY_main_window_width, std::max(100, geometry.width()));
-    prefs_.set(TR_KEY_main_window_x, geometry.x());
-    prefs_.set(TR_KEY_main_window_y, geometry.y());
 }
 
 #ifdef QT_DBUS_LIB

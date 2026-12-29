@@ -9,7 +9,6 @@
 #include <array>
 #include <cassert>
 #include <cstddef>
-#include <memory>
 #include <string>
 #include <tuple>
 #include <utility>
@@ -139,12 +138,15 @@ namespace
     return table;
 }
 
-} // namespace
-
 // no activation on single click, as in the GTK client
 class ListViewProxyStyle : public QProxyStyle
 {
 public:
+    explicit ListViewProxyStyle(QObject* const parent)
+    {
+        setParent(parent);
+    }
+
     int styleHint(
         StyleHint hint,
         QStyleOption const* option = nullptr,
@@ -175,7 +177,9 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
 
     ui_.setupUi(this);
 
-    ui_.listView->setStyle(lvp_style_.get());
+    // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
+    ui_.listView->setStyle(new ListViewProxyStyle{ this });
+    ui_.listView->setItemDelegate(torrent_delegate_);
     ui_.listView->setAttribute(Qt::WA_MacShowFocusRect, false);
 
     // each view toggle and the pref it sets
@@ -194,12 +198,18 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     }
     connect(ui_.action_OpenFile, &QAction::triggered, this, &MainWindow::openTorrent);
     connect(ui_.action_AddURL, &QAction::triggered, this, &MainWindow::openURL);
-    connect(ui_.action_New, &QAction::triggered, this, &MainWindow::newTorrent);
-    connect(ui_.action_Preferences, &QAction::triggered, this, &MainWindow::openPreferences);
-    connect(ui_.action_Statistics, &QAction::triggered, this, &MainWindow::openStats);
-    connect(ui_.action_Donate, &QAction::triggered, this, &MainWindow::openDonate);
-    connect(ui_.action_About, &QAction::triggered, this, &MainWindow::openAbout);
-    connect(ui_.action_Contents, &QAction::triggered, this, &MainWindow::openHelp);
+    connect(ui_.action_New, &QAction::triggered, this, [this] { (new MakeDialog{ session_, prefs_, this })->show(); });
+    connect(ui_.action_Preferences, &QAction::triggered, this, [this] {
+        Utils::openDialog(prefs_dialog_, session_, prefs_, this);
+    });
+    connect(ui_.action_Statistics, &QAction::triggered, this, [this] { Utils::openDialog(stats_dialog_, session_, this); });
+    connect(ui_.action_Donate, &QAction::triggered, this, [] {
+        QDesktopServices::openUrl(QUrl{ QStringLiteral(TR_PROJ_URL_DONATE) });
+    });
+    connect(ui_.action_About, &QAction::triggered, this, [this] { Utils::openDialog(about_dialog_, session_, this); });
+    connect(ui_.action_Contents, &QAction::triggered, this, [] {
+        QDesktopServices::openUrl(QUrl{ QString::fromStdString(tr::app::help_url()) });
+    });
     connect(ui_.action_SessionDialog, &QAction::triggered, this, &MainWindow::openSession);
     // not through the action, which may still be disabled from before the row was selected
     connect(ui_.listView, &QAbstractItemView::activated, this, [this] {
@@ -437,11 +447,6 @@ void MainWindow::showConfigDirBusy()
     session_dialog_->showConfigDirBusy();
 }
 
-void MainWindow::openPreferences()
-{
-    Utils::openDialog(prefs_dialog_, session_, prefs_, this);
-}
-
 namespace
 {
 #if defined(Q_OS_WIN)
@@ -460,13 +465,12 @@ void openSelect(QString const& path)
 #elif defined(Q_OS_MAC)
 void openSelect(QString const& path)
 {
-    QStringList script_args;
-    script_args << QStringLiteral("-e") << QStringLiteral("tell application \"Finder\" to reveal POSIX file \"%1\"").arg(path);
-    QProcess::execute(QStringLiteral("/usr/bin/osascript"), script_args);
-
-    script_args.clear();
-    script_args << QStringLiteral("-e") << QStringLiteral("tell application \"Finder\" to activate");
-    QProcess::execute(QStringLiteral("/usr/bin/osascript"), script_args);
+    QProcess::startDetached(
+        QStringLiteral("/usr/bin/osascript"),
+        { QStringLiteral("-e"),
+          QStringLiteral("tell application \"Finder\" to reveal POSIX file \"%1\"").arg(path),
+          QStringLiteral("-e"),
+          QStringLiteral("tell application \"Finder\" to activate") });
 }
 #else
 void openSelect(QString const& path)
@@ -476,28 +480,15 @@ void openSelect(QString const& path)
 #endif
 } // namespace
 
-void MainWindow::openStats()
-{
-    Utils::openDialog(stats_dialog_, session_, this);
-}
-
-void MainWindow::openDonate() const
-{
-    QDesktopServices::openUrl(QUrl{ QStringLiteral(TR_PROJ_URL_DONATE) });
-}
-
-void MainWindow::openAbout()
-{
-    Utils::openDialog(about_dialog_, session_, this);
-}
-
-void MainWindow::openHelp() const
-{
-    QDesktopServices::openUrl(QUrl{ QString::fromStdString(tr::app::help_url()) });
-}
-
 void MainWindow::setShuttingDown(QString const& message)
 {
+    prefs_.set(TR_KEY_main_window_is_maximized, isMaximized());
+    auto const normal = normalGeometry();
+    prefs_.set(TR_KEY_main_window_height, std::max(100, normal.height()));
+    prefs_.set(TR_KEY_main_window_width, std::max(100, normal.width()));
+    prefs_.set(TR_KEY_main_window_x, normal.x());
+    prefs_.set(TR_KEY_main_window_y, normal.y());
+
     ui_.menubar->setEnabled(false);
 
     for (auto* const action : findChildren<QAction*>()) {
@@ -769,7 +760,7 @@ tr::app::TorrentList::Ids MainWindow::getSelectedTorrents() const
         }
     }
 
-    std::ranges::sort(ids);
+    tr::app::TorrentList::normalize(ids);
     return ids;
 }
 
@@ -940,13 +931,6 @@ void MainWindow::refreshPref(tr_quark const key)
     }
 }
 
-void MainWindow::newTorrent()
-{
-    auto* dialog = new MakeDialog{ session_, prefs_, this };
-    dialog->setAttribute(Qt::WA_DeleteOnClose);
-    dialog->show();
-}
-
 void MainWindow::openTorrent()
 {
     auto* const d = new QFileDialog{ this,
@@ -990,10 +974,20 @@ void MainWindow::requestAdd(tr::app::AddData add)
 
 void MainWindow::addTorrentFromClipboard()
 {
-    if (auto const text = QGuiApplication::clipboard()->text().trimmed();
-        text.endsWith(QStringLiteral(".torrent"), Qt::CaseInsensitive) ||
-        tr_magnet_metainfo{}.parseMagnet(text.toStdString())) {
-        for (auto& add : tr::app::AddData::from_text(text.toStdString())) {
+    auto const text = QGuiApplication::clipboard()->text().trimmed();
+    if (text.isEmpty() || clipboard_processed_keys_.contains(text)) {
+        return;
+    }
+
+    auto const is_torrent_path = text.endsWith(QStringLiteral(".torrent"), Qt::CaseInsensitive);
+    auto const could_be_magnet = text.startsWith(QStringLiteral("magnet:"), Qt::CaseInsensitive) || text.size() == 32 ||
+        text.size() == 40 || text.size() == 64;
+    if (!is_torrent_path && !could_be_magnet) {
+        return;
+    }
+
+    if (auto const utf8 = text.toStdString(); is_torrent_path || tr_magnet_metainfo{}.parseMagnet(utf8)) {
+        for (auto& add : tr::app::AddData::from_text(utf8)) {
             if (auto const key = QString::fromStdString(add.source); !clipboard_processed_keys_.contains(key)) {
                 clipboard_processed_keys_.append(key);
                 requestAdd(std::move(add));
@@ -1130,7 +1124,7 @@ void MainWindow::refreshNetworkIndicator() const
         return icons::Type::NetworkIdle;
     }();
 
-    auto const host = Utils::qstringFromUtf8(endpoint->host);
+    auto const& host = endpoint->host;
     auto const tip = [&status, &host, this] -> QString {
         switch (status.health) {
         case Status::Health::Error:

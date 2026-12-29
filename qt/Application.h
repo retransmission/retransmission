@@ -90,7 +90,6 @@ private slots:
 
 private:
     void beginShutdown();
-    void saveGeometry() const;
     void loadTranslations();
     void showNotice(tr::app::Notice const& notice);
 #ifdef QT_DBUS_LIB

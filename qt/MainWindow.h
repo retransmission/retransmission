@@ -5,8 +5,6 @@
 
 #pragma once
 
-#include <memory>
-
 #include <sigslot/signal.hpp>
 
 #include <QtCore/QPointer>
@@ -68,7 +66,6 @@ public:
     // Runs `action` on the selected torrents, if the selection enables it.
     void runTorrentAction(tr::app::TorrentAction action);
 
-public slots:
     void openSession();
 
 protected:
@@ -80,20 +77,12 @@ protected:
     void showEvent(QShowEvent* event) override;
     bool event(QEvent* e) override;
 
-private slots:
-    void newTorrent();
-    void openAbout();
-    void openDonate() const;
-    void openHelp() const;
-    void openPreferences();
-    void openStats();
+private:
     void openTorrent();
     void openURL();
     void refreshPref(tr_quark key);
     void toggleWindow();
     void trayActivated(QSystemTrayIcon::ActivationReason reason);
-
-private:
     [[nodiscard]] tr::app::TorrentList::Ids getSelectedTorrents() const;
     void removeTorrents(tr::app::TorrentList::Ids const& ids, bool delete_files);
 
@@ -111,8 +100,6 @@ private:
     tr::app::Session& session_;
     tr::app::Prefs& prefs_;
     TorrentModel& model_;
-
-    std::shared_ptr<ListViewProxyStyle> lvp_style_;
 
     Ui_MainWindow ui_ = {};
 

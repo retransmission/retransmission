@@ -96,8 +96,8 @@ void SessionErrors::onRenameFailed(tr::app::Session::RenameError const& error)
 {
     auto const summary = TR_FORMAT(
         R"(Unable to rename "{old_path}" as "{path}": {error}.)",
-        fmt::arg("old_path", Utils::qstringFromUtf8(error.old_path)),
-        fmt::arg("path", Utils::qstringFromUtf8(error.new_name)),
+        fmt::arg("old_path", error.old_path),
+        fmt::arg("path", error.new_name),
         fmt::arg("error", errorText(error.error)));
     auto const advice = error.may_fix_by_editing() ? tr("Please correct the errors and try again.") : QString{};
     showMessage(QMessageBox::Information, tr("Error Renaming Path"), headlineAndBody(summary, advice));
@@ -158,8 +158,7 @@ void SessionErrors::onAddReport(tr::app::Session::AddReport const& report)
     }
 
     if (!lines.empty()) {
-        // NOLINTNEXTLINE(readability-redundant-casting): Remove this comment when we drop Qt5
-        auto const count = static_cast<int>(lines.size());
+        auto const count = trqt::pluralCount(lines.size());
         auto const title = tr("Duplicate Torrent(s)", "", count);
         auto const detail = lines.join(QStringLiteral("\n"));
         auto const detail_text = TR_FORMAT_N("Unable to add {count:L} duplicate torrent(s)", count, fmt::arg("count", count));
