@@ -211,7 +211,7 @@ tr_torrent_metainfo const* AddData::parsed() const
 std::vector<TorrentFile> AddData::files() const
 {
     auto const* const tm = parsed();
-    if (!tm) {
+    if (tm == nullptr) {
         return {};
     }
 
