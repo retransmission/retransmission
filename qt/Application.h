@@ -12,11 +12,11 @@
 #endif
 #include <span>
 #include <string>
+#include <string_view>
 
 #include <sigslot/signal.hpp>
 
 #include <QtCore/QTranslator>
-#include <QtCore/QVariant>
 
 #include <QtGui/QPixmap>
 
@@ -70,9 +70,16 @@ public:
     // then returns when the session has finished closing, which can take many seconds.
     void shutdown();
 
-    [[nodiscard]] tr::app::FaviconCache<QPixmap>& favicon_cache() const noexcept
+    [[nodiscard]] static tr::app::FaviconCache<QPixmap>* favicons() noexcept
     {
-        return *favicon_cache_;
+        auto const* const app = qobject_cast<Application const*>(instance());
+        return app != nullptr ? app->favicon_cache_.get() : nullptr;
+    }
+
+    [[nodiscard]] static QPixmap findFavicon(std::string_view const sitename)
+    {
+        auto* const cache = favicons();
+        return cache != nullptr ? cache->find(sitename) : QPixmap{};
     }
 
 private slots:
@@ -117,5 +124,3 @@ private:
     sigslot::scoped_connection add_fetch_connection_;
     sigslot::scoped_connection closing_progress_connection_;
 };
-
-#define trApp (dynamic_cast<Application*>(Application::instance()))

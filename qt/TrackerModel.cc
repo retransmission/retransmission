@@ -40,30 +40,25 @@ int TrackerModel::rowCount(QModelIndex const& parent) const
     return parent.isValid() ? 0 : static_cast<int>(std::size(source_.rows()));
 }
 
-QVariant TrackerModel::data(QModelIndex const& index, int role) const
+QVariant TrackerModel::data(QModelIndex const& index, int const role) const
 {
-    QVariant var;
-
-    if (index.isValid() && index.row() < rowCount()) {
-        auto const& tracker = source_.rows()[static_cast<size_t>(index.row())].tracker;
-
-        switch (role) {
-        case Qt::DisplayRole:
-            var = Utils::qstringFromUtf8(tracker.announce.sv());
-            break;
-
-        case Qt::DecorationRole:
-            var = QIcon{ trApp->favicon_cache().find(tracker.sitename.sv()) };
-            break;
-
-        case TrackerRole:
-            var = QVariant::fromValue(&tracker);
-            break;
-
-        default:
-            break;
-        }
+    if (!index.isValid() || index.row() >= rowCount()) {
+        return {};
     }
 
-    return var;
+    auto const& tracker = source_.rows()[static_cast<size_t>(index.row())].tracker;
+
+    switch (role) {
+    case Qt::DisplayRole:
+        return Utils::qstringFromUtf8(tracker.announce.sv());
+
+    case Qt::DecorationRole:
+        return QIcon{ Application::findFavicon(tracker.sitename.sv()) };
+
+    case TrackerRole:
+        return QVariant::fromValue(&tracker);
+
+    default:
+        return {};
+    }
 }

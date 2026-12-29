@@ -78,12 +78,6 @@ void setCount(QComboBox* const combo, int const row, int const count)
     combo->setItemData(row, QStringLiteral("%L1").arg(count), FilterBarComboBox::CountStringRole);
 }
 
-// none without an `Application`, as in a test
-[[nodiscard]] QPixmap findFavicon(std::string_view const sitename)
-{
-    return trApp != nullptr ? trApp->favicon_cache().find(sitename) : QPixmap{};
-}
-
 } // namespace
 
 void FilterBar::refreshModeCounts()
@@ -104,7 +98,10 @@ void FilterBar::insertSite(size_t const row)
     auto const& site = counts_.sites()[row];
     auto const tracker_row = FilterCounts::tracker_row(row);
 
-    tracker_combo_->insertItem(tracker_row, findFavicon(site.sitename.sv()), Utils::qstringFromUtf8(site.display_name()));
+    tracker_combo_->insertItem(
+        tracker_row,
+        Application::findFavicon(site.sitename.sv()),
+        Utils::qstringFromUtf8(site.display_name()));
     setCount(tracker_combo_, tracker_row, site.count);
 }
 
@@ -121,7 +118,7 @@ void FilterBar::removeSite(size_t const row)
 void FilterBar::refreshFavicon(std::string_view const sitename)
 {
     if (auto const row = counts_.site_row(sitename); row) {
-        tracker_combo_->setItemIcon(FilterCounts::tracker_row(*row), findFavicon(sitename));
+        tracker_combo_->setItemIcon(FilterCounts::tracker_row(*row), Application::findFavicon(sitename));
     }
 }
 
@@ -180,8 +177,8 @@ FilterBar::FilterBar(tr::app::Prefs& prefs, tr::app::TorrentList& torrents, QWid
         counts_.select_tracker_row(row);
     });
 
-    if (trApp != nullptr) {
-        favicon_connection_ = trApp->favicon_cache().site_answered.connect_scoped(&FilterBar::refreshFavicon, this);
+    if (auto* const favicons = Application::favicons(); favicons != nullptr) {
+        favicon_connection_ = favicons->site_answered.connect_scoped(&FilterBar::refreshFavicon, this);
     }
 
     counts_connections_ = {
