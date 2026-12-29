@@ -484,7 +484,7 @@ protected:
         }
 #else
         ssize_t n_sent = {};
-        if (std::size(bufs) == 1U) {
+        if (std::size(bufs) == 1U || (std::size(bufs) == 2U && std::empty(bufs[1]))) {
             auto const buf = bufs.front();
             n_sent = send(sock_, reinterpret_cast<char const*>(std::data(buf)), std::min(std::size(buf), MaxBytes), 0);
         } else {

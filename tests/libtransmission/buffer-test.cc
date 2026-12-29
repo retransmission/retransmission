@@ -208,22 +208,21 @@ TEST_F(BufferTest, ringWrapsWithoutMovingOrGrowing)
     auto ring = Ring{};
     ring.add("0123456789ab"sv);
     ring.drain(8U);
-    EXPECT_EQ(1U, std::size(ring.peek()));
+    EXPECT_TRUE(ring.peek()[1].empty());
     EXPECT_EQ("89ab", peekBytes(ring));
 
     // 4 bytes fit at the end, 2 wrap to the front: no growth and two spans
     ring.add("cdefgh"sv);
     EXPECT_EQ(16U, ring.capacity());
     EXPECT_EQ(10U, ring.size());
-    auto const spans = ring.peek();
-    ASSERT_EQ(2U, std::size(spans));
-    EXPECT_EQ("89abcdef"sv, (std::string_view{ std::data(spans[0]), std::size(spans[0]) }));
-    EXPECT_EQ("gh"sv, (std::string_view{ std::data(spans[1]), std::size(spans[1]) }));
+    auto const [first, second] = ring.peek();
+    EXPECT_EQ("89abcdef"sv, (std::string_view{ std::data(first), std::size(first) }));
+    EXPECT_EQ("gh"sv, (std::string_view{ std::data(second), std::size(second) }));
 
     // draining across the wrap boundary leaves only the tail of piece 2
     ring.drain(9U);
     EXPECT_EQ(1U, ring.size());
-    EXPECT_EQ(1U, std::size(ring.peek()));
+    EXPECT_TRUE(ring.peek()[1].empty());
     EXPECT_EQ("h", drainBytes(ring));
     EXPECT_TRUE(ring.empty());
 }
@@ -249,7 +248,7 @@ TEST_F(BufferTest, ringGrowsKeepingBothPiecesInOrder)
 
     ring.add("ijklmnop"sv); // total 18 > 16
     EXPECT_EQ(24U, ring.capacity());
-    EXPECT_EQ(1U, std::size(ring.peek()));
+    EXPECT_TRUE(ring.peek()[1].empty());
     EXPECT_EQ("89abcdefghijklmnop", drainBytes(ring));
 }
 
@@ -260,12 +259,13 @@ TEST_F(BufferTest, ringPeekClampsAcrossBothPieces)
     ring.drain(8U);
     ring.add("cdefgh"sv); // wrapped: [89abcdef][gh]
 
-    EXPECT_TRUE(ring.peek(0U).empty());
-    EXPECT_EQ(1U, std::size(ring.peek(5U)));
+    EXPECT_TRUE(ring.peek(0U)[0].empty());
+    EXPECT_TRUE(ring.peek(0U)[1].empty());
+    EXPECT_TRUE(ring.peek(5U)[1].empty());
     EXPECT_EQ("89abc", peekBytes(ring, 5U));
-    EXPECT_EQ(1U, std::size(ring.peek(8U)));
+    EXPECT_TRUE(ring.peek(8U)[1].empty());
     EXPECT_EQ("89abcdef", peekBytes(ring, 8U));
-    EXPECT_EQ(2U, std::size(ring.peek(9U)));
+    EXPECT_FALSE(ring.peek(9U)[1].empty());
     EXPECT_EQ("89abcdefg", peekBytes(ring, 9U));
     EXPECT_EQ("89abcdefgh", peekBytes(ring, 99U));
 }
@@ -280,9 +280,10 @@ TEST_F(BufferTest, ringClearDropsBothPieces)
     ring.clear();
     EXPECT_TRUE(ring.empty());
     EXPECT_EQ(0U, ring.size());
-    EXPECT_TRUE(ring.peek().empty());
+    EXPECT_TRUE(ring.peek()[0].empty());
+    EXPECT_TRUE(ring.peek()[1].empty());
     ring.add("xyz"sv);
-    EXPECT_EQ(1U, std::size(ring.peek()));
+    EXPECT_TRUE(ring.peek()[1].empty());
     EXPECT_EQ("xyz", drainBytes(ring));
 }
 
@@ -358,7 +359,8 @@ TEST_F(BufferTest, smallGrowthFactorStrictlyGrows)
 
     auto zero_inline = tr::RingBuffer<0, char>{};
     EXPECT_TRUE(zero_inline.empty());
-    EXPECT_TRUE(zero_inline.peek().empty());
+    EXPECT_TRUE(zero_inline.peek()[0].empty());
+    EXPECT_TRUE(zero_inline.peek()[1].empty());
     zero_inline.add("hi"sv);
     EXPECT_EQ("hi", drainBytes(zero_inline));
 }

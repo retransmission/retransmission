@@ -34,74 +34,29 @@ namespace detail
 template<typename T>
 concept object_representation = std::same_as<T, char> || std::same_as<T, unsigned char> || std::same_as<T, std::byte>;
 
-template<size_t N, typename value_type, typename GrowthFactor>
-class BufferStorage
+template<typename GrowthFactor>
+[[nodiscard]] size_t grown_capacity(size_t const capacity, size_t const size, size_t const extra)
 {
-    static_assert(object_representation<value_type>);
     static_assert(GrowthFactor::den > 0 && GrowthFactor::num > GrowthFactor::den);
     static_assert(std::in_range<size_t>(GrowthFactor::num));
 
-public:
-    // Not `= default`: value-initializing leaves `inline_` uninitialized only with a user-provided ctor.
-    // NOLINTNEXTLINE(modernize-use-equals-default)
-    BufferStorage() noexcept
-    {
-    }
-    ~BufferStorage() = default;
-    BufferStorage(BufferStorage&&) = delete;
-    BufferStorage(BufferStorage const&) = delete;
-    BufferStorage& operator=(BufferStorage&&) = delete;
-    BufferStorage& operator=(BufferStorage const&) = delete;
-
-    [[nodiscard]] value_type* data() noexcept
-    {
-        return buf_;
+    static auto constexpr MaxSize = std::numeric_limits<size_t>::max();
+    if (extra > MaxSize - size) {
+        throw std::bad_alloc{};
     }
 
-    [[nodiscard]] value_type const* data() const noexcept
-    {
-        return buf_;
+    auto const min_capacity = size + extra;
+    static auto constexpr Num = static_cast<size_t>(GrowthFactor::num);
+    static auto constexpr Den = static_cast<size_t>(GrowthFactor::den);
+    auto grown = min_capacity;
+    if (capacity <= MaxSize / Num) {
+        grown = (capacity * Num) / Den;
+    } else if (capacity / Den <= MaxSize / Num) {
+        grown = (capacity / Den) * Num;
     }
-
-    [[nodiscard]] size_t capacity() const noexcept
-    {
-        return capacity_;
-    }
-
-    template<typename CopyFn>
-    void grow(size_t const size, size_t const extra, CopyFn copy_into)
-    {
-        static auto constexpr MaxSize = std::numeric_limits<size_t>::max();
-        if (extra > MaxSize - size) {
-            throw std::bad_alloc{};
-        }
-
-        auto const min_capacity = size + extra;
-        static auto constexpr Num = static_cast<size_t>(GrowthFactor::num);
-        static auto constexpr Den = static_cast<size_t>(GrowthFactor::den);
-        auto grown = min_capacity;
-        if (capacity_ <= MaxSize / Num) {
-            grown = (capacity_ * Num) / Den;
-        } else if (capacity_ / Den <= MaxSize / Num) {
-            grown = (capacity_ / Den) * Num;
-        }
-        auto const floor_capacity = capacity_ < MaxSize ? capacity_ + 1U : MaxSize;
-        auto const capacity = std::max({ min_capacity, grown, floor_capacity });
-        // NOLINTNEXTLINE(modernize-avoid-c-arrays)
-        auto heap = std::make_unique_for_overwrite<value_type[]>(capacity);
-        copy_into(heap.get());
-        heap_ = std::move(heap);
-        buf_ = heap_.get();
-        capacity_ = capacity;
-    }
-
-private:
-    // Not cleared: writers overwrite whatever they reserve.
-    std::array<value_type, N> inline_;
-    std::unique_ptr<value_type[]> heap_; // NOLINT(modernize-avoid-c-arrays)
-    value_type* buf_ = inline_.data(); // `heap_` once it is allocated
-    size_t capacity_ = N;
-};
+    auto const floor_capacity = capacity < MaxSize ? capacity + 1U : MaxSize;
+    return std::max({ min_capacity, grown, floor_capacity });
+}
 } // namespace detail
 
 template<typename value_type>
@@ -297,7 +252,7 @@ public:
 
     [[nodiscard]] value_type const* data() const noexcept override
     {
-        return storage_.data() + begin_pos_;
+        return buf_ + begin_pos_;
     }
 
     void drain(size_t n_bytes) override
@@ -312,27 +267,30 @@ public:
 
     std::pair<value_type*, size_t> reserve_space(size_t n_bytes) override
     {
-        auto const capacity = storage_.capacity();
-        if (auto const free_at_end = capacity - end_pos_; free_at_end < n_bytes) {
+        if (auto const free_at_end = capacity_ - end_pos_; free_at_end < n_bytes) {
             auto const size = this->size();
             // Moving the data of a nearly full buffer frees little space, so the next few
             // calls would each move it again. Growing instead keeps the copying in
             // proportion to what is written.
-            if (capacity - size >= std::max(n_bytes, capacity / 4U)) {
+            if (capacity_ - size >= std::max(n_bytes, capacity_ / 4U)) {
                 // move data so that all free space is at the end
-                std::copy(data(), data() + size, storage_.data());
+                std::copy(data(), data() + size, buf_);
             } else // too little free space, so grow
             {
-                storage_.grow(size, n_bytes, [this, size](value_type* const dst) noexcept {
-                    std::copy(data(), data() + size, dst);
-                });
+                auto const capacity = detail::grown_capacity<GrowthFactor>(capacity_, size, n_bytes);
+                // NOLINTNEXTLINE(modernize-avoid-c-arrays)
+                auto heap = std::make_unique_for_overwrite<value_type[]>(capacity);
+                std::copy(data(), data() + size, heap.get());
+                heap_ = std::move(heap);
+                buf_ = heap_.get();
+                capacity_ = capacity;
             }
             begin_pos_ = 0;
             end_pos_ = size;
         }
 
         // These bytes are uninitialized, so callers must commit only what they write.
-        return { storage_.data() + end_pos_, n_bytes };
+        return { buf_ + end_pos_, n_bytes };
     }
 
     void commit_space(size_t n_bytes) override
@@ -341,7 +299,11 @@ public:
     }
 
 private:
-    detail::BufferStorage<N, value_type, GrowthFactor> storage_;
+    // Not cleared: writers overwrite whatever they reserve.
+    std::array<value_type, N> inline_;
+    std::unique_ptr<value_type[]> heap_; // NOLINT(modernize-avoid-c-arrays)
+    value_type* buf_ = inline_.data(); // `heap_` once it is allocated
+    size_t capacity_ = N;
     size_t begin_pos_ = {};
     size_t end_pos_ = {};
 };
@@ -356,59 +318,6 @@ class RingBuffer final
 
 public:
     using Span = std::span<value_type const>;
-
-    // Up to two contiguous spans of unread bytes, in order.
-    class Spans
-    {
-    public:
-        [[nodiscard]] constexpr Span const* data() const noexcept
-        {
-            return std::data(spans_);
-        }
-
-        [[nodiscard]] constexpr size_t size() const noexcept
-        {
-            return count_;
-        }
-
-        [[nodiscard]] constexpr bool empty() const noexcept
-        {
-            return count_ == 0U;
-        }
-
-        [[nodiscard]] constexpr Span const* begin() const noexcept
-        {
-            return data();
-        }
-
-        [[nodiscard]] constexpr Span const* end() const noexcept
-        {
-            return data() + count_;
-        }
-
-        [[nodiscard]] constexpr Span const& operator[](size_t const i) const noexcept
-        {
-            return spans_[i];
-        }
-
-    private:
-        friend class RingBuffer;
-
-        constexpr Spans() noexcept = default;
-        constexpr explicit Spans(Span const first) noexcept
-            : spans_{ first, {} }
-            , count_{ 1U }
-        {
-        }
-        constexpr Spans(Span const first, Span const second) noexcept
-            : spans_{ first, second }
-            , count_{ 2U }
-        {
-        }
-
-        std::array<Span, 2> spans_ = {};
-        size_t count_ = 0U;
-    };
 
     // Not `= default`: `RingBuffer{}` would then zero the whole inline array.
     // NOLINTNEXTLINE(modernize-use-equals-default)
@@ -433,22 +342,20 @@ public:
 
     [[nodiscard]] size_t capacity() const noexcept
     {
-        return storage_.capacity();
+        return capacity_;
     }
 
-    [[nodiscard]] Spans peek(size_t const max = std::numeric_limits<size_t>::max()) const noexcept
+    // Returns up to two contiguous spans of unread bytes in order; the second is empty if unwrapped.
+    [[nodiscard]] std::array<Span, 2> peek(size_t const max = std::numeric_limits<size_t>::max()) const noexcept
     {
         auto const n = std::min(max, size_);
         if (n == 0U) {
             return {};
         }
 
-        auto const first_len = std::min(n, storage_.capacity() - begin_);
-        auto const first = Span{ storage_.data() + begin_, first_len };
-        if (auto const second_len = n - first_len; second_len > 0U) {
-            return { first, Span{ storage_.data(), second_len } };
-        }
-        return Spans{ first };
+        auto const first_len = std::min(n, capacity_ - begin_);
+        auto const second_len = n - first_len;
+        return { Span{ buf_ + begin_, first_len }, second_len > 0U ? Span{ buf_, second_len } : Span{} };
     }
 
     void drain(size_t const n_bytes) noexcept
@@ -457,7 +364,7 @@ public:
         size_ -= n;
         if (size_ == 0U) {
             begin_ = 0U;
-        } else if (auto const tail = storage_.capacity() - begin_; n < tail) {
+        } else if (auto const tail = capacity_ - begin_; n < tail) {
             begin_ += n;
         } else {
             begin_ = n - tail;
@@ -479,17 +386,16 @@ public:
             return;
         }
 
-        if (n_bytes > storage_.capacity() - size_) {
+        if (n_bytes > capacity_ - size_) {
             grow(n_bytes);
         }
 
-        auto const capacity = storage_.capacity();
-        auto const tail = capacity - begin_;
+        auto const tail = capacity_ - begin_;
         auto const write_pos = size_ < tail ? begin_ + size_ : size_ - tail;
-        auto const first_len = std::min(n_bytes, capacity - write_pos);
-        fill(std::span{ storage_.data() + write_pos, first_len });
+        auto const first_len = std::min(n_bytes, capacity_ - write_pos);
+        fill(std::span{ buf_ + write_pos, first_len });
         if (auto const second_len = n_bytes - first_len; second_len > 0U) {
-            fill(std::span{ storage_.data(), second_len });
+            fill(std::span{ buf_, second_len });
         }
         size_ += n_bytes;
     }
@@ -506,15 +412,24 @@ public:
 private:
     void grow(size_t const n_bytes)
     {
-        storage_.grow(size_, n_bytes, [this](value_type* dst) noexcept {
-            for (auto const span : peek()) {
-                dst = std::copy(std::begin(span), std::end(span), dst);
-            }
-        });
+        auto const capacity = detail::grown_capacity<GrowthFactor>(capacity_, size_, n_bytes);
+        // NOLINTNEXTLINE(modernize-avoid-c-arrays)
+        auto heap = std::make_unique_for_overwrite<value_type[]>(capacity);
+        auto* dst = heap.get();
+        for (auto const span : peek()) {
+            dst = std::copy(std::begin(span), std::end(span), dst);
+        }
+        heap_ = std::move(heap);
+        buf_ = heap_.get();
+        capacity_ = capacity;
         begin_ = 0U;
     }
 
-    detail::BufferStorage<N, value_type, GrowthFactor> storage_;
+    // Not cleared: writers overwrite whatever they reserve.
+    std::array<value_type, N> inline_;
+    std::unique_ptr<value_type[]> heap_; // NOLINT(modernize-avoid-c-arrays)
+    value_type* buf_ = inline_.data(); // `heap_` once it is allocated
+    size_t capacity_ = N;
     size_t begin_ = {};
     size_t size_ = {};
 };
