@@ -546,13 +546,13 @@ void PathButton::Impl::update_mode()
 }
 
 PathButton::PathButton()
-    : Glib::ObjectBase(typeid(PathButton))
+    : Glib::ObjectBase("PathButton")
     , impl_(std::make_unique<Impl>(*this))
 {
 }
 
 PathButton::PathButton(BaseObjectType* cast_item, Glib::RefPtr<Gtk::Builder> const& /*builder*/)
-    : Glib::ObjectBase(typeid(PathButton))
+    : Glib::ObjectBase("PathButton")
     , BaseWidgetType(cast_item)
     , impl_(std::make_unique<Impl>(*this))
 {

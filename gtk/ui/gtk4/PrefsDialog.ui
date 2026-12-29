@@ -86,7 +86,7 @@
                                 <child>
                                   <object class="GtkImage" id="alt_speed_section_image">
                                     <property name="valign">center</property>
-                                    <property name="icon-name">turtle</property>
+                                    <property name="icon-name">turtle-symbolic</property>
                                   </object>
                                 </child>
                                 <child>
@@ -303,7 +303,7 @@
                               </object>
                             </child>
                             <child>
-                              <object class="gtkmm__CustomObject_10PathButton" id="watch_dir_chooser">
+                              <object class="gtkmm__CustomObject_PathButton" id="watch_dir_chooser">
                                 <property name="hexpand">1</property>
                                 <property name="action">select-folder</property>
                                 <layout>
@@ -313,7 +313,7 @@
                               </object>
                             </child>
                             <child>
-                              <object class="gtkmm__CustomObject_10PathButton" id="download_dir_chooser">
+                              <object class="gtkmm__CustomObject_PathButton" id="download_dir_chooser">
                                 <property name="action">select-folder</property>
                                 <layout>
                                   <property name="column">1</property>
@@ -446,7 +446,7 @@
                               </object>
                             </child>
                             <child>
-                              <object class="gtkmm__CustomObject_10PathButton" id="incomplete_dir_chooser">
+                              <object class="gtkmm__CustomObject_PathButton" id="incomplete_dir_chooser">
                                 <property name="hexpand">1</property>
                                 <property name="action">select-folder</property>
                                 <layout>
@@ -456,7 +456,7 @@
                               </object>
                             </child>
                             <child>
-                              <object class="gtkmm__CustomObject_10PathButton" id="download_done_script_chooser">
+                              <object class="gtkmm__CustomObject_PathButton" id="download_done_script_chooser">
                                 <property name="hexpand">1</property>
                                 <layout>
                                   <property name="column">1</property>
@@ -558,7 +558,7 @@
                               </object>
                             </child>
                             <child>
-                              <object class="gtkmm__CustomObject_10PathButton" id="seeding_done_script_chooser">
+                              <object class="gtkmm__CustomObject_PathButton" id="seeding_done_script_chooser">
                                 <property name="hexpand">1</property>
                                 <layout>
                                   <property name="column">1</property>
@@ -1277,6 +1277,7 @@ To add a new primary URL, add it after a blank line.]]></property>
                             </child>
                             <child>
                               <object class="GtkBox" id="rpc_whitelist_actions_layout">
+                                <property name="halign">end</property>
                                 <property name="spacing">6</property>
                                 <child>
                                   <object class="GtkButton" id="add_to_rpc_whitelist_button">
@@ -1284,7 +1285,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                                     <property name="receives-default">1</property>
                                     <property name="use-underline">1</property>
                                   </object>
-                                  <!-- gtk3: <packing><property name="pack-type">end</property></packing> -->
                                 </child>
                                 <child>
                                   <object class="GtkButton" id="remove_from_rpc_whistlist_button">
@@ -1292,7 +1292,6 @@ To add a new primary URL, add it after a blank line.]]></property>
                                     <property name="receives-default">1</property>
                                     <property name="use-underline">1</property>
                                   </object>
-                                  <!-- gtk3: <packing><property name="pack-type">end</property></packing> -->
                                 </child>
                                 <layout>
                                   <property name="column">1</property>
@@ -1302,9 +1301,9 @@ To add a new primary URL, add it after a blank line.]]></property>
                             </child>
                             <child>
                               <object class="GtkScrolledWindow" id="rpc_whitelist_scroll">
+                                <property name="height-request">90</property>
                                 <property name="hexpand">1</property>
-                                <property name="hscrollbar-policy">never</property>
-                                <property name="vscrollbar-policy">never</property>
+                                <property name="vexpand">1</property>
                                 <property name="has-frame">1</property>
                                 <property name="child">
                                   <object class="GtkTreeView" id="rpc_whitelist_view">

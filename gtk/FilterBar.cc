@@ -481,7 +481,7 @@ void FilterBarExtraInit::instance_init(GTypeInstance* instance, void* /*klass*/)
 }
 
 FilterBar::FilterBar()
-    : Glib::ObjectBase(typeid(FilterBar))
+    : Glib::ObjectBase("FilterBar")
 {
 }
 
@@ -490,7 +490,7 @@ FilterBar::FilterBar(
     Glib::RefPtr<Gtk::Builder> const& /*builder*/,
     TorrentListModel& model,
     Prefs& prefs)
-    : Glib::ObjectBase(typeid(FilterBar))
+    : Glib::ObjectBase("FilterBar")
     , Gtk::Box(cast_item)
     , impl_(std::make_unique<Impl>(*this, model, prefs))
 {
@@ -582,11 +582,8 @@ Glib::RefPtr<FilterBar::Impl::FilterModel> FilterBar::Impl::get_filter_model() c
 template<typename T>
 T* FilterBar::Impl::get_template_child(char const* name) const
 {
-    auto full_type_name = std::string("gtkmm__CustomObject_");
-    Glib::append_canonical_typename(full_type_name, typeid(FilterBar).name());
-
     return Glib::wrap(G_TYPE_CHECK_INSTANCE_CAST(
-        gtk_widget_get_template_child(GTK_WIDGET(widget_.gobj()), g_type_from_name(full_type_name.c_str()), name),
+        gtk_widget_get_template_child(GTK_WIDGET(widget_.gobj()), g_type_from_name("gtkmm__CustomObject_FilterBar"), name),
         T::get_base_type(),
         typename T::BaseObjectType));
 }

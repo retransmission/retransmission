@@ -482,7 +482,7 @@ Glib::ustring Torrent::get_status_text(tr::app::TorrentStatus const& status)
 }
 
 Torrent::Torrent(Shared const& torrent)
-    : Glib::ObjectBase(typeid(Torrent))
+    : Glib::ObjectBase("Torrent")
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     , ExtraClassInit(&Impl::class_init)
 #endif

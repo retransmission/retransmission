@@ -10,6 +10,7 @@
 
 #include <libtransmission/quark.h>
 
+#include <giomm/menu.h>
 #include <giomm/simpleaction.h>
 
 #include <glibmm/i18n.h>
@@ -152,6 +153,47 @@ void sync_pref_action(tr_quark const key)
     }
 }
 
+void assemble_shared_menus(Glib::RefPtr<Gtk::Builder> const& builder)
+{
+    auto const get_menu = [&builder](char const* const name) {
+        return gtr_ptr_dynamic_cast<Gio::Menu>(builder->get_object(name));
+    };
+
+    auto const torrent_submenu = get_menu("torrent-submenu");
+    if (!torrent_submenu || torrent_submenu->get_n_items() > 0) {
+        return;
+    }
+
+    auto const torrent_info = get_menu("torrent-info-section");
+    auto const torrent_transfer = get_menu("torrent-transfer-section");
+    auto const torrent_data = get_menu("torrent-data-section");
+    auto const torrent_remove = get_menu("torrent-remove-section");
+    auto const torrent_sort = get_menu("torrent-sort-section");
+    auto const torrent_sort_reverse = get_menu("torrent-sort-reverse-section");
+
+    torrent_submenu->append_section(torrent_info);
+    torrent_submenu->append_section(torrent_transfer);
+    torrent_submenu->append_section(torrent_data);
+    torrent_submenu->append_section(torrent_remove);
+
+    if (auto const view_submenu = get_menu("view-submenu")) {
+        view_submenu->append_section(torrent_sort);
+        view_submenu->append_section(torrent_sort_reverse);
+    }
+
+    if (auto const popup_sort_submenu = get_menu("popup-sort-submenu")) {
+        popup_sort_submenu->append_section(torrent_sort);
+        popup_sort_submenu->append_section(torrent_sort_reverse);
+    }
+
+    if (auto const popup_menu = get_menu("main-window-popup")) {
+        popup_menu->insert_section(0, torrent_info);
+        popup_menu->append_section(torrent_transfer);
+        popup_menu->append_section(torrent_data);
+        popup_menu->append_section(torrent_remove);
+    }
+}
+
 } // namespace
 
 Glib::RefPtr<Gio::SimpleActionGroup> gtr_actions_init(
@@ -163,6 +205,7 @@ Glib::RefPtr<Gio::SimpleActionGroup> gtr_actions_init(
 
     my_builder = builder.get();
     my_prefs = &prefs;
+    assemble_shared_menus(builder);
 
     auto action_group = Gio::SimpleActionGroup::create();
 

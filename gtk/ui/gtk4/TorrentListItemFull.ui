@@ -6,13 +6,13 @@
       <object class="GtkBox">
         <property name="spacing">6</property>
         <binding name="sensitive">
-          <lookup name="sensitive" type="gtkmm__CustomObject_7Torrent">
+          <lookup name="sensitive" type="gtkmm__CustomObject_Torrent">
             <lookup name="item">GtkListItem</lookup>
           </lookup>
         </binding>
         <binding name="css-classes">
           <closure type="GStrv" function="gtr_strv_join">
-            <lookup name="css-classes" type="gtkmm__CustomObject_7Torrent">
+            <lookup name="css-classes" type="gtkmm__CustomObject_Torrent">
               <lookup name="item">GtkListItem</lookup>
             </lookup>
             <constant type="GStrv">tr-list-item&#xA;tr-full</constant>
@@ -25,7 +25,7 @@
             <property name="margin-end">3</property>
             <property name="vexpand">1</property>
             <binding name="paintable">
-              <lookup name="icon" type="gtkmm__CustomObject_7Torrent">
+              <lookup name="icon" type="gtkmm__CustomObject_Torrent">
                 <lookup name="item">GtkListItem</lookup>
               </lookup>
             </binding>
@@ -41,7 +41,7 @@
                 <property name="ellipsize">end</property>
                 <property name="xalign">0</property>
                 <binding name="label">
-                  <lookup name="name" type="gtkmm__CustomObject_7Torrent">
+                  <lookup name="name" type="gtkmm__CustomObject_Torrent">
                     <lookup name="item">GtkListItem</lookup>
                   </lookup>
                 </binding>
@@ -55,7 +55,7 @@
                 <property name="ellipsize">end</property>
                 <property name="xalign">0</property>
                 <binding name="label">
-                  <lookup name="long-progress" type="gtkmm__CustomObject_7Torrent">
+                  <lookup name="long-progress" type="gtkmm__CustomObject_Torrent">
                     <lookup name="item">GtkListItem</lookup>
                   </lookup>
                 </binding>
@@ -67,7 +67,7 @@
             <child>
               <object class="GtkProgressBar">
                 <binding name="fraction">
-                  <lookup name="percent-done" type="gtkmm__CustomObject_7Torrent">
+                  <lookup name="percent-done" type="gtkmm__CustomObject_Torrent">
                     <lookup name="item">GtkListItem</lookup>
                   </lookup>
                 </binding>
@@ -81,7 +81,7 @@
                 <property name="ellipsize">end</property>
                 <property name="xalign">0</property>
                 <binding name="label">
-                  <lookup name="long-status" type="gtkmm__CustomObject_7Torrent">
+                  <lookup name="long-status" type="gtkmm__CustomObject_Torrent">
                     <lookup name="item">GtkListItem</lookup>
                   </lookup>
                 </binding>

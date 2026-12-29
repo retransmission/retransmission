@@ -767,7 +767,6 @@
                                 <child>
                                   <object class="GtkSpinButton" id="ratio_limit_spin">
                                     <property name="focusable">1</property>
-                                    <!-- gtk3: <property name="max-length">7</property> -->
                                   </object>
                                 </child>
                                 <layout>
