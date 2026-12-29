@@ -836,7 +836,8 @@ void tr_handshake::start_connect_timer()
 {
     // start() does nothing to a running timer
     connect_timer_->stop();
-    connect_timer_->start_single_shot(ConnectTimeout);
+    auto const can_fall_back = peer_io_->is_utp() && peer_io_->has_next_transport();
+    connect_timer_->start_single_shot(can_fall_back ? UtpFallbackTimeout : ConnectTimeout);
 }
 
 void tr_handshake::on_connect_timeout()
