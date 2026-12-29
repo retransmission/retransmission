@@ -7,14 +7,12 @@
 
 #include <optional>
 
-#include <QtCore/QRect>
 #include <QtCore/QString>
 
-#include <QtGui/QColor>
+#include <QtGui/QFont>
 #include <QtGui/QIcon>
 
 #include <QtWidgets/QStyledItemDelegate>
-#include <QtWidgets/QStyleOptionProgressBar>
 
 #include <libtransmission-app/torrent-status.h>
 #include <libtransmission-app/torrent.h>
@@ -30,52 +28,32 @@ class TorrentDelegate : public QStyledItemDelegate
 public:
     explicit TorrentDelegate(QObject* parent = nullptr);
 
-    QSize sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const override;
+    void setCompact(bool compact);
+
+    [[nodiscard]] QSize sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const override;
     void paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const override;
 
     // The words for a torrent's status and error. Here until libtransmission-app can translate.
     [[nodiscard]] static QString statusText(tr::app::TorrentStatus const& status);
 
-protected:
-    // a row's torrent, with the model's cached conversions of it
-    struct Item {
-        tr::app::Torrent const& torrent;
-        QString name;
-        QIcon icon;
-    };
-
-    // how a row paints, from its torrent's look and the view's state
-    struct PaintState {
-        QIcon::Mode icon_mode = QIcon::Normal;
-        QIcon::State icon_state = QIcon::On;
-        QIcon emblem; // the error emblem, or null
-        QIcon::Mode emblem_mode = QIcon::Normal;
-        QColor text_color;
-        QStyleOptionProgressBar bar; // all but its rect and label
-
-        void paintIcon(QPainter& painter, QIcon const& icon, QRect const& icon_rect) const;
-    };
-
-    [[nodiscard]] static Item item(QModelIndex const& index);
-
-    static constexpr auto Margin = QSize{ 4, 4 };
-
-    // Fills a selected row's background, and returns how the rest of the row paints.
-    [[nodiscard]] PaintState beginPaint(QPainter& painter, QStyleOptionViewItem const& option, tr::app::RowLook const& look)
-        const;
-
-    // every row's height, less its margins
-    [[nodiscard]] virtual int contentHeight(QFont const& font) const;
-    virtual void drawTorrent(QPainter* painter, QStyleOptionViewItem const& option, Item const& item) const;
-
-    // draws one line of text, elided to fit `rect`
-    static void drawLine(QPainter& painter, QFont const& font, QRect const& rect, QString const& text);
-
-    [[nodiscard]] static QString statusString(tr::app::Torrent const& tor);
-    [[nodiscard]] static QString progressString(tr::app::Torrent const& tor);
-    [[nodiscard]] static QString shortStatusString(tr::app::Torrent const& tor);
-
 private:
+    struct Metrics {
+        QFont base_font;
+        QFont name_font;
+        QFont small_font;
+        QFont compact_status_font;
+        int name_height = 0;
+        int small_height = 0;
+        int full_icon_size = 0;
+        int compact_icon_size = 0;
+        int full_height = 0;
+        int compact_height = 0;
+    };
+
+    [[nodiscard]] Metrics const& metrics(QFont const& base_font) const;
+    void drawFullTorrent(QPainter& painter, QStyleOptionViewItem const& option, QModelIndex const& index) const;
+    void drawCompactTorrent(QPainter& painter, QStyleOptionViewItem const& option, QModelIndex const& index) const;
+
     [[nodiscard]] static QString lineText(
         tr::app::RowParts const& parts,
         tr::app::Torrent const& tor,
@@ -84,8 +62,11 @@ private:
     [[nodiscard]] static QString progressText(tr::app::TorrentProgress const& progress);
     [[nodiscard]] static QString transferText(tr::app::Torrent const& tor);
     [[nodiscard]] static QString timeLeftText(tr::app::RemainingTime const& remaining);
+    [[nodiscard]] static QString statusString(tr::app::Torrent const& tor);
+    [[nodiscard]] static QString progressString(tr::app::Torrent const& tor);
+    [[nodiscard]] static QString shortStatusString(tr::app::Torrent const& tor);
 
     QIcon const warning_emblem_ = icons::icon(icons::Type::TorrentErrorEmblem);
-    mutable std::optional<int> height_hint_;
-    mutable QFont height_font_;
+    bool compact_ = false;
+    mutable std::optional<Metrics> metrics_;
 };

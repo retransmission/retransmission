@@ -67,8 +67,6 @@ target_sources(${TR_NAME}-qt-lib
         Toolkit.h
         TorrentDelegate.cc
         TorrentDelegate.h
-        TorrentDelegateMin.cc
-        TorrentDelegateMin.h
         TorrentFilter.cc
         TorrentFilter.h
         TorrentModel.cc

@@ -37,12 +37,10 @@ class Session;
 
 class AboutDialog;
 class DetailsDialog;
-class ListViewProxyStyle;
 class PrefsDialog;
 class SessionDialog;
 class StatsDialog;
 class TorrentDelegate;
-class TorrentDelegateMin;
 class TorrentModel;
 
 class MainWindow : public QMainWindow
@@ -126,14 +124,17 @@ private:
     QSystemTrayIcon tray_icon_;
     TorrentFilter filter_model_;
     TorrentDelegate* torrent_delegate_ = {};
-    TorrentDelegateMin* torrent_delegate_min_ = {};
     QWidget* filter_bar_ = {};
     QAction* alt_speed_action_ = {};
     QStringList clipboard_processed_keys_;
     bool header_refresh_pending_ = false;
 
-    QtTimerMaker timer_maker_;
-    tr::app::WindowRefresh window_refresh_{ session_, prefs_, timer_maker_, [this] { return getSelectedTorrents(); } };
+    tr::app::WindowRefresh window_refresh_{
+        session_,
+        prefs_,
+        QtTimerMaker::instance(),
+        [this] { return getSelectedTorrents(); },
+    };
     sigslot::scoped_connection window_refresh_connection_;
     sigslot::scoped_connection credentials_rejected_connection_;
     sigslot::scoped_connection contended_connection_;

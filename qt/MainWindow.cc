@@ -60,7 +60,6 @@
 #include "SessionErrors.h"
 #include "StatsDialog.h"
 #include "TorrentDelegate.h"
-#include "TorrentDelegateMin.h"
 #include "TorrentFilter.h"
 #include "TorrentModel.h"
 #include "TrFormat.h"
@@ -160,14 +159,14 @@ public:
     }
 };
 
+} // namespace
+
 MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, TorrentModel& model, bool minimized)
     : session_{ session }
     , prefs_{ prefs }
     , model_{ model }
-    , lvp_style_{ std::make_shared<ListViewProxyStyle>() }
     , filter_model_{ prefs }
     , torrent_delegate_{ new TorrentDelegate{ this } }
-    , torrent_delegate_min_{ new TorrentDelegateMin{ this } }
 {
     setAcceptDrops(true);
 
@@ -911,7 +910,8 @@ void MainWindow::refreshPref(tr_quark const key)
     case TR_KEY_compact_view:
         b = prefs_.get<bool>(key);
         ui_.action_CompactView->setChecked(b);
-        ui_.listView->setItemDelegate(b ? torrent_delegate_min_ : torrent_delegate_);
+        torrent_delegate_->setCompact(b);
+        ui_.listView->doItemsLayout();
         break;
 
     case TR_KEY_alt_speed_enabled:
