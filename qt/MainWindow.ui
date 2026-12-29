@@ -41,9 +41,6 @@
       <property name="verticalScrollMode">
        <enum>QAbstractItemView::ScrollPerPixel</enum>
       </property>
-      <property name="uniformItemSizes">
-       <bool>false</bool>
-      </property>
      </widget>
     </item>
     <item>
@@ -559,9 +556,6 @@
    </property>
   </action>
   <action name="action_Statistics">
-   <property name="checkable">
-    <bool>false</bool>
-   </property>
    <property name="text">
     <string>&amp;Statistics</string>
    </property>

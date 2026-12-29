@@ -145,27 +145,25 @@ set(LINGUAS
     zh_CN
     zh_TW)
 
-if(ENABLE_NLS)
-    set(ENABLED_LINGUAS ${LINGUAS})
-else()
-    set(ENABLED_LINGUAS)
-endif()
-
 # The client loads <name>_<locale>.qm, which is built from translations/<name>_<locale>.ts.
 set(TRANSLATIONS_NAME transmission)
 
-set(TS_FILES)
-foreach(LANG ${ENABLED_LINGUAS})
-    list(APPEND TS_FILES translations/${TRANSLATIONS_NAME}_${LANG}.ts)
-endforeach()
+if(ENABLE_NLS)
+    set(TS_FILES)
+    foreach(LANG ${LINGUAS})
+        list(APPEND TS_FILES translations/${TRANSLATIONS_NAME}_${LANG}.ts)
+    endforeach()
 
-if(TS_FILES)
     tr_qt_add_translation(QM_FILES ${TS_FILES})
-endif()
 
-target_sources(${TR_NAME}-qt-lib
-    PRIVATE
-        ${QM_FILES})
+    target_sources(${TR_NAME}-qt-lib
+        PRIVATE
+            ${QM_FILES})
+
+    install(
+        FILES ${QM_FILES}
+        DESTINATION ${TR_DATA_INSTALL_DIR}/translations)
+endif()
 
 target_include_directories(${TR_NAME}-qt-lib
     PUBLIC
@@ -208,9 +206,7 @@ target_link_libraries(${TR_PROJ_APPNAME}-qt
 set_target_properties(
     ${TR_PROJ_APPNAME}-qt
     PROPERTIES
-        AUTOMOC ON
-        AUTORCC ON
-        AUTOUIC ON)
+        AUTORCC ON)
 
 if(MSVC)
     tr_append_target_property(${TR_PROJ_APPNAME}-qt LINK_FLAGS "/ENTRY:mainCRTStartup")
@@ -240,12 +236,6 @@ configure_file(
 install(
     FILES ${CMAKE_CURRENT_BINARY_DIR}/${TR_PROJ_APPNAME}-qt.desktop
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
-
-if(ENABLE_NLS)
-    install(
-        FILES ${QM_FILES}
-        DESTINATION ${TR_DATA_INSTALL_DIR}/translations)
-endif()
 
 if(WIN32)
     file(GENERATE

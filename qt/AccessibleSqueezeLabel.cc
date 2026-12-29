@@ -7,8 +7,6 @@
 
 #if QT_CONFIG(accessibility)
 
-#include <QtCore/QMetaProperty>
-
 #include "AccessibleSqueezeLabel.h"
 #include "SqueezeLabel.h"
 

@@ -9,8 +9,6 @@
 
 class IconToolButton : public QToolButton
 {
-    Q_OBJECT
-
 public:
     explicit IconToolButton(QWidget* parent = nullptr);
 

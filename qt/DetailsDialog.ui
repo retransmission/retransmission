@@ -709,22 +709,6 @@
  <connections>
   <connection>
    <sender>dialogButtons</sender>
-   <signal>accepted()</signal>
-   <receiver>DetailsDialog</receiver>
-   <slot>accept()</slot>
-   <hints>
-    <hint type="sourcelabel">
-     <x>20</x>
-     <y>20</y>
-    </hint>
-    <hint type="destinationlabel">
-     <x>20</x>
-     <y>20</y>
-    </hint>
-   </hints>
-  </connection>
-  <connection>
-   <sender>dialogButtons</sender>
    <signal>rejected()</signal>
    <receiver>DetailsDialog</receiver>
    <slot>reject()</slot>

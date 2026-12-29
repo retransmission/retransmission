@@ -254,9 +254,6 @@
           </item>
           <item row="6" column="0" colspan="2">
            <widget class="FreeSpaceLabel" name="downloadDirFreeSpaceLabel">
-            <property name="text">
-             <string notr="true">...</string>
-            </property>
             <property name="alignment">
              <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
             </property>
@@ -496,9 +493,6 @@
               <italic>true</italic>
              </font>
             </property>
-            <property name="text">
-             <string notr="true"/>
-            </property>
             <property name="textFormat">
              <enum>Qt::PlainText</enum>
             </property>
@@ -527,9 +521,6 @@
              <font>
               <italic>true</italic>
              </font>
-            </property>
-            <property name="text">
-             <string notr="true"/>
             </property>
             <property name="textFormat">
              <enum>Qt::PlainText</enum>
@@ -589,11 +580,7 @@
            </widget>
           </item>
           <item row="1" column="1" colspan="2">
-           <widget class="QLabel" name="peerPortStatusLabel">
-            <property name="text">
-             <string notr="true">...</string>
-            </property>
-           </widget>
+           <widget class="QLabel" name="peerPortStatusLabel"/>
           </item>
           <item row="2" column="0" colspan="3">
            <widget class="QCheckBox" name="randomPeerPortCheck">
@@ -715,9 +702,6 @@ To add a new primary URL, add it after a blank line.</string>
             </property>
             <property name="lineWrapMode">
              <enum>QPlainTextEdit::NoWrap</enum>
-            </property>
-            <property name="plainText">
-             <string notr="true"/>
             </property>
            </widget>
           </item>
