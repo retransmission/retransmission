@@ -42,6 +42,7 @@
 #include <cstddef> // size_t, ptrdiff_t
 #include <iterator>
 #include <memory>
+#include <optional>
 #include <string>
 #include <utility>
 #include <vector>
@@ -90,6 +91,16 @@ private:
 
     void onClearRequest();
     void onPauseToggled(Gio::SimpleAction& action);
+
+    // where the user is in the log, as indices into `log_messages()`, which the store's rows match one to one
+    struct Place {
+        std::optional<int> top; // the first row in view
+        std::optional<int> selected;
+    };
+
+    [[nodiscard]] Place get_place() const;
+    // after the `n_evicted` oldest messages went
+    void restore_place(Place const& place, int n_evicted);
 
     void rebuild_model();
     void scroll_to_bottom();
@@ -161,6 +172,45 @@ void MessageLogWindow::Impl::scroll_to_bottom()
 
     if (auto const iter = filter_->children()[row_count - 1U]; iter) {
         view_->scroll_to_row(filter_->get_path(TR_GTK_TREE_MODEL_CHILD_ITER(iter)), 1);
+    }
+}
+
+MessageLogWindow::Impl::Place MessageLogWindow::Impl::get_place() const
+{
+    auto const to_index = [this](Gtk::TreeModel::Path const& path) {
+        return filter_->convert_path_to_child_path(path).front();
+    };
+
+    auto place = Place{};
+
+    // not get_visible_range(), which can give the row above when a row starts right at the top
+    if (Gtk::TreeModel::Path path; view_->get_path_at_pos(1, 1, path)) {
+        place.top = to_index(path);
+    }
+
+    if (auto const iter = view_->get_selection()->get_selected(); iter) {
+        place.selected = to_index(filter_->get_path(iter));
+    }
+
+    return place;
+}
+
+void MessageLogWindow::Impl::restore_place(Place const& place, int const n_evicted)
+{
+    auto const to_path = [this, n_evicted](int const old_index) {
+        auto path = Gtk::TreeModel::Path{};
+        path.push_back(old_index - n_evicted);
+        return filter_->convert_child_path_to_path(path);
+    };
+
+    // the cursor, not only the selection, so that the arrow keys go on from this row
+    if (place.selected && *place.selected >= n_evicted) {
+        view_->set_cursor(to_path(*place.selected));
+    }
+
+    // last, since set_cursor() scrolls to its row
+    if (place.top && !filter_->children().empty()) {
+        view_->scroll_to_row(*place.top >= n_evicted ? to_path(*place.top) : Gtk::TreeModel::Path{ "0" }, 0.0F);
     }
 }
 
@@ -480,12 +530,14 @@ bool MessageLogWindow::Impl::onRefresh()
     // filter offset updates and per-row signals; rebuild off-view in O(N) on large bursts.
     auto constexpr RebuildThreshold = size_t{ 64U };
     if (excess > RebuildThreshold || std::size(new_messages) > RebuildThreshold) {
+        auto const place = get_place();
         view_->unset_model();
         filter_ = {};
         store_ = {};
 
         evictAndPushQueuedMessages(messages, new_messages, excess);
         rebuild_model();
+        restore_place(place, static_cast<int>(excess));
     } else {
         for (size_t i = 0U; i < excess; ++i) {
             // Erase from the store before popping so row `tr_msg` pointers stay valid during erase signals.
