@@ -174,7 +174,7 @@ private:
     std::optional<std::string> pending_text_; // the search text, until the text filter takes it
     std::unique_ptr<tr::Timer> const text_timer_;
     bool notifying_ = false; // firing signals, so a `select_*()` is an echo
-    std::array<sigslot::scoped_connection, 3U> connections_;
+    std::array<sigslot::scoped_connection, 2U> connections_;
 };
 
 } // namespace tr::app

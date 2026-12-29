@@ -69,6 +69,7 @@ public:
         // the rows the response's `removed` named, those a complete response omitted, those whose
         // torrent a row lists under another id, and those `remove()` dropped
         Ids removed;
+        bool cleared = false; // `clear()` emptied the list; the session keeps its torrents
 
         [[nodiscard]] bool any() const noexcept;
     };
@@ -101,7 +102,7 @@ public:
         last_old_id_ = std::min(last_old_id_, id - 1);
     }
 
-    // Removes every row as one run. Fires the row signals only: the session keeps its torrents.
+    // Removes every row as one run, then fires `changed` with `cleared` set: the session keeps its torrents.
     void clear();
 
     // Incremented by every `clear()`, so a fetch sent before it can drop its reply.
@@ -161,7 +162,7 @@ public:
     sigslot::signal<size_t /*row*/, size_t /*count*/> rows_removing;
     sigslot::signal<size_t /*row*/, size_t /*count*/> rows_removed;
 
-    // once per `update()` or `remove()` that did anything, and once per seed-ratio pref change a torrent follows
+    // once per `update()`, `remove()` or `clear()` that did anything, and once per seed-ratio pref change a torrent follows
     sigslot::signal<Changes const&> changed;
 
 private:

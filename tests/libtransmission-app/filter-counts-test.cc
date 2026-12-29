@@ -346,7 +346,6 @@ TEST_F(AppFilterCountsTest, keepsTheTrackerFilterWhenTheListEmpties)
     auto recounts = 0;
     auto const tag = counts.mode_counts_changed.connect_scoped([&recounts] { ++recounts; });
 
-    // `clear()` sends only row signals, e.g. when a remote session disconnects
     list_.clear();
     EXPECT_EQ(1, recounts);
     EXPECT_EQ(0, count(counts, ShowMode::ShowAll));

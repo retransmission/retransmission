@@ -6,7 +6,6 @@
 #include "libtransmission-app/window-refresh.h"
 
 #include <chrono>
-#include <cstddef> // size_t
 #include <utility> // std::exchange, std::move
 
 #include <sigslot/signal.hpp>
@@ -41,12 +40,8 @@ WindowRefresh::WindowRefresh(Session& session, Prefs const& prefs, tr::TimerMake
 
     // the speeds, and the actions that read every torrent, e.g. Start All
     static auto constexpr TorrentParts = WindowParts{ Status, Actions };
-    auto& torrents = session.torrents();
-    // `rows_removed` covers `clear()`, which doesn't fire `changed`
     connections_.push_back(
-        torrents.rows_removed.connect_scoped([this](size_t /*row*/, size_t /*count*/) { schedule(TorrentParts); }));
-    connections_.push_back(
-        torrents.changed.connect_scoped([this](TorrentList::Changes const& /*changes*/) { schedule(TorrentParts); }));
+        session.torrents().changed.connect_scoped([this](TorrentList::Changes const& /*changes*/) { schedule(TorrentParts); }));
 
     connections_.push_back(prefs.observe_changes([this](tr_quark const key) {
         if (key == TR_KEY_statusbar_stats) {

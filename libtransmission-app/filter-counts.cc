@@ -69,12 +69,6 @@ FilterCounts::FilterCounts(TorrentList& torrents, Prefs& prefs, tr::TimerMaker& 
     , prefs_{ prefs }
     , text_timer_{ timer_maker.create([this] { apply_text(); }) }
     , connections_{
-        // `TorrentList::clear()` sends no `changed` to recount on, but an empty list costs nothing to count
-        torrents.rows_removed.connect_scoped([this](size_t /*row*/, size_t /*count*/) {
-            if (torrents_.empty()) {
-                refresh(true, true);
-            }
-        }),
         torrents.changed.connect_scoped(&FilterCounts::on_torrents_changed, this),
         prefs.observe_changes([this](tr_quark const key) { on_pref_changed(key); }),
     }
@@ -197,7 +191,7 @@ void FilterCounts::clear_filters()
 
 void FilterCounts::on_torrents_changed(TorrentList::Changes const& changes)
 {
-    auto const rows_moved = !std::empty(changes.inserted) || !std::empty(changes.removed);
+    auto const rows_moved = changes.cleared || !std::empty(changes.inserted) || !std::empty(changes.removed);
     auto const& fields = changes.changed_fields;
     refresh(rows_moved || (fields & show_mode_fields()).any(), rows_moved || (fields & SiteFields).any());
 }

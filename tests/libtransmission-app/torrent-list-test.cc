@@ -1074,7 +1074,9 @@ TEST_F(AppTorrentListTest, clearRemovesEveryRowInOneRun)
     list_.clear();
 
     EXPECT_TRUE(list_.empty());
-    EXPECT_EQ(recorder_.lines, (std::vector<std::string>{ "removing 0 3 size 3 ids 1 2 3", "removed 0 3 size 0" }));
+    EXPECT_EQ(recorder_.lines, (std::vector<std::string>{ "removing 0 3 size 3 ids 1 2 3", "removed 0 3 size 0", "changed" }));
+    EXPECT_TRUE(recorder_.last_changes().cleared);
+    EXPECT_TRUE(std::empty(recorder_.last_changes().removed));
 }
 
 TEST_F(AppTorrentListTest, clearOnAnEmptyListFiresNothing)

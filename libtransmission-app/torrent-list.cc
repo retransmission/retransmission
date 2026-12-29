@@ -35,7 +35,7 @@ namespace tr::app
 
 bool TorrentList::Changes::any() const noexcept
 {
-    return !std::empty(inserted) || !std::empty(changed) || !std::empty(added) || !std::empty(completed) ||
+    return cleared || !std::empty(inserted) || !std::empty(changed) || !std::empty(added) || !std::empty(completed) ||
         !std::empty(edited) || !std::empty(need_info) || !std::empty(removed);
 }
 
@@ -515,6 +515,9 @@ void TorrentList::clear()
     rows_removing(0U, count);
     entries_.clear();
     rows_removed(0U, count);
+    auto changes = Changes{};
+    changes.cleared = true;
+    changed(changes);
 
     updating_ = false;
 }
