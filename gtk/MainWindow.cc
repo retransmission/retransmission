@@ -49,6 +49,9 @@
 #include <glibmm/ustring.h>
 #include <glibmm/variant.h>
 
+#include <sigc++/connection.h>
+#include <sigc++/trackable.h>
+
 #include <sigslot/signal.hpp>
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
@@ -93,7 +96,7 @@ auto constexpr StatsMenuActionGroupName = "stats-menu"sv;
 
 } // namespace
 
-class MainWindow::Impl
+class MainWindow::Impl : public sigc::trackable
 {
     using TorrentView = IF_GTKMM4(Gtk::ListView, Gtk::TreeView);
     using TorrentViewSelection = IF_GTKMM4(Gtk::MultiSelection, Gtk::TreeSelection);
@@ -106,7 +109,7 @@ public:
         tr::app::Session& core,
         TorrentListModel& model,
         Prefs& prefs);
-    ~Impl() = default;
+    ~Impl();
     Impl(Impl&&) = delete;
     Impl(Impl const&) = delete;
     Impl& operator=(Impl const&) = delete;
@@ -149,8 +152,7 @@ private:
     void refresh_title() const;
     void refresh_network_indicator() const;
 
-    void onOptionsClicked();
-    void alt_speed_toggled_cb();
+    void refresh_limit_menus() const;
 
 private:
     MainWindow& window_;
@@ -159,19 +161,18 @@ private:
 
     sigc::signal<void()> signal_selection_changed_;
 
-    Glib::RefPtr<Gio::ActionGroup> options_actions_;
-
-    // onOptionsClicked() runs these to label and check the limit menus' items
+    // refresh_limit_menus() runs these to label and check the limit menus' items
     std::vector<std::function<void()>> limit_menu_refreshers_;
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     Glib::RefPtr<Gtk::ListItemFactory> item_factory_compact_;
     Glib::RefPtr<Gtk::ListItemFactory> item_factory_full_;
     Glib::RefPtr<Gtk::MultiSelection> selection_;
+    sigc::connection items_changed_tag_;
 #else
     TorrentCellRenderer* renderer_ = nullptr;
-    Gtk::TreeViewColumn* column_ = nullptr;
 #endif
+    sigc::connection selection_changed_tag_;
 
     TorrentView* view_ = nullptr;
     Gtk::Widget* toolbar_ = nullptr;
@@ -188,6 +189,23 @@ private:
     IF_GTKMM4(Gtk::PopoverMenu*, Gtk::Menu*) popup_menu_ = nullptr;
 };
 
+MainWindow::Impl::~Impl()
+{
+    selection_changed_tag_.disconnect();
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    items_changed_tag_.disconnect();
+    if (popup_menu_ != nullptr) {
+        gtr_popover_unparent(*popup_menu_);
+        popup_menu_ = nullptr;
+    }
+#else
+    if (popup_menu_ != nullptr && popup_menu_->get_attach_widget() != nullptr) {
+        popup_menu_->detach();
+        popup_menu_ = nullptr;
+    }
+#endif
+}
+
 void MainWindow::Impl::on_popup_menu([[maybe_unused]] double event_x, [[maybe_unused]] double event_y)
 {
     if (popup_menu_ == nullptr) {
@@ -198,11 +216,6 @@ void MainWindow::Impl::on_popup_menu([[maybe_unused]] double event_x, [[maybe_un
         popup_menu_->set_parent(*view_);
         popup_menu_->set_has_arrow(false);
         popup_menu_->set_halign(view_->get_direction() == Gtk::TextDirection::RTL ? Gtk::Align::END : Gtk::Align::START);
-
-        view_->signal_destroy().connect([this] {
-            popup_menu_->unparent();
-            popup_menu_ = nullptr;
-        });
 #else
         popup_menu_ = Gtk::make_managed<Gtk::Menu>(menu);
         popup_menu_->attach_to_widget(window_);
@@ -258,10 +271,10 @@ bool tree_view_search_equal_func(
 {
     static auto const& self_col = Torrent::get_columns().self;
 
-    // the lowercase name, a tab and the info hash
+    auto const folded_key = key.casefold();
     auto const& tor = iter->get_value(self_col)->get_shared();
-    auto const name = Glib::ustring{ tor.name() }.lowercase() + '\t' + std::string{ tor.hash_string().sv() };
-    return name.find(key.lowercase()) == Glib::ustring::npos;
+    return Glib::ustring{ tor.name() }.casefold().find(folded_key) == Glib::ustring::npos &&
+        !tor.hash_string().sv().contains(folded_key.raw());
 }
 
 #endif
@@ -286,10 +299,10 @@ void MainWindow::Impl::init_view(TorrentView* view, Glib::RefPtr<FilterBar::Mode
     view->signal_activate().connect([](guint /*position*/) { gtr_action_activate("show-torrent-properties"); });
 
     selection_ = Gtk::MultiSelection::create(model);
-    selection_->signal_selection_changed().connect(
+    selection_changed_tag_ = selection_->signal_selection_changed().connect(
         [this](guint /*position*/, guint /*n_items*/) { signal_selection_changed_.emit(); });
     // the selection loses the rows the model loses without `selection-changed`
-    selection_->signal_items_changed().connect(
+    items_changed_tag_ = selection_->signal_items_changed().connect(
         [this](guint /*position*/, guint /*removed*/, guint /*added*/) { signal_selection_changed_.emit(); });
 
     view->set_factory(prefs_.get<bool>(TR_KEY_compact_view) ? item_factory_compact_ : item_factory_full_);
@@ -300,11 +313,11 @@ void MainWindow::Impl::init_view(TorrentView* view, Glib::RefPtr<FilterBar::Mode
     view->set_search_column(torrent_cols.self); // read by tree_view_search_equal_func()
     view->set_search_equal_func(&tree_view_search_equal_func);
 
-    column_ = view->get_column(0);
+    auto* const column = view->get_column(0);
 
     renderer_ = Gtk::make_managed<TorrentCellRenderer>();
-    column_->pack_start(*renderer_, false);
-    column_->add_attribute(renderer_->property_torrent(), torrent_cols.self);
+    column->pack_start(*renderer_, false);
+    column->add_attribute(renderer_->property_torrent(), torrent_cols.self);
 
     view->signal_popup_menu().connect_notify([this] { on_popup_menu(0, 0); });
     view->signal_row_activated().connect(
@@ -312,7 +325,7 @@ void MainWindow::Impl::init_view(TorrentView* view, Glib::RefPtr<FilterBar::Mode
 
     view->set_model(model);
 
-    view->get_selection()->signal_changed().connect([this] { signal_selection_changed_.emit(); });
+    selection_changed_tag_ = view->get_selection()->signal_changed().connect([this] { signal_selection_changed_.emit(); });
 #endif
 
     setup_item_view_button_event_handling(
@@ -362,6 +375,15 @@ void MainWindow::Impl::prefsChanged(tr_quark const key)
         syncAltSpeedButton();
         break;
 
+    case TR_KEY_speed_limit_down:
+    case TR_KEY_speed_limit_down_enabled:
+    case TR_KEY_speed_limit_up:
+    case TR_KEY_speed_limit_up_enabled:
+    case TR_KEY_seed_ratio_limit:
+    case TR_KEY_seed_ratio_limited:
+        refresh_limit_menus();
+        break;
+
     default:
         break;
     }
@@ -369,16 +391,17 @@ void MainWindow::Impl::prefsChanged(tr_quark const key)
 
 void MainWindow::Impl::update_filter_notice(guint const visible_count)
 {
-    auto const count = static_cast<guint>(std::size(core_.torrents()));
+    auto const count = std::size(core_.torrents());
     filter_notice_->set_visible(visible_count != count);
 
     if (visible_count != count) {
-        filter_notice_->set_text(
+        gtr_label_set_text(
+            *filter_notice_,
             fmt::format(
                 fmt::runtime(ngettext(
                     "Showing {visible_count:L} of {count:L} torrent",
                     "Showing {visible_count:L} of {count:L} torrents",
-                    count)),
+                    gtr_plural_count(count))),
                 fmt::arg("visible_count", visible_count),
                 fmt::arg("count", count)));
     }
@@ -387,7 +410,6 @@ void MainWindow::Impl::update_filter_notice(guint const visible_count)
 void MainWindow::Impl::syncAltSpeedButton()
 {
     bool const b = prefs_.get<bool>(TR_KEY_alt_speed_enabled);
-    alt_speed_button_->set_active(b);
     alt_speed_button_->set_tooltip_text(
         fmt::format(
             fmt::runtime(
@@ -395,11 +417,6 @@ void MainWindow::Impl::syncAltSpeedButton()
                     _("Click to enable Alternative Speed Limits\n ({download_speed} down, {upload_speed} up)")),
             fmt::arg("download_speed", prefs_.get<Speed>(TR_KEY_alt_speed_down).to_string()),
             fmt::arg("upload_speed", prefs_.get<Speed>(TR_KEY_alt_speed_up).to_string())));
-}
-
-void MainWindow::Impl::alt_speed_toggled_cb()
-{
-    prefs_.set(TR_KEY_alt_speed_enabled, alt_speed_button_->get_active());
 }
 
 // `word_on_label` words the on item's label from the limit's text
@@ -415,9 +432,9 @@ Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createLimitMenu(
     auto const full_action_name = fmt::format("{}.{}", OptionsMenuActionGroupName, action_name);
     auto const action = actions->add_action_radio_integer(
         action_name,
-        [this, action_name, limit_menu](int const value) {
+        [this, actions_ptr = actions.get(), action_name, limit_menu](int const value) {
             auto const limited = value != 0;
-            options_actions_->change_action_state(action_name, VariantInt::create(limited ? 1 : 0));
+            actions_ptr->change_action_state(action_name, VariantInt::create(limited ? 1 : 0));
             limit_menu.set_limited(prefs_, limited);
         },
         0);
@@ -500,12 +517,11 @@ Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createOptionsMenu()
     top->append_section(section);
 
     window_.insert_action_group(std::string(OptionsMenuActionGroupName), actions);
-    options_actions_ = actions;
 
     return top;
 }
 
-void MainWindow::Impl::onOptionsClicked()
+void MainWindow::Impl::refresh_limit_menus() const
 {
     for (auto const& refresh : limit_menu_refreshers_) {
         refresh();
@@ -527,8 +543,8 @@ Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createStatsMenu()
     auto actions = Gio::SimpleActionGroup::create();
     actions->add_action_radio_integer(
         action_name,
-        [this, action_name, actions, to_var](gint32 const ival) {
-            actions->change_action_state(action_name, to_var(ival));
+        [this, action_name, actions_ptr = actions.get(), to_var](gint32 const ival) {
+            actions_ptr->change_action_state(action_name, to_var(ival));
             prefs_.set(Key, static_cast<StatsMode>(ival));
         },
         static_cast<StatsType>(current_value));
@@ -687,18 +703,7 @@ MainWindow::Impl::Impl(
 
     auto* gear_button = gtr_get_widget<Gtk::MenuButton>(builder, "gear_button");
     gear_button->set_menu_model(createOptionsMenu());
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    for (auto* child = gear_button->get_first_child(); child != nullptr; child = child->get_next_sibling()) {
-        if (auto* popover = dynamic_cast<Gtk::Popover*>(child); popover != nullptr) {
-            popover->signal_show().connect([this] { onOptionsClicked(); }, false);
-            break;
-        }
-    }
-#else
-    gear_button->signal_clicked().connect([this] { onOptionsClicked(); }, false);
-#endif
-
-    alt_speed_button_->signal_toggled().connect(sigc::mem_fun(*this, &Impl::alt_speed_toggled_cb));
+    refresh_limit_menus();
 
     auto* ratio_button = gtr_get_widget<Gtk::MenuButton>(builder, "ratio_button");
     ratio_button->set_menu_model(createStatsMenu());
@@ -768,11 +773,14 @@ void MainWindow::Impl::updateStats()
 
     switch (stats.phrase) {
     case tr::app::StatusbarStats::Phrase::Ratio:
-        stats_lb_->set_text(fmt::format(fmt::runtime(_("Ratio: {ratio}")), fmt::arg("ratio", stats.ratio.to_string())));
+        gtr_label_set_text(
+            *stats_lb_,
+            fmt::format(fmt::runtime(_("Ratio: {ratio}")), fmt::arg("ratio", stats.ratio.to_string())));
         break;
 
     case tr::app::StatusbarStats::Phrase::Transfer:
-        stats_lb_->set_text(
+        gtr_label_set_text(
+            *stats_lb_,
             fmt::format(
                 fmt::runtime(_("Down: {downloaded_size}, Up: {uploaded_size}")),
                 fmt::arg("downloaded_size", tr_strlsize(stats.downloaded)),
@@ -783,10 +791,10 @@ void MainWindow::Impl::updateStats()
 
 void MainWindow::Impl::updateSpeeds(tr::app::TransferStats const& stats)
 {
-    dl_lb_->set_text(tr::app::speed_down_text(stats.speed_down));
+    gtr_label_set_text(*dl_lb_, tr::app::speed_down_text(stats.speed_down));
     dl_lb_->set_visible(stats.shows_speed_down);
 
-    ul_lb_->set_text(tr::app::speed_up_text(stats.speed_up));
+    gtr_label_set_text(*ul_lb_, tr::app::speed_up_text(stats.speed_up));
     ul_lb_->set_visible(stats.shows_speed_up);
 }
 

@@ -27,7 +27,6 @@
 
 #define TR_GTK_ALIGN(Code) IF_GTKMM4(Gtk::Align::Code, Gtk::ALIGN_##Code)
 #define TR_GTK_BUTTONS_TYPE(Code) IF_GTKMM4(Gtk::ButtonsType::Code, Gtk::BUTTONS_##Code)
-#define TR_GTK_CELL_RENDERER_STATE(Code) IF_GTKMM4(Gtk::CellRendererState::Code, Gtk::CELL_RENDERER_##Code)
 #define TR_GTK_FILE_CHOOSER_ACTION(Code) IF_GTKMM4(Gtk::FileChooser::Action::Code, Gtk::FILE_CHOOSER_ACTION_##Code)
 #define TR_GTK_MESSAGE_TYPE(Code) IF_GTKMM4(Gtk::MessageType::Code, Gtk::MESSAGE_##Code)
 #define TR_GTK_ORIENTATION(Code) IF_GTKMM4(Gtk::Orientation::Code, Gtk::ORIENTATION_##Code)
@@ -35,7 +34,6 @@
 #define TR_GTK_RESPONSE_TYPE(Code) IF_GTKMM4(Gtk::ResponseType::Code, Gtk::RESPONSE_##Code)
 #define TR_GTK_SELECTION_MODE(Code) IF_GTKMM4(Gtk::SelectionMode::Code, Gtk::SELECTION_##Code)
 #define TR_GTK_SORT_TYPE(Code) IF_GTKMM4(Gtk::SortType::Code, Gtk::SORT_##Code)
-#define TR_GTK_STATE_FLAGS(Code) IF_GTKMM4(Gtk::StateFlags::Code, Gtk::STATE_FLAG_##Code)
 #define TR_GTK_TREE_VIEW_COLUMN_SIZING(Code) IF_GTKMM4(Gtk::TreeViewColumn::Sizing::Code, Gtk::TREE_VIEW_COLUMN_##Code)
 
 #define TR_GTK_TREE_MODEL_CHILD_ITER(Obj) IF_GTKMM4((Obj).get_iter(), (Obj))
@@ -54,8 +52,6 @@
 #define TR_GIO_DBUS_BUS_TYPE(Code) IF_GTKMM4(Gio::DBus::BusType::Code, Gio::DBus::BUS_TYPE_##Code)
 #define TR_GIO_DBUS_PROXY_FLAGS(Code) IF_GTKMM4(Gio::DBus::ProxyFlags::Code, Gio::DBus::PROXY_FLAGS_##Code)
 #define TR_GIO_FILE_MONITOR_EVENT(Code) IF_GTKMM4(Gio::FileMonitor::Event::Code, Gio::FILE_MONITOR_EVENT_##Code)
-
-#define TR_CAIRO_CONTEXT_OPERATOR(Code) IF_GTKMM4(Cairo::Context::Operator::Code, Cairo::OPERATOR_##Code)
 
 #define TR_PANGO_ALIGNMENT(Code) IF_GTKMM4(Pango::Alignment::Code, Pango::ALIGN_##Code)
 #define TR_PANGO_ELLIPSIZE_MODE(Code) IF_GTKMM4(Pango::EllipsizeMode::Code, Pango::ELLIPSIZE_##Code)

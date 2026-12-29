@@ -18,6 +18,7 @@
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 #include <gdkmm/display.h>
 #include <gdkmm/graphene_point.h>
+#include <gdkmm/monitor.h>
 #include <gdkmm/snapshot.h>
 // Gdk::Paintable_Class lets a custom GType declare that it implements
 // GdkPaintable; deriving from Gdk::Paintable alone registers it too late.
@@ -25,7 +26,11 @@
 #include <gtkmm/icontheme.h>
 #include <gtkmm/snapshot.h>
 
+#include <giomm/listmodel.h>
+
 #include <glibmm/object.h>
+
+#include <sigc++/connection.h>
 #else
 #include <giomm/emblem.h>
 #include <giomm/emblemedicon.h>
@@ -97,6 +102,19 @@ protected:
     }
 };
 
+[[nodiscard]] int display_scale_factor(Glib::RefPtr<Gdk::Display> const& display)
+{
+    auto scale = 1;
+    if (auto const monitors = display->get_monitors()) {
+        for (guint i = 0U, n = monitors->get_n_items(); i < n; ++i) {
+            if (auto const monitor = gtr_ptr_dynamic_cast<Gdk::Monitor>(monitors->get_object(i))) {
+                scale = std::max(scale, monitor->get_scale_factor());
+            }
+        }
+    }
+    return scale;
+}
+
 // one paintable, laid out per <libtransmission-app/torrent-icon.h>;
 // a null folder icon draws the mime type icon alone, filling the box; a null emblem draws none
 class TorrentIcon
@@ -105,6 +123,16 @@ class TorrentIcon
     , public Gdk::Paintable
 {
 public:
+    ~TorrentIcon() override
+    {
+        theme_changed_tag_.disconnect();
+    }
+
+    TorrentIcon(TorrentIcon&&) = delete;
+    TorrentIcon(TorrentIcon const&) = delete;
+    TorrentIcon& operator=(TorrentIcon&&) = delete;
+    TorrentIcon& operator=(TorrentIcon const&) = delete;
+
     [[nodiscard]] static Glib::RefPtr<TorrentIcon> create(
         Glib::RefPtr<Gio::Icon> mime_icon,
         Glib::RefPtr<Gio::Icon> folder_icon,
@@ -122,22 +150,32 @@ protected:
         , folder_icon_{ std::move(folder_icon) }
         , emblem_icon_{ std::move(emblem_icon) }
     {
+        if (auto const display = Gdk::Display::get_default()) {
+            theme_changed_tag_ = Gtk::IconTheme::get_for_display(display)->signal_changed().connect(
+                [this] { invalidate_contents(); });
+        }
     }
 
-    void snapshot_vfunc(Glib::RefPtr<Gdk::Snapshot> const& snapshot, double width, double height) override
+    void snapshot_vfunc(Glib::RefPtr<Gdk::Snapshot> const& snapshot, double const width, double const height) override
     {
+        auto const display = Gdk::Display::get_default();
+        if (!display) {
+            return;
+        }
+
         // looked up here, not in the constructor, so that the icons follow both
         // the size being asked for and any icon theme change
-        auto const theme = Gtk::IconTheme::get_for_display(Gdk::Display::get_default());
+        auto const theme = Gtk::IconTheme::get_for_display(display);
+        auto const hi_dpi_scale = display_scale_factor(display);
         auto const gtk_snapshot = Glib::wrap_gtk_snapshot(GTK_SNAPSHOT(snapshot->gobj()), true);
-        auto const draw = [&](Glib::RefPtr<Gio::Icon> const& icon, double scale, double offset) {
+        auto const draw = [&](Glib::RefPtr<Gio::Icon> const& icon, double const scale, double const offset) {
             auto const w = width * scale;
             auto const h = height * scale;
 
             gtk_snapshot->save();
             gtk_snapshot->translate(
                 Gdk::Graphene::Point(static_cast<float>(width * offset), static_cast<float>(height * offset)));
-            theme->lookup_icon(icon, std::max(1, static_cast<int>(std::min(w, h))), 1)->snapshot(gtk_snapshot, w, h);
+            theme->lookup_icon(icon, std::max(1, static_cast<int>(std::min(w, h))), hi_dpi_scale)->snapshot(gtk_snapshot, w, h);
             gtk_snapshot->restore();
         };
 
@@ -157,6 +195,7 @@ private:
     Glib::RefPtr<Gio::Icon> mime_icon_;
     Glib::RefPtr<Gio::Icon> folder_icon_;
     Glib::RefPtr<Gio::Icon> emblem_icon_;
+    sigc::connection theme_changed_tag_;
 };
 
 [[nodiscard]] Glib::RefPtr<TorrentIconType> make_torrent_icon(

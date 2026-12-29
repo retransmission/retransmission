@@ -45,6 +45,7 @@ public:
 
 private:
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
+    Glib::RefPtr<FilterType> filter_;
     bool matches_all_ = false;
 
     sigc::connection signal_changed_tag_;

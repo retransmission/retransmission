@@ -26,7 +26,6 @@
 
 #include <glibmm/objectbase.h>
 #include <glibmm/refptr.h>
-#include <glibmm/signalproxy.h>
 #include <glibmm/ustring.h>
 #include <glibmm/variant.h>
 
@@ -121,11 +120,6 @@ template<std::integral T>
 [[nodiscard]] std::string tr_format_time_ago(int64_t seconds);
 [[nodiscard]] std::string tr_format_time_from_now(int64_t seconds);
 [[nodiscard]] std::string tr_format_time_left(int64_t seconds);
-
-using TrObjectSignalNotifyCallback = void(Glib::RefPtr<Glib::ObjectBase const> const&);
-
-[[nodiscard]] Glib::SignalProxy<TrObjectSignalNotifyCallback> gtr_object_signal_notify(Glib::ObjectBase& object);
-void gtr_object_notify_emit(Glib::ObjectBase& object);
 
 template<typename T>
 [[nodiscard]] inline GParamSpec* gtr_get_param_spec(char const* name, char const* nick, char const* blurb)

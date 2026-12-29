@@ -17,20 +17,27 @@
 #include <iterator>
 #endif
 
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+
 template<typename ItemT>
 SortListModel<ItemT>::SortListModel(Glib::RefPtr<Gio::ListModel> const& model, Glib::RefPtr<SorterType> const& sorter)
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     : Gtk::SortListModel(model, sorter)
 {
 }
+
 #else
+
+template<typename ItemT>
+SortListModel<ItemT>::SortListModel(Glib::RefPtr<Gio::ListModel> const& model, Glib::RefPtr<SorterType> const& sorter)
     : Gtk::TreeModelSort(Gtk::ListStore::create(ItemT::get_columns()))
+    , model_(model)
+    , sorter_(sorter)
 {
-    follow(model);
+    follow();
 
     static auto const& self_col = ItemT::get_columns().self;
 
-    auto const sort_func = [sorter](const_iterator const& lhs, const_iterator const& rhs) {
+    auto const sort_func = [sorter_ptr = sorter_.get()](const_iterator const& lhs, const_iterator const& rhs) {
         auto const* const lhs_self = lhs->get_value(self_col);
         auto const* const rhs_self = rhs->get_value(self_col);
 
@@ -41,12 +48,12 @@ SortListModel<ItemT>::SortListModel(Glib::RefPtr<Gio::ListModel> const& model, G
         g_return_val_if_fail(lhs_self != nullptr, -1);
         g_return_val_if_fail(rhs_self != nullptr, 1);
 
-        return sorter->compare(*lhs_self, *rhs_self);
+        return sorter_ptr->compare(*lhs_self, *rhs_self);
     };
 
     set_default_sort_func(sort_func);
 
-    signal_changed_tag_ = sorter->signal_changed().connect(
+    signal_changed_tag_ = sorter_->signal_changed().connect(
         [this, sort_func](auto /*changes*/) { set_default_sort_func(sort_func); });
 }
 
@@ -59,9 +66,9 @@ SortListModel<ItemT>::~SortListModel()
 }
 
 template<typename ItemT>
-void SortListModel<ItemT>::follow(Glib::RefPtr<Gio::ListModel> const& model)
+void SortListModel<ItemT>::follow()
 {
-    auto const on_items_changed = [this, model = model.get()](guint position, guint removed, guint added) {
+    auto const on_items_changed = [this](guint position, guint removed, guint added) {
         static auto const& columns = ItemT::get_columns();
         auto const store = gtr_ptr_static_cast<Gtk::ListStore>(get_model());
 
@@ -73,27 +80,28 @@ void SortListModel<ItemT>::follow(Glib::RefPtr<Gio::ListModel> const& model)
             row = store->erase(row);
         }
 
+        row_tags_.reserve(std::size(row_tags_) + added);
         for (auto i = 0U; i < added; ++i) {
-            auto* const item = gtr_ptr_dynamic_cast<ItemT>(model->get_object(position + i)).get();
+            auto* const item = gtr_ptr_dynamic_cast<ItemT>(model_->get_object(position + i)).get();
 
             // filled as it is inserted, since the sort reads a row as soon as it appears
             auto self = Glib::Value<ItemT*>{};
             self.init(columns.self.type());
             self.set(item);
             auto column = columns.self.index();
-            gtk_list_store_insert_with_valuesv(store->gobj(), nullptr, static_cast<int>(position + i), &column, self.gobj(), 1);
+            GtkTreeIter c_iter = {};
+            gtk_list_store_insert_with_valuesv(store->gobj(), &c_iter, static_cast<int>(position + i), &column, self.gobj(), 1);
 
             // tells the views, and the sort, that the row changed
-            auto const row = store->children()[position + i];
+            auto const row = Gtk::TreeModel::iterator{ GTK_TREE_MODEL(store->gobj()), &c_iter };
             row_tags_.insert(
                 std::next(row_tags_.begin(), position + i),
-                gtr_object_signal_notify(*item).connect(
-                    [store = store.get(), row](auto const& /*object*/) { store->row_changed(store->get_path(row), row); }));
+                item->signal_changed().connect([store = store.get(), row] { store->row_changed(store->get_path(row), row); }));
         }
     };
 
-    items_changed_tag_ = model->signal_items_changed().connect(on_items_changed);
-    on_items_changed(0, 0, model->get_n_items());
+    items_changed_tag_ = model_->signal_items_changed().connect(on_items_changed);
+    on_items_changed(0, 0, model_->get_n_items());
 }
 
 #endif

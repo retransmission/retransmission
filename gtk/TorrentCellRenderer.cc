@@ -28,15 +28,9 @@
 #include <glibmm/i18n.h>
 #include <glibmm/property.h>
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-#include <gtkmm/snapshot.h>
-#endif
-
 #include <algorithm> // std::max(), std::min()
 #include <memory>
 #include <optional>
-
-/* #define TEST_RTL */
 
 namespace
 {
@@ -215,7 +209,7 @@ void set_error_color(
     static auto const error_color_name = Glib::ustring{ "tr_error_color" };
 
     auto color = Gdk::RGBA();
-    if (look.error && (flags & TR_GTK_CELL_RENDERER_STATE(SELECTED)) == static_cast<Gtk::CellRendererState>(0) &&
+    if (look.error && (flags & Gtk::CELL_RENDERER_SELECTED) == static_cast<Gtk::CellRendererState>(0) &&
         widget.get_style_context()->lookup_color(error_color_name, color)) {
         text_renderer.property_foreground_rgba() = color;
     } else {
@@ -242,9 +236,8 @@ void set_error_color(
     mask_context->rectangle(area.get_x(), area.get_y(), area.get_width(), area.get_height());
     mask_context->fill();
 
-    mask_context->set_operator(TR_CAIRO_CONTEXT_OPERATOR(CLEAR));
+    mask_context->set_operator(Cairo::OPERATOR_CLEAR);
     mask_context->mask(surface, area.get_x(), area.get_y());
-    mask_context->fill();
 
     return mask_surface;
 }
@@ -265,9 +258,8 @@ void TorrentCellRenderer::Impl::adjust_progress_bar_hue(
     context->fill();
 
     // Clear out masked (fully transparent) areas
-    context->set_operator(TR_CAIRO_CONTEXT_OPERATOR(CLEAR));
+    context->set_operator(Cairo::OPERATOR_CLEAR);
     context->mask(mask_surface, area.get_x(), area.get_y());
-    context->fill();
 }
 
 void TorrentCellRenderer::Impl::render_progress_bar(
@@ -277,6 +269,10 @@ void TorrentCellRenderer::Impl::render_progress_bar(
     Gtk::CellRendererState flags,
     std::optional<Gdk::RGBA> const& color)
 {
+    if (area.get_width() <= 0 || area.get_height() <= 0) {
+        return;
+    }
+
     if (!color.has_value()) {
         progress_renderer_->render(context, widget, area, area, flags);
         return;
@@ -325,8 +321,8 @@ void TorrentCellRenderer::Impl::render_compact(
     auto fill_area = background_area;
     fill_area.set_x(fill_area.get_x() + xpad);
     fill_area.set_y(fill_area.get_y() + ypad);
-    fill_area.set_width(fill_area.get_width() - (xpad * 2));
-    fill_area.set_height(fill_area.get_height() - (ypad * 2));
+    fill_area.set_width(std::max(0, fill_area.get_width() - (xpad * 2)));
+    fill_area.set_height(std::max(0, fill_area.get_height() - (ypad * 2)));
 
     auto icon_area = fill_area;
     icon_renderer_->property_gicon() = icon;
@@ -350,7 +346,7 @@ void TorrentCellRenderer::Impl::render_compact(
     auto name_area = fill_area;
     name_area.set_width(std::max(0, text_width - stat_area.get_width() - GuiPad));
 
-    if ((renderer_.get_state(widget, flags) & TR_GTK_STATE_FLAGS(DIR_RTL)) == Gtk::StateFlags{}) {
+    if ((renderer_.get_state(widget, flags) & Gtk::STATE_FLAG_DIR_RTL) == Gtk::StateFlags{}) {
         icon_area.set_x(fill_area.get_x());
         prog_area.set_x(fill_area.get_x() + fill_area.get_width() - prog_area.get_width());
         stat_area.set_x(prog_area.get_x() - stat_area.get_width() - GuiPad);
@@ -367,7 +363,7 @@ void TorrentCellRenderer::Impl::render_compact(
     icon_renderer_->property_sensitive() = sensitive;
     icon_renderer_->render(context, widget, icon_area, icon_area, flags);
 
-    progress_renderer_->property_value() = static_cast<int>(100 * look.bar.to_fraction());
+    progress_renderer_->property_value() = static_cast<int>(look.bar.to_whole());
     progress_renderer_->property_text() = torrent.get_percent_done_text();
     progress_renderer_->property_sensitive() = sensitive;
     render_progress_bar(context, widget, prog_area, flags, progress_color);
@@ -445,15 +441,15 @@ void TorrentCellRenderer::Impl::render_full(
     auto fill_area = background_area;
     fill_area.set_x(fill_area.get_x() + xpad);
     fill_area.set_y(fill_area.get_y() + ypad);
-    fill_area.set_width(fill_area.get_width() - (xpad * 2));
-    fill_area.set_height(fill_area.get_height() - (ypad * 2));
+    fill_area.set_width(std::max(0, fill_area.get_width() - (xpad * 2)));
+    fill_area.set_height(std::max(0, fill_area.get_height() - (ypad * 2)));
 
     icon_area.set_y(fill_area.get_y() + ((fill_area.get_height() - icon_area.get_height()) / 2));
 
     name_area.set_y(fill_area.get_y());
-    name_area.set_width(fill_area.get_width() - GuiPad - icon_area.get_width());
+    name_area.set_width(std::max(0, fill_area.get_width() - GuiPad - icon_area.get_width()));
 
-    if ((renderer_.get_state(widget, flags) & TR_GTK_STATE_FLAGS(DIR_RTL)) == Gtk::StateFlags{}) {
+    if ((renderer_.get_state(widget, flags) & Gtk::STATE_FLAG_DIR_RTL) == Gtk::StateFlags{}) {
         icon_area.set_x(fill_area.get_x());
         name_area.set_x(fill_area.get_x() + fill_area.get_width() - name_area.get_width());
     } else {
@@ -479,25 +475,33 @@ void TorrentCellRenderer::Impl::render_full(
     icon_renderer_->property_sensitive() = sensitive;
     icon_renderer_->render(context, widget, icon_area, icon_area, flags);
 
-    text_renderer_->property_text() = name;
-    text_renderer_->property_scale() = 1.0;
-    text_renderer_->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(END);
-    text_renderer_->property_weight() = TR_PANGO_WEIGHT(BOLD);
-    text_renderer_->property_sensitive() = sensitive;
-    text_renderer_->render(context, widget, name_area, name_area, flags);
+    if (name_area.get_width() > 0) {
+        text_renderer_->property_text() = name;
+        text_renderer_->property_scale() = 1.0;
+        text_renderer_->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(END);
+        text_renderer_->property_weight() = TR_PANGO_WEIGHT(BOLD);
+        text_renderer_->property_sensitive() = sensitive;
+        text_renderer_->render(context, widget, name_area, name_area, flags);
 
-    text_renderer_->property_text() = gstr_prog;
-    text_renderer_->property_scale() = SmallScale;
-    text_renderer_->property_weight() = TR_PANGO_WEIGHT(NORMAL);
-    text_renderer_->render(context, widget, prog_area, prog_area, flags);
+        text_renderer_->property_text() = gstr_prog;
+        text_renderer_->property_scale() = SmallScale;
+        text_renderer_->property_weight() = TR_PANGO_WEIGHT(NORMAL);
+        text_renderer_->render(context, widget, prog_area, prog_area, flags);
+    }
 
-    progress_renderer_->property_value() = static_cast<int>(100 * look.bar.to_fraction());
+    progress_renderer_->property_value() = static_cast<int>(look.bar.to_whole());
     progress_renderer_->property_text() = Glib::ustring();
     progress_renderer_->property_sensitive() = sensitive;
     render_progress_bar(context, widget, prct_area, flags, progress_color);
 
-    text_renderer_->property_text() = gstr_stat;
-    text_renderer_->render(context, widget, stat_area, stat_area, flags);
+    if (stat_area.get_width() > 0) {
+        text_renderer_->property_text() = gstr_stat;
+        text_renderer_->property_scale() = SmallScale;
+        text_renderer_->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(END);
+        text_renderer_->property_weight() = TR_PANGO_WEIGHT(NORMAL);
+        text_renderer_->property_sensitive() = sensitive;
+        text_renderer_->render(context, widget, stat_area, stat_area, flags);
+    }
 }
 
 void TorrentCellRenderer::render_vfunc(
@@ -507,11 +511,6 @@ void TorrentCellRenderer::render_vfunc(
     Gdk::Rectangle const& /*cell_area*/,
     Gtk::CellRendererState flags)
 {
-#ifdef TEST_RTL
-    auto const real_dir = widget.get_direction();
-    widget.set_direction(Gtk::TEXT_DIR_RTL);
-#endif
-
     if (impl_->property_torrent().get_value() != nullptr) {
         if (impl_->property_compact().get_value()) {
             impl_->render_compact(context, widget, background_area, flags);
@@ -519,10 +518,6 @@ void TorrentCellRenderer::render_vfunc(
             impl_->render_full(context, widget, background_area, flags);
         }
     }
-
-#ifdef TEST_RTL
-    widget.set_direction(real_dir);
-#endif
 }
 
 TorrentCellRenderer::Impl::~Impl()

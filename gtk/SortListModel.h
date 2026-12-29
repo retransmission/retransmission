@@ -46,10 +46,12 @@ public:
 
 private:
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
-    // GTK 3's views read a TreeModel, so the sorted model is a ListStore whose rows follow `model`'s items
-    void follow(Glib::RefPtr<Gio::ListModel> const& model);
+    // GTK 3's views read a TreeModel, so the sorted model is a ListStore whose rows follow `model_`'s items
+    void follow();
 
-    std::vector<sigc::connection> row_tags_; // each row's item's notify, in row order
+    Glib::RefPtr<Gio::ListModel> model_;
+    Glib::RefPtr<SorterType> sorter_;
+    std::vector<sigc::connection> row_tags_; // each row's item's changed signal, in row order
     sigc::connection items_changed_tag_;
     sigc::connection signal_changed_tag_;
 #endif

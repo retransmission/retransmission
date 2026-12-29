@@ -31,16 +31,33 @@ public:
 
         PropertyIdType id = 0;
         GParamSpec* spec = nullptr;
-        std::function<void(ObjectType const&, Glib::ValueBase&)> getter;
+        std::function<void(ObjectType const&, GValue*)> getter;
 
         PropertyInfo() = default;
 
         template<typename MethodT>
-        PropertyInfo(PropertyType index, char const* name, char const* nick, char const* blurb, MethodT getter_method)
+        PropertyInfo(
+            PropertyType const index,
+            char const* const name,
+            char const* const nick,
+            char const* const blurb,
+            MethodT const getter_method)
             : id(static_cast<PropertyIdType>(index))
             , spec(gtr_get_param_spec<ValueType<MethodT>>(name, nick, blurb))
-            , getter([getter_method](ObjectType const& object, Glib::ValueBase& value) {
-                static_cast<Glib::Value<ValueType<MethodT>>&>(value).set((object.*getter_method)());
+            , getter([getter_method](ObjectType const& object, GValue* const value) {
+                using ValT = ValueType<MethodT>;
+                if constexpr (std::is_same_v<ValT, Glib::ustring>) {
+                    g_value_set_string(value, (object.*getter_method)().c_str());
+                } else if constexpr (std::is_same_v<ValT, bool>) {
+                    g_value_set_boolean(value, (object.*getter_method)());
+                } else if constexpr (std::is_same_v<ValT, float>) {
+                    g_value_set_float(value, (object.*getter_method)());
+                } else {
+                    auto out = Glib::Value<ValT>{};
+                    out.init(decltype(out)::value_type());
+                    out.set((object.*getter_method)());
+                    g_value_copy(out.gobj(), value);
+                }
             })
         {
         }
@@ -55,7 +72,7 @@ public:
         return instance;
     }
 
-    void install(GObjectClass* cls, std::initializer_list<PropertyInfo> properties)
+    void install(GObjectClass* const cls, std::initializer_list<PropertyInfo> const properties)
     {
         cls->get_property = &DynamicPropertyStore::get_property_vfunc;
 
@@ -68,18 +85,18 @@ public:
         }
     }
 
-    void get_value(ObjectType const& object, PropertyType index, Glib::ValueBase& value) const
+    void get_value(ObjectType const& object, PropertyType const index, GValue* const value) const
     {
         get_property(index).getter(object, value);
     }
 
-    void notify_changed(ObjectType& object, PropertyType index) const
+    void notify_changed(ObjectType& object, PropertyType const index) const
     {
         g_object_notify_by_pspec(object.gobj(), get_property(index).spec);
     }
 
 private:
-    [[nodiscard]] PropertyInfo const& get_property(PropertyType index) const noexcept
+    [[nodiscard]] PropertyInfo const& get_property(PropertyType const index) const noexcept
     {
         auto const id = static_cast<PropertyIdType>(index);
         g_assert(id > 0);
@@ -87,7 +104,11 @@ private:
         return properties_[id];
     }
 
-    static void get_property_vfunc(GObject* object, PropertyIdType id, GValue* value, GParamSpec* /*param_spec*/)
+    static void get_property_vfunc(
+        GObject* const object,
+        PropertyIdType const id,
+        GValue* const value,
+        GParamSpec* /*param_spec*/)
     {
         if (id <= 0 || id >= PropertyCount) {
             return;
@@ -95,8 +116,7 @@ private:
 
         if (auto const* const typed_object = dynamic_cast<ObjectType const*>(Glib::wrap_auto(object));
             typed_object != nullptr) {
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-            get().get_value(*typed_object, PropertyType{ id }, *reinterpret_cast<Glib::ValueBase*>(value));
+            get().get_value(*typed_object, PropertyType{ id }, value);
         }
     }
 

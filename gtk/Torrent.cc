@@ -5,7 +5,9 @@
 
 #include "Torrent.h"
 
+#if GTKMM_CHECK_VERSION(4, 0, 0)
 #include "DynamicPropertyStore.h"
+#endif
 #include "IconCache.h"
 #include "Utils.h"
 
@@ -160,6 +162,7 @@ Torrent::Columns::Columns()
 class Torrent::Impl
 {
 public:
+#if GTKMM_CHECK_VERSION(4, 0, 0)
     // NOLINTNEXTLINE(performance-enum-size): must be guint to match glib API
     enum class Property : guint {
         ICON = 1,
@@ -176,6 +179,7 @@ public:
     };
 
     using PropertyStore = DynamicPropertyStore<Torrent, Property>;
+#endif
 
     Impl(Torrent& torrent, Shared const& shared);
 
@@ -201,24 +205,39 @@ public:
     [[nodiscard]] Glib::ustring get_short_status_text() const;
     [[nodiscard]] Glib::ustring get_long_progress_text() const;
     [[nodiscard]] Glib::ustring get_long_status_text() const;
+#if GTKMM_CHECK_VERSION(4, 0, 0)
     [[nodiscard]] std::vector<Glib::ustring> get_css_classes() const;
 
     static void class_init(void* cls, void* user_data);
+#else
+    [[nodiscard]] sigc::signal<void()>& signal_changed() noexcept
+    {
+        return signal_changed_;
+    }
+#endif
 
 private:
     void update_names();
     void notify_property_changes(Fields const& fields) const;
 
+#if GTKMM_CHECK_VERSION(4, 0, 0)
     Torrent& torrent_;
+#else
+    sigc::signal<void()> signal_changed_;
+#endif
     Shared const* shared_;
     std::unique_ptr<Shared const> detached_; // set by `detach()`
 
     std::string name_collate_key_;
 };
 
-Torrent::Impl::Impl(Torrent& torrent, Shared const& shared)
-    : torrent_{ torrent }
-    , shared_{ &shared }
+Torrent::Impl::Impl([[maybe_unused]] Torrent& torrent, Shared const& shared)
+    :
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    torrent_{ torrent }
+    ,
+#endif
+    shared_{ &shared }
 {
     update_names();
 }
@@ -247,6 +266,8 @@ void Torrent::Impl::update_names()
 
 void Torrent::Impl::notify_property_changes(Fields const& fields) const
 {
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+
     static auto constexpr PropertiesFields = std::to_array<std::pair<Property, Fields>>({
         { Property::ICON, tr::app::TorrentIconFields | tr::app::RowErrorFields }, // the icon carries the error emblem
         { Property::NAME, Shared::fields<TR_KEY_name>() },
@@ -260,8 +281,6 @@ void Torrent::Impl::notify_property_changes(Fields const& fields) const
     });
     static_assert(std::size(PropertiesFields) == PropertyStore::PropertyCount - 1);
 
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-
     auto& properties = PropertyStore::get();
 
     for (auto const& [property, property_fields] : PropertiesFields) {
@@ -272,17 +291,8 @@ void Torrent::Impl::notify_property_changes(Fields const& fields) const
 
 #else
 
-    static auto constexpr AnyPropertyFields = [] {
-        auto ret = Fields{};
-        for (auto const& [property, property_fields] : PropertiesFields) {
-            ret |= property_fields;
-        }
-        return ret;
-    }();
-
-    // Reduce redraws by emitting non-detailed signal once for all changes
-    if ((fields & AnyPropertyFields).any()) {
-        gtr_object_notify_emit(torrent_);
+    if ((fields & RowFields).any()) {
+        signal_changed_.emit();
     }
 
 #endif
@@ -310,6 +320,8 @@ Glib::ustring Torrent::Impl::get_long_status_text() const
 {
     return get_line_text(tr::app::status_line(shared()), shared());
 }
+
+#if GTKMM_CHECK_VERSION(4, 0, 0)
 
 std::vector<Glib::ustring> Torrent::Impl::get_css_classes() const
 {
@@ -368,6 +380,8 @@ void Torrent::Impl::class_init(void* cls, void* /*user_data*/)
         });
 }
 
+#endif
+
 Glib::ustring Torrent::get_status_text(tr::app::TorrentStatus const& status)
 {
     using Phrase = tr::app::TorrentStatus::Phrase;
@@ -412,7 +426,7 @@ Glib::ustring Torrent::get_status_text(tr::app::TorrentStatus const& status)
                 // xgettext:no-c-format
                 "Downloading metadata from {active_count:L} connected peer ({percent_done}% done)",
                 "Downloading metadata from {active_count:L} connected peers ({percent_done}% done)",
-                static_cast<unsigned long>(status.plural_count()))),
+                gtr_plural_count(status.plural_count()))),
             fmt::arg("active_count", active_count),
             fmt::arg("percent_done", status.percent.to_string()));
 
@@ -421,7 +435,7 @@ Glib::ustring Torrent::get_status_text(tr::app::TorrentStatus const& status)
             fmt::runtime(ngettext(
                 "Downloading from {active_count:L} of {connected_count:L} connected peer",
                 "Downloading from {active_count:L} of {connected_count:L} connected peers",
-                static_cast<unsigned long>(status.plural_count()))),
+                gtr_plural_count(status.plural_count()))),
             fmt::arg("active_count", active_count),
             fmt::arg("connected_count", connected_count));
 
@@ -430,7 +444,7 @@ Glib::ustring Torrent::get_status_text(tr::app::TorrentStatus const& status)
             fmt::runtime(ngettext(
                 "Downloading from {active_count:L} webseed",
                 "Downloading from {active_count:L} webseeds",
-                static_cast<unsigned long>(status.plural_count()))),
+                gtr_plural_count(status.plural_count()))),
             fmt::arg("active_count", active_count));
 
     case Phrase::DownloadingFromPeersAndWebseeds:
@@ -438,7 +452,7 @@ Glib::ustring Torrent::get_status_text(tr::app::TorrentStatus const& status)
             fmt::runtime(ngettext(
                 "Downloading from {active_count:L} of {connected_count:L} connected peer and webseed",
                 "Downloading from {active_count:L} of {connected_count:L} connected peers and webseeds",
-                static_cast<unsigned long>(status.plural_count()))),
+                gtr_plural_count(status.plural_count()))),
             fmt::arg("active_count", active_count),
             fmt::arg("connected_count", connected_count));
 
@@ -447,7 +461,7 @@ Glib::ustring Torrent::get_status_text(tr::app::TorrentStatus const& status)
             fmt::runtime(ngettext(
                 "Seeding to {active_count:L} of {connected_count:L} connected peer",
                 "Seeding to {active_count:L} of {connected_count:L} connected peers",
-                static_cast<unsigned long>(status.plural_count()))),
+                gtr_plural_count(status.plural_count()))),
             fmt::arg("active_count", active_count),
             fmt::arg("connected_count", connected_count));
 
@@ -469,7 +483,9 @@ Glib::ustring Torrent::get_status_text(tr::app::TorrentStatus const& status)
 
 Torrent::Torrent(Shared const& torrent)
     : Glib::ObjectBase(typeid(Torrent))
+#if GTKMM_CHECK_VERSION(4, 0, 0)
     , ExtraClassInit(&Impl::class_init)
+#endif
     , impl_(std::make_unique<Impl>(*this, torrent))
 {
 }
@@ -499,11 +515,6 @@ Glib::RefPtr<TorrentIconType> Torrent::get_icon() const
     return impl_->get_icon();
 }
 
-float Torrent::get_percent_done_fraction() const
-{
-    return static_cast<float>(impl_->look().bar.to_fraction());
-}
-
 Glib::ustring Torrent::get_percent_done_text() const
 {
     return fmt::format(fmt::runtime(_("{percent}%")), fmt::arg("percent", impl_->look().bar.to_whole_string()));
@@ -524,6 +535,13 @@ Glib::ustring Torrent::get_long_status_text() const
     return impl_->get_long_status_text();
 }
 
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+
+float Torrent::get_percent_done_fraction() const
+{
+    return static_cast<float>(impl_->look().bar.to_fraction());
+}
+
 bool Torrent::get_sensitive() const
 {
     return !impl_->look().dimmed;
@@ -533,6 +551,15 @@ std::vector<Glib::ustring> Torrent::get_css_classes() const
 {
     return impl_->get_css_classes();
 }
+
+#else
+
+sigc::signal<void()>& Torrent::signal_changed() noexcept
+{
+    return impl_->signal_changed();
+}
+
+#endif
 
 void Torrent::update(Fields const& fields)
 {

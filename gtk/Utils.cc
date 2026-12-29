@@ -561,40 +561,6 @@ void setup_item_view_button_event_handling(
 
 #endif
 
-namespace
-{
-
-void object_signal_notify_callback(GObject* object, GParamSpec* /*param_spec*/, gpointer data)
-{
-    if (object != nullptr && data != nullptr) {
-        if (auto const* const slot = Glib::SignalProxyBase::data_to_slot(data); slot != nullptr) {
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
-            (*static_cast<sigc::slot<TrObjectSignalNotifyCallback> const*>(slot))(Glib::wrap(object, true));
-        }
-    }
-}
-
-} // namespace
-
-Glib::SignalProxy<TrObjectSignalNotifyCallback> gtr_object_signal_notify(Glib::ObjectBase& object)
-{
-    static auto const object_signal_notify_info = Glib::SignalProxyInfo{
-        .signal_name = "notify",
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        .callback = reinterpret_cast<GCallback>(&object_signal_notify_callback),
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        .notify_callback = reinterpret_cast<GCallback>(&object_signal_notify_callback),
-    };
-
-    return { &object, &object_signal_notify_info };
-}
-
-void gtr_object_notify_emit(Glib::ObjectBase& object)
-{
-    // NOLINTNEXTLINE(*-vararg)
-    g_signal_emit_by_name(object.gobj(), "notify", nullptr);
-}
-
 void gtr_open_file(std::string_view const filename)
 {
     if (std::empty(filename)) {
