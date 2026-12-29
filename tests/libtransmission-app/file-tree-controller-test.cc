@@ -8,6 +8,7 @@
 #include <cstdint>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple> // std::ignore
@@ -325,20 +326,20 @@ TEST_F(AppFileTreeControllerTest, priorityAndMenuEditsSendTheFilesBelowTheRows)
     files.want_only(video);
     EXPECT_EQ(1, n_changed);
 
-    // each edit, then one re-fetch
-    auto requests = take_requests(5U);
-    std::erase_if(requests, [](Request const& req) { return req.method != "torrent_set"sv; });
-    ASSERT_EQ(4U, std::size(requests));
-    auto const sent_at = [&requests](size_t const i, tr_quark const key) {
-        EXPECT_EQ((Ids{ 1 }), requests[i].ids);
-        return tr::serializer::to_value<std::vector<tr_file_index_t>>(requests[i].params, key);
+    // Each edit, then one re-fetch. The edits go out side by side, so they may arrive in any order.
+    auto sent = std::multiset<std::string>{};
+    for (auto& req : take_requests(5U)) {
+        if (req.method == "torrent_set"sv) {
+            sent.insert(tr_variant_serde::json().compact().to_string(tr_variant{ std::move(req.params) }));
+        }
+    }
+    auto const expected = std::multiset<std::string>{
+        R"({"ids":[1],"priority_high":[0,1]})",
+        R"({"ids":[1],"priority_low":[0,1]})",
+        R"({"files_unwanted":[2],"ids":[1]})", // the docs were wanted already
+        R"({"files_unwanted":[0,1],"files_wanted":[2],"ids":[1]})",
     };
-    EXPECT_EQ((std::vector<tr_file_index_t>{ 0U, 1U }), sent_at(0U, TR_KEY_priority_high));
-    EXPECT_EQ((std::vector<tr_file_index_t>{ 0U, 1U }), sent_at(1U, TR_KEY_priority_low));
-    EXPECT_EQ(std::nullopt, sent_at(2U, TR_KEY_files_wanted)) << "the docs were wanted already";
-    EXPECT_EQ((std::vector<tr_file_index_t>{ 2U }), sent_at(2U, TR_KEY_files_unwanted));
-    EXPECT_EQ((std::vector<tr_file_index_t>{ 2U }), sent_at(3U, TR_KEY_files_wanted));
-    EXPECT_EQ((std::vector<tr_file_index_t>{ 0U, 1U }), sent_at(3U, TR_KEY_files_unwanted));
+    EXPECT_EQ(expected, sent);
 }
 
 TEST_F(AppFileTreeControllerTest, renameSendsTheRowsPath)
