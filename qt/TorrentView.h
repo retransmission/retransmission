@@ -14,19 +14,17 @@ class TorrentView : public QListView
 public:
     explicit TorrentView(QWidget* parent = nullptr);
 
-public slots:
     void setHeaderText(QString const& text);
 
 signals:
     void headerDoubleClicked();
 
 protected:
-    void resizeEvent(QResizeEvent* event) override;
+    void updateGeometries() override;
 
 private:
     class HeaderWidget;
 
-    void adjustHeaderPosition();
-
     HeaderWidget* const header_widget_ = {};
+    bool updating_geometries_ = false;
 };

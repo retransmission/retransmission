@@ -24,6 +24,11 @@ public:
         update();
     }
 
+    [[nodiscard]] QString const& text() const noexcept
+    {
+        return text_;
+    }
+
     [[nodiscard]] QSize sizeHint() const override
     {
         QStyleOptionHeader option;
@@ -62,33 +67,36 @@ TorrentView::TorrentView(QWidget* parent)
     : QListView{ parent }
     , header_widget_{ new HeaderWidget{ this } }
 {
+    header_widget_->hide();
 }
 
 void TorrentView::setHeaderText(QString const& text)
 {
     bool const header_visible = !text.isEmpty();
+    if (text == header_widget_->text() && header_visible == !header_widget_->isHidden()) {
+        return;
+    }
 
     header_widget_->setText(text);
     header_widget_->setVisible(header_visible);
-
-    if (header_visible) {
-        adjustHeaderPosition();
-    }
-
-    setViewportMargins(0, header_visible ? header_widget_->height() : 0, 0, 0);
+    updateGeometries();
 }
 
-void TorrentView::resizeEvent(QResizeEvent* event)
+void TorrentView::updateGeometries()
 {
-    QListView::resizeEvent(event);
-
-    if (!header_widget_->isHidden()) { // not isVisible(), which is false while the window is hidden
-        adjustHeaderPosition();
+    if (updating_geometries_) {
+        return;
     }
-}
+    updating_geometries_ = true;
 
-void TorrentView::adjustHeaderPosition()
-{
-    // the viewport's x, since a right-to-left layout has the scroll bar on the left
-    header_widget_->setGeometry(viewport()->x(), contentsRect().y(), viewport()->width(), header_widget_->sizeHint().height());
+    int const height = header_widget_->isHidden() ? 0 : header_widget_->sizeHint().height();
+    setViewportMargins(0, height, 0, 0);
+    QListView::updateGeometries();
+
+    if (height > 0) {
+        // the viewport's x and width, once the scroll bar's side and visibility have settled
+        header_widget_->setGeometry(viewport()->x(), contentsRect().y(), viewport()->width(), height);
+    }
+
+    updating_geometries_ = false;
 }
