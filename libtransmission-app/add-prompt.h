@@ -10,7 +10,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <variant> // std::monostate
 
 #include <sigslot/signal.hpp>
 
@@ -113,7 +112,7 @@ private:
     FileTreeController files_;
     std::string source_text_;
     std::optional<std::string> typed_; // the source field's text, if the user typed in it since naming a source
-    std::shared_ptr<std::monostate const> resolving_; // the pending `resolve_add()`'s token
+    std::shared_ptr<bool const> resolving_; // the pending `resolve_add()`'s token
     SourceField const source_field_;
     bool ended_ = false;
     sigslot::scoped_connection stopped_connection_;

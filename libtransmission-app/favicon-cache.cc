@@ -6,7 +6,6 @@
 #include "libtransmission-app/favicon-cache.h"
 
 #include <array>
-#include <cstddef> // size_t
 #include <deque>
 #include <functional>
 #include <memory>

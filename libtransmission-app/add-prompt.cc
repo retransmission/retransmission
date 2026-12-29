@@ -10,7 +10,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant> // std::monostate
 
 #include "libtransmission/file.h" // tr_sys_path_is_same()
 #include "libtransmission/string-utils.h" // tr_strv_strip()
@@ -78,7 +77,7 @@ void AddPrompt::set_source(std::string_view key)
     }
 
     // runs only while `resolving_` is this source's token, so `this` is alive
-    resolving_ = std::make_shared<std::monostate const>();
+    resolving_ = std::make_shared<bool const>(true);
     session_.resolve_add(add_, resolving_, [this](std::optional<AddData> resolved) {
         resolving_.reset();
 

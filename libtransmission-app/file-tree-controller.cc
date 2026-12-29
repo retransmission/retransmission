@@ -16,8 +16,7 @@
 #include <vector>
 
 #include <libtransmission/quark.h>
-#include <libtransmission/transmission.h> // tr_file_index_t
-#include <libtransmission/types.h> // tr_priority_t
+#include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
 
 #include "libtransmission-app/file-tree.h"
 #include "libtransmission-app/open-path.h"

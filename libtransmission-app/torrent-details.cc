@@ -21,7 +21,7 @@
 #include "libtransmission/quark.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/timer.h"
-#include "libtransmission/transmission.h" // tr_torrent_id_t
+#include "libtransmission/types.h" // tr_torrent_id_t
 
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-info.h"

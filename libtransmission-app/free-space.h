@@ -11,7 +11,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <variant> // std::monostate
 
 #include <sigslot/signal.hpp>
 
@@ -81,7 +80,7 @@ private:
     Status status_ = Status::Idle;
 
     // replaced by each `cancel()`; a reply whose token has expired is stale
-    std::shared_ptr<std::monostate const> request_ = std::make_shared<std::monostate const>();
+    std::shared_ptr<bool const> request_ = std::make_shared<bool const>(true);
 
     sigslot::scoped_connection source_changed_connection_;
     sigslot::scoped_connection reconnected_connection_;

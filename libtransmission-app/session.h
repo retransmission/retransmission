@@ -20,7 +20,6 @@
 #include <string_view>
 #include <thread>
 #include <utility>
-#include <variant> // std::monostate
 #include <vector>
 
 #include <sigslot/signal.hpp>
@@ -850,7 +849,7 @@ private:
     Ids added_ids_; // what they added, to fetch in one go once none is in flight
     size_t add_fetches_in_flight_ = 0U; // URL fetches: `resolve_add()`'s, and the session's for a URL sent to it
 
-    std::shared_ptr<std::monostate const> const alive_ = std::make_shared<std::monostate const>();
+    std::shared_ptr<bool const> const alive_ = std::make_shared<bool const>(true);
 
     sigslot::scoped_connection prefs_connection_;
 
