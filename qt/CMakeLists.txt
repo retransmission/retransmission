@@ -24,8 +24,6 @@ target_sources(${TR_NAME}-qt-lib
         FilterBar.h
         FilterBarComboBox.cc
         FilterBarComboBox.h
-        FilterBarComboBoxDelegate.cc
-        FilterBarComboBoxDelegate.h
         Formatter.cc
         Formatter.h
         FreeSpaceLabel.cc

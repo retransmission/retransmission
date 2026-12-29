@@ -20,12 +20,13 @@ public:
     [[nodiscard]] QSize minimumSizeHint() const override;
     [[nodiscard]] QSize sizeHint() const override;
 
-    // between the icon, the text and the count
-    [[nodiscard]] int hSpacing() const;
-
 protected:
     void paintEvent(QPaintEvent* e) override;
 
 private:
+    class Delegate;
+
+    // between the icon, the text and the count
+    [[nodiscard]] int hSpacing() const;
     [[nodiscard]] QSize calculateSize(QSize const& text_size, QSize const& count_size) const;
 };

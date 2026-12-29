@@ -17,8 +17,6 @@
 #include <libtransmission-app/filter-counts.h>
 #include <libtransmission-app/prefs.h>
 
-#include "Timer.h"
-
 class FilterBarComboBox;
 
 namespace tr::app
@@ -33,7 +31,6 @@ class FilterBar : public QWidget
 public:
     FilterBar(tr::app::Prefs& prefs, tr::app::TorrentList& torrents, QWidget* parent = nullptr);
 
-public slots:
     void clear();
 
 private:
@@ -50,7 +47,6 @@ private:
     void selectMode();
     void refreshText();
 
-    QtTimerMaker timer_maker_;
     tr::app::FilterCounts counts_;
 
     FilterBarComboBox* const activity_combo_ = createActivityCombo();

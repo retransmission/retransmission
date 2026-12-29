@@ -24,9 +24,8 @@
 
 #include "Application.h"
 #include "FilterBarComboBox.h"
-#include "FilterBarComboBoxDelegate.h"
-#include "IconCache.h"
 #include "NativeIcon.h"
+#include "Timer.h"
 #include "Utils.h"
 
 using tr::app::FilterCounts;
@@ -35,8 +34,6 @@ using tr::app::ShowMode;
 FilterBarComboBox* FilterBar::createActivityCombo()
 {
     auto* c = new FilterBarComboBox{ this };
-    auto* delegate = new FilterBarComboBoxDelegate{ this, c };
-    c->setItemDelegate(delegate);
 
     auto const label = [](ShowMode const show_mode) -> std::pair<QString, std::optional<icons::Type>> {
         switch (show_mode) {
@@ -146,8 +143,6 @@ void FilterBar::refreshText()
 FilterBarComboBox* FilterBar::createTrackerCombo()
 {
     auto* c = new FilterBarComboBox{ this };
-    auto* delegate = new FilterBarComboBoxDelegate{ this, c };
-    c->setItemDelegate(delegate);
 
     c->addItem(tr("All"));
     c->insertSeparator(c->count());
@@ -161,7 +156,7 @@ FilterBarComboBox* FilterBar::createTrackerCombo()
 
 FilterBar::FilterBar(tr::app::Prefs& prefs, tr::app::TorrentList& torrents, QWidget* parent)
     : QWidget{ parent }
-    , counts_{ torrents, prefs, timer_maker_ }
+    , counts_{ torrents, prefs, QtTimerMaker::instance() }
 {
     auto* h = new QHBoxLayout{ this };
     h->setContentsMargins(3, 3, 3, 3);
