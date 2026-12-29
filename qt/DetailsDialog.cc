@@ -289,7 +289,7 @@ public:
         setEncrypted(peer.is_encrypted, encrypted_icon);
         setText(col(PeerColumn::Address), Utils::qstringFromUtf8(peer.address));
         setToolTip(col(PeerColumn::Flags), peerFlagsTooltip(peer.flags));
-        refreshCells();
+        refreshCells(nullptr);
     }
 
     // `item` has this row's key
@@ -306,7 +306,7 @@ public:
             setToolTip(col(PeerColumn::Flags), peerFlagsTooltip(flags));
         }
 
-        refreshCells();
+        refreshCells(&old);
     }
 
     bool operator<(QTreeWidgetItem const& other) const override
@@ -327,9 +327,10 @@ private:
         setToolTip(col(PeerColumn::Encrypted), encrypted ? DetailsDialog::tr("Encrypted connection") : QString{});
     }
 
-    void refreshCells()
+    void refreshCells(PeerListItem const* const old)
     {
         auto const cells = item_.cells();
+        auto const old_cells = old != nullptr ? std::optional{ old->cells() } : std::nullopt;
         auto const speed_text = [](std::optional<Speed> const& speed) {
             return speed ? QString::fromStdString(speed->to_string()) : QString{};
         };
@@ -337,14 +338,28 @@ private:
             return count ? QString::number(*count) : QString{};
         };
 
-        setText(col(PeerColumn::UploadSpeed), speed_text(cells.upload_speed));
-        setText(col(PeerColumn::UploadRequests), count_text(cells.upload_requests));
-        setText(col(PeerColumn::DownloadSpeed), speed_text(cells.download_speed));
-        setText(col(PeerColumn::DownloadRequests), count_text(cells.download_requests));
-        setText(col(PeerColumn::Progress), cells.progress ? Formatter::percentToString(*cells.progress) : QString{});
-        setText(col(PeerColumn::Flags), Utils::qstringFromUtf8(item_.peer().flags));
+        if (!old_cells || cells.upload_speed != old_cells->upload_speed) {
+            setText(col(PeerColumn::UploadSpeed), speed_text(cells.upload_speed));
+        }
+        if (!old_cells || cells.upload_requests != old_cells->upload_requests) {
+            setText(col(PeerColumn::UploadRequests), count_text(cells.upload_requests));
+        }
+        if (!old_cells || cells.download_speed != old_cells->download_speed) {
+            setText(col(PeerColumn::DownloadSpeed), speed_text(cells.download_speed));
+        }
+        if (!old_cells || cells.download_requests != old_cells->download_requests) {
+            setText(col(PeerColumn::DownloadRequests), count_text(cells.download_requests));
+        }
+        if (!old_cells || cells.progress != old_cells->progress) {
+            setText(col(PeerColumn::Progress), cells.progress ? Formatter::percentToString(*cells.progress) : QString{});
+        }
+        if (old == nullptr || item_.peer().flags != old->peer().flags) {
+            setText(col(PeerColumn::Flags), Utils::qstringFromUtf8(item_.peer().flags));
+        }
         // a guess from the peer id until the peer's extended handshake names it
-        setText(col(PeerColumn::Client), Utils::qstringFromUtf8(item_.peer().client_name.sv()));
+        if (old == nullptr || item_.peer().client_name != old->peer().client_name) {
+            setText(col(PeerColumn::Client), Utils::qstringFromUtf8(item_.peer().client_name.sv()));
+        }
     }
 };
 
@@ -458,14 +473,7 @@ void DetailsDialog::refreshPref(tr_quark const key)
 {
     if (key == TR_KEY_show_tracker_scrapes) {
         tracker_delegate_->setShowMore(prefs_.get<bool>(key));
-
-        // `reset()` re-lays out the rows for their new height, and clears the selection
-        auto* const selection_model = ui_.trackersView->selectionModel();
-        auto const selection = selection_model->selection();
-        auto const current = selection_model->currentIndex();
-        ui_.trackersView->reset();
-        selection_model->select(selection, QItemSelectionModel::Select);
-        selection_model->setCurrentIndex(current, QItemSelectionModel::NoUpdate);
+        ui_.trackersView->doItemsLayout();
     } else if (key == TR_KEY_show_extra_peer_details) {
         bool const show = prefs_.get<bool>(key);
         for (auto const column : tr::app::PeerColumns) {
@@ -603,6 +611,7 @@ void DetailsDialog::refreshPeers(std::vector<Torrent const*> const& torrents)
 {
     auto new_items = QList<QTreeWidgetItem*>{};
 
+    ui_.peersView->setSortingEnabled(false);
     tr::app::refresh_peer_rows(
         peers_,
         torrents,
@@ -614,6 +623,7 @@ void DetailsDialog::refreshPeers(std::vector<Torrent const*> const& torrents)
         [this](PeerItem* const row, PeerListItem item) { row->refresh(std::move(item), icon_encrypted_); },
         [](PeerItem* const row) { delete row; }); // ~QTreeWidgetItem removes it from the view
     ui_.peersView->addTopLevelItems(new_items);
+    ui_.peersView->setSortingEnabled(true);
 }
 
 void DetailsDialog::refreshTitle(std::vector<Torrent const*> const& torrents)
