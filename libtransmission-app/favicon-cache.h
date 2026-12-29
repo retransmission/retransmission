@@ -68,6 +68,11 @@ private:
     void ask_waiting();
     void on_response(Site site, tr_web_fetch_response const& response);
 
+    [[nodiscard]] bool is_known(std::string_view sitename) const noexcept
+    {
+        return known_.contains(sitename) || asking_.contains(sitename);
+    }
+
     [[nodiscard]] std::string filename_of(std::string_view sitename) const;
 
     Session& session_;
@@ -75,7 +80,7 @@ private:
     Keep const keep_;
     std::chrono::seconds const fetch_timeout_;
 
-    std::set<std::string, std::less<>> known_; // the sites answered, or being asked
+    std::set<std::string, std::less<>> known_; // the sites answered
     std::set<std::string, std::less<>> asking_; // the sites not answered yet
     std::deque<Site> waiting_; // those of `asking_` whose turn hasn't come
 

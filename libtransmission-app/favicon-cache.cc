@@ -68,7 +68,6 @@ FaviconFetcher::FaviconFetcher(
     torrents_connection_ = session_.torrents().changed.connect_scoped(&FaviconFetcher::on_torrents_changed, this);
     stopped_connection_ = session_.stopped.connect_scoped([this] {
         // no fetch in flight gets an answer now; the next session's torrents ask these sites again
-        std::erase_if(known_, [this](auto const& sitename) { return asking_.contains(sitename); });
         asking_.clear();
         waiting_.clear();
     });
@@ -92,8 +91,10 @@ void FaviconFetcher::on_torrents_changed(TorrentList::Changes const& changes)
         ask_sites(torrents[row], Torrent::all_fields());
     }
 
-    for (auto const& change : changes.changed) {
-        ask_sites(torrents[change.row], change.fields);
+    if ((changes.changed_fields & Torrent::fields<TR_KEY_trackers, TR_KEY_tracker_stats>()).any()) {
+        for (auto const& change : changes.changed) {
+            ask_sites(torrents[change.row], change.fields);
+        }
     }
 }
 
@@ -101,13 +102,13 @@ void FaviconFetcher::ask_sites(Torrent const& tor, TorrentFieldSet const& fields
 {
     auto const ask_each = [this](auto const& trackers) {
         for (auto const& tracker : trackers) {
-            if (known_.contains(tracker.sitename.sv())) {
+            if (is_known(tracker.sitename.sv())) {
                 continue;
             }
 
             // The sitename names a file, so parse it here rather than trust the session's.
             if (auto const url = tr_urlParse(tracker.announce.sv());
-                url && !std::empty(url->sitename) && !known_.contains(url->sitename)) {
+                url && !std::empty(url->sitename) && !is_known(url->sitename)) {
                 ask(*url);
             }
         }
@@ -126,7 +127,6 @@ void FaviconFetcher::ask_sites(Torrent const& tor, TorrentFieldSet const& fields
 
 void FaviconFetcher::ask(tr_url_parsed_t const& url)
 {
-    known_.emplace(url.sitename);
     asking_.emplace(url.sitename);
 
     auto& origins = waiting_.emplace_back(std::string{ url.sitename }).origins;
@@ -159,9 +159,9 @@ void FaviconFetcher::ask_waiting()
         session_.fetch(
             std::move(url),
             fetch_timeout_,
-            [this, alive = std::weak_ptr{ alive_ }, site = std::move(site)](tr_web::FetchResponse const& response) {
+            [this, alive = std::weak_ptr{ alive_ }, site = std::move(site)](tr_web::FetchResponse const& response) mutable {
                 if (!alive.expired()) {
-                    on_response(site, response);
+                    on_response(std::move(site), response);
                 }
             });
     }
@@ -190,7 +190,7 @@ void FaviconFetcher::on_response(Site site, tr_web::FetchResponse const& respons
     if (site.replied) { // else the next launch asks again: this one may have had no network
         tr_file_save(filename_of(site.name), has_icon ? std::string_view{ response.body } : ""sv);
     }
-    asking_.erase(site.name);
+    known_.insert(asking_.extract(site.name));
     ask_waiting();
     site_answered(site.name);
 }
