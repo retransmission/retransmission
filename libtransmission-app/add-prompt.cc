@@ -12,7 +12,7 @@
 #include <utility>
 
 #include "libtransmission/file.h" // tr_sys_path_is_same()
-#include "libtransmission/string-utils.h" // tr_strv_strip()
+#include "libtransmission/string-utils.h" // tr_strv_is_empty_or_blank(), tr_strv_strip()
 #include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/web-utils.h" // tr_urlIsValid()
 
@@ -109,7 +109,7 @@ bool AddPrompt::can_accept() const
         return false;
     }
 
-    return typed_ ? !std::empty(tr_strv_strip(*typed_)) : add_.type != AddData::Type::None;
+    return typed_ ? !tr_strv_is_empty_or_blank(*typed_) : add_.type != AddData::Type::None;
 }
 
 bool AddPrompt::accept(AddOptions options, bool const trash_source)

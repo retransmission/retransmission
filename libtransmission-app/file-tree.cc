@@ -17,6 +17,9 @@
 #include <variant>
 #include <vector>
 
+#include <fmt/format.h>
+#include <fmt/ranges.h> // fmt::join()
+
 #include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
 #include <libtransmission/values.h>
 
@@ -184,15 +187,7 @@ std::string FileTree::path(Id id) const
         names.emplace_back(nodes_[id].name);
     }
 
-    auto path = std::string{};
-    for (auto const& name : names | std::views::reverse) {
-        if (!std::empty(path)) {
-            path += '/';
-        }
-        path += name;
-    }
-
-    return path;
+    return fmt::format("{}", fmt::join(names | std::views::reverse, "/"));
 }
 
 PathKind FileTree::path_kind(Id const id) const
