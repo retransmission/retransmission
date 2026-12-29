@@ -11,7 +11,6 @@
 
 #include <libtransmission-app/torrent-creator.h>
 
-#include "Timer.h"
 #include "ui_MakeDialog.h"
 
 namespace tr::app
@@ -19,8 +18,6 @@ namespace tr::app
 class Prefs;
 class Session;
 } // namespace tr::app
-
-class QAbstractButton;
 
 class MakeDialog : public QDialog
 {
@@ -33,12 +30,10 @@ protected:
     void dragEnterEvent(QDragEnterEvent* event) override;
     void dropEvent(QDropEvent* event) override;
 
-private slots:
+private:
     void onSourceChanged();
     void makeTorrent();
     void onPieceSizeUpdated(int value);
-
-private:
     [[nodiscard]] QString getSource() const;
     void updatePiecesLabel();
 
@@ -47,6 +42,5 @@ private:
 
     Ui::MakeDialog ui_ = {};
 
-    QtTimerMaker timer_maker_;
     std::optional<tr::app::TorrentCreator> creator_;
 };
