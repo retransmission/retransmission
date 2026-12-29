@@ -226,8 +226,7 @@ private:
     static uint64 onGetUdpMtu(utp_callback_arguments* const args)
     {
         auto const* const self = static_cast<Endpoint*>(utp_context_get_userdata(args->context));
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
-        return tr_utp_udp_mtu(args->address->sa_family, self->test->path_mtu_);
+        return tr_utp_udp_mtu(AF_INET, *self->test->path_mtu_);
     }
 
     static uint64 onGetMilliseconds(utp_callback_arguments* const args)
@@ -556,24 +555,19 @@ using UtpUdpMtuTest = TransmissionTest;
 
 TEST_F(UtpUdpMtuTest, fitsTheRoute)
 {
-    // libutp's defaults when the route is unknown or wide enough
-    EXPECT_EQ(1402U, tr_utp_udp_mtu(AF_INET, std::nullopt));
-    EXPECT_EQ(1402U, tr_utp_udp_mtu(AF_INET, 1500U));
-    EXPECT_EQ(1402U, tr_utp_udp_mtu(AF_INET, 65536U));
-    EXPECT_EQ(1232U, tr_utp_udp_mtu(AF_INET6, std::nullopt));
-    // every IPv6 route carries at least 1280 bytes, so a known one changes nothing
-    EXPECT_EQ(1232U, tr_utp_udp_mtu(AF_INET6, 1280U));
-    EXPECT_EQ(1232U, tr_utp_udp_mtu(AF_INET6, 1500U));
-    EXPECT_EQ(1232U, tr_utp_udp_mtu(AF_INET6, 65536U));
-
-    // narrower routes: less IPv4 and UDP headers
+    // less IP and UDP headers
+    EXPECT_EQ(1472U, tr_utp_udp_mtu(AF_INET, 1500U));
     EXPECT_EQ(1392U, tr_utp_udp_mtu(AF_INET, 1420U));
-    EXPECT_EQ(1372U, tr_utp_udp_mtu(AF_INET, 1400U));
+    EXPECT_EQ(1452U, tr_utp_udp_mtu(AF_INET6, 1500U));
+    EXPECT_EQ(1232U, tr_utp_udp_mtu(AF_INET6, 1280U));
 
-    // never below libutp's search floor
-    EXPECT_EQ(576U, tr_utp_udp_mtu(AF_INET, 576U));
-    EXPECT_EQ(576U, tr_utp_udp_mtu(AF_INET, 28U));
-    EXPECT_EQ(576U, tr_utp_udp_mtu(AF_INET, 0U));
+    // capped at Ethernet's
+    EXPECT_EQ(1472U, tr_utp_udp_mtu(AF_INET, 65536U));
+    EXPECT_EQ(1452U, tr_utp_udp_mtu(AF_INET6, 65536U));
+
+    // narrower than the 576-byte packets an IPv4 connection starts with
+    EXPECT_EQ(548U, tr_utp_udp_mtu(AF_INET, 576U));
+    EXPECT_EQ(40U, tr_utp_udp_mtu(AF_INET, 68U));
 }
 
 TEST_F(UtpUdpMtuTest, routeMtuOfLoopback)
@@ -590,15 +584,14 @@ TEST_F(UtpUdpMtuTest, routeMtuOfLoopback)
             fromlen);
     };
 
-    // IPv6 routes are not looked up
-    EXPECT_FALSE(route_mtu("::1").has_value());
-
     // the systems tr_utp_route_mtu() has a lookup for
-#if (defined(__linux__) || defined(_WIN32)) && defined(IP_MTU)
+#if defined(IP_MTU) && defined(IPV6_MTU)
     auto const mtu = route_mtu("127.0.0.1");
     ASSERT_TRUE(mtu.has_value());
     // loopback is at least as wide as the IPv6 minimum
     EXPECT_GE(*mtu, 1280U);
+    // unknown if the host has no IPv6
+    EXPECT_GE(route_mtu("::1").value_or(1280U), 1280U);
 #else
     GTEST_SKIP() << "no route MTU lookup on this system";
 #endif
