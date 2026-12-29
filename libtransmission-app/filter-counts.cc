@@ -5,15 +5,16 @@
 
 #include "libtransmission-app/filter-counts.h"
 
-#include <algorithm> // std::ranges::all_of(), std::ranges::find(), std::ranges::lower_bound()
+#include <algorithm> // std::ranges::all_of(), std::ranges::find(), std::ranges::lower_bound(), std::ranges::sort()
 #include <array>
 #include <cstddef> // size_t
 #include <iterator> // std::distance()
-#include <map>
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility> // std::cmp_greater_equal(), std::cmp_less(), std::exchange()
+#include <vector>
 
 #include "libtransmission/quark.h"
 #include "libtransmission/shared-string.h"
@@ -49,9 +50,16 @@ auto constexpr SiteFields = Torrent::fields<TR_KEY_name, TR_KEY_trackers>();
     return counts;
 }
 
-[[nodiscard]] std::map<tr::shared_string, int> count_per_sitename(TorrentList const& torrents)
+struct SharedStringPoolHash {
+    [[nodiscard]] size_t operator()(tr::shared_string const& str) const noexcept
+    {
+        return static_cast<size_t>(str.pool_hash());
+    }
+};
+
+[[nodiscard]] std::vector<FilterCounts::Site> count_per_sitename(TorrentList const& torrents)
 {
-    auto counts = std::map<tr::shared_string, int>{};
+    auto counts = std::unordered_map<tr::shared_string, int, SharedStringPoolHash>{};
 
     for (auto const& tor : torrents.torrents()) {
         for (auto const& sitename : tor.sitenames()) {
@@ -59,7 +67,13 @@ auto constexpr SiteFields = Torrent::fields<TR_KEY_name, TR_KEY_trackers>();
         }
     }
 
-    return counts;
+    auto sites = std::vector<FilterCounts::Site>{};
+    sites.reserve(std::size(counts));
+    for (auto const& [sitename, count] : counts) {
+        sites.push_back({ .sitename = sitename, .count = count });
+    }
+    std::ranges::sort(sites, {}, &FilterCounts::Site::sitename);
+    return sites;
 }
 
 } // namespace
@@ -215,25 +229,25 @@ void FilterCounts::refresh(bool const modes, bool const sites)
 
 bool FilterCounts::merge_sites()
 {
-    auto const counts = count_per_sitename(torrents_);
+    auto fresh = count_per_sitename(torrents_);
     auto moved = false;
     auto row = size_t{};
 
     // both are sorted by sitename, so one pass pairs them up
-    for (auto iter = std::begin(counts); row < std::size(sites_) || iter != std::end(counts);) {
-        if (iter == std::end(counts) || (row < std::size(sites_) && sites_[row].sitename < iter->first)) {
+    for (auto iter = std::begin(fresh); row < std::size(sites_) || iter != std::end(fresh);) {
+        if (iter == std::end(fresh) || (row < std::size(sites_) && sites_[row].sitename < iter->sitename)) {
             sites_.erase(std::begin(sites_) + static_cast<std::ptrdiff_t>(row));
             site_removed(row);
             moved = true;
-        } else if (row == std::size(sites_) || iter->first < sites_[row].sitename) {
-            sites_.emplace(std::begin(sites_) + static_cast<std::ptrdiff_t>(row), iter->first, iter->second);
+        } else if (row == std::size(sites_) || iter->sitename < sites_[row].sitename) {
+            sites_.insert(std::begin(sites_) + static_cast<std::ptrdiff_t>(row), std::move(*iter));
             site_inserted(row);
             moved = true;
             ++row;
             ++iter;
         } else {
-            if (auto& site = sites_[row]; site.count != iter->second) {
-                site.count = iter->second;
+            if (auto& site = sites_[row]; site.count != iter->count) {
+                site.count = iter->count;
                 site_changed(row);
             }
             ++row;
