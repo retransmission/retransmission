@@ -5,6 +5,8 @@
 
 #include "IconCache.h"
 
+#include <algorithm>
+
 #include <libtransmission/utils.h>
 
 #include <libtransmission-app/torrent-icon.h>
@@ -14,10 +16,8 @@
 #include <shellapi.h>
 #endif
 
-#include <QtCore/QFile>
-#include <QtCore/QFileInfo>
 #include <QtCore/QMimeDatabase>
-#include <QtCore/QObject>
+#include <QtCore/QStringView>
 
 #include <QtGui/QIcon>
 #include <QtGui/QPainter>
@@ -29,7 +29,6 @@
 #include "Utils.h"
 
 #ifdef _WIN32
-#include <QtGui/QPixmapCache>
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
 #include <QtGui/QImage>
 #else
@@ -39,7 +38,24 @@
 #include "QtCompat.h"
 #endif
 
-#include <utility>
+namespace
+{
+
+[[nodiscard]] QMimeDatabase const& mimeDb()
+{
+    static auto const Db = QMimeDatabase{};
+    return Db;
+}
+
+// lowercase characters after the basename's last '.', or empty
+[[nodiscard]] QString lowerSuffix(QString const& filename)
+{
+    auto const slash = std::max(filename.lastIndexOf(QLatin1Char('/')), filename.lastIndexOf(QLatin1Char('\\')));
+    auto const dot = filename.lastIndexOf(QLatin1Char('.'));
+    return dot > slash ? QStringView{ filename }.mid(dot + 1).toString().toLower() : QString{};
+}
+
+} // namespace
 
 IconCache& IconCache::get()
 {
@@ -50,24 +66,33 @@ IconCache& IconCache::get()
 
 QIcon IconCache::guessMimeIcon(QString const& filename) const
 {
-    QIcon icon;
-
-#ifdef _WIN32
-
-    if (!filename.isEmpty()) {
-        QFileInfo const file_info(filename);
-
-        addAssociatedFileIcon(file_info, SHGFI_SMALLICON, icon);
-        addAssociatedFileIcon(file_info, 0, icon);
-        addAssociatedFileIcon(file_info, SHGFI_LARGEICON, icon);
+    auto const ext = lowerSuffix(filename);
+    if (ext.isEmpty()) {
+        return file_icon_;
     }
 
+    if (auto const iter = ext_to_icon_.find(ext); iter != ext_to_icon_.end()) {
+        return iter->second.isNull() ? file_icon_ : iter->second;
+    }
+
+    auto icon = QIcon{};
+
+#ifdef _WIN32
+    addAssociatedFileIcon(ext, SHGFI_SMALLICON, icon);
+    addAssociatedFileIcon(ext, 0, icon);
+    addAssociatedFileIcon(ext, SHGFI_LARGEICON, icon);
 #else
-
-    icon = getMimeIcon(filename);
-
+    // not `filename`, since a name like "CMakeLists.txt" has a type of its own
+    if (auto const type = mimeDb().mimeTypeForFile(QStringLiteral("filename.") + ext, QMimeDatabase::MatchExtension);
+        !type.isDefault()) {
+        icon = getThemeIcon(type.iconName());
+        if (icon.isNull()) {
+            icon = getThemeIcon(type.genericIconName());
+        }
+    }
 #endif
 
+    ext_to_icon_.emplace(ext, icon);
     return icon.isNull() ? file_icon_ : icon;
 }
 
@@ -80,8 +105,7 @@ QIcon IconCache::getMimeTypeIcon(QString const& mime_type_name, bool const is_fo
     }
 
     if (!is_folder) {
-        static auto const MimeDb = QMimeDatabase{};
-        auto const type = MimeDb.mimeTypeForName(mime_type_name);
+        auto const type = mimeDb().mimeTypeForName(mime_type_name);
         // Qt maps its own suffix for a type back to that type, but not always libtransmission's:
         // `ts` is `video/mp2t` to libtransmission and a Qt Linguist translation to Qt
         auto const suffix = type.isValid() ? type.preferredSuffix() :
@@ -116,74 +140,31 @@ QIcon IconCache::getMimeTypeIcon(QString const& mime_type_name, bool const is_fo
     return icon;
 }
 
-/***
-****
-***/
-
 #ifdef _WIN32
 
-void IconCache::addAssociatedFileIcon(QFileInfo const& file_info, unsigned int icon_size, QIcon& icon) const
+void IconCache::addAssociatedFileIcon(QString const& ext, unsigned int const icon_size, QIcon& icon)
 {
-    QString const pixmap_cache_key = QStringLiteral("tr_file_ext_") + QString::number(icon_size) + QLatin1Char('_') +
-        file_info.suffix();
+    auto const filename = (QStringLiteral("filename.") + ext).toStdWString();
+    SHFILEINFO shell_file_info;
 
-    QPixmap pixmap;
-
-    if (!QPixmapCache::find(pixmap_cache_key, &pixmap)) {
-        auto const filename = file_info.fileName().toStdWString();
-
-        SHFILEINFO shell_file_info;
-
-        if (::SHGetFileInfoW(
-                filename.data(),
-                FILE_ATTRIBUTE_NORMAL,
-                &shell_file_info,
-                sizeof(shell_file_info),
-                SHGFI_ICON | icon_size | SHGFI_USEFILEATTRIBUTES) != 0 &&
-            shell_file_info.hIcon != nullptr) {
-            pixmap = IF_QT6(
-                QPixmap::fromImage(QImage::fromHICON(shell_file_info.hIcon)),
-                QtWin::fromHICON(shell_file_info.hIcon));
-            ::DestroyIcon(shell_file_info.hIcon);
+    if (::SHGetFileInfoW(
+            filename.data(),
+            FILE_ATTRIBUTE_NORMAL,
+            &shell_file_info,
+            sizeof(shell_file_info),
+            SHGFI_ICON | icon_size | SHGFI_USEFILEATTRIBUTES) != 0 &&
+        shell_file_info.hIcon != nullptr) {
+        auto const pixmap = IF_QT6(
+            QPixmap::fromImage(QImage::fromHICON(shell_file_info.hIcon)),
+            QtWin::fromHICON(shell_file_info.hIcon));
+        ::DestroyIcon(shell_file_info.hIcon);
+        if (!pixmap.isNull()) {
+            icon.addPixmap(pixmap);
         }
-
-        QPixmapCache::insert(pixmap_cache_key, pixmap);
-    }
-
-    if (!pixmap.isNull()) {
-        icon.addPixmap(pixmap);
     }
 }
 
 #else
-
-QIcon IconCache::getMimeIcon(QString const& filename) const
-{
-    auto const ext = QFileInfo{ filename }.suffix().toLower();
-    if (ext.isEmpty()) {
-        return {};
-    }
-
-    if (auto const iter = ext_to_icon_.find(ext); iter != ext_to_icon_.end()) {
-        return iter->second;
-    }
-
-    auto icon = QIcon{};
-    // not `filename`, since a name like "CMakeLists.txt" has a type of its own
-    if (auto const type = QMimeDatabase{}.mimeTypeForFile(QStringLiteral("filename.") + ext, QMimeDatabase::MatchExtension);
-        !type.isDefault()) {
-        icon = getThemeIcon(type.iconName());
-
-        if (icon.isNull()) {
-            icon = getThemeIcon(type.genericIconName());
-        }
-    }
-
-    ext_to_icon_.emplace(ext, icon);
-    return icon;
-}
-
-#endif
 
 QIcon IconCache::getThemeIcon(QString const& name)
 {
@@ -196,3 +177,5 @@ QIcon IconCache::getThemeIcon(QString const& name)
 
     return icon;
 }
+
+#endif
