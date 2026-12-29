@@ -17,6 +17,7 @@
 namespace tr::app
 {
 
+class TorrentFieldSet;
 class TorrentList;
 
 struct TransferStats {
@@ -25,6 +26,9 @@ struct TransferStats {
     bool shows_speed_down = false; // whether any torrent `shows_speed_down()`
     bool shows_speed_up = false; // whether any torrent `shows_speed_up()`
 };
+
+// the torrent fields `transfer_stats()` reads
+[[nodiscard]] TorrentFieldSet transfer_stats_fields() noexcept;
 
 [[nodiscard]] TransferStats transfer_stats(TorrentList const& torrents);
 

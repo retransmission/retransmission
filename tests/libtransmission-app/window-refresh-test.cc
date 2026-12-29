@@ -163,17 +163,22 @@ TEST_F(AppWindowRefreshTest, theTorrentsRefreshTheSpeedsAndTheActions)
     list_torrents({ 1, 2 }); // rows inserted
     EXPECT_EQ(Parts, next_turn());
 
-    list_torrents({ 1, 2 }, 5); // fields changed
-    EXPECT_EQ(Parts, next_turn());
+    list_torrents({ 1, 2 }, 5); // a field neither part reads
+    EXPECT_EQ(std::nullopt, next_turn());
+
+    auto rows = tr_variant::Vector{};
+    rows.emplace_back(make_row(1, kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_STOPPED))));
+    session_.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Partial);
+    EXPECT_EQ(WindowParts{ WindowPart::Actions }, next_turn());
 
     // the speeds that the statusbar and the tray show come with the refresh
-    auto rows = tr_variant::Vector{};
+    rows.clear();
     rows.emplace_back(make_row(1, kv(TR_KEY_rate_download, int64_t{ 2000 })));
     session_.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Partial);
-    EXPECT_EQ(Parts, next_turn());
+    EXPECT_EQ(WindowParts{ WindowPart::Status }, next_turn());
     EXPECT_LT(0U, refresh_.transfer_stats().speed_down.base_quantity());
 
-    session_.torrents().clear(); // rows removed, e.g. as the session stops
+    session_.torrents().clear(); // rows cleared, e.g. as the session stops
     EXPECT_EQ(Parts, next_turn());
 }
 

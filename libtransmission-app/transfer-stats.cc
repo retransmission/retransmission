@@ -12,11 +12,13 @@
 
 #include <fmt/format.h>
 
+#include "libtransmission/quark.h"
 #include "libtransmission/types.h" // tr_session_stats
 #include "libtransmission/values.h"
 
 #include "libtransmission-app/display-modes.h"
 #include "libtransmission-app/torrent-list.h"
+#include "libtransmission-app/torrent.h"
 
 namespace tr::app
 {
@@ -36,6 +38,11 @@ using tr::Values::Storage;
 }
 
 } // namespace
+
+TorrentFieldSet transfer_stats_fields() noexcept
+{
+    return Torrent::shows_speed_fields() | Torrent::fields<TR_KEY_rate_download, TR_KEY_rate_upload>();
+}
 
 TransferStats transfer_stats(TorrentList const& torrents)
 {
