@@ -115,6 +115,10 @@ void run_in_session_thread_by_id(tr_torrent& tor, Work&& work)
 
 void tr_torrent::Error::set_tracker_warning(tr::shared_string announce_url, std::string_view errmsg)
 {
+    if (is_local_error()) {
+        return;
+    }
+
     announce_url_ = std::move(announce_url);
     errmsg_.assign(errmsg);
     error_type_ = tr_stat::Error::TrackerWarning;
@@ -122,6 +126,10 @@ void tr_torrent::Error::set_tracker_warning(tr::shared_string announce_url, std:
 
 void tr_torrent::Error::set_tracker_error(tr::shared_string announce_url, std::string_view errmsg)
 {
+    if (is_local_error()) {
+        return;
+    }
+
     announce_url_ = std::move(announce_url);
     errmsg_.assign(errmsg);
     error_type_ = tr_stat::Error::TrackerError;
