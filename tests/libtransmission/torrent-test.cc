@@ -119,6 +119,29 @@ TEST_F(TorrentTest, useSessionLimitsAffectsBothDirections)
     EXPECT_TRUE(tor->bandwidth().are_parent_limits_honored(tr_direction::Down));
 }
 
+TEST_F(TorrentTest, groupLimitOfZeroStopsTransfers)
+{
+    auto* const tor = torrentInitFromFile(TorFilenames[0]);
+    ASSERT_NE(nullptr, tor);
+    tr_torrentStart(tor);
+    ASSERT_TRUE(waitForStart(tor));
+
+    blockingRunInSessionThread([this, tor] {
+        auto& group = session_->getBandwidthGroup("group"sv);
+        tor->set_bandwidth_group("group"sv);
+        EXPECT_TRUE(tor->client_can_download());
+
+        group.set_desired_speed(tr_direction::Down, {});
+        group.set_limited(tr_direction::Down, true);
+        EXPECT_FALSE(tor->client_can_download());
+        EXPECT_TRUE(tor->client_can_upload());
+
+        // the torrent ignores its group's limits, too
+        tor->use_session_limits(false);
+        EXPECT_TRUE(tor->client_can_download());
+    });
+}
+
 TEST_F(TorrentTest, queueMoveTop)
 {
     static constexpr auto ExpectedQueuePosition = std::array{ 0, 3, 1, 2 };

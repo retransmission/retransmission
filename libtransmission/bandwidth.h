@@ -199,6 +199,16 @@ public:
     }
 
     /**
+     * @return true if this bandwidth, or a parent whose limits it honors, has a speed limit of zero
+     */
+    [[nodiscard]] constexpr bool is_blocked(tr_direction const dir) const noexcept
+    {
+        auto const& band = band_[static_cast<uint8_t>(dir)];
+        return (band.is_limited_ && band.desired_speed_.is_zero()) ||
+            (parent_ != nullptr && band.honor_parent_limits_ && parent_->is_blocked(dir));
+    }
+
+    /**
      * Almost all the time we do want to honor a parents' bandwidth cap, so that
      * (for example) a peer is constrained by a per-torrent cap and the global cap.
      * But when we set a torrent's speed mode to `TR_SPEEDLIMIT_UNLIMITED`, then

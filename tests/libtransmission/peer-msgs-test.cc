@@ -45,6 +45,7 @@
 #include <libtransmission/tr-buffer.h>
 #include <libtransmission/types.h>
 #include <libtransmission/utils.h>
+#include <libtransmission/values.h>
 
 #include "session-fixtures.h"
 
@@ -393,9 +394,12 @@ protected:
     // Leaves nothing of the session's download limit, now and at each bandwidth pulse.
     void exhaustDownloadQuota()
     {
+        using tr::Values::Speed;
+
         blockingRunInSessionThread([this] {
             session_->top_bandwidth_.set_limited(tr_direction::Down, true);
-            session_->top_bandwidth_.set_desired_speed(tr_direction::Down, {});
+            // too little for one byte per pulse; at zero, we wouldn't ask for blocks at all
+            session_->top_bandwidth_.set_desired_speed(tr_direction::Down, Speed{ 1U, Speed::Units::Byps });
         });
     }
 
