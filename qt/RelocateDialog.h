@@ -25,18 +25,14 @@ class RelocateDialog : public QDialog
 public:
     RelocateDialog(tr::app::Session& session, tr::app::TorrentList::Ids ids, QWidget* parent = nullptr);
 
-private slots:
-    void onSetLocation();
-
 private:
-    void setLocationWidget(bool is_local);
-    void updateLocality();
-    [[nodiscard]] QString newLocation() const;
+    void onSetLocation();
 
     tr::app::Session& session_;
     tr::app::TorrentList::Ids const ids_;
 
     Ui::RelocateDialog ui_ = {};
+    LocationEdit location_;
     sigslot::scoped_connection type_changed_connection_;
     sigslot::scoped_connection stopped_connection_;
     sigslot::scoped_connection renumbered_connection_;

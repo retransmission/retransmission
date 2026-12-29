@@ -5,6 +5,9 @@
 
 #pragma once
 
+#include <span>
+#include <string>
+
 #include <sigslot/signal.hpp>
 
 #include <QtCore/QPointer>
@@ -12,7 +15,10 @@
 
 #include <QtWidgets/QToolButton>
 
+class QComboBox;
 class QFileDialog;
+class QLabel;
+class QStackedWidget;
 
 namespace tr::app
 {
@@ -52,11 +58,8 @@ signals:
 protected:
     void paintEvent(QPaintEvent* event) override;
 
-private slots:
-    void onClicked();
-    void onFileSelected(QString const& path);
-
 private:
+    void onClicked();
     void updateAppearance();
 
     [[nodiscard]] QString displayName() const;
@@ -69,4 +72,30 @@ private:
     QPointer<QFileDialog> dialog_;
     Mode mode_ = DirectoryMode;
     sigslot::scoped_connection stopped_connection_;
+};
+
+// Chooses a folder on a session's machine: a PathButton while the session is local,
+// or an editable QComboBox of recent folders while it is remote.
+class LocationEdit
+{
+public:
+    void init(
+        QStackedWidget* stack,
+        PathButton* button,
+        QComboBox* combo,
+        QLabel* label,
+        QString const& initial_path,
+        std::span<std::string const> recent_paths,
+        bool is_local);
+
+    void setRecentPaths(std::span<std::string const> paths);
+    bool setLocal(bool is_local);
+
+    [[nodiscard]] QString path() const;
+
+private:
+    QStackedWidget* stack_ = {};
+    PathButton* button_ = {};
+    QComboBox* combo_ = {};
+    QLabel* label_ = {};
 };

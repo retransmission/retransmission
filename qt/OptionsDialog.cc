@@ -9,10 +9,8 @@
 
 #include <QtCore/QSignalBlocker>
 #include <QtCore/QString>
-#include <QtCore/QStringList>
 
 #include <QtWidgets/QComboBox>
-#include <QtWidgets/QCompleter>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QPushButton>
 
@@ -46,7 +44,6 @@ OptionsDialog::OptionsDialog(
 
     auto const source_text = Utils::qstringFromUtf8(prompt_.source_text());
     if (prompt_.source_field() == tr::app::AddPrompt::SourceField::File) {
-        ui_.sourceStack->setCurrentWidget(ui_.sourceButton);
         ui_.sourceButton->setMode(PathButton::FileMode);
         ui_.sourceButton->setTitle(tr("Open a Torrent"));
         ui_.sourceButton->setNameFilter(tr("Torrent Files (*.torrent);;All Files (*)"));
@@ -54,8 +51,8 @@ OptionsDialog::OptionsDialog(
         connect(ui_.sourceButton, &PathButton::pathChanged, this, [this](QString const& path) {
             prompt_.set_source(path.toStdString());
         });
+        Utils::showStackPage(ui_.sourceStack, ui_.sourceButton, ui_.sourceLabel);
     } else {
-        ui_.sourceStack->setCurrentWidget(ui_.sourceEdit);
         ui_.sourceEdit->setText(source_text);
         ui_.sourceEdit->selectAll();
         connect(ui_.sourceEdit, &QLineEdit::textEdited, this, [this](QString const& text) {
@@ -65,10 +62,8 @@ OptionsDialog::OptionsDialog(
         connect(ui_.sourceEdit, &QLineEdit::editingFinished, this, [this] {
             prompt_.set_source(ui_.sourceEdit->text().toStdString());
         });
+        Utils::showStackPage(ui_.sourceStack, ui_.sourceEdit, ui_.sourceLabel);
     }
-
-    ui_.sourceStack->setFixedHeight(ui_.sourceStack->currentWidget()->sizeHint().height());
-    ui_.sourceLabel->setBuddy(ui_.sourceStack->currentWidget());
 
     auto const font_metrics = QFontMetrics{ font() };
     int const width = font_metrics.size(0, QStringLiteral("This is a pretty long torrent filename indeed.torrent")).width();
@@ -79,11 +74,14 @@ OptionsDialog::OptionsDialog(
     ui_.freeSpaceLabel->setPath(download_dir);
 
     ui_.destinationButton->setTitle(tr("Select Destination Folder"));
-    ui_.destinationButton->setPath(download_dir);
-
-    ui_.destinationCombo->completer()->setCaseSensitivity(Qt::CaseSensitive);
-    ui_.destinationCombo->setCurrentText(download_dir);
-    updateRecentPaths();
+    location_.init(
+        ui_.destinationStack,
+        ui_.destinationButton,
+        ui_.destinationCombo,
+        ui_.destinationLabel,
+        download_dir,
+        session_.recent_download_paths(),
+        session_.is_local_filesystem());
 
     connect(ui_.destinationButton, &PathButton::pathChanged, this, &OptionsDialog::onDestinationChanged);
     connect(ui_.destinationCombo, &QComboBox::editTextChanged, &edit_timer_, qOverload<>(&QTimer::start));
@@ -105,12 +103,16 @@ OptionsDialog::OptionsDialog(
     connect(ui_.dialogButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(ui_.dialogButtons, &QDialogButtonBox::accepted, this, &OptionsDialog::onAccepted);
 
-    type_changed_connection_ = session_.type_changed.connect_scoped(&OptionsDialog::updateWidgetsLocality, this);
-    recent_paths_connection_ = session_.recent_download_paths_changed.connect_scoped(&OptionsDialog::updateRecentPaths, this);
+    type_changed_connection_ = session_.type_changed.connect_scoped([this] {
+        if (location_.setLocal(session_.is_local_filesystem())) {
+            onDestinationChanged();
+        }
+    });
+    recent_paths_connection_ = session_.recent_download_paths_changed.connect_scoped(
+        [this] { location_.setRecentPaths(session_.recent_download_paths()); });
     prompt_changed_connection_ = prompt_.changed.connect_scoped(&OptionsDialog::reload, this);
     prompt_ended_connection_ = prompt_.ended.connect_scoped([this] { reject(); });
 
-    setDestinationWidget(session_.is_local_filesystem());
     reload();
 }
 
@@ -148,61 +150,11 @@ void OptionsDialog::updateAcceptButton()
     ui_.dialogButtons->button(QDialogButtonBox::Open)->setEnabled(prompt_.can_accept());
 }
 
-void OptionsDialog::updateRecentPaths()
-{
-    auto recent_download_paths = QStringList{};
-    for (auto const& path : session_.recent_download_paths()) {
-        recent_download_paths << Utils::qstringFromUtf8(path);
-    }
-
-    ui_.destinationButton->setRecentPaths(recent_download_paths);
-
-    auto const blocker = QSignalBlocker{ ui_.destinationCombo };
-    auto const current_text = ui_.destinationCombo->currentText();
-    ui_.destinationCombo->clear();
-    ui_.destinationCombo->addItems(recent_download_paths);
-    ui_.destinationCombo->setCurrentText(current_text);
-}
-
-QString OptionsDialog::destination() const
-{
-    return ui_.destinationStack->currentWidget() == ui_.destinationButton ? ui_.destinationButton->path() :
-                                                                            ui_.destinationCombo->currentText();
-}
-
-void OptionsDialog::setDestinationWidget(bool const is_local)
-{
-    ui_.destinationStack->setCurrentWidget(is_local ? static_cast<QWidget*>(ui_.destinationButton) : ui_.destinationCombo);
-    ui_.destinationStack->setFixedHeight(ui_.destinationStack->currentWidget()->sizeHint().height());
-    ui_.destinationLabel->setBuddy(ui_.destinationStack->currentWidget());
-}
-
-void OptionsDialog::updateWidgetsLocality()
-{
-    auto const is_local = session_.is_local_filesystem();
-    auto* const target = is_local ? static_cast<QWidget*>(ui_.destinationButton) : ui_.destinationCombo;
-    if (ui_.destinationStack->currentWidget() == target) {
-        return;
-    }
-
-    auto const current = destination();
-    if (is_local) {
-        auto const blocker = QSignalBlocker{ ui_.destinationButton };
-        ui_.destinationButton->setPath(current);
-    } else {
-        auto const blocker = QSignalBlocker{ ui_.destinationCombo };
-        ui_.destinationCombo->setCurrentText(current);
-    }
-
-    setDestinationWidget(is_local);
-    onDestinationChanged();
-}
-
 void OptionsDialog::onAccepted()
 {
     auto options = tr::app::AddOptions{};
 
-    options.download_dir = destination().toStdString();
+    options.download_dir = location_.path().toStdString();
     options.paused = !ui_.startCheck->isChecked();
     options.bandwidth_priority = static_cast<tr_priority_t>(ui_.priorityCombo->currentData().toInt());
 
@@ -223,5 +175,5 @@ void OptionsDialog::clearSource()
 
 void OptionsDialog::onDestinationChanged()
 {
-    ui_.freeSpaceLabel->setPath(destination());
+    ui_.freeSpaceLabel->setPath(location_.path());
 }

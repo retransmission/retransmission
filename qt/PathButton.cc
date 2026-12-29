@@ -5,15 +5,23 @@
 
 #include "PathButton.h"
 
+#include <algorithm>
+#include <span>
+#include <string>
+
 #include <QtCore/QDir>
 #include <QtCore/QFileInfo>
+#include <QtCore/QSignalBlocker>
 
 #include <QAction> // unqualified: QtWidgets on Qt5, QtGui on Qt6
 
-#include <QtWidgets/QApplication>
+#include <QtWidgets/QComboBox>
+#include <QtWidgets/QCompleter>
 #include <QtWidgets/QFileDialog>
 #include <QtWidgets/QFileIconProvider>
+#include <QtWidgets/QLabel>
 #include <QtWidgets/QMenu>
+#include <QtWidgets/QStackedWidget>
 #include <QtWidgets/QStyle>
 #include <QtWidgets/QStyleOptionToolButton>
 #include <QtWidgets/QStylePainter>
@@ -68,11 +76,12 @@ void PathButton::setNameFilter(QString const& name_filter)
 
 void PathButton::setPath(QString const& path)
 {
-    if (path_ == path) {
+    auto const normalized = QDir::toNativeSeparators(Utils::removeTrailingDirSeparator(path));
+    if (path_ == normalized) {
         return;
     }
 
-    path_ = QDir::toNativeSeparators(Utils::removeTrailingDirSeparator(path));
+    path_ = normalized;
 
     updateAppearance();
 
@@ -91,7 +100,7 @@ void PathButton::setSession(tr::app::Session& session)
 QSize PathButton::sizeHint() const
 {
     auto const sh = QToolButton::sizeHint();
-    return { qMin(sh.width(), 150), sh.height() };
+    return { std::min(sh.width(), 150), sh.height() };
 }
 
 void PathButton::paintEvent(QPaintEvent* /*event*/)
@@ -146,18 +155,15 @@ void PathButton::onClicked()
         }
     }
 
-    connect(dialog, &QFileDialog::fileSelected, this, &PathButton::onFileSelected);
+    connect(dialog, &QFileDialog::fileSelected, this, [this](QString const& path) {
+        if (!path.isEmpty()) {
+            setPath(path);
+        }
+    });
 
     dialog->setAttribute(Qt::WA_DeleteOnClose);
     dialog->open();
     dialog_ = dialog;
-}
-
-void PathButton::onFileSelected(QString const& path)
-{
-    if (!path.isEmpty()) {
-        setPath(path);
-    }
 }
 
 void PathButton::setRecentPaths(QStringList const& paths)
@@ -196,16 +202,16 @@ void PathButton::updateAppearance()
     QFileInfo const path_info{ path_ };
 
     int const icon_size(style()->pixelMetric(QStyle::PM_SmallIconSize));
-    QFileIconProvider const icon_provider;
+    static auto const IconProvider = QFileIconProvider{};
 
     QIcon icon;
 
     if (!path_.isEmpty() && path_info.exists()) {
-        icon = icon_provider.icon(path_info);
+        icon = IconProvider.icon(path_info);
     }
 
     if (icon.isNull()) {
-        icon = icon_provider.icon(isDirMode() ? QFileIconProvider::Folder : QFileIconProvider::File);
+        icon = IconProvider.icon(isDirMode() ? QFileIconProvider::Folder : QFileIconProvider::File);
     }
 
     setIconSize(QSize{ icon_size, icon_size });
@@ -228,4 +234,66 @@ QString PathButton::effectiveTitle() const
     }
 
     return isDirMode() ? tr("Select Folder") : tr("Select File");
+}
+
+void LocationEdit::init(
+    QStackedWidget* const stack,
+    PathButton* const button,
+    QComboBox* const combo,
+    QLabel* const label,
+    QString const& initial_path,
+    std::span<std::string const> const recent_paths,
+    bool const is_local)
+{
+    stack_ = stack;
+    button_ = button;
+    combo_ = combo;
+    label_ = label;
+
+    combo_->completer()->setCaseSensitivity(Qt::CaseSensitive);
+    setRecentPaths(recent_paths);
+    button_->setPath(initial_path);
+    combo_->setCurrentText(initial_path);
+    Utils::showStackPage(stack_, is_local ? static_cast<QWidget*>(button_) : combo_, label_);
+}
+
+void LocationEdit::setRecentPaths(std::span<std::string const> const paths)
+{
+    auto recent = QStringList{};
+    for (auto const& path : paths) {
+        recent << Utils::qstringFromUtf8(path);
+    }
+
+    button_->setRecentPaths(recent);
+
+    auto const blocker = QSignalBlocker{ combo_ };
+    auto const current_text = combo_->currentText();
+    combo_->clear();
+    combo_->addItems(recent);
+    combo_->setCurrentText(current_text);
+}
+
+bool LocationEdit::setLocal(bool const is_local)
+{
+    auto* const target = is_local ? static_cast<QWidget*>(button_) : combo_;
+    if (stack_->currentWidget() == target) {
+        return false;
+    }
+
+    auto const current = path();
+    if (is_local) {
+        auto const blocker = QSignalBlocker{ button_ };
+        button_->setPath(current);
+    } else {
+        auto const blocker = QSignalBlocker{ combo_ };
+        combo_->setCurrentText(current);
+    }
+
+    Utils::showStackPage(stack_, target, label_);
+    return true;
+}
+
+QString LocationEdit::path() const
+{
+    return stack_->currentWidget() == button_ ? button_->path() : combo_->currentText();
 }

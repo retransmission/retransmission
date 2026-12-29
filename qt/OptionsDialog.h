@@ -36,26 +36,18 @@ public:
 
     void reject() override;
 
-private slots:
-    void onAccepted();
-
-    void onDestinationChanged();
-
 private:
+    void onAccepted();
+    void onDestinationChanged();
     void reload();
     void updateAcceptButton();
-    void setDestinationWidget(bool is_local);
-    void updateRecentPaths();
-    void updateWidgetsLocality();
-
-    // the folder to add to, as the shown widget has it
-    [[nodiscard]] QString destination() const;
     void clearSource();
 
     QTimer edit_timer_;
     tr::app::Session& session_;
     tr::app::AddPrompt prompt_;
     Ui::OptionsDialog ui_ = {};
+    LocationEdit location_;
 
     sigslot::scoped_connection type_changed_connection_;
     sigslot::scoped_connection recent_paths_connection_;
