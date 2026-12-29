@@ -4,12 +4,11 @@ Copyright 2014 Richard Hughes <richard@hughsie.com>
 Copyright 2017 Endless Mobile, Inc.
  -->
 <component type="desktop-application">
-  <id type="desktop">@DESKTOP_FILE_ID@</id>
+  <id>@TR_GTK_APP_ID@</id>
   <metadata_license>CC0-1.0</metadata_license>
   <project_license>GPL-2.0 OR GPL-3.0</project_license>
 
   <name>Retransmission</name>
-  <developer_name>The Retransmission Project</developer_name>
   <developer id="retransmission.org">
     <name>The Retransmission Project</name>
   </developer>

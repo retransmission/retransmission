@@ -1,5 +1,3 @@
-find_program(APPSTREAM appstreamcli)
-
 # Everything but main() is a library so that tests/gtk can link the client's
 # code without launching it.
 add_library(${TR_NAME}-gtk-lib STATIC)
@@ -164,20 +162,23 @@ set(TR_GTK_EXECUTABLE_NAME ${TR_PROJ_APPNAME}-gtk)
 # so the install and the test both have one path to name.
 set(DESKTOP_FILE_ID ${TR_PROJ_APPNAME}-gtk.desktop)
 set(DESKTOP_FILE "${CMAKE_CURRENT_BINARY_DIR}/${DESKTOP_FILE_ID}")
-set(METAINFO_FILE "${CMAKE_CURRENT_BINARY_DIR}/${TR_PROJ_APPNAME}-gtk.metainfo.xml")
+set(METAINFO_FILE "${CMAKE_CURRENT_BINARY_DIR}/${TR_GTK_APP_ID}.metainfo.xml")
 
 # Gettext merges the translations into the configured copies.
 if(ENABLE_NLS)
-    configure_file(retransmission-gtk.desktop.in retransmission-gtk.desktop.in @ONLY)
-    configure_file(retransmission-gtk.metainfo.xml.in retransmission-gtk.metainfo.xml.in @ONLY)
+    set(DESKTOP_FILE_IN "${CMAKE_CURRENT_BINARY_DIR}/configured/retransmission-gtk.desktop.in")
+    set(METAINFO_FILE_IN "${CMAKE_CURRENT_BINARY_DIR}/configured/retransmission-gtk.metainfo.xml.in")
+    configure_file(retransmission-gtk.desktop.in ${DESKTOP_FILE_IN} @ONLY)
+    configure_file(retransmission-gtk.metainfo.xml.in ${METAINFO_FILE_IN} @ONLY)
     tr_gettext_msgfmt(${TR_PROJ_APPNAME}-gtk
         ${DESKTOP_FILE}
-        ${CMAKE_CURRENT_BINARY_DIR}/retransmission-gtk.desktop.in)
+        ${DESKTOP_FILE_IN})
     tr_gettext_msgfmt(${TR_PROJ_APPNAME}-gtk
         ${METAINFO_FILE}
-        ${CMAKE_CURRENT_BINARY_DIR}/retransmission-gtk.metainfo.xml.in)
+        ${METAINFO_FILE_IN})
 else()
     configure_file(retransmission-gtk.desktop.in ${DESKTOP_FILE} @ONLY)
+    configure_file(retransmission-gtk.metainfo.xml.in ${METAINFO_FILE} @ONLY)
 endif()
 
 target_compile_definitions(${TR_NAME}-gtk-lib
@@ -224,7 +225,7 @@ endif()
 
 tr_win32_app_info(${TR_PROJ_APPNAME}-gtk
     "GTK+ Client"
-    "${TR_NAME}.ico")
+    "${SOURCE_ICONS_DIR}/${TR_NAME}.ico")
 
 tr_install_program(${TR_PROJ_APPNAME}-gtk)
 
@@ -234,8 +235,6 @@ install(
     FILES ${DESKTOP_FILE}
     DESTINATION ${CMAKE_INSTALL_DATADIR}/applications)
 
-if(ENABLE_NLS)
-    install(
-        FILES ${METAINFO_FILE}
-        DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
-endif()
+install(
+    FILES ${METAINFO_FILE}
+    DESTINATION ${CMAKE_INSTALL_DATADIR}/metainfo)
