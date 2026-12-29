@@ -1310,5 +1310,27 @@ TEST_F(PeerMgrTcpTest, seedRedialsASeedThatLostAPiece)
     expectRedial(seed, remote, address);
 }
 
+TEST_F(PeerMgrTest, emptyCandidateListWaitsFourPulsesToBeRebuilt)
+{
+    blockingRunInSessionThread([this] { tr::detail::tr_peerMgrStopBandwidthTimer(peerManager()); });
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+
+    blockingRunInSessionThread([this, seed] {
+        // with no one to dial, this pulse builds an empty list
+        tr::detail::tr_peerMgrBandwidthPulse(peerManager());
+
+        // so a peer that turns up now waits out three pulses
+        auto const address = nextAddress();
+        EXPECT_EQ(1U, tr_peerMgrAddPex(seed, TR_PEER_FROM_PEX, std::array{ tr_pex{ address } }));
+        for (auto i = 0U; i < 3U; ++i) {
+            tr::detail::tr_peerMgrBandwidthPulse(peerManager());
+            EXPECT_FALSE(isDialing(seed, address));
+        }
+
+        tr::detail::tr_peerMgrBandwidthPulse(peerManager());
+        EXPECT_TRUE(isDialing(seed, address));
+    });
+}
+
 } // namespace
 } // namespace tr::test
