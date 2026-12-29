@@ -1140,6 +1140,7 @@ private:
     friend void tr_torrentVerify(tr_torrent* tor);
 
     enum class VerifyState : uint8_t { None, Queued, Active };
+    enum class VerifyReason : uint8_t { Manual, NewTorrent, OnCompletion };
 
     // Tracks a torrent's error state, either local (e.g. file IO errors)
     // or tracker errors (e.g. warnings returned by a tracker).
@@ -1412,7 +1413,7 @@ private:
     void on_file_completed(tr_file_index_t file) const;
     void on_tracker_response(tr_tracker_event const* event);
 
-    void recheck_completeness();
+    void recheck_completeness(bool verified_on_completion = false);
 
     [[nodiscard]] bool use_new_metainfo(std::vector<char> const& metadata, tr_error* error);
 
@@ -1450,18 +1451,19 @@ private:
     void start_in_session_thread(std::optional<bool> has_any_local_data, StartUndo undo);
     void maybe_finish_stop_close();
 
-    // Stops the torrent and verifies it. With `new_torrent`, a torrent whose
-    // files all look complete hashes only its first piece, and is a seed if
-    // that passes, unless the session fully verifies added torrents.
-    // With `run_added_script`, it runs once the torrent's dir is known.
-    void queue_verify(bool new_torrent, bool run_added_script = false);
+    // Stops the torrent and verifies it. `NewTorrent` hashes only its first
+    // piece when the files already look complete, unless the session fully
+    // verifies added torrents. `OnCompletion` preserves running state for the
+    // completeness callback. With `run_added_script`, it runs once the
+    // torrent's dir is known.
+    void queue_verify(VerifyReason reason, bool run_added_script = false);
     void with_piece_hashes(std::function<void(bool)> then);
     [[nodiscard]] bool is_piece_hash(tr_piece_index_t piece, std::optional<tr_sha1_digest_t> const& hash) const noexcept;
     void maybe_drop_piece_hashes() noexcept;
     void on_piece_hashes_unreadable(tr_error const& read_error);
 
     void check_new_seed(uint64_t token, std::vector<time_t> mtimes);
-    void start_verifier(bool has_local_data, std::vector<time_t> mtimes);
+    void start_verifier(bool has_local_data, std::vector<time_t> mtimes, bool verify_on_completion = false);
 
     //tr_stat stats_ = {};
 
