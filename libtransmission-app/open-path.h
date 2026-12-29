@@ -41,10 +41,7 @@ enum class PathKind : uint8_t {
 // "Open Folder": a folder torrent's top folder, else `current_dir()`
 [[nodiscard]] std::optional<std::string> open_folder_path(Session const& session, Torrent const& tor);
 
-// whether `open_torrent_path()` aims at a file: a single-file torrent that has all its pieces
-[[nodiscard]] bool opens_file(Torrent const& tor) noexcept;
-
-// the torrent itself: its file when `opens_file()`, else as `open_folder_path()`
+// the torrent itself: a complete single-file torrent's file, else as `open_folder_path()`
 [[nodiscard]] std::optional<std::string> open_torrent_path(Session const& session, Torrent const& tor);
 
 } // namespace tr::app

@@ -59,15 +59,19 @@ public:
     };
 
     // Each menu lists "All", a separator, then its other choices.
-    // the show menu's rows: `ShowModes`, with nullopt for the separator
-    static constexpr auto ModeRows = [] {
-        auto rows = std::array<std::optional<ShowMode>, ShowModeCount + 1U>{};
-        rows[0] = ShowModes[0];
-        for (size_t i = 1U; i < ShowModeCount; ++i) {
-            rows[i + 1U] = ShowModes[i];
-        }
-        return rows;
-    }();
+    // the show menu's rows, with nullopt for the separator
+    static constexpr auto ModeRows = std::to_array<std::optional<ShowMode>>({
+        ShowMode::ShowAll,
+        std::nullopt,
+        ShowMode::ShowActive,
+        ShowMode::ShowDownloading,
+        ShowMode::ShowSeeding,
+        ShowMode::ShowPaused,
+        ShowMode::ShowFinished,
+        ShowMode::ShowVerifying,
+        ShowMode::ShowError,
+    });
+    static_assert(std::size(ModeRows) == ShowModeCount + 1U);
     // the tracker menu's rows: "All", a separator, then `sites()`
     static constexpr int AllRow = 0;
     static constexpr int FirstSiteRow = 2;

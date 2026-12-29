@@ -47,11 +47,6 @@ struct TorrentFile {
     tr_priority_t priority = TR_PRI_NORMAL;
     bool wanted = true;
 
-    [[nodiscard]] constexpr tr::Values::Percent progress() const noexcept
-    {
-        return { have, size };
-    }
-
     static constexpr auto Fields = std::make_tuple(
         Field<&TorrentFile::have>{ TR_KEY_bytes_completed },
         Field<&TorrentFile::name>{ TR_KEY_name },
@@ -429,14 +424,6 @@ public:
     [[nodiscard]] constexpr auto desired_available() const noexcept
     {
         return desired_available_;
-    }
-
-    // everything on disk, wanted or not: `size_when_done` counts held unwanted data too
-    [[nodiscard]] constexpr auto size_done() const noexcept
-    {
-        auto const when_done = size_when_done_.base_quantity();
-        auto const left = std::min(left_until_done_.base_quantity(), when_done);
-        return Storage{ when_done - left, Storage::Units::Bytes };
     }
 
     [[nodiscard]] constexpr auto downloaded_ever() const noexcept

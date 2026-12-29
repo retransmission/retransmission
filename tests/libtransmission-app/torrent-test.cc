@@ -329,7 +329,7 @@ TEST_F(AppTorrentTest, fileCountFallsBackToTheFiles)
     EXPECT_EQ(tor.file_count(), 2U);
 }
 
-TEST_F(AppTorrentTest, sizeDoneClampsLeftToSizeWhenDone)
+TEST_F(AppTorrentTest, percentDoneClampsLeftToSizeWhenDone)
 {
     auto tor = Torrent{ prefs_, 1 };
     auto row = tr_variant::Map{ 3U };
@@ -338,7 +338,6 @@ TEST_F(AppTorrentTest, sizeDoneClampsLeftToSizeWhenDone)
     row.try_emplace(TR_KEY_left_until_done, 200);
     tor.update(row);
 
-    EXPECT_EQ(tor.size_done(), Storage(0, Storage::Units::Bytes));
     EXPECT_EQ(tor.percent_done(), Percent(0, 100));
 }
 
@@ -616,17 +615,6 @@ TEST_F(AppTorrentTest, peerProgressFallsBackToTheDouble)
     auto peer = tr::app::Peer{};
     peer.progress = 0.25;
     EXPECT_EQ(tor.peer_progress(peer), (Percent{ 1U, 4U }));
-}
-
-TEST_F(AppTorrentTest, fileProgressFromByteCounts)
-{
-    auto file = tr::app::TorrentFile{};
-    file.size = 20U;
-    file.have = 5U;
-    EXPECT_EQ(file.progress(), (Percent{ 5U, 20U }));
-
-    // an empty file is complete
-    EXPECT_TRUE(tr::app::TorrentFile{}.progress().is_complete());
 }
 
 TEST_F(AppTorrentTest, currentDirFallsBackToTheDownloadDir)

@@ -5,7 +5,6 @@
 
 #pragma once
 
-#include <array>
 #include <cstdint>
 
 namespace tr::app
@@ -22,13 +21,6 @@ enum class ShowMode : uint8_t {
 };
 inline auto constexpr ShowModeCount = 8U;
 inline auto constexpr DefaultShowMode = ShowMode::ShowAll;
-
-// every show mode, in the order a filter bar lists them
-inline auto constexpr ShowModes = std::array{
-    ShowMode::ShowAll,    ShowMode::ShowActive,   ShowMode::ShowDownloading, ShowMode::ShowSeeding,
-    ShowMode::ShowPaused, ShowMode::ShowFinished, ShowMode::ShowVerifying,   ShowMode::ShowError,
-};
-static_assert(std::size(ShowModes) == ShowModeCount);
 
 enum class SortMode : uint8_t {
     SortByActivity,

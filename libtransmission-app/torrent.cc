@@ -191,7 +191,9 @@ tr::Values::Percent Torrent::percent_complete() const noexcept
 
 tr::Values::Percent Torrent::percent_done() const noexcept
 {
-    return progress_of(size_done().base_quantity(), size_when_done_.base_quantity());
+    auto const when_done = size_when_done_.base_quantity();
+    auto const left = std::min(left_until_done_.base_quantity(), when_done);
+    return progress_of(when_done - left, when_done);
 }
 
 tr::Values::Percent Torrent::recheck_progress() const noexcept

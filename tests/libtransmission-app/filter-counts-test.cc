@@ -421,11 +421,11 @@ TEST_F(AppFilterCountsTest, selectsASiteByRow)
 
 TEST_F(AppFilterCountsTest, listsTheShowModesWithASeparatorAfterAll)
 {
-    auto expected = std::vector<std::optional<ShowMode>>{ std::begin(tr::app::ShowModes), std::end(tr::app::ShowModes) };
-    expected.insert(std::begin(expected) + 1, std::nullopt);
-    EXPECT_EQ(
-        expected,
-        (std::vector<std::optional<ShowMode>>{ std::begin(FilterCounts::ModeRows), std::end(FilterCounts::ModeRows) }));
+    EXPECT_EQ(std::optional{ ShowMode::ShowAll }, FilterCounts::ModeRows[0]);
+    EXPECT_EQ(std::nullopt, FilterCounts::ModeRows[1]);
+    for (size_t i = 1U; i < tr::app::ShowModeCount; ++i) {
+        EXPECT_EQ(std::optional{ static_cast<ShowMode>(i) }, FilterCounts::ModeRows[i + 1U]);
+    }
 }
 
 TEST_F(AppFilterCountsTest, selectsAShowModeByRow)
