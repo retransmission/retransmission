@@ -162,6 +162,7 @@ auto constexpr PeerUtHolepunchId = uint8_t{ 4U };
 
 // message ids
 auto constexpr BtHave = uint8_t{ 4U };
+auto constexpr BtPiece = uint8_t{ 7U };
 auto constexpr BtHaveAll = uint8_t{ 14U };
 
 auto constexpr MetadataRequest0 = "d8:msg_typei0e5:piecei0ee"sv;
@@ -389,6 +390,15 @@ protected:
         ASSERT_EQ(static_cast<int>(std::size(wire)), send(peer_socket, std::data(wire), std::size(wire), 0));
     }
 
+    // Leaves nothing of the session's download limit, now and at each bandwidth pulse.
+    void exhaustDownloadQuota()
+    {
+        blockingRunInSessionThread([this] {
+            session_->top_bandwidth_.set_limited(tr_direction::Down, true);
+            session_->top_bandwidth_.set_desired_speed(tr_direction::Down, {});
+        });
+    }
+
     // Runs `func` in the session thread as if it were `offset` from now.
     template<typename Func>
     void runAt(std::chrono::seconds const offset, Func const& func)
@@ -540,6 +550,36 @@ protected:
             return msgs;
         });
         ASSERT_TRUE(msgs_);
+    }
+
+    // Connects a peer that unchokes us, and leaves it nothing of the session's download limit.
+    void connectWithoutDownloadQuota()
+    {
+        ASSERT_NO_FATAL_FAILURE(connect(false));
+        ASSERT_NO_FATAL_FAILURE(send(std::string{ Unchoke }));
+        ASSERT_TRUE(waitForInSessionThread([this] { return !msgs_->client_is_choked(); }, 5000));
+
+        exhaustDownloadQuota();
+        blockingRunInSessionThread([this] { io_->set_bandwidth(&tor_->bandwidth()); });
+    }
+
+    void requestPiece0()
+    {
+        blockingRunInSessionThread([this] {
+            msgs_->set_interested(true);
+            auto const blocks = tor_->block_span_for_piece(0U);
+            msgs_->request_blocks(&blocks, 1U);
+        });
+    }
+
+    // Finishes the torrent by not wanting its files.
+    void finishTorrent()
+    {
+        blockingRunInSessionThread([this] {
+            tor_->set_files_wanted(std::array<tr_file_index_t, 3>{ 0U, 1U, 2U }, false);
+            msgs_->set_interested(false);
+        });
+        ASSERT_TRUE(tor_->is_done());
     }
 
     // A Piece message with `len` zero bytes of `piece` from `offset`.
@@ -720,6 +760,24 @@ TEST_F(PeerMsgsTest, queuedRequestsAreServedWithoutBandwidthPulse)
         msgs.reset();
         io.reset();
     });
+}
+
+// Another torrent can spend the whole download limit.
+// A seed reads its peers' requests all the same.
+TEST_F(PeerMsgsTest, requestsAreServedWithoutDownloadQuota)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    connectSilentPeer(tor);
+    ASSERT_FALSE(HasFatalFailure());
+    auto const sock = peer_sockets_.back();
+    auto received = std::string{};
+    ASSERT_TRUE(waitForReceived(sock, received, Unchoke));
+
+    exhaustDownloadQuota();
+    ASSERT_NO_FATAL_FAILURE(sendAll(sock, makeRequest(0U, 0U, TrBlockSize)));
+    // <index>, <begin> and a block of zeroes
+    EXPECT_TRUE(waitForReceived(sock, received, makeMessage(BtPiece, std::string(8U + TrBlockSize, '\0'))));
 }
 
 TEST_F(PeerMsgsTest, haveWaitsForInterestedMessage)
@@ -1434,6 +1492,63 @@ TEST_F(PeerMsgsPieceTest, wholeBlocksInOneRead)
     ASSERT_NO_FATAL_FAILURE(connect(false));
     ASSERT_NO_FATAL_FAILURE(send(piece0()));
     EXPECT_TRUE(waitForPiece0());
+}
+
+TEST_F(PeerMsgsPieceTest, requestedBlocksWaitForDownloadQuota)
+{
+    ASSERT_NO_FATAL_FAILURE(connectWithoutDownloadQuota());
+
+    // Request the blocks, then give up on them.
+    requestPiece0();
+    blockingRunInSessionThread([this] {
+        msgs_->clear_active_requests();
+        msgs_->set_interested(false);
+        msgs_->pulse();
+    });
+
+    // They come late, and have to wait all the same.
+    // Part of a block will do: a macOS socketpair holds 8 KiB.
+    ASSERT_NO_FATAL_FAILURE(send(pieceMessage(0U, 0U, 1024U)));
+    std::this_thread::sleep_for(600ms); // longer than the 500 ms between allowances
+    auto const has_read_data = [this] {
+        return !msgs_->get_piece_speed(tr_time_msec(), tr_direction::PeerToClient).is_zero();
+    };
+    EXPECT_FALSE(blockingRunInSessionThread(has_read_data));
+
+    blockingRunInSessionThread([this] { session_->top_bandwidth_.set_limited(tr_direction::Down, false); });
+    EXPECT_TRUE(waitForInSessionThread(has_read_data, 5000));
+}
+
+TEST_F(PeerMsgsPieceTest, finishedTorrentIgnoresDownloadQuotaOnceItsBlocksAreIn)
+{
+    ASSERT_NO_FATAL_FAILURE(connectWithoutDownloadQuota());
+    requestPiece0();
+    ASSERT_NO_FATAL_FAILURE(finishTorrent());
+
+    blockingRunInSessionThread([this] {
+        msgs_->pulse();
+        EXPECT_FALSE(io_->has_bandwidth_left(tr_direction::Down));
+
+        msgs_->clear_active_requests();
+        msgs_->pulse();
+        EXPECT_TRUE(io_->has_bandwidth_left(tr_direction::Down));
+    });
+}
+
+TEST_F(PeerMsgsPieceTest, unrequestedBlocksWaitForDownloadQuota)
+{
+    ASSERT_NO_FATAL_FAILURE(connectWithoutDownloadQuota());
+    EXPECT_TRUE(blockingRunInSessionThread([this] { return io_->has_bandwidth_left(tr_direction::Down); }));
+
+    ASSERT_NO_FATAL_FAILURE(send(pieceMessage(0U, 0U, 1024U)));
+    EXPECT_TRUE(waitForInSessionThread([this] { return !io_->has_bandwidth_left(tr_direction::Down); }, 5000));
+
+    // on a finished torrent, too, while they keep coming
+    ASSERT_NO_FATAL_FAILURE(finishTorrent());
+    blockingRunInSessionThread([this] {
+        msgs_->pulse();
+        EXPECT_FALSE(io_->has_bandwidth_left(tr_direction::Down));
+    });
 }
 
 TEST_F(PeerMsgsPieceTest, wholeBlocksInSmallReads)

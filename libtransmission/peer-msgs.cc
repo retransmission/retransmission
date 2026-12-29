@@ -642,6 +642,8 @@ public:
             set_active_requests({ .begin = block_begin, .end = block_end });
             publish(tr_peer_event::SentRequest(tor_.block_info(), *span));
         }
+
+        io_->bandwidth().honor_parent_limits(tr_direction::Down, true);
     }
 
     void update_active()
@@ -2435,8 +2437,11 @@ ReadState tr_peerMsgsImpl::can_read(tr_peerIo* io, void* vmsgs, size_t* piece)
     // whole. After an error no message is in progress, so wake for anything.
     io->set_read_low_watermark(ret == ReadState::Err ? 1U : msgs->bytes_left_in_block(*io));
 
-    // If we received piece data, then we might have quota to request new blocks
     if (*piece > 0U) {
+        // the download limits hold for blocks we didn't ask for, too
+        io->bandwidth().honor_parent_limits(tr_direction::Down, true);
+
+        // If we received piece data, then we might have quota to request new blocks
         msgs->update_desired_request_count();
         msgs->maybe_send_block_requests();
     }
@@ -2472,6 +2477,12 @@ void tr_peerMsgsImpl::pulse()
     maybe_send_metadata_requests(now_sec);
     check_interest_wait(now_sec);
     fill_output_buffer(now_sec, now_msec);
+
+    // A finished torrent asks for no more blocks. Once none seem to be on their way, read the peer at once.
+    if (tor_.is_done() && active_req_count(tr_direction::ClientToPeer) == 0U &&
+        get_piece_speed(now_msec, tr_direction::PeerToClient).is_zero()) {
+        io_->bandwidth().honor_parent_limits(tr_direction::Down, false);
+    }
 
     // A seed has no use for the peer. It remembers why, to turn the peer away if it comes back soon.
     if (tor_.is_done() && wants_nothing(now_sec)) {

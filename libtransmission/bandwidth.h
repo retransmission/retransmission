@@ -203,6 +203,8 @@ public:
      * (for example) a peer is constrained by a per-torrent cap and the global cap.
      * But when we set a torrent's speed mode to `TR_SPEEDLIMIT_UNLIMITED`, then
      * in that particular case we want to ignore the global speed limit...
+     *
+     * Likewise, the download limits hold back only the peers that may send us blocks.
      */
     constexpr bool honor_parent_limits(tr_direction direction, bool is_enabled) noexcept
     {

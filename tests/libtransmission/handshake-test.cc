@@ -538,7 +538,7 @@ TEST_F(HandshakeTest, readsEachConnectionAtOnce)
     });
 }
 
-TEST_F(HandshakeTest, readsNothingWithoutDownloadQuota)
+TEST_F(HandshakeTest, readsWithoutDownloadQuota)
 {
     blockingRunInSessionThread([this] {
         session_->top_bandwidth_.set_limited(tr_direction::Down, true);
@@ -554,7 +554,7 @@ TEST_F(HandshakeTest, readsNothingWithoutDownloadQuota)
             auto const io = createRetryIo(script, Transports, true, incoming);
             auto result = std::optional<tr_handshake::Result>{};
             auto const handshake = startHandshake(result, &mediator, io);
-            EXPECT_FALSE(script.sockets.back()->is_read_enabled());
+            EXPECT_TRUE(script.sockets.back()->is_read_enabled());
         }
     });
 }

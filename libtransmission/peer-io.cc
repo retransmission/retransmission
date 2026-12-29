@@ -84,6 +84,9 @@ tr_peerIo::tr_peerIo(
     , client_is_seed_{ client_is_seed }
     , is_incoming_{ is_incoming }
 {
+    // The download limits are for blocks. Until this peer may send us some,
+    // read it at once: a spent quota would delay our answers to its requests.
+    bandwidth_.honor_parent_limits(tr_direction::Down, false);
 }
 
 std::shared_ptr<tr_peer_socket> tr_peerIo::utp_factory(
