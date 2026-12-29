@@ -47,12 +47,6 @@ enum class PrefGate : uint8_t {
     TrayIcon, // the client can show a tray icon
 };
 
-// What a control shows while its gate is closed: it hides, or else it stays, disabled, and says why.
-[[nodiscard]] constexpr bool hides_when_unsupported(PrefGate const gate) noexcept
-{
-    return gate == PrefGate::InhibitSleep || gate == PrefGate::TrayIcon;
-}
-
 struct PrefControl {
     tr_quark key = TR_KEY_NONE;
     PrefCommit commit = PrefCommit::Now;
@@ -176,6 +170,11 @@ public:
     sigslot::signal<tr_quark> enabled_changed;
 
 private:
+    friend class PrefsFormBinder;
+
+    [[nodiscard]] bool is_supported(PrefControl const& ctrl) const noexcept;
+    [[nodiscard]] bool is_enabled(PrefControl const& ctrl) const;
+
     void stage(tr_quark key, std::function<void()> commit_edit);
     void on_pref_changed(tr_quark key);
 

@@ -342,7 +342,6 @@ TEST_F(AppPrefsFormTest, theTrayIconPrefsNeedATray)
     auto const trayless = PrefsForm{ prefs_, session_, timer_maker_, false };
     EXPECT_FALSE(trayless.is_supported(TR_KEY_show_notification_area_icon));
     EXPECT_FALSE(trayless.is_supported(TR_KEY_start_minimized));
-    EXPECT_TRUE(tr::app::hides_when_unsupported(PrefsForm::control(TR_KEY_start_minimized).gate));
 }
 
 TEST_F(AppPrefsFormTest, aPrefWithoutAControlRefreshesNothing)
