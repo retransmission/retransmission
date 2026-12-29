@@ -97,6 +97,11 @@ void tr_utp_close(tr_session* /*session*/)
 
 #else
 
+// A packet that libutp keeps for resending (UTP_UDP_STABLE_BUFFER) is held uncopied. libutp frees it
+// only when an incoming packet ACKs it, or after UTP_STATE_DESTROYING, so the session sends what it
+// holds before utp_process_udp() and in the UTP_ON_STATE_CHANGE callback.
+// That is what the pinned libutp does. utp.h lets it free in more places, so read its free_packet()
+// calls again when the pin moves.
 void tr_utp_send_to(
     tr_session const* const ss,
     uint8_t const* const buf,
@@ -112,7 +117,8 @@ void tr_utp_send_to(
     } else if ((flags & UTP_UDP_FRAGMENT) != 0) {
         dont_fragment = tr_dont_fragment::Off;
     }
-    ss->udp_core_->sendto_soon(buf, buflen, to, tolen, dont_fragment);
+    auto const is_stable = (flags & UTP_UDP_STABLE_BUFFER) != 0;
+    ss->udp_core_->sendto_soon(buf, buflen, to, tolen, dont_fragment, is_stable);
 }
 
 namespace
@@ -183,6 +189,11 @@ uint64_t utp_callback(utp_callback_arguments* args)
         utp_on_accept(session, args->socket);
         break;
 
+    case UTP_ON_STATE_CHANGE:
+        tr_peer_socket_utp::on_state_change(args->socket, args->state);
+        session->udp_core_->flush(); // for UTP_STATE_DESTROYING, see tr_utp_send_to()
+        break;
+
     case UTP_SENDTO:
         tr_utp_send_to(session, args->buf, args->len, args->address, args->address_len, args->flags);
         break;
@@ -248,6 +259,8 @@ void tr_utp_init(tr_session* session)
     utp_set_callback(ctx, UTP_ON_ACCEPT, &utp_callback);
     utp_set_callback(ctx, UTP_SENDTO, &utp_callback);
     tr_peer_socket_utp::init(ctx);
+    // replaces init()'s, to send held packets too; see tr_utp_send_to()
+    utp_set_callback(ctx, UTP_ON_STATE_CHANGE, &utp_callback);
 
 #ifdef TR_UTP_TRACE
     utp_set_callback(ctx, UTP_LOG, &utp_callback);
@@ -292,6 +305,7 @@ void tr_utp_set_udp_buffers(tr_session* session, int const udp_rcvbuf)
 // NOLINTNEXTLINE(misc-const-correctness)
 bool tr_utp_packet(unsigned char const* buf, size_t buflen, struct sockaddr const* from, socklen_t fromlen, tr_session* ss)
 {
+    ss->udp_core_->flush(); // see tr_utp_send_to()
     auto const ret = utp_process_udp(ss->utp_context, buf, buflen, from, fromlen);
 
     return ret != 0;

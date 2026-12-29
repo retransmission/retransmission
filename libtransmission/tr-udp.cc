@@ -525,17 +525,22 @@ public:
         return available;
     }
 
-    // Returns true when the queue is full.
-    bool add(void const* const buf, size_t const buflen, sockaddr const* const to, socklen_t const tolen)
+    // Returns true when the queue is full. A stable `buf` is queued by its pointer, so it must stay
+    // valid until the next flush(); any other is copied.
+    bool add(void const* const buf, size_t const buflen, sockaddr const* const to, socklen_t const tolen, bool const is_stable)
     {
         // sendto_soon() hands what doesn't fit to sendto(), and flushes the queue once add() fills it.
         TR_ASSERT(fits(buflen, tolen));
         TR_ASSERT(size_ < Capacity);
         auto& datagram = datagrams_[size_];
-        std::memcpy(std::data(datagram.buf), buf, buflen);
+        auto* data = const_cast<void*>(buf); // sendmmsg() only reads it
+        if (!is_stable) {
+            std::memcpy(std::data(datagram.buf), buf, buflen);
+            data = std::data(datagram.buf);
+        }
         std::memcpy(&datagram.to, to, tolen);
         datagram.tolen = tolen;
-        iovs_[size_] = { .iov_base = std::data(datagram.buf), .iov_len = buflen };
+        iovs_[size_] = { .iov_base = data, .iov_len = buflen };
         return ++size_ == Capacity;
     }
 
@@ -805,7 +810,7 @@ public:
     }
 
     // NOLINTNEXTLINE(readability-convert-member-functions-to-static): same calls as the batching SendQueue
-    bool add(void const* /*buf*/, size_t /*buflen*/, sockaddr const* /*to*/, socklen_t /*tolen*/)
+    bool add(void const* /*buf*/, size_t /*buflen*/, sockaddr const* /*to*/, socklen_t /*tolen*/, bool /*is_stable*/)
     {
         return true;
     }
@@ -958,7 +963,8 @@ void tr_session::tr_udp_core::sendto_soon(
     size_t buflen,
     struct sockaddr const* to,
     socklen_t const tolen,
-    tr_dont_fragment const dont_fragment)
+    tr_dont_fragment const dont_fragment,
+    bool const is_stable)
 {
     auto* queue = static_cast<SendQueue*>(nullptr);
     if (to->sa_family == AF_INET) {
@@ -974,7 +980,7 @@ void tr_session::tr_udp_core::sendto_soon(
         return;
     }
 
-    if (queue->add(buf, buflen, to, tolen)) {
+    if (queue->add(buf, buflen, to, tolen, is_stable)) {
         queue->flush(sock);
     } else {
         event_active(flush_event_.get(), 0, 0);

@@ -492,10 +492,17 @@ void tr_peer_socket_utp::init([[maybe_unused]] struct_utp_context* ctx)
     });
 
     utp_set_callback(ctx, UTP_ON_STATE_CHANGE, [](utp_callback_arguments* const args) -> uint64_t {
-        if (auto* const s = static_cast<tr_peer_socket_utp_impl*>(utp_get_userdata(args->socket)); s != nullptr) {
-            s->on_utp_state_change(args->state);
-        }
+        on_state_change(args->socket, args->state);
         return {};
     });
+#endif
+}
+
+void tr_peer_socket_utp::on_state_change([[maybe_unused]] UTPSocket* const sock, [[maybe_unused]] int const state)
+{
+#ifdef WITH_UTP
+    if (auto* const s = static_cast<tr_peer_socket_utp_impl*>(utp_get_userdata(sock)); s != nullptr) {
+        s->on_utp_state_change(state);
+    }
 #endif
 }

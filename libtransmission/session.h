@@ -214,12 +214,18 @@ private:
         // Like sendto(), but may hold the datagram until the current event callback returns, to send
         // it together with others in one system call.
         // A datagram whose `dont_fragment` is not SocketDefault is sent at once.
+        // If `is_stable`, it may hold `buf` itself instead of a copy, so `buf` must stay valid until
+        // the next flush(), which runs after the current event callback returns if nothing calls it before.
         void sendto_soon(
             void const* buf,
             size_t buflen,
             struct sockaddr const* to,
             socklen_t tolen,
-            tr_dont_fragment dont_fragment = tr_dont_fragment::SocketDefault);
+            tr_dont_fragment dont_fragment = tr_dont_fragment::SocketDefault,
+            bool is_stable = false);
+
+        // Sends every datagram sendto_soon() holds.
+        void flush();
 
         [[nodiscard]] constexpr auto socket4() const noexcept
         {
@@ -247,9 +253,6 @@ private:
 
     private:
         class SendQueue;
-
-        // Sends every datagram sendto_soon() holds.
-        void flush();
 
         tr_port const udp_port_;
         tr_session& session_;
