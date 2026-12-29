@@ -19,9 +19,11 @@
 #include <fmt/ranges.h> // fmt::join()
 
 #include "libtransmission/quark.h"
+#include "libtransmission/serializer.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/timer.h"
 #include "libtransmission/types.h" // tr_torrent_id_t
+#include "libtransmission/variant.h"
 
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-info.h"
@@ -139,7 +141,7 @@ bool TorrentDetails::set_ids(Ids ids, std::optional<std::string_view> const type
     ids_ = std::move(ids);
     pending_.clear(); // they edit other torrents
     session_.refresh_torrents(ids_, TorrentKeySet::DetailAll);
-    files_.follow();
+    sync_files();
     ids_changed();
     return true;
 }
@@ -212,12 +214,28 @@ std::optional<TorrentLabels> TorrentDetails::labels() const
 
 void TorrentDetails::set_labels(std::string_view const text)
 {
-    if (std::empty(listed_ids())) {
+    auto ids = listed_ids();
+    if (std::empty(ids)) {
         return;
     }
 
     if (auto const labels = labels_field_.commit(text)) {
-        set_torrents(TR_KEY_labels, *labels, DetailsPart::Labels);
+        auto params = tr_variant::Map{ 2U };
+        params.insert_or_assign(TR_KEY_labels, tr::serializer::to_variant(*labels));
+        set_torrents(std::move(ids), std::move(params), DetailsPart::Labels);
+    }
+}
+
+void TorrentDetails::set_torrents(tr_variant::Map params, DetailsPart const part)
+{
+    set_torrents(listed_ids(), std::move(params), part);
+}
+
+void TorrentDetails::set_torrents(Ids ids, tr_variant::Map params, DetailsPart const part)
+{
+    // 0 means nothing was sent, and never fires
+    if (auto const tag = session_.set_torrents(std::move(ids), std::move(params), poll_keys(part)); tag != Session::Tag{}) {
+        pending_.push_back({ .tag = tag, .part = part });
     }
 }
 
@@ -272,7 +290,7 @@ void TorrentDetails::show_part(DetailsPart const part)
     if (auto const keys = poll_keys(part); keys != poll_keys(old_part) && keys != TorrentKeySet::DetailPoll) {
         session_.refresh_torrents(ids_, keys);
     }
-    files_.follow();
+    sync_files();
     redraw_times();
 }
 
@@ -337,7 +355,7 @@ void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
         if (std::empty(ids_)) {
             pending_.clear();
         }
-        files_.follow();
+        sync_files();
         ids_changed();
         return;
     }
@@ -359,10 +377,17 @@ void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
     }
 }
 
+void TorrentDetails::sync_files()
+{
+    if (shown_part_ == DetailsPart::Files) {
+        files_.follow();
+    }
+}
+
 void TorrentDetails::notify(DetailsParts const parts)
 {
     if (parts.contains(DetailsPart::Files)) {
-        files_.follow();
+        sync_files();
     }
 
     changed(parts);

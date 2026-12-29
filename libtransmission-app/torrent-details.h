@@ -170,12 +170,17 @@ public:
     // redraw the field.
     [[nodiscard]] bool show_labels(std::string_view text);
 
-    // An Options tab edit: `Session::set_torrents()` for the shown torrents that the list holds.
-    // A shown torrent that has left the list may have left the session, and its id may name another by then.
+    // `Session::set_torrents()` for the shown torrents that the list holds, counted in `edits_pending(part)`
+    // until answered. A shown torrent that has left the list may have left the session, and its id may name
+    // another by then.
+    void set_torrents(tr_variant::Map params, DetailsPart part = DetailsPart::Options);
+
     template<typename Val>
-    void set_torrents(tr_quark const key, Val const& val)
+    void set_torrents(tr_quark const key, Val const& val, DetailsPart const part = DetailsPart::Options)
     {
-        set_torrents(key, val, DetailsPart::Options);
+        auto params = tr_variant::Map{ 2U };
+        params.insert_or_assign(key, tr::serializer::to_variant(val));
+        set_torrents(std::move(params), part);
     }
 
     // The Files tab's rows: `single_torrent()`'s files, with the user's edits. They follow only while the
@@ -209,9 +214,9 @@ public:
     sigslot::signal<> ids_changed;
 
 private:
-    friend class FileTreeController;
-
     [[nodiscard]] bool is_shown(tr_torrent_id_t id) const noexcept;
+
+    void sync_files();
 
     // `changed`, after `files()` follows what changed
     void notify(DetailsParts parts);
@@ -230,15 +235,7 @@ private:
     // the shown torrents' labels, or nullopt when no shown torrent is in the list
     [[nodiscard]] std::optional<TorrentLabels> labels() const;
 
-    // `Session::set_torrents()` for `listed_ids()`, which `edits_pending(part)` counts until answered
-    template<typename Val>
-    void set_torrents(tr_quark const key, Val const& val, DetailsPart const part)
-    {
-        // 0 means nothing was sent, and never fires
-        if (auto const tag = session_.set_torrents(listed_ids(), key, val, poll_keys(part)); tag != Session::Tag{}) {
-            pending_.push_back({ .tag = tag, .part = part });
-        }
-    }
+    void set_torrents(Ids ids, tr_variant::Map params, DetailsPart part);
     void on_set_done(Session::Tag tag);
     void on_torrents_changed(TorrentList::Changes const& changes);
 

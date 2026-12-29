@@ -109,8 +109,7 @@ public:
 private:
     friend class TorrentDetails;
 
-    // Unless the Files part is hidden, shows the files of `details_`'s one torrent: a new tree
-    // for another torrent, else their new names and values.
+    // Shows the files of `details_`'s one torrent: a new tree for another torrent, else their new names and values.
     void follow();
 
     void replace(FileTree tree);

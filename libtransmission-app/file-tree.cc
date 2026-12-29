@@ -263,6 +263,35 @@ FileTree::Edit FileTree::set_priority(std::span<tr_file_index_t const> const fil
     return set(files, &TorrentFile::priority, priority);
 }
 
+FileTree::WantOnlyEdit FileTree::want_only(std::span<Id const> const rows)
+{
+    auto const target = files_under(rows);
+    if (std::empty(target)) {
+        return {};
+    }
+
+    auto edit = WantOnlyEdit{};
+    auto cursor = size_t{};
+    for (size_t i = 0, n = std::size(files_); i < n; ++i) {
+        auto const file = static_cast<tr_file_index_t>(i);
+        auto const want = cursor < std::size(target) && target[cursor] == file;
+        if (want) {
+            ++cursor;
+        }
+
+        if (files_[i].wanted != want) {
+            files_[i].wanted = want;
+            (want ? edit.wanted : edit.unwanted).push_back(file);
+        }
+    }
+
+    if (!std::empty(edit.wanted) || !std::empty(edit.unwanted)) {
+        edit.rows = roll_up();
+    }
+
+    return edit;
+}
+
 FileTree::Click FileTree::click(Id const row, std::span<Id const> const selection) const
 {
     if (!has_row(row)) {

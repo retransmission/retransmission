@@ -16,7 +16,9 @@
 #include <vector>
 
 #include <libtransmission/quark.h>
+#include <libtransmission/serializer.h>
 #include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
+#include <libtransmission/variant.h>
 
 #include "libtransmission-app/file-tree.h"
 #include "libtransmission-app/open-path.h"
@@ -68,10 +70,6 @@ void FileTreeController::set_preview(std::vector<TorrentFile> files)
 
 void FileTreeController::follow()
 {
-    if (details_->shown_part_ != DetailsPart::Files) {
-        return; // `show_part()` catches up
-    }
-
     auto const* const tor = torrent();
     auto const id = tor != nullptr ? std::optional{ tor->id() } : std::nullopt;
     auto const files = tor != nullptr ? std::span{ tor->files() } : std::span<TorrentFile const>{};
@@ -151,20 +149,23 @@ void FileTreeController::set_priority(std::span<Id const> const rows, tr_priorit
 
 void FileTreeController::want_only(std::span<Id const> const rows)
 {
-    auto const wanted = tree_.files_under(rows);
-    if (std::empty(wanted)) {
+    auto edit = tree_.want_only(rows);
+    if (std::empty(edit.wanted) && std::empty(edit.unwanted)) {
         return;
     }
 
-    auto unwanted = std::vector<tr_file_index_t>{};
-    for (size_t i = 0, n = std::size(files()); i < n; ++i) {
-        if (auto const file = static_cast<tr_file_index_t>(i); !std::ranges::binary_search(wanted, file)) {
-            unwanted.push_back(file);
+    if (details_ != nullptr) {
+        auto params = tr_variant::Map{ 2U };
+        if (!std::empty(edit.wanted)) {
+            params.insert_or_assign(TR_KEY_files_wanted, tr::serializer::to_variant(edit.wanted));
         }
+        if (!std::empty(edit.unwanted)) {
+            params.insert_or_assign(TR_KEY_files_unwanted, tr::serializer::to_variant(edit.unwanted));
+        }
+        details_->set_torrents(std::move(params), DetailsPart::Files);
     }
 
-    edit_wanted(wanted, true);
-    edit_wanted(unwanted, false);
+    changed(FileTree::Changes{ .names = {}, .values = std::move(edit.rows) });
 }
 
 void FileTreeController::edit_wanted(std::vector<tr_file_index_t> const& files, bool const wanted)
