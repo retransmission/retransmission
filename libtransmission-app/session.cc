@@ -1048,13 +1048,12 @@ void Session::resolve_add(
         std::move(url),
         Timeout,
         [this, wanted = std::move(wanted), add = std::move(add), on_resolved = std::move(on_resolved)](
-            tr_web::FetchResponse const& response) mutable {
+            tr_web::FetchResponse response) mutable {
             set_add_fetches_in_flight(add_fetches_in_flight_ - 1U);
 
             if (!wanted.expired()) {
-                if (response.status == 200 && tr_torrent_metainfo{}.parse_benc(response.body)) {
-                    add.type = AddData::Type::Metainfo;
-                    add.metainfo = response.body;
+                if (auto tm = tr_torrent_metainfo{}; response.status == 200 && tm.parse_benc(response.body)) {
+                    add.set_metainfo(std::move(response.body), std::move(tm));
                 }
 
                 on_resolved(drop_unless_promptable(std::move(add)));
@@ -1078,11 +1077,32 @@ void Session::report_unrecognized_add(std::string_view const text)
     schedule_add_report();
 }
 
+struct Session::PendingAdd {
+    AddData::Type type = AddData::Type::None;
+    std::string source;
+    std::string name;
+    std::string short_name;
+    bool trash_source = false;
+    bool from_watch_dir = false;
+
+    [[nodiscard]] static PendingAdd of(AddData const& add)
+    {
+        return {
+            .type = add.type,
+            .source = add.source,
+            .name = add.readable_name(),
+            .short_name = add.readable_short_name(),
+            .trash_source = add.trash_source,
+            .from_watch_dir = add.from_watch_dir,
+        };
+    }
+};
+
 std::optional<AddData> Session::drop_unless_promptable(AddData add)
 {
-    auto const tm = add.parsed();
+    auto const* const tm = add.parsed();
 
-    if (!tm) {
+    if (tm == nullptr) {
         // Reported here, not by sending it: resolving must not add anything, and the file may be huge.
         if (add.type == AddData::Type::File) {
             add_report_.failed.emplace_back(add.readable_name(), RequestError{ .kind = RequestError::Kind::NotATorrent });
@@ -1093,7 +1113,7 @@ std::optional<AddData> Session::drop_unless_promptable(AddData add)
     }
 
     if (auto const* const tor = torrents_.find(tm->info_hash()); tor != nullptr) {
-        drop_duplicate(add, tor->hash_string().sv());
+        drop_duplicate(PendingAdd::of(add), tor->hash_string().sv());
         return {};
     }
 
@@ -1106,6 +1126,7 @@ void Session::add_torrent(AddData add, AddOptions options)
         return;
     }
 
+    auto pending = PendingAdd::of(add);
     auto args = tr_variant::Map{ 8U };
 
     switch (add.type) {
@@ -1116,17 +1137,16 @@ void Session::add_torrent(AddData add, AddOptions options)
 
     case AddData::Type::File:
         if (std::empty(add.metainfo)) {
-            add_report_.failed.emplace_back(add.readable_name(), RequestError{ .kind = RequestError::Kind::NotATorrent });
+            add_report_.failed.emplace_back(std::move(pending.name), RequestError{ .kind = RequestError::Kind::NotATorrent });
             schedule_add_report();
             return;
         }
 
-        // moved out, since the reply needs only its path
         args.insert_or_assign(TR_KEY_metainfo, tr_base64_encode(std::exchange(add.metainfo, {})));
         break;
 
     case AddData::Type::Metainfo:
-        args.insert_or_assign(TR_KEY_metainfo, tr_base64_encode(add.metainfo));
+        args.insert_or_assign(TR_KEY_metainfo, tr_base64_encode(std::exchange(add.metainfo, {})));
         break;
 
     case AddData::Type::None:
@@ -1156,18 +1176,18 @@ void Session::add_torrent(AddData add, AddOptions options)
     add_file_indices(TR_KEY_priority_high, options.priority_high);
 
     // the session fetches a URL before it replies
-    if (add.type == AddData::Type::Url) {
+    if (pending.type == AddData::Type::Url) {
         set_add_fetches_in_flight(add_fetches_in_flight_ + 1U);
     }
 
     ++adds_in_flight_;
-    send(TR_KEY_torrent_add, std::move(args), [this, add = std::move(add)](RpcResponse const& response) {
+    send(TR_KEY_torrent_add, std::move(args), [this, pending = std::move(pending)](RpcResponse const& response) {
         --adds_in_flight_;
-        if (add.type == AddData::Type::Url) {
+        if (pending.type == AddData::Type::Url) {
             set_add_fetches_in_flight(add_fetches_in_flight_ - 1U);
         }
 
-        on_torrent_add_reply(add, response);
+        on_torrent_add_reply(pending, response);
         if (adds_in_flight_ == 0U) {
             refresh_torrents(std::exchange(added_ids_, {}), TorrentKeySet::MainAll);
         }
@@ -1190,10 +1210,10 @@ void Session::add_created_torrent(std::string_view const torrent_file, std::stri
     add_torrent(AddData{ torrent_file }, std::move(options));
 }
 
-void Session::on_torrent_add_reply(AddData const& add, RpcResponse const& response)
+void Session::on_torrent_add_reply(PendingAdd const& add, RpcResponse const& response)
 {
     if (response.error) {
-        add_report_.failed.emplace_back(add.readable_name(), *response.error);
+        add_report_.failed.emplace_back(add.name, *response.error);
         return;
     }
 
@@ -1214,12 +1234,12 @@ void Session::on_torrent_add_reply(AddData const& add, RpcResponse const& respon
     }
 }
 
-void Session::drop_duplicate(AddData const& add, std::string_view const hash_string)
+void Session::drop_duplicate(PendingAdd const& add, std::string_view const hash_string)
 {
     dispose_source_file(add);
 
     if (!add.from_watch_dir) {
-        add_report_.duplicates.emplace_back(add.readable_short_name(), std::string{ hash_string });
+        add_report_.duplicates.emplace_back(add.short_name, std::string{ hash_string });
     }
 }
 
@@ -1251,7 +1271,7 @@ void Session::schedule_add_report()
     });
 }
 
-void Session::dispose_source_file(AddData const& add) const
+void Session::dispose_source_file(PendingAdd const& add) const
 {
     if (add.type != AddData::Type::File || (!add.trash_source && !add.from_watch_dir) || !tr_sys_path_exists(add.source)) {
         return;

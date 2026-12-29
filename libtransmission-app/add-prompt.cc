@@ -78,18 +78,21 @@ void AddPrompt::set_source(std::string_view key)
 
     // runs only while `resolving_` is this source's token, so `this` is alive
     resolving_ = std::make_shared<bool const>(true);
-    session_.resolve_add(add_, resolving_, [this](std::optional<AddData> resolved) {
-        resolving_.reset();
+    session_.resolve_add(
+        add_.type == AddData::Type::Url || session_.is_shutting_down() ? add_ : std::move(add_),
+        resolving_,
+        [this](std::optional<AddData> resolved) {
+            resolving_.reset();
 
-        if (resolved) {
-            add_ = std::move(*resolved);
-        } else {
-            add_ = {};
-            source_text_.clear();
-        }
+            if (resolved) {
+                add_ = std::move(*resolved);
+            } else {
+                add_ = {};
+                source_text_.clear();
+            }
 
-        on_add_changed();
-    });
+            on_add_changed();
+        });
 
     // a URL being fetched: show it as it stands meanwhile
     if (resolving_) {
@@ -99,8 +102,8 @@ void AddPrompt::set_source(std::string_view key)
 
 bool AddPrompt::can_add(AddData const& add) const
 {
-    auto const tm = add.parsed();
-    return tm ? session_.torrents().find(tm->info_hash()) == nullptr : add.type == AddData::Type::Url;
+    auto const* const tm = add.parsed();
+    return tm != nullptr ? session_.torrents().find(tm->info_hash()) == nullptr : add.type == AddData::Type::Url;
 }
 
 bool AddPrompt::can_accept() const

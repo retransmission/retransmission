@@ -12,6 +12,8 @@
 #include <string_view>
 #include <vector>
 
+struct tr_torrent_metainfo;
+
 namespace tr::interop
 {
 
@@ -139,7 +141,7 @@ private:
 
 // A .torrent file's contents. nullopt if the file can't be read, isn't a torrent, or is too big to be one:
 // reading e.g. a dropped video would block the UI for seconds.
-[[nodiscard]] std::optional<std::string> read_torrent_file(std::string_view filename);
+[[nodiscard]] std::optional<std::string> read_torrent_file(std::string_view filename, tr_torrent_metainfo* parsed = nullptr);
 
 // files and file:// URIs become base64 .torrent contents; URLs and magnet links pass through;
 // nullopt if a file can't be read or isn't a torrent
@@ -147,6 +149,8 @@ private:
 
 // nullopt for a link, bad base64, or a non-torrent; ask is_metainfo_link() first,
 // since a link is the other form, not a malformed torrent
-[[nodiscard]] std::optional<std::string> decode_metainfo_torrent(std::string_view metainfo);
+[[nodiscard]] std::optional<std::string> decode_metainfo_torrent(
+    std::string_view metainfo,
+    tr_torrent_metainfo* parsed = nullptr);
 
 } // namespace tr::interop

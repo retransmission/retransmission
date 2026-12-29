@@ -137,7 +137,7 @@ public:
     // through an embedded session, for the user's proxy, bind address and cookies; else directly.
     // Like exec(), never waits for the session.
     // `on_done` runs on the UI thread, unless `stop()` comes first.
-    void fetch(std::string url, std::chrono::seconds timeout, std::function<void(tr_web_fetch_response const&)> on_done);
+    void fetch(std::string url, std::chrono::seconds timeout, std::function<void(tr_web_fetch_response)> on_done);
 
     // For each remote reply, before its `on_done`. It may have set or cleared `network_error()`.
     sigslot::signal<bool /*answered; false for a network error*/> network_response;

@@ -114,17 +114,14 @@ tr_web& RpcClient::web()
     return *web_;
 }
 
-void RpcClient::fetch(
-    std::string url,
-    std::chrono::seconds const timeout,
-    std::function<void(tr_web::FetchResponse const&)> on_done)
+void RpcClient::fetch(std::string url, std::chrono::seconds const timeout, std::function<void(tr_web::FetchResponse)> on_done)
 {
     // `gate` drops the reply if this client is destroyed before the fetch finishes
     auto on_fetched =
         [this, gate = ui_gate_, generation = generation_, on_done = std::move(on_done)](tr_web::FetchResponse const& response) {
             UiGate::post(gate, [this, generation, on_done, response = std::make_shared<tr_web::FetchResponse>(response)] {
                 if (!is_stale(generation)) {
-                    on_done(*response);
+                    on_done(std::move(*response));
                 }
             });
         };

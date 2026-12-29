@@ -646,7 +646,7 @@ public:
     void send(tr_quark method, tr_variant::Map params = {}, RpcClient::ResponseFunc on_done = {});
 
     // as `RpcClient::fetch()`, so `on_done` never runs once `stopped` has fired
-    void fetch(std::string url, std::chrono::seconds const timeout, std::function<void(tr_web_fetch_response const&)> on_done)
+    void fetch(std::string url, std::chrono::seconds const timeout, std::function<void(tr_web_fetch_response)> on_done)
     {
         rpc_.fetch(std::move(url), timeout, std::move(on_done));
     }
@@ -756,12 +756,14 @@ private:
         min_poll_seq_ = next_fetch_seq_ + 1U;
     }
 
+    struct PendingAdd;
+
     // `add` if a prompt can ask about it. Else nullopt, after `drop_duplicate()` for a torrent that
     // `torrents()` already has, or a failure in `add_report_` for a local file that isn't a torrent.
     [[nodiscard]] std::optional<AddData> drop_unless_promptable(AddData add);
-    void on_torrent_add_reply(AddData const& add, RpcResponse const& response);
-    void drop_duplicate(AddData const& add, std::string_view hash_string);
-    void dispose_source_file(AddData const& add) const;
+    void on_torrent_add_reply(PendingAdd const& add, RpcResponse const& response);
+    void drop_duplicate(PendingAdd const& add, std::string_view hash_string);
+    void dispose_source_file(PendingAdd const& add) const;
 
     [[nodiscard]] constexpr bool adds_pending() const noexcept
     {
