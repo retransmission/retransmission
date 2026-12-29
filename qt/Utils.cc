@@ -67,7 +67,7 @@ QIcon Utils::getIconFromIndex(QModelIndex const& index)
 
 QString Utils::qstringFromUtf8(std::string_view const str)
 {
-    return QString::fromUtf8(str.data(), static_cast<QtrSizeArgType>(str.size()));
+    return QString::fromUtf8(str.data(), static_cast<qsizetype>(str.size()));
 }
 
 QString Utils::withAppName(QString text)
@@ -149,7 +149,7 @@ void Utils::showTrackerTextError(QPlainTextEdit* const edit, tr_announce_list::P
 
     // the URL's UTF-8 bytes in the parsed text, as positions in the edit's UTF-16
     auto const utf8 = edit->toPlainText().toStdString();
-    auto const start = QString::fromUtf8(std::data(utf8), static_cast<QtrSizeArgType>(error.offset)).size();
+    auto const start = QString::fromUtf8(std::data(utf8), static_cast<qsizetype>(error.offset)).size();
     auto const end = start + qstringFromUtf8(error.url).size();
 
     auto cursor = edit->textCursor();
