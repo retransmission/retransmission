@@ -132,7 +132,7 @@ void FaviconFetcher::ask(tr_url_parsed_t const& url)
     auto& origins = waiting_.emplace_back(std::string{ url.sitename }).origins;
     auto const add_origins = [&origins, &url](int const https_port, int const http_port) {
         origins.push_back(fmt::format("https://{:s}:{:d}", url.host, https_port));
-        if (url.scheme != "https"sv) { // else plain http could show the user's cookies for the site
+        if (url.scheme == "http"sv) { // the site's announces use plain http too
             origins.push_back(fmt::format("http://{:s}:{:d}", url.host, http_port));
         }
     };

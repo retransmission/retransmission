@@ -406,6 +406,39 @@ TEST_F(FaviconCacheTest, fetchesGoThroughAnEmbeddedSessionsProxy)
     tr_sessionClose(core, 0.5);
 }
 
+// Only a tracker that is itself on plain http has its site asked that way.
+TEST_F(FaviconCacheTest, asksOverPlainHttpOnlyForAnHttpTracker)
+{
+    // the proxy sees every request, so none reaches a web server on this machine
+    auto n_plain = std::atomic<int>{ 0 };
+    auto proxy = tr::test::LoopbackServer::create();
+    ASSERT_TRUE(proxy);
+    proxy->setHandler([&n_plain](evhttp_request* const req) {
+        if (evhttp_request_get_command(req) == EVHTTP_REQ_GET) {
+            ++n_plain;
+        }
+        tr::test::LoopbackServer::reply(req, HTTP_NOTFOUND, "Not Found", {});
+    });
+    setenv("http_proxy", proxy->url("").c_str(), 1);
+    setenv("https_proxy", proxy->url("").c_str(), 1);
+    unsetenv("no_proxy");
+    unsetenv("NO_PROXY");
+
+    auto cache = TestFaviconCache{ session_, sandbox_dir() };
+    auto const recording = record_answers(cache);
+    for (auto const* const url : { "udp://127.0.0.1:6969/announce", "https://127.0.0.2:6969/announce" }) {
+        list(1, { url });
+        EXPECT_TRUE(wait_for_answer(sitename_of(url))) << url;
+        EXPECT_EQ(0, n_plain) << url;
+    }
+
+    static auto constexpr HttpUrl = "http://127.0.0.3:6969/announce";
+    list(1, { HttpUrl });
+    EXPECT_TRUE(wait_for_answer(sitename_of(HttpUrl)));
+    EXPECT_LT(0, n_plain);
+    loop_.drain();
+}
+
 TEST_F(FaviconCacheTest, fetchesTheSitesOfListedTrackers)
 {
     auto server = tr::test::LoopbackServer::create();
