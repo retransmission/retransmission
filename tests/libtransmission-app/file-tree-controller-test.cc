@@ -320,26 +320,65 @@ TEST_F(AppFileTreeControllerTest, priorityAndMenuEditsSendTheFilesBelowTheRows)
     files.set_priority(docs, TR_PRI_LOW);
     files.want_only(docs);
 
-    // flipping both wanted and unwanted files sends one request and fires `changed` once
+    // flipping both wanted and unwanted files fires `changed` once
     auto n_changed = 0;
     auto const tag = files.changed.connect_scoped([&n_changed](FileTree::Changes const&) { ++n_changed; });
     files.want_only(video);
     EXPECT_EQ(1, n_changed);
 
     // Each edit, then one re-fetch. The edits go out side by side, so they may arrive in any order.
-    auto sent = std::multiset<std::string>{};
-    for (auto& req : take_requests(5U)) {
+    static auto constexpr WantVideo = R"({"files_wanted":[2],"ids":[1]})"sv;
+    static auto constexpr UnwantDocs = R"({"files_unwanted":[0,1],"ids":[1]})"sv;
+    auto sent = std::vector<std::string>{};
+    for (auto& req : take_requests(6U)) {
         if (req.method == "torrent_set"sv) {
-            sent.insert(tr_variant_serde::json().compact().to_string(tr_variant{ std::move(req.params) }));
+            sent.push_back(tr_variant_serde::json().compact().to_string(tr_variant{ std::move(req.params) }));
         }
     }
     auto const expected = std::multiset<std::string>{
         R"({"ids":[1],"priority_high":[0,1]})",
         R"({"ids":[1],"priority_low":[0,1]})",
         R"({"files_unwanted":[2],"ids":[1]})", // the docs were wanted already
-        R"({"files_unwanted":[0,1],"files_wanted":[2],"ids":[1]})",
+        std::string{ WantVideo },
+        std::string{ UnwantDocs },
     };
-    EXPECT_EQ(expected, sent);
+    EXPECT_EQ(expected, std::multiset<std::string>(std::begin(sent), std::end(sent)));
+
+    // these two take turns, so that the torrent never wants nothing
+    EXPECT_LT(std::ranges::find(sent, WantVideo), std::ranges::find(sent, UnwantDocs));
+}
+
+// a session that refuses the wanted files is not asked to drop the others
+TEST_F(AppFileTreeControllerTest, wantOnlyStopsAtARefusal)
+{
+    auto const file = [](std::string_view const name, bool const wanted) {
+        auto row = make_file_row(name, 1);
+        row.try_emplace(TR_KEY_wanted, wanted);
+        return row;
+    };
+    update_list(make_list(make_row(1, kv(TR_KEY_files, make_list(file("alpha"sv, true), file("bravo"sv, false))))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+    auto& files = details.files();
+    ASSERT_FALSE(files.files()[1].wanted);
+
+    server_.set_body_override(R"({"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"nope"}})");
+    files.want_only(std::vector{ child(files.tree(), FileTree::Root, "bravo"sv) });
+    EXPECT_TRUE(details.edits_pending(DetailsPart::Files));
+    ASSERT_TRUE(loop_.pump_until([&details] { return !details.edits_pending(DetailsPart::Files); }));
+
+    auto const requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_TRUE(requests.front().params.contains(TR_KEY_files_wanted));
+    EXPECT_FALSE(requests.front().params.contains(TR_KEY_files_unwanted));
+    EXPECT_TRUE(no_requests());
+
+    // the rows show what the session still has
+    EXPECT_TRUE(files.files()[0].wanted);
+    EXPECT_FALSE(files.files()[1].wanted);
 }
 
 TEST_F(AppFileTreeControllerTest, renameSendsTheRowsPath)

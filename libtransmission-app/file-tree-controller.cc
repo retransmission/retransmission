@@ -155,14 +155,23 @@ void FileTreeController::want_only(std::span<Id const> const rows)
     }
 
     if (details_ != nullptr) {
-        auto params = tr_variant::Map{ 2U };
-        if (!std::empty(edit.wanted)) {
-            params.insert_or_assign(TR_KEY_files_wanted, tr::serializer::to_variant(edit.wanted));
+        // no entry for an empty list, which the session reads as every file
+        auto const params_of = [](tr_quark const key, std::vector<tr_file_index_t> const& files) {
+            auto params = tr_variant::Map{ 2U };
+            if (!std::empty(files)) {
+                params.insert_or_assign(key, tr::serializer::to_variant(files));
+            }
+            return params;
+        };
+        auto wanted = params_of(TR_KEY_files_wanted, edit.wanted);
+        auto unwanted = params_of(TR_KEY_files_unwanted, edit.unwanted);
+
+        // Wanted files first: a torrent that wants nothing for a moment counts as complete.
+        if (std::empty(wanted)) {
+            details_->set_torrents(std::move(unwanted), DetailsPart::Files);
+        } else {
+            details_->set_torrents(std::move(wanted), DetailsPart::Files, std::move(unwanted));
         }
-        if (!std::empty(edit.unwanted)) {
-            params.insert_or_assign(TR_KEY_files_unwanted, tr::serializer::to_variant(edit.unwanted));
-        }
-        details_->set_torrents(std::move(params), DetailsPart::Files);
     }
 
     changed(FileTree::Changes{ .names = {}, .values = std::move(edit.rows) });

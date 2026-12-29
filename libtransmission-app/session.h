@@ -471,11 +471,14 @@ public:
     // can hold its widgets until then.
     // The tag fires on failure too, without the re-fetch, but never inside this call,
     // after `stop()`, or after `shut_down()`.
+    // `then`, if any, is the rest of the edit, sent only once the session has taken `params`:
+    // requests sent together may reach a daemon in any order.
     [[nodiscard]] Tag set_torrents(
         Ids ids,
         tr_variant::Map params,
         TorrentKeySet keys = TorrentKeySet::DetailPoll,
-        RefusalReport report = RefusalReport::Session);
+        RefusalReport report = RefusalReport::Session,
+        tr_variant::Map then = {});
 
     // `val` goes through `tr::serializer::to_variant()`, so a toolkit type needs its converter visible
     template<typename Val>

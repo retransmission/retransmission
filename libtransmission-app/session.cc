@@ -1306,16 +1306,30 @@ void keep_first_refusal(std::optional<RequestError>& refusal, RpcResponse const&
 }
 } // namespace
 
-Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params, TorrentKeySet const keys, RefusalReport const report)
+Session::Tag Session::set_torrents(
+    Ids ids,
+    tr_variant::Map params,
+    TorrentKeySet const keys,
+    RefusalReport const report,
+    tr_variant::Map then)
 {
     auto scope = TorrentScope::of(std::move(ids));
     if (!scope) {
         return {};
     }
 
+    auto const has_then = !std::empty(then);
     scope->add_to(params);
+    if (has_then) {
+        scope->add_to(then);
+    }
+
     if (shutting_down_) {
-        send(TR_KEY_torrent_set, std::move(params)); // no reply comes, so nothing to tag or re-fetch
+        // no reply comes, so nothing to wait for, tag or re-fetch
+        send(TR_KEY_torrent_set, std::move(params));
+        if (has_then) {
+            send(TR_KEY_torrent_set, std::move(then));
+        }
         return {};
     }
 
@@ -1323,38 +1337,49 @@ Session::Tag Session::set_torrents(Ids ids, tr_variant::Map params, TorrentKeySe
 
     // `torrent_set_done` fires after the re-fetch is applied, so a listener reads the new values
     ++set_bursts_[keys].n_in_flight;
-    send(
-        TR_KEY_torrent_set,
-        std::move(params),
-        [this, tag, report, keys, generation = torrents_.generation(), scope = std::move(*scope)](RpcResponse const& response) {
-            auto& burst = set_bursts_[keys];
-            --burst.n_in_flight;
+    auto const generation = torrents_.generation();
+    auto on_done = RpcClient::ResponseFunc{ [this, tag, report, keys, generation, scope = std::move(*scope)](
+                                                RpcResponse const& response) {
+        auto& burst = set_bursts_[keys];
+        --burst.n_in_flight;
 
-            auto const is_taken = response.success() && generation == torrents_.generation();
-            if (is_taken) {
-                burst.ids.insert(std::end(burst.ids), std::begin(scope.ids), std::end(scope.ids));
-                burst.tags.push_back(tag);
-            } else if (report == RefusalReport::Session) {
-                keep_first_refusal(burst.refusal, response);
+        auto const is_taken = response.success() && generation == torrents_.generation();
+        if (is_taken) {
+            burst.ids.insert(std::end(burst.ids), std::begin(scope.ids), std::end(scope.ids));
+            burst.tags.push_back(tag);
+        } else if (report == RefusalReport::Session) {
+            keep_first_refusal(burst.refusal, response);
+        }
+
+        // before the signals: a slot may stop this Session, and with it `burst`
+        auto refusal = std::optional<RequestError>{};
+        if (burst.n_in_flight == 0U) {
+            auto ended = std::exchange(burst, {});
+            refusal = std::move(ended.refusal);
+            refetch_edited(keys, std::move(ended.ids), std::move(ended.tags));
+        }
+
+        if (!is_taken) {
+            torrent_set_done(tag, SetResult{ .error = response.error });
+        }
+
+        if (refusal) {
+            torrent_edit_failed(*refusal);
+        }
+    } };
+
+    if (has_then) {
+        on_done = [this, generation, then = std::make_shared<tr_variant::Map>(std::move(then)), on_done = std::move(on_done)](
+                      RpcResponse response) {
+            if (response.success() && generation == torrents_.generation()) {
+                send(TR_KEY_torrent_set, std::move(*then), on_done);
+            } else {
+                on_done(std::move(response));
             }
+        };
+    }
 
-            // before the signals: a slot may stop this Session, and with it `burst`
-            auto refusal = std::optional<RequestError>{};
-            if (burst.n_in_flight == 0U) {
-                auto ended = std::exchange(burst, {});
-                refusal = std::move(ended.refusal);
-                refetch_edited(keys, std::move(ended.ids), std::move(ended.tags));
-            }
-
-            if (!is_taken) {
-                torrent_set_done(tag, SetResult{ .error = response.error });
-            }
-
-            if (refusal) {
-                torrent_edit_failed(*refusal);
-            }
-        });
-
+    send(TR_KEY_torrent_set, std::move(params), std::move(on_done));
     return tag;
 }
 

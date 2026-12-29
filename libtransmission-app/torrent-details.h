@@ -172,8 +172,8 @@ public:
 
     // `Session::set_torrents()` for the shown torrents that the list holds, counted in `edits_pending(part)`
     // until answered. A shown torrent that has left the list may have left the session, and its id may name
-    // another by then.
-    void set_torrents(tr_variant::Map params, DetailsPart part = DetailsPart::Options);
+    // another by then. `then` is sent once the session has taken `params`.
+    void set_torrents(tr_variant::Map params, DetailsPart part = DetailsPart::Options, tr_variant::Map then = {});
 
     template<typename Val>
     void set_torrents(tr_quark const key, Val const& val, DetailsPart const part = DetailsPart::Options)
@@ -235,7 +235,7 @@ private:
     // the shown torrents' labels, or nullopt when no shown torrent is in the list
     [[nodiscard]] std::optional<TorrentLabels> labels() const;
 
-    void set_torrents(Ids ids, tr_variant::Map params, DetailsPart part);
+    void set_torrents(Ids ids, tr_variant::Map params, DetailsPart part, tr_variant::Map then = {});
     void on_set_done(Session::Tag tag);
     void on_torrents_changed(TorrentList::Changes const& changes);
 

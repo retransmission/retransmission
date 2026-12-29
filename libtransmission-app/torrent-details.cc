@@ -226,15 +226,21 @@ void TorrentDetails::set_labels(std::string_view const text)
     }
 }
 
-void TorrentDetails::set_torrents(tr_variant::Map params, DetailsPart const part)
+void TorrentDetails::set_torrents(tr_variant::Map params, DetailsPart const part, tr_variant::Map then)
 {
-    set_torrents(listed_ids(), std::move(params), part);
+    set_torrents(listed_ids(), std::move(params), part, std::move(then));
 }
 
-void TorrentDetails::set_torrents(Ids ids, tr_variant::Map params, DetailsPart const part)
+void TorrentDetails::set_torrents(Ids ids, tr_variant::Map params, DetailsPart const part, tr_variant::Map then)
 {
     // 0 means nothing was sent, and never fires
-    if (auto const tag = session_.set_torrents(std::move(ids), std::move(params), poll_keys(part)); tag != Session::Tag{}) {
+    if (auto const tag = session_.set_torrents(
+            std::move(ids),
+            std::move(params),
+            poll_keys(part),
+            Session::RefusalReport::Session,
+            std::move(then));
+        tag != Session::Tag{}) {
         pending_.push_back({ .tag = tag, .part = part });
     }
 }
