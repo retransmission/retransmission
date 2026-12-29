@@ -1659,18 +1659,10 @@ void Session::import_session_settings(tr_variant::Map const& settings)
 
 void Session::import_recent_paths(tr_variant::Map const& settings)
 {
-    // returns true iff `paths` changed
     auto const import_paths = [&settings](tr_quark const key, std::vector<std::string>& paths) {
-        auto next = std::vector<std::string>{};
-        if (auto const iter = settings.find(key); iter != std::end(settings)) {
-            next = tr::serializer::to_value<std::vector<std::string>>(iter->second).value_or(std::vector<std::string>{});
-        }
-
-        if (next == paths) {
-            return false;
-        }
-        paths = std::move(next);
-        return true;
+        return tr::serializer::set(
+            paths,
+            tr::serializer::to_value<std::vector<std::string>>(settings, key).value_or(std::vector<std::string>{}));
     };
     import_paths(TR_KEY_recent_relocate_paths, recent_relocate_paths_);
     if (import_paths(TR_KEY_recent_download_paths, recent_download_paths_)) {
