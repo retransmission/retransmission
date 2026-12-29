@@ -48,4 +48,6 @@ CheckOptions:
   - { key: misc-non-private-member-variables-in-classes.IgnoreClassesWithAllMemberVariablesBeingPublic, value: true }
   - { key: modernize-pass-by-value.ValuesOnly, value: true }
   - { key: readability-else-after-return.WarnOnConditionVariables, value: false }
+  - { key: readability-identifier-naming.PrivateMemberSuffix, value: _ }
+  - { key: readability-identifier-naming.ProtectedMemberSuffix, value: _ }
   - { key: readability-implicit-bool-conversion.UseUpperCaseLiteralSuffix, value: true }
