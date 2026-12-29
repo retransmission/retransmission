@@ -438,17 +438,17 @@ void Session::stop_session()
             tr_sessionClose(
                 session,
                 TrSessionCloseTimeoutSecs,
-                [this, last = tr_disk_activity{}](tr_disk_activity const& activity) mutable {
+                [this, last = std::optional<tr_disk_activity>{}](tr_disk_activity const& activity) mutable {
                     if (activity != last) {
                         last = activity;
-                        auto const is_moving = std::ranges::find(last.in_flight, Op::Kind::Move, &Op::kind) !=
-                            std::end(last.in_flight);
+                        auto const is_moving = std::ranges::find(last->in_flight, Op::Kind::Move, &Op::kind) !=
+                            std::end(last->in_flight);
                         *exit_deadline_ = std::chrono::steady_clock::now() +
                             (is_moving ? MoveGracePeriod : ShutdownGracePeriod);
-                    }
 
-                    // A plain `activity` capture would be const, so moving the lambda would copy it, which can throw.
-                    run_on_ui_thread([this, activity = activity] { closing_progress(activity); });
+                        // A plain `activity` capture would be const, so moving the lambda would copy it, which can throw.
+                        run_on_ui_thread([this, activity = activity] { closing_progress(activity); });
+                    }
                 });
 
             run_on_ui_thread([this] { wait_for_close(); });
