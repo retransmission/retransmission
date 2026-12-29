@@ -212,9 +212,22 @@ void RpcClient::send_remote_request(std::shared_ptr<tr_variant const> req, int64
         return;
     }
 
+    auto body = std::string{};
+    {
+        auto styled = req->clone(); // the closure keeps `req`, for a resend in another style
+        api_compat::convert(styled, network_style_);
+        body = tr_variant_serde::json().compact().to_string(styled);
+    }
+    body.shrink_to_fit(); // the writer leaves room for six times as much
+
     auto options = tr_web::FetchOptions{
         url_,
-        [this, req, generation, id, is_resend, request = ++request_count_](tr_web::FetchResponse const& response) {
+        [this,
+         req = is_resend ? std::shared_ptr<tr_variant const>{} : std::move(req),
+         generation,
+         id,
+         is_resend,
+         request = ++request_count_](tr_web::FetchResponse const& response) mutable {
             // on tr_web's worker thread: parse here, then hop to the UI thread for everything else
             auto const status = response.status;
 
@@ -234,6 +247,10 @@ void RpcClient::send_remote_request(std::shared_ptr<tr_variant const> req, int64
                 }
             }
 
+            auto retry_req = status == 409 && new_session_id && !is_resend ? std::move(req) :
+                                                                             std::shared_ptr<tr_variant const>{};
+            req.reset();
+
             UiGate::post(
                 ui_gate_,
                 [this,
@@ -241,7 +258,7 @@ void RpcClient::send_remote_request(std::shared_ptr<tr_variant const> req, int64
                  id,
                  is_resend,
                  request,
-                 req,
+                 req = std::move(retry_req),
                  transport_error = std::move(transport_error),
                  new_session_id,
                  is_tr5,
@@ -297,10 +314,7 @@ void RpcClient::send_remote_request(std::shared_ptr<tr_variant const> req, int64
         nullptr,
     };
 
-    auto styled = req->clone(); // the closure keeps `req`, for a resend in another style
-    api_compat::convert(styled, network_style_);
-    options.body = tr_variant_serde::json().compact().to_string(styled);
-    options.body->shrink_to_fit(); // the writer leaves room for six times as much
+    options.body = std::move(body);
     options.auth_scheme = tr_web::FetchOptions::AuthScheme::Any;
     options.headers.insert_or_assign("Content-Type", "application/json; charset=UTF-8");
     options.headers.insert_or_assign("User-Agent", TR_USER_AGENT);
