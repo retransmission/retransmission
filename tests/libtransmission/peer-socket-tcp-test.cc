@@ -215,10 +215,7 @@ TEST_F(PeerSocketTcpTest, completesWithoutPayloadPollingAndAcceptedSocketIsReady
         EXPECT_FALSE(error) << error;
         EXPECT_EQ(Outgoing, inbuf.to_string_view());
 
-        auto const reply_bytes = std::as_bytes(std::span{ Incoming });
-        auto const split = std::size(reply_bytes) / 2U;
-        auto const reply_parts = std::array{ reply_bytes.first(split), reply_bytes.subspan(split) };
-        EXPECT_EQ(Incoming.size(), accepted->try_write(reply_parts, &error));
+        EXPECT_EQ(Incoming.size(), accepted->try_write(std::as_bytes(std::span{ Incoming }), &error));
         EXPECT_FALSE(error) << error;
     });
 

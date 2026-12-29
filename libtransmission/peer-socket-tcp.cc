@@ -9,7 +9,6 @@
 #include <ifaddrs.h>
 #include <net/if.h> // IFF_LOOPBACK, IFF_POINTOPOINT
 #include <sys/socket.h>
-#include <sys/uio.h> // iovec, writev
 #include <netinet/in.h>
 #include <netinet/tcp.h> // TCP_CONGESTION, TCP_INFO, TCP_CONNECTION_INFO
 #endif
@@ -19,7 +18,6 @@
 #endif
 
 #include <algorithm> // std::clamp, std::max, std::min
-#include <array>
 #include <cstddef> // offsetof
 #include <limits>
 #include <memory> // std::unique_ptr
@@ -453,7 +451,7 @@ protected:
         return {};
     }
 
-    [[nodiscard]] size_t try_write_impl(OutBufs const bufs, tr_error* const error) override
+    [[nodiscard]] size_t try_write_impl(std::span<std::byte const> const buf, tr_error* const error) override
     {
         if (connect_error_ != 0) {
             if (error != nullptr) {
@@ -462,51 +460,15 @@ protected:
             return {};
         }
 
-        // Windows send()/WSASend() and macOS writev() reject totals above INT_MAX.
-        static auto constexpr MaxBytes = static_cast<size_t>(std::numeric_limits<int>::max());
-#ifdef _WIN32
-        // Not zeroed: pack_iovecs() fills every entry WSASend() reads.
-        std::array<WSABUF, MaxWriteIov> iov; // NOLINT(cppcoreguidelines-pro-type-member-init)
-        auto const n_iov = pack_iovecs(
-            bufs,
-            std::span{ iov },
-            MaxBytes,
-            [](std::byte const* const data, size_t const len) noexcept {
-                return WSABUF{
-                    .len = static_cast<ULONG>(len),
-                    .buf = reinterpret_cast<CHAR*>(const_cast<std::byte*>(data)),
-                };
-            });
-
-        auto n_sent = DWORD{};
-        if (WSASend(sock_, std::data(iov), static_cast<DWORD>(n_iov), &n_sent, 0, nullptr, nullptr) == 0) {
-            return n_sent;
-        }
-#else
-        ssize_t n_sent = {};
-        if (std::size(bufs) == 1U || (std::size(bufs) == 2U && std::empty(bufs[1]))) {
-            auto const buf = bufs.front();
-            n_sent = send(sock_, reinterpret_cast<char const*>(std::data(buf)), std::min(std::size(buf), MaxBytes), 0);
-        } else {
-            // Not zeroed: pack_iovecs() fills every entry writev() reads.
-            std::array<iovec, MaxWriteIov> iov; // NOLINT(cppcoreguidelines-pro-type-member-init)
-            auto const n_iov = pack_iovecs(
-                bufs,
-                std::span{ iov },
-                MaxBytes,
-                [](std::byte const* const data, size_t const len) noexcept {
-                    return iovec{
-                        .iov_base = const_cast<std::byte*>(data),
-                        .iov_len = len,
-                    };
-                });
-            n_sent = n_iov == 1U ? send(sock_, iov[0].iov_base, iov[0].iov_len, 0) :
-                                   writev(sock_, std::data(iov), static_cast<int>(n_iov));
-        }
-        if (n_sent >= 0) {
+        auto const n_bytes = std::min(std::size(buf), static_cast<size_t>(std::numeric_limits<int>::max()));
+        if (auto const n_sent = send(
+                sock_,
+                reinterpret_cast<char const*>(std::data(buf)),
+                TR_IF_WIN32(static_cast<int>(n_bytes), n_bytes),
+                0);
+            n_sent >= 0) {
             return static_cast<size_t>(n_sent);
         }
-#endif
 
         if (error != nullptr) {
             *error = tr_net_error(sockerrno);

@@ -345,21 +345,34 @@ size_t tr_peerIo::try_write(size_t max)
         return {};
     }
 
+    // Wrapped output sits in two spans; a socket writes one span per call.
     auto error = tr_error{};
-    auto const n_written = socket_->try_write(buf.peek(max), &error);
+    auto n_written = size_t{};
+    for (auto const span : buf.peek(max)) {
+        if (std::empty(span)) {
+            break;
+        }
+        auto const n = socket_->try_write(span, &error);
+        n_written += n;
+        if (n < std::size(span)) {
+            break;
+        }
+    }
     buf.drain(n_written);
     // enable further writes if there's more data to write
     set_enabled(Dir, !std::empty(buf) && (!error || error.is_transient()));
 
-    if (error) {
-        if (!error.is_transient()) {
-            tr_logAddTraceIo(
-                this,
-                fmt::format("try_write err: wrote:{}, errno:{} ({})", n_written, error.code(), error.message()));
-            call_error_callback(error);
-        }
-    } else if (n_written > 0U) {
+    // Keep `this` alive across `did_write_wrapper()` in case the second span also hit a fatal error.
+    auto const keep_alive = shared_from_this();
+
+    // the first span can be sent before the second fails or would block
+    if (n_written > 0U) {
         did_write_wrapper(n_written);
+    }
+
+    if (error && !error.is_transient()) {
+        tr_logAddTraceIo(this, fmt::format("try_write err: wrote:{}, errno:{} ({})", n_written, error.code(), error.message()));
+        call_error_callback(error);
     }
 
     return n_written;
