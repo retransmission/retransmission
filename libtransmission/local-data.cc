@@ -207,7 +207,7 @@ void remove_leftovers(
     };
 
     auto error = tr_error{};
-    desc->files->remove(desc->search_paths(), desc->name, remove_func, &error, on_progress);
+    desc->files->remove(desc->search_paths(), remove_func, &error, on_progress);
     return error;
 }
 

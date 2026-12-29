@@ -167,7 +167,6 @@ public:
 
     void remove(
         std::string_view parent_in,
-        std::string_view tmpdir_prefix,
         tr_torrent_remove_func const& func,
         tr_error* error = nullptr,
         OnRemoveProgress const& on_progress = {}) const;
@@ -176,7 +175,6 @@ public:
     // Roots without matching files are left alone.
     void remove(
         std::span<std::string_view const> parents,
-        std::string_view tmpdir_prefix,
         tr_torrent_remove_func const& func,
         tr_error* error = nullptr,
         OnRemoveProgress const& on_progress = {}) const;
@@ -232,6 +230,8 @@ public:
     [[nodiscard]] std::optional<FoundFile> find(tr_file_index_t file_index, std::span<std::string_view const> paths) const;
     [[nodiscard]] bool has_any_local_data(std::span<std::string_view const> paths) const;
     [[nodiscard]] std::string_view primary_mime_type() const;
+
+    [[nodiscard]] static bool is_valid_subpath_component(std::string_view path, bool os_specific = true) noexcept;
 
     static void sanitize_subpath(std::string_view path, std::string& append_me, bool os_specific = true);
 
