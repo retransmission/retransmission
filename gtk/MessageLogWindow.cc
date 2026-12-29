@@ -21,8 +21,8 @@
 #include <gtkmm/treemodelfilter.h>
 #include <gtkmm/treeview.h>
 
+#include <giomm/application.h>
 #include <giomm/asyncresult.h>
-#include <giomm/cancellable.h>
 #include <giomm/file.h>
 #include <giomm/simpleaction.h>
 #include <giomm/simpleactiongroup.h>
@@ -45,7 +45,9 @@
 #include <optional>
 #include <string>
 #include <utility>
+#include <variant> // std::monostate
 #include <vector>
+
 
 namespace
 {
@@ -123,7 +125,8 @@ private:
 
     // its response handler calls into this Impl, so ~Impl destroys it unanswered
     Glib::RefPtr<Gtk::FileChooserNative> save_dialog_;
-    Glib::RefPtr<Gio::Cancellable> save_cancellable_;
+    // expires with this Impl, which a save can outlive
+    std::shared_ptr<std::monostate const> const alive_ = std::make_shared<std::monostate const>();
 
     static auto constexpr LevelNames = std::to_array<std::pair<tr_log_level, char const*>>({
         { TR_LOG_CRITICAL, NC_("Logging level", "Critical") },
@@ -276,34 +279,36 @@ void MessageLogWindow::Impl::doSave(Glib::RefPtr<Gio::File> const& file)
         fmt::format_to(std::back_inserter(*content), "{}\t{}\t{}\t{}\n", date, level_str, node->name.sv(), node->message);
     }
 
-    if (save_cancellable_) {
-        save_cancellable_->cancel();
+    // the write outlives this window, and a quit waits for it
+    auto const app = Gio::Application::get_default();
+    if (app) {
+        app->hold();
     }
-    save_cancellable_ = Gio::Cancellable::create();
 
     auto const* const data = content->data();
     auto const size = content->size();
-    auto const& op = save_cancellable_;
     file->replace_contents_async(
-        [this, file, content = std::move(content), op](Glib::RefPtr<Gio::AsyncResult> const& res) {
-            if (op->is_cancelled()) {
-                return;
-            }
-            save_cancellable_ = {};
-
+        [this, alive = std::weak_ptr{ alive_ }, app, file, content = std::move(content)](
+            Glib::RefPtr<Gio::AsyncResult> const& res) {
             try {
                 file->replace_contents_finish(res);
             } catch (Glib::Error const& e) {
-                gtr_show_error(
-                    window_,
-                    fmt::format(
-                        fmt::runtime(_("Couldn't save '{path}': {error} ({error_code})")),
-                        fmt::arg("path", file->get_parse_name()),
-                        fmt::arg("error", TR_GLIB_EXCEPTION_WHAT(e)),
-                        fmt::arg("error_code", e.code())));
+                auto const text = fmt::format(
+                    fmt::runtime(_("Couldn't save '{path}': {error} ({error_code})")),
+                    fmt::arg("path", file->get_parse_name()),
+                    fmt::arg("error", TR_GLIB_EXCEPTION_WHAT(e)),
+                    fmt::arg("error_code", e.code()));
+                if (alive.expired()) {
+                    gtr_warning(text);
+                } else {
+                    gtr_show_error(window_, text);
+                }
+            }
+
+            if (app) {
+                app->release();
             }
         },
-        op,
         data,
         size,
         {});
@@ -428,11 +433,6 @@ bool MessageLogWindow::Impl::isRowVisible(Gtk::TreeModel::const_iterator const& 
 MessageLogWindow::Impl::~Impl()
 {
     refresh_tag_.disconnect();
-
-    if (save_cancellable_) {
-        save_cancellable_->cancel();
-        save_cancellable_ = {};
-    }
 
     if (save_dialog_) {
         gtr_native_dialog_destroy(*save_dialog_); // hides it, with no response
