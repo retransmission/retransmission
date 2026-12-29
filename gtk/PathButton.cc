@@ -10,6 +10,8 @@
 
 #include <libtransmission-app/session.h>
 
+#include <libtransmission/log.h>
+
 #include <gtkmm/box.h>
 #include <gtkmm/button.h>
 #include <gtkmm/dialog.h>
@@ -21,9 +23,13 @@
 #include <gtkmm/popover.h>
 #include <gtkmm/separator.h>
 
+#include <giomm/asyncresult.h>
+#include <giomm/cancellable.h>
 #include <giomm/file.h>
+#include <giomm/fileinfo.h>
 #include <giomm/icon.h>
 
+#include <glibmm/convert.h>
 #include <glibmm/error.h>
 #include <glibmm/i18n.h>
 #include <glibmm/property.h>
@@ -35,6 +41,7 @@
 #include <sigc++/signal.h>
 #include <sigc++/trackable.h>
 
+#include <fmt/format.h>
 #include <sigslot/signal.hpp>
 
 #include <string>
@@ -57,20 +64,6 @@ void tr_set_child(WidgetT& parent, Gtk::Widget& child)
 #endif
 }
 
-// A popover may have its child replaced repeatedly; gtkmm3 needs the old one removed first.
-void tr_popover_set_child(Gtk::Popover& popover, Gtk::Widget& child)
-{
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    popover.set_child(child);
-#else
-    // Gtk::Bin::remove() takes no argument and removes the single child.
-    if (popover.get_child() != nullptr) {
-        popover.remove();
-    }
-    popover.add(child);
-#endif
-}
-
 void tr_box_append(Gtk::Box& box, Gtk::Widget& child)
 {
 #if GTKMM_CHECK_VERSION(4, 0, 0)
@@ -87,29 +80,6 @@ void tr_button_set_flat(Gtk::Button& button)
 #else
     button.set_relief(Gtk::RELIEF_NONE);
 #endif
-}
-
-void tr_popover_unparent([[maybe_unused]] Gtk::Popover& popover)
-{
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    if (popover.get_parent() != nullptr) {
-        popover.unparent();
-    }
-#endif
-}
-
-// gtkmm4 parents the popover to `parent`; unparent it while `parent` is being disposed (::destroy), before finalization.
-[[nodiscard]] sigc::connection tr_popover_attach(Gtk::Popover& popover, Gtk::Widget& parent)
-{
-    auto destroy_conn = sigc::connection{};
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    popover.set_parent(parent);
-    destroy_conn = parent.signal_destroy().connect([&popover] { tr_popover_unparent(popover); });
-#else
-    popover.set_relative_to(parent);
-#endif
-    popover.set_position(TR_GTK_POSITION_TYPE(BOTTOM));
-    return destroy_conn;
 }
 
 void tr_image_set_from_icon_name(Gtk::Image& image, Glib::ustring const& icon_name)
@@ -201,6 +171,7 @@ private:
     Gtk::Popover popover_;
     // the file chooser while it is open
     Glib::RefPtr<Gtk::FileChooserNative> dialog_;
+    Glib::RefPtr<Gio::Cancellable> icon_cancellable_;
 
     // typing a path
     Gtk::Entry* const entry_ = Gtk::make_managed<Gtk::Entry>();
@@ -242,7 +213,7 @@ PathButton::Impl::Impl(PathButton& widget)
     button_->set_hexpand(true);
     tr_box_append(widget_, *button_);
 
-    popover_destroy_conn_ = tr_popover_attach(popover_, *button_);
+    popover_destroy_conn_ = gtr_popover_attach(popover_, *button_);
 
     button_->signal_clicked().connect(sigc::mem_fun(*this, &Impl::on_clicked));
 
@@ -267,7 +238,7 @@ PathButton::Impl::Impl(PathButton& widget)
     entry_menu_button_->signal_clicked().connect(sigc::mem_fun(*this, &Impl::popup_recent_menu));
     tr_box_append(widget_, *entry_menu_button_);
 
-    entry_menu_destroy_conn_ = tr_popover_attach(entry_menu_, *entry_menu_button_);
+    entry_menu_destroy_conn_ = gtr_popover_attach(entry_menu_, *entry_menu_button_);
 
     update();
     update_mode();
@@ -276,13 +247,18 @@ PathButton::Impl::Impl(PathButton& widget)
 
 PathButton::Impl::~Impl()
 {
+    if (icon_cancellable_) {
+        icon_cancellable_->cancel();
+        icon_cancellable_ = {};
+    }
+
     // a native chooser isn't the window's child, so closing the window leaves it open
     close_dialog();
 
     entry_menu_destroy_conn_.disconnect();
     popover_destroy_conn_.disconnect();
-    tr_popover_unparent(entry_menu_);
-    tr_popover_unparent(popover_);
+    gtr_popover_unparent(entry_menu_);
+    gtr_popover_unparent(popover_);
 }
 
 std::string PathButton::Impl::get_filename() const
@@ -337,11 +313,16 @@ void PathButton::Impl::set_browsable(bool const browsable)
 
     auto committed = false;
     if (!browsable_) {
-        if (auto const text = std::string{ entry_->get_text() }; text != current_file_) {
+        auto const text = std::string{ entry_->get_text() };
+        if (std::exchange(entry_edited_, false) || text != current_file_) {
             current_file_ = text;
             committed = true;
         }
     }
+
+    close_dialog();
+    popover_.popdown();
+    entry_menu_.popdown();
 
     browsable_ = browsable;
     update();
@@ -409,7 +390,8 @@ void PathButton::Impl::popup_recent_menu()
     auto* const box = Gtk::make_managed<Gtk::Box>(TR_GTK_ORIENTATION(VERTICAL), 0);
 
     for (auto const& path : recent_paths_) {
-        auto* const path_label = Gtk::make_managed<Gtk::Label>(path);
+        auto const display_path = Glib::filename_display_name(path);
+        auto* const path_label = Gtk::make_managed<Gtk::Label>(display_path);
         path_label->set_halign(TR_GTK_ALIGN(START));
         path_label->set_ellipsize(TR_PANGO_ELLIPSIZE_MODE(START));
         path_label->set_max_width_chars(40);
@@ -417,7 +399,7 @@ void PathButton::Impl::popup_recent_menu()
         auto* const row = Gtk::make_managed<Gtk::Button>();
         tr_set_child(*row, *path_label);
         tr_button_set_flat(*row);
-        row->set_tooltip_text(path);
+        row->set_tooltip_text(display_path);
         row->signal_clicked().connect([this, &popover, path] {
             popover.popdown();
             set_filename(path);
@@ -441,13 +423,15 @@ void PathButton::Impl::popup_recent_menu()
         tr_box_append(*box, *other);
     }
 
-    tr_popover_set_child(popover, *box);
+    gtr_popover_set_child(popover, *box);
     tr_show_all(*box);
     popover.popup();
 }
 
 void PathButton::Impl::show_dialog()
 {
+    close_dialog();
+
     auto const title = title_.get_value();
 
     dialog_ = Gtk::FileChooserNative::create(
@@ -459,7 +443,11 @@ void PathButton::Impl::show_dialog()
     dialog_->set_modal(true);
 
     if (!current_file_.empty()) {
-        dialog_->set_file(Gio::File::create_for_path(current_file_));
+        try {
+            dialog_->set_file(Gio::File::create_for_path(current_file_));
+        } catch (Glib::Error const& e) {
+            tr_logAddDebug(fmt::format("Couldn't select file '{}': {}", current_file_, TR_GLIB_EXCEPTION_WHAT(e)));
+        }
     }
 
     for (auto const& filter : filters_) {
@@ -473,45 +461,74 @@ void PathButton::Impl::show_dialog()
 void PathButton::Impl::on_dialog_response(int const response)
 {
     auto const dialog = std::exchange(dialog_, {});
+    if (!dialog || response != TR_GTK_RESPONSE_TYPE(ACCEPT)) {
+        return;
+    }
 
-    if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
-        set_filename(dialog->get_file()->get_path());
+    if (auto const file = dialog->get_file()) {
+        if (auto const path = file->get_path(); !path.empty()) {
+            set_filename(path);
+        }
     }
 }
 
 void PathButton::Impl::close_dialog()
 {
     if (auto const dialog = std::exchange(dialog_, {})) {
-        gtk_native_dialog_destroy(GTK_NATIVE_DIALOG(dialog->gobj()));
+        gtr_native_dialog_destroy(*dialog);
     }
 }
 
 void PathButton::Impl::update()
 {
+    if (icon_cancellable_) {
+        icon_cancellable_->cancel();
+        icon_cancellable_ = {};
+    }
+
     if (!browsable_) {
         // the path may be on another machine, so it is shown as typed
         if (entry_->get_text().raw() != current_file_) {
             set_entry_text(current_file_);
+        } else {
+            entry_edited_ = false;
         }
         return;
     }
 
     if (!current_file_.empty()) {
         auto const file = Gio::File::create_for_path(current_file_);
+        icon_cancellable_ = Gio::Cancellable::create();
+        file->query_info_async(
+            [this, file, cancellable = icon_cancellable_](Glib::RefPtr<Gio::AsyncResult> const& res) {
+                if (cancellable->is_cancelled()) {
+                    return;
+                }
+                icon_cancellable_ = {};
 
-        try {
-            tr_image_set_from_gicon(*image_, file->query_info()->get_icon());
-        } catch (Glib::Error const&) {
-            tr_image_set_from_icon_name(*image_, "image-missing");
-        }
+                try {
+                    if (auto const info = file->query_info_finish(res)) {
+                        if (auto const icon = info->get_icon()) {
+                            tr_image_set_from_gicon(*image_, icon);
+                            return;
+                        }
+                    }
 
-        label_->set_text(file->get_basename());
+                    tr_image_set_from_icon_name(*image_, "image-missing");
+                } catch (Glib::Error const&) {
+                    tr_image_set_from_icon_name(*image_, "image-missing");
+                }
+            },
+            icon_cancellable_,
+            G_FILE_ATTRIBUTE_STANDARD_ICON);
+
+        label_->set_text(Glib::filename_display_basename(current_file_));
+        button_->set_tooltip_text(Glib::filename_display_name(current_file_));
     } else {
         tr_image_set_from_icon_name(*image_, "image-missing");
         label_->set_text(_("(None)"));
+        button_->set_tooltip_text({});
     }
-
-    button_->set_tooltip_text(current_file_);
 }
 
 void PathButton::Impl::update_visibility()

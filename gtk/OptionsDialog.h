@@ -40,8 +40,9 @@ protected:
     TorrentFileChooserDialog(Gtk::Window& parent, tr::app::Session& core, tr::app::Prefs& prefs);
 
 private:
-    void onOpenDialogResponse(int response, tr::app::Session& core);
+    void onOpenDialogResponse(int response);
 
+    tr::app::Session& core_;
     tr::app::Prefs& prefs_;
 };
 

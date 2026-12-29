@@ -1003,7 +1003,7 @@ To add a new primary URL, add it after a blank line.]]></property>
                     <property name="orientation">vertical</property>
                     <property name="spacing">6</property>
                     <child>
-                      <object class="GtkFrame">
+                      <object class="GtkFrame" id="desktop_section_frame">
                         <property name="label" translatable="yes">Desktop</property>
                         <child>
                           <object class="GtkGrid" id="desktop_section_layout">

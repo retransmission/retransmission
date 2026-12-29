@@ -40,7 +40,6 @@
 #include <string>
 #include <string_view>
 
-using namespace std::literals;
 using namespace tr::Values;
 
 using tr::app::TorrentCreator;
@@ -267,7 +266,7 @@ void MakeDialog::Impl::onResponse(int const response)
     gtr_window_on_close(*progress_dialog_, [this] {
         progress_dialog_.reset();
         if (creator_->should_close_dialog()) {
-            dialog_.close();
+            gtr_window_close_now(dialog_);
         } else {
             dialog_.set_sensitive(true);
         }
@@ -277,29 +276,19 @@ void MakeDialog::Impl::onResponse(int const response)
 
 void MakeDialog::Impl::updatePiecesLabel() const
 {
-    auto gstr = Glib::ustring();
-
     if (!creator_.has_value()) {
-        gstr += _("No source selected");
-    } else {
-        auto const& builder = creator_->builder();
-        gstr += fmt::format(
-            fmt::runtime(
-                ngettext("{total_size} in {file_count:L} file", "{total_size} in {file_count:L} files", builder.file_count())),
-            fmt::arg("total_size", tr_strlsize(builder.total_size())),
-            fmt::arg("file_count", builder.file_count()));
-        gstr += ' ';
-        gstr += fmt::format(
-            fmt::runtime(ngettext(
-                "({piece_count:L} BitTorrent piece @ {piece_size})",
-                "({piece_count:L} BitTorrent pieces @ {piece_size})",
-                builder.piece_count())),
-            fmt::arg("piece_count", builder.piece_count()),
-            fmt::arg("piece_size", Memory{ builder.piece_size(), Memory::Units::Bytes }.to_string()));
+        pieces_lb_->set_text(_("No source selected"));
+        piece_size_scale_->set_visible(false);
+        return;
     }
 
-    pieces_lb_->set_text(gstr);
-    piece_size_scale_->set_visible(creator_.has_value());
+    auto const& builder = creator_->builder();
+    pieces_lb_->set_text(gtr_format_torrent_size(
+        Storage{ builder.total_size(), Storage::Units::Bytes },
+        builder.file_count(),
+        builder.piece_count(),
+        builder.piece_size()));
+    piece_size_scale_->set_visible(builder.piece_count() > 0U);
 }
 
 void MakeDialog::Impl::setFilename(std::string_view const filename)
@@ -400,7 +389,7 @@ MakeDialog::Impl::Impl(
     file_radio_->signal_toggled().connect([this] { onSourceToggled(file_radio_, file_chooser_); });
     file_chooser_->signal_selection_changed().connect([this] { onChooserChosen(file_chooser_); });
 
-    pieces_lb_->set_markup(fmt::format("<i>{:s}</i>", _("No source selected")));
+    pieces_lb_->set_text(_("No source selected"));
 
     piece_size_scale_->set_adjustment(
         Gtk::Adjustment::create(

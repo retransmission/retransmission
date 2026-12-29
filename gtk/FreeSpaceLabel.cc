@@ -13,6 +13,7 @@
 #include <libtransmission/values.h>
 
 #include <glibmm/i18n.h>
+#include <glibmm/markup.h>
 #include <glibmm/ustring.h>
 
 #include <fmt/format.h>
@@ -60,7 +61,7 @@ void FreeSpaceLabel::Impl::update()
         break;
     }
 
-    label_.set_markup(std::empty(text) ? std::string{} : fmt::format("<i>{:s}</i>", text.raw()));
+    label_.set_markup(std::empty(text) ? std::string{} : fmt::format("<i>{:s}</i>", Glib::Markup::escape_text(text).raw()));
 }
 
 FreeSpaceLabel::FreeSpaceLabel(

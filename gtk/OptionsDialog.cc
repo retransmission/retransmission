@@ -16,6 +16,7 @@
 #include <libtransmission-app/add-prompt.h>
 #include <libtransmission-app/session.h>
 
+#include <libtransmission/log.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/types.h>
 
@@ -25,10 +26,17 @@
 
 #include <giomm/file.h>
 
+#include <glibmm/error.h>
 #include <glibmm/i18n.h>
 
+#include <sigc++/functors/mem_fun.h>
 #include <sigc++/trackable.h>
 
+#if !GTKMM_CHECK_VERSION(4, 0, 0)
+#include <sigc++/adaptors/hide.h>
+#endif
+
+#include <fmt/format.h>
 #include <sigslot/signal.hpp>
 
 #include <memory>
@@ -36,12 +44,15 @@
 #include <tuple> // std::ignore
 #include <utility>
 
-using namespace std::literals;
-
 namespace
 {
 
-auto constexpr ShowOptionsDialogChoice = "show_options_dialog"sv;
+auto constexpr* ShowOptionsDialogChoice = "show_options_dialog";
+
+[[nodiscard]] bool is_widget_or_descendant(Gtk::Widget const* const widget, Gtk::Widget* const ancestor)
+{
+    return widget != nullptr && ancestor != nullptr && (widget == ancestor || widget->is_ancestor(*ancestor));
+}
 
 } // namespace
 
@@ -64,6 +75,7 @@ private:
     void on_prompt_changed();
     void on_source_chosen();
     void on_source_edited();
+    void on_focus_widget_changed();
     void update_accept();
     void downloadDirChanged();
 
@@ -81,6 +93,7 @@ private:
     Gtk::CheckButton* trash_check_ = nullptr;
     Gtk::ComboBox* priority_combo_ = nullptr;
     FreeSpaceLabel* freespace_label_ = nullptr;
+    bool source_edited_ = false;
     sigslot::scoped_connection recent_paths_tag_;
     sigslot::scoped_connection prompt_changed_tag_;
     sigslot::scoped_connection prompt_ended_tag_;
@@ -88,6 +101,8 @@ private:
 
 void OptionsDialog::Impl::addResponseCB(int const response)
 {
+    source_edited_ = false;
+
     if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
         auto options = tr::app::AddOptions{};
         options.download_dir = destination_chooser_->get_filename();
@@ -123,10 +138,29 @@ void OptionsDialog::Impl::on_source_chosen()
 
 void OptionsDialog::Impl::on_source_edited()
 {
+    source_edited_ = true;
     prompt_.edit_source(source_chooser_->get_filename());
     update_accept();
 }
 
+void OptionsDialog::Impl::on_focus_widget_changed()
+{
+    if (!source_edited_) {
+        return;
+    }
+
+    // Commit typed text when focus moves to another control in the dialog, not on Open/Cancel
+    // (where mouse-down would resize or error before the click lands) or when the dialog unfocuses.
+    auto const* const focus = dialog_.get_focus();
+    if (focus == nullptr || is_widget_or_descendant(focus, source_chooser_) ||
+        is_widget_or_descendant(focus, dialog_.get_widget_for_response(TR_GTK_RESPONSE_TYPE(ACCEPT))) ||
+        is_widget_or_descendant(focus, dialog_.get_widget_for_response(TR_GTK_RESPONSE_TYPE(CANCEL)))) {
+        return;
+    }
+
+    source_edited_ = false;
+    prompt_.set_source(source_chooser_->get_filename());
+}
 void OptionsDialog::Impl::update_accept()
 {
     dialog_.set_response_sensitive(TR_GTK_RESPONSE_TYPE(ACCEPT), prompt_.can_accept());
@@ -213,8 +247,16 @@ OptionsDialog::Impl::Impl(
     source_chooser_->set_activates_default(true);
     source_chooser_->set_filename(prompt_.source_text());
     // tracked: the field commits typed text as it unmaps, which may be after this is gone
-    source_chooser_->signal_selection_changed().connect(sigc::mem_fun(*this, &Impl::on_source_chosen));
-    source_chooser_->signal_text_edited().connect(sigc::mem_fun(*this, &Impl::on_source_edited));
+    if (browse_source) {
+        source_chooser_->signal_selection_changed().connect(sigc::mem_fun(*this, &Impl::on_source_chosen));
+    } else {
+        source_chooser_->signal_text_edited().connect(sigc::mem_fun(*this, &Impl::on_source_edited));
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+        dialog_.property_focus_widget().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_focus_widget_changed));
+#else
+        dialog_.signal_set_focus().connect(sigc::hide<0>(sigc::mem_fun(*this, &Impl::on_focus_widget_changed)), true);
+#endif
+    }
 
     destination_chooser_->set_recent_paths(core_.recent_download_paths());
     recent_paths_tag_ = core_.recent_download_paths_changed.connect_scoped(
@@ -237,19 +279,21 @@ OptionsDialog::Impl::Impl(
     }
 }
 
-void TorrentFileChooserDialog::onOpenDialogResponse(int response, tr::app::Session& core)
+void TorrentFileChooserDialog::onOpenDialogResponse(int const response)
 {
     if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
-        bool const do_prompt = get_choice(std::string(ShowOptionsDialogChoice)) == "true";
+        bool const do_prompt = get_choice(ShowOptionsDialogChoice) == "true";
         auto const prompt = do_prompt ? tr::app::Session::AddPrompt::Always : tr::app::Session::AddPrompt::Never;
 
         auto const files = IF_GTKMM4(get_files2, get_files)();
-        g_assert(!files.empty());
+        if (files.empty()) {
+            return;
+        }
 
         tr::app::remember_open_dialog_dir(prefs_, files.front()->get_path());
 
         for (auto const& file : files) {
-            core.request_add_key(gtr_add_key(file), prompt);
+            core_.request_add_key(gtr_add_key(file), prompt);
         }
     }
 }
@@ -264,18 +308,23 @@ std::unique_ptr<TorrentFileChooserDialog> TorrentFileChooserDialog::create(
 
 TorrentFileChooserDialog::TorrentFileChooserDialog(Gtk::Window& parent, tr::app::Session& core, tr::app::Prefs& prefs)
     : Gtk::FileChooserNative(_("Open a Torrent"), parent, TR_GTK_FILE_CHOOSER_ACTION(OPEN), _("_Open"), _("_Cancel"))
+    , core_(core)
     , prefs_(prefs)
 {
     set_modal(true);
 
     set_select_multiple(true);
     addTorrentFilters(this);
-    signal_response().connect([this, &core](int response) { onOpenDialogResponse(response, core); });
+    signal_response().connect(sigc::mem_fun(*this, &TorrentFileChooserDialog::onOpenDialogResponse));
 
     if (auto const folder = tr::app::open_dialog_dir(prefs_); !folder.empty()) {
-        IF_GTKMM4(set_current_folder, set_current_folder_file)(Gio::File::create_for_path(folder));
+        try {
+            IF_GTKMM4(set_current_folder, set_current_folder_file)(Gio::File::create_for_path(folder));
+        } catch (Glib::Error const& e) {
+            tr_logAddDebug(fmt::format("Couldn't set open dialog folder '{}': {}", folder, TR_GLIB_EXCEPTION_WHAT(e)));
+        }
     }
 
-    add_choice(std::string(ShowOptionsDialogChoice), _("Show options dialog"));
-    set_choice(std::string(ShowOptionsDialogChoice), prefs_.get<bool>(TR_KEY_show_options_window) ? "true" : "false");
+    add_choice(ShowOptionsDialogChoice, _("Show options dialog"));
+    set_choice(ShowOptionsDialogChoice, prefs_.get<bool>(TR_KEY_show_options_window) ? "true" : "false");
 }
