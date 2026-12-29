@@ -47,6 +47,11 @@ namespace
     return (modifiers & (Qt::ShiftModifier | Qt::ControlModifier)) != Qt::NoModifier;
 }
 
+[[nodiscard]] QPoint mousePos(QMouseEvent const& event)
+{
+    return IF_QT6(event.position().toPoint(), event.pos());
+}
+
 } // namespace
 
 FileTreeView::FileTreeView(QWidget* parent)
@@ -56,6 +61,7 @@ FileTreeView::FileTreeView(QWidget* parent)
     proxy_->setSortRole(FileTreeModel::SortRole);
     proxy_->setSortCaseSensitivity(Qt::CaseInsensitive);
 
+    setUniformRowHeights(true);
     setModel(proxy_);
     setItemDelegate(new FileTreeDelegate{ this });
     sortByColumn(FileTreeModel::COL_NAME, Qt::AscendingOrder);
@@ -196,7 +202,7 @@ void FileTreeView::mousePressEvent(QMouseEvent* const event)
     // a modifier pressed or let go before the button comes up changes nothing
     press_modifiers_ = event->modifiers();
 
-    auto const index = indexAt(IF_QT6(event->position().toPoint(), event->pos()));
+    auto const index = indexAt(mousePos(*event));
     pressed_cell_ = event->button() == Qt::LeftButton && clicksSelection(index) ? index : QModelIndex{};
 
     QTreeView::mousePressEvent(event);
@@ -205,7 +211,7 @@ void FileTreeView::mousePressEvent(QMouseEvent* const event)
 void FileTreeView::mouseMoveEvent(QMouseEvent* const event)
 {
     // still a click on the selection until the mouse leaves the cell, not yet a drag that replaces it
-    if (pressed_cell_.isValid() && pressed_cell_ == indexAt(IF_QT6(event->position().toPoint(), event->pos()))) {
+    if (pressed_cell_.isValid() && pressed_cell_ == indexAt(mousePos(*event))) {
         return;
     }
 
@@ -215,7 +221,7 @@ void FileTreeView::mouseMoveEvent(QMouseEvent* const event)
 
 void FileTreeView::mouseDoubleClickEvent(QMouseEvent* event)
 {
-    auto const index = indexAt(IF_QT6(event->position().toPoint(), event->pos()));
+    auto const index = indexAt(mousePos(*event));
     if (!index.isValid() || isChoiceColumn(index.column())) {
         return;
     }
@@ -267,55 +273,53 @@ void FileTreeView::openItem(tr::app::FileTree::Id const id)
     }
 }
 
-void FileTreeView::refreshContextMenuActionsSensitivity()
-{
-    assert(context_menu_ != nullptr);
-
-    auto const selected_rows = selectedIds();
-    auto const wanted = files()->tree().wanted_of(selected_rows);
-
-    bool const have_selection = !std::empty(selected_rows);
-    bool const have_single_selection = std::size(selected_rows) == 1U;
-
-    check_selected_action_->setEnabled(have_selection && wanted != true);
-    uncheck_selected_action_->setEnabled(have_selection && wanted != false);
-    only_check_selected_action_->setEnabled(have_selection);
-    priority_menu_->setEnabled(have_selection);
-    open_action_->setEnabled(files()->can_open() && have_single_selection);
-    rename_action_->setEnabled(files()->can_rename() && have_single_selection);
-}
-
 void FileTreeView::initContextMenu()
 {
     context_menu_ = new QMenu{ this };
 
-    check_selected_action_ = context_menu_->addAction(tr("Check Selected"), this, [this] {
+    auto* const check_selected = context_menu_->addAction(tr("Check Selected"), this, [this] {
         files()->set_wanted(selectedIds(), true);
     });
-    uncheck_selected_action_ = context_menu_->addAction(tr("Uncheck Selected"), this, [this] {
+    auto* const uncheck_selected = context_menu_->addAction(tr("Uncheck Selected"), this, [this] {
         files()->set_wanted(selectedIds(), false);
     });
-    only_check_selected_action_ = context_menu_->addAction(tr("Only Check Selected"), this, [this] {
+    auto* const only_check_selected = context_menu_->addAction(tr("Only Check Selected"), this, [this] {
         files()->want_only(selectedIds());
     });
 
     context_menu_->addSeparator();
 
-    priority_menu_ = context_menu_->addMenu(tr("Priority"));
+    auto* const priority_menu = context_menu_->addMenu(tr("Priority"));
     for (auto const priority : { TR_PRI_HIGH, TR_PRI_NORMAL, TR_PRI_LOW }) {
-        priority_menu_->addAction(FileTreeModel::priorityString(priority), this, [this, priority] {
+        priority_menu->addAction(FileTreeModel::priorityString(priority), this, [this, priority] {
             files()->set_priority(selectedIds(), priority);
         });
     }
 
     context_menu_->addSeparator();
 
-    open_action_ = context_menu_->addAction(tr("Open"), this, [this] {
+    auto* const open = context_menu_->addAction(tr("Open"), this, [this] {
         if (auto const ids = selectedIds(); std::size(ids) == 1U) {
             openItem(ids.front());
         }
     });
-    rename_action_ = context_menu_->addAction(tr("Rename…"), this, [this] { QTreeView::edit(currentIndex()); });
+    auto* const rename = context_menu_->addAction(tr("Rename…"), this, [this] { QTreeView::edit(currentIndex()); });
 
-    connect(context_menu_, &QMenu::aboutToShow, this, &FileTreeView::refreshContextMenuActionsSensitivity);
+    connect(
+        context_menu_,
+        &QMenu::aboutToShow,
+        this,
+        [this, check_selected, uncheck_selected, only_check_selected, priority_menu, open, rename] {
+            auto const selected_rows = selectedIds();
+            auto const wanted = files()->tree().wanted_of(selected_rows);
+            bool const have_selection = !std::empty(selected_rows);
+            bool const have_single_selection = std::size(selected_rows) == 1U;
+
+            check_selected->setEnabled(have_selection && wanted != true);
+            uncheck_selected->setEnabled(have_selection && wanted != false);
+            only_check_selected->setEnabled(have_selection);
+            priority_menu->setEnabled(have_selection);
+            open->setEnabled(files()->can_open() && have_single_selection);
+            rename->setEnabled(files()->can_rename() && have_single_selection);
+        });
 }
