@@ -50,6 +50,8 @@ FileTree::FileTree(std::vector<TorrentFile> files)
     : files_{ std::move(files) }
     , nodes_(1U)
 {
+    nodes_.reserve(std::size(files_) + 1U);
+
     // a file's folders, by their parent and name; the names are views into `files_`
     auto folders = std::map<std::pair<Id, std::string_view>, Id>{};
 
@@ -115,6 +117,10 @@ std::variant<FileTree::Changes, FileTree> FileTree::update(std::span<TorrentFile
             return fresh;
         }
 
+        for (size_t i = 0, n = std::size(files_); i < n; ++i) {
+            files_[i].name = std::move(fresh.files_[i].name);
+        }
+
         for (Id id = 0, n = static_cast<Id>(size()); id < n; ++id) {
             if (auto& name = fresh.nodes_[id].name; nodes_[id].name != name) {
                 nodes_[id].name = std::move(name);
@@ -125,14 +131,14 @@ std::variant<FileTree::Changes, FileTree> FileTree::update(std::span<TorrentFile
 
     for (size_t i = 0, n = std::size(files_); i < n; ++i) {
         auto& file = files_[i];
-        auto const wanted = file.wanted;
-        auto const priority = file.priority;
+        auto const& next = files[i];
+        file.size = next.size;
+        file.have = next.have;
+        file.index = next.index;
 
-        file = files[i];
-
-        if (hold_choices) {
-            file.wanted = wanted;
-            file.priority = priority;
+        if (!hold_choices) {
+            file.wanted = next.wanted;
+            file.priority = next.priority;
         }
     }
 
@@ -204,8 +210,13 @@ PathKind FileTree::path_kind(Id const id) const
 
 std::vector<tr_file_index_t> FileTree::files_under(std::span<Id const> const rows) const
 {
+    if (std::empty(rows)) {
+        return {};
+    }
+
     auto files = std::vector<tr_file_index_t>{};
     auto pending = std::vector<Id>{ std::begin(rows), std::end(rows) };
+    auto visited = std::size(rows) > 1U ? std::vector<bool>(size()) : std::vector<bool>{};
 
     while (!std::empty(pending)) {
         auto const id = pending.back();
@@ -213,6 +224,12 @@ std::vector<tr_file_index_t> FileTree::files_under(std::span<Id const> const row
 
         if (id >= size()) {
             continue;
+        }
+        if (!std::empty(visited)) {
+            if (visited[id]) {
+                continue;
+            }
+            visited[id] = true;
         }
 
         auto const& node = nodes_[id];
@@ -224,8 +241,6 @@ std::vector<tr_file_index_t> FileTree::files_under(std::span<Id const> const row
     }
 
     std::ranges::sort(files);
-    auto const [first, last] = std::ranges::unique(files);
-    files.erase(first, last);
     return files;
 }
 

@@ -115,8 +115,10 @@ void Torrent::set_field(tr_quark const key, tr_variant const& value, TorrentFiel
 void Torrent::finish_update(TorrentFieldSet& changed)
 {
     if ((changed & fields<TR_KEY_files>()).any()) {
+        files_named_ = true;
         for (size_t i = 0, n = std::size(files_); i < n; ++i) {
             files_[i].index = i;
+            files_named_ = files_named_ && !std::empty(files_[i].name);
         }
     }
 

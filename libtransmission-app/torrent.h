@@ -368,11 +368,7 @@ public:
     // empty until a `files` row names them: a `file_stats` row can size the list first
     [[nodiscard]] constexpr std::span<TorrentFile const> named_files() const noexcept
     {
-        if (std::ranges::any_of(files_, [](TorrentFile const& file) { return std::empty(file.name); })) {
-            return {};
-        }
-
-        return files_;
+        return files_named_ ? std::span{ files_ } : std::span<TorrentFile const>{};
     }
 
     [[nodiscard]] constexpr auto file_count() const noexcept
@@ -889,6 +885,7 @@ private:
     tr_ratiolimit seed_ratio_mode_ = TR_RATIOLIMIT_GLOBAL;
 
     bool download_limited_ = false;
+    bool files_named_ = false;
     bool honors_session_limits_ = true;
     bool is_finished_ = false;
     bool is_folder_ = false;
