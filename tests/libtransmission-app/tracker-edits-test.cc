@@ -307,14 +307,14 @@ TEST_F(AppTrackerEditsTest, aTorrentWhoseListIsNotReportedGetsNoSet)
     EXPECT_EQ(expected, edit.sets);
     EXPECT_TRUE(std::empty(tr::app::plan_tracker_replace(*find(1), B).sets));
 
-    auto const refs = std::vector<TrackerRef>{ { .torrent_id = 1, .announce = std::string{ A } } };
+    auto const refs = std::vector<TrackerRef>{ { .torrent_id = 1, .announce = A } };
     EXPECT_TRUE(std::empty(tr::app::plan_tracker_remove(session_.torrents(), refs)));
 }
 
 // `tracker_stats` also lists the session's `default_trackers`, which aren't the torrent's to edit.
 TEST_F(AppTrackerEditsTest, defaultTrackersCannotBeRemoved)
 {
-    auto const selected = std::vector<TrackerRef>{ { .torrent_id = 1, .announce = std::string{ D } } };
+    auto const selected = std::vector<TrackerRef>{ { .torrent_id = 1, .announce = D } };
     add_torrent(1, A);
     update(make_row(1, kv(TR_KEY_tracker_stats, make_list(make_tracker(A), make_tracker(D, {}, 1)))));
     EXPECT_FALSE(tr::app::tracker_actions(shown({ 1 }), selected, false).remove);
@@ -389,10 +389,10 @@ TEST_F(AppTrackerEditsTest, removeSendsEachTorrentsListWithoutItsPickedTrackers)
     add_torrent(3, fmt::format("{:s}\n{:s}\n\n{:s}\n", A, C, B));
 
     auto const refs = std::vector<TrackerRef>{
-        { .torrent_id = 3, .announce = std::string{ C } },
-        { .torrent_id = 1, .announce = std::string{ A } },
-        { .torrent_id = 2, .announce = std::string{ A } },
-        { .torrent_id = 3, .announce = std::string{ B } },
+        { .torrent_id = 3, .announce = C },
+        { .torrent_id = 1, .announce = A },
+        { .torrent_id = 2, .announce = A },
+        { .torrent_id = 3, .announce = B },
     };
     auto const expected = TrackerListSets{
         { fmt::format("{:s}\n", A), { 3 } },
@@ -407,8 +407,8 @@ TEST_F(AppTrackerEditsTest, removeSkipsTrackersAndTorrentsThatAreGone)
     add_torrent(1, A);
 
     auto const refs = std::vector<TrackerRef>{
-        { .torrent_id = 1, .announce = std::string{ B } },
-        { .torrent_id = 99, .announce = std::string{ A } },
+        { .torrent_id = 1, .announce = B },
+        { .torrent_id = 99, .announce = A },
     };
     EXPECT_TRUE(std::empty(tr::app::plan_tracker_remove(session_.torrents(), refs)));
 }
@@ -417,7 +417,7 @@ TEST_F(AppTrackerEditsTest, removeOfEveryTrackerSendsAnEmptyList)
 {
     add_torrent(1, A);
 
-    auto const refs = std::vector<TrackerRef>{ { .torrent_id = 1, .announce = std::string{ A } } };
+    auto const refs = std::vector<TrackerRef>{ { .torrent_id = 1, .announce = A } };
     auto const expected = TrackerListSets{ { "", { 1 } } };
     EXPECT_EQ(expected, tr::app::plan_tracker_remove(session_.torrents(), refs));
 }
@@ -442,8 +442,7 @@ TEST_F(AppTrackerEditsTest, withSeveralShownNoneIsEdited)
 
     EXPECT_EQ((TrackerActions{ .add = true }), tr::app::tracker_actions(both_shown, {}, false));
 
-    auto const one = std::vector<TrackerRef>{ { .torrent_id = 2, .announce = std::string{ A } },
-                                              { .torrent_id = 2, .announce = std::string{ B } } };
+    auto const one = std::vector<TrackerRef>{ { .torrent_id = 2, .announce = A }, { .torrent_id = 2, .announce = B } };
     EXPECT_EQ((TrackerActions{ .add = true, .remove = true }), tr::app::tracker_actions(both_shown, one, false))
         << "selecting one torrent's trackers doesn't pick it to edit";
 }
@@ -453,7 +452,7 @@ TEST_F(AppTrackerEditsTest, actionsSkipTorrentsWhoseListIsNotReported)
     add_old_torrent(1, A);
     add_torrent(2, A);
 
-    auto const refs = std::vector<TrackerRef>{ { .torrent_id = 1, .announce = std::string{ A } } };
+    auto const refs = std::vector<TrackerRef>{ { .torrent_id = 1, .announce = A } };
     EXPECT_EQ(TrackerActions{}, tr::app::tracker_actions(shown({ 1 }), refs, false));
     EXPECT_EQ((TrackerActions{ .add = true }), tr::app::tracker_actions(shown({ 1, 2 }), refs, false));
 }
@@ -463,7 +462,7 @@ TEST_F(AppTrackerEditsTest, aSelectedTrackerOfATorrentNotShownIsSkipped)
     add_torrent(1, A);
     add_torrent(2, A);
 
-    auto const refs = std::vector<TrackerRef>{ { .torrent_id = 2, .announce = std::string{ A } } };
+    auto const refs = std::vector<TrackerRef>{ { .torrent_id = 2, .announce = A } };
     EXPECT_EQ((TrackerActions{ .edit = find(1), .add = true }), tr::app::tracker_actions(shown({ 1 }), refs, false));
 }
 
@@ -472,7 +471,7 @@ TEST_F(AppTrackerEditsTest, aPendingEditDisablesEveryAction)
 {
     add_torrent(1, A);
 
-    auto const refs = std::vector<TrackerRef>{ { .torrent_id = 1, .announce = std::string{ A } } };
+    auto const refs = std::vector<TrackerRef>{ { .torrent_id = 1, .announce = A } };
     EXPECT_EQ(
         (TrackerActions{ .edit = find(1), .add = true, .remove = true }),
         tr::app::tracker_actions(shown({ 1 }), refs, false));

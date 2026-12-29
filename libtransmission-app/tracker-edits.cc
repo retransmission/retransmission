@@ -150,7 +150,12 @@ TrackerActions tracker_actions(
         return {};
     }
 
-    auto const find_shown = [shown](tr_torrent_id_t const id) -> Torrent const* {
+    auto const is_sorted = std::ranges::is_sorted(shown, {}, &Torrent::id);
+    auto const find_shown = [shown, is_sorted](tr_torrent_id_t const id) -> Torrent const* {
+        if (is_sorted) {
+            auto const iter = std::ranges::lower_bound(shown, id, {}, &Torrent::id);
+            return iter != std::end(shown) && (*iter)->id() == id ? *iter : nullptr;
+        }
         auto const iter = std::ranges::find(shown, id, &Torrent::id);
         return iter != std::end(shown) ? *iter : nullptr;
     };
@@ -281,14 +286,16 @@ void TrackerRows::refresh()
 {
     auto const show_backups = prefs_.get<bool>(TR_KEY_show_backup_trackers);
     auto fresh = std::vector<TrackerRow>{};
+    fresh.reserve(std::size(rows_));
     for (auto const* const torrent : details_.torrents()) {
+        auto const slice_begin = std::size(fresh);
         for (auto const& tracker : torrent->tracker_stats()) {
             if (show_backups || !tracker.is_backup) {
                 fresh.push_back({ .torrent_id = torrent->id(), .tracker = tracker });
             }
         }
+        std::ranges::sort(std::begin(fresh) + static_cast<std::ptrdiff_t>(slice_begin), std::end(fresh), row_less);
     }
-    std::ranges::sort(fresh, row_less);
 
     // both are sorted, so one pass pairs them up
     auto row = size_t{};
@@ -311,7 +318,7 @@ void TrackerRows::refresh()
 
 TrackerActions TrackerRows::actions(std::span<size_t const> const selected) const
 {
-    return tracker_actions(details_.torrents(), refs(selected), editor_.pending());
+    return editor_.pending() ? TrackerActions{} : tracker_actions(details_.torrents(), refs(selected), false);
 }
 
 bool TrackerRows::remove(std::span<size_t const> const selected)
@@ -326,7 +333,7 @@ std::vector<TrackerRef> TrackerRows::refs(std::span<size_t const> const selected
     for (auto const row : selected) {
         if (row < std::size(rows_)) {
             auto const& [torrent_id, tracker] = rows_[row];
-            refs.push_back({ .torrent_id = torrent_id, .announce = std::string{ tracker.announce.sv() } });
+            refs.push_back({ .torrent_id = torrent_id, .announce = tracker.announce.sv() });
         }
     }
     return refs;

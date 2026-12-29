@@ -46,7 +46,7 @@ struct TrackerEdit {
 
 struct TrackerRef {
     tr_torrent_id_t torrent_id = {};
-    std::string announce;
+    std::string_view announce;
 };
 
 // Sessions older than 4.0 don't report `tracker_list`, and ignore a set of it.
