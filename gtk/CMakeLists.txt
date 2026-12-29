@@ -32,7 +32,6 @@ target_sources(${TR_NAME}-gtk-lib
         HigWorkarea.h
         IconCache.cc
         IconCache.h
-        Macros.h
         MainWindow.cc
         MainWindow.h
         MakeDialog.cc

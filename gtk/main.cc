@@ -4,7 +4,6 @@
 
 #include "Application.h"
 #include "GtkCompat.h"
-#include "Macros.h"
 #include "Notify.h"
 #include "Prefs.h"
 #include "Utils.h"
@@ -20,18 +19,15 @@
 
 #include <gtkmm.h>
 
-#include <giomm/file.h>
 #include <giomm/init.h>
 
 #include <glibmm/i18n.h>
 #include <glibmm/init.h>
 #include <glibmm/miscutils.h>
-#include <glibmm/objectbase.h>
 #include <glibmm/optioncontext.h>
 #include <glibmm/optionentry.h>
 #include <glibmm/optiongroup.h>
 #include <glibmm/ustring.h>
-#include <glibmm/wrap.h>
 
 #include <fmt/format.h>
 
@@ -42,7 +38,7 @@
 
 namespace
 {
-auto constexpr AppName = MY_NAME;
+auto constexpr AppName = TR_GTK_EXECUTABLE_NAME;
 
 [[nodiscard]] Glib::OptionEntry create_option_entry(
     Glib::ustring const& long_name,
@@ -80,14 +76,6 @@ int main(int argc, char** argv)
     Gio::init();
     Glib::init();
     Glib::set_application_name(TR_PROJ_APPNAME_TITLECASE);
-
-    /* Workaround "..." */
-    Gio::File::create_for_path(".");
-    Glib::wrap_register(
-        g_type_from_name("GLocalFile"),
-        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        [](GObject* object) -> Glib::ObjectBase* { return new Gio::File(G_FILE(object)); });
-    g_type_ensure(Gio::File::get_type());
 
     std::string config_dir;
     bool show_version = false;

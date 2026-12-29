@@ -5,6 +5,7 @@
 #include "Dialogs.h"
 
 #include "GtkCompat.h"
+#include "Utils.h"
 
 #include <libtransmission-app/remove-prompt.h>
 #include <libtransmission-app/session.h>
@@ -36,7 +37,7 @@ using tr::app::RemovePrompt;
 
     case RemovePrompt::Question::RemoveMany:
         return fmt::format(
-            fmt::runtime(ngettext("Remove {count:L} torrent?", "Remove {count:L} torrents?", count)),
+            fmt::runtime(ngettext("Remove {count:L} torrent?", "Remove {count:L} torrents?", gtr_plural_count(count))),
             fmt::arg("count", count));
 
     case RemovePrompt::Question::DeleteOne:
@@ -47,7 +48,7 @@ using tr::app::RemovePrompt;
             fmt::runtime(ngettext(
                 "Delete this {count:L} torrent's downloaded files?",
                 "Delete these {count:L} torrents' downloaded files?",
-                count)),
+                gtr_plural_count(count))),
             fmt::arg("count", count));
     }
 
@@ -123,14 +124,13 @@ void gtr_confirm_remove(
     auto stopped_tag = std::make_shared<sigslot::scoped_connection>(
         core.stopped.connect_scoped([dialog = d.get()] { dialog->response(TR_GTK_RESPONSE_TYPE(CANCEL)); }));
 
-    d->signal_response().connect(
-        [d, &core, hashes = std::move(prompt->hashes), delete_files, stopped_tag](int response) mutable {
+    gtr_dialog_show(
+        std::move(d),
+        parent,
+        [&core, hashes = std::move(prompt->hashes), delete_files, stopped_tag = std::move(stopped_tag)](
+            int const response) mutable {
             if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
                 core.remove_torrents(std::move(hashes), delete_files);
             }
-
-            d.reset();
         });
-
-    d->show();
 }

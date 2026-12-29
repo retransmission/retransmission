@@ -13,6 +13,7 @@
 #include "MainWindow.h"
 #include "MakeDialog.h"
 #include "MessageLogWindow.h"
+#include "Notify.h"
 #include "OptionsDialog.h"
 #include "PathButton.h"
 #include "Prefs.h"
@@ -50,17 +51,18 @@
 #include <gtkmm/window.h>
 
 #include <giomm/appinfo.h>
-#include <giomm/error.h>
 #include <giomm/menu.h>
 
+#include <glibmm/error.h>
 #include <glibmm/i18n.h>
 #include <glibmm/main.h>
 #include <glibmm/miscutils.h>
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-#include <gtkmm/eventcontrollerfocus.h>
 #include <gtkmm/shortcutcontroller.h>
 #endif
+
+#include <sigc++/trackable.h>
 
 #include <fmt/format.h>
 #include <sigslot/signal.hpp>
@@ -112,7 +114,7 @@ auto constexpr TorrentActionEntries = std::to_array<std::pair<char const*, Torre
 static_assert(std::size(TorrentActionEntries) == tr::app::TorrentActionCount);
 } // namespace
 
-class Application::Impl
+class Application::Impl : public sigc::trackable
 {
 public:
     Impl(
@@ -184,6 +186,7 @@ private:
 
     bool on_shut_down_finished();
     void on_app_exit();
+    void close_open_dialog();
     void on_closing_progress(tr_disk_activity const& activity);
     void inhibit_logout(std::string const& reason);
 
@@ -253,6 +256,8 @@ private:
     std::unique_ptr<DetailsDialog> details_; // shows the selection
     std::unique_ptr<AboutDialog> about_dialog_;
     std::unique_ptr<StatsDialog> stats_dialog_;
+    std::vector<std::unique_ptr<MakeDialog>> make_dialogs_;
+    std::unique_ptr<TorrentFileChooserDialog> open_dialog_;
 
     std::unique_ptr<tr::app::WindowRefresh> window_refresh_; // after wind_, which it reads the selection from
     sigslot::scoped_connection window_refresh_tag_;
@@ -356,14 +361,14 @@ void register_magnet_link_handler()
             TR_PROJ_APPNAME_TITLECASE,
             TR_GIO_APP_INFO_CREATE_FLAGS(SUPPORTS_URIS));
         app->set_as_default_for_type(content_type);
-    } catch (Gio::Error const& e) {
+    } catch (Glib::Error const& e) {
         gtr_warning(
             fmt::format(
                 "Couldn't register {appname} as a {content_type} handler: {error} ({error_code})",
                 fmt::arg("appname", TR_PROJ_APPNAME_TITLECASE),
                 fmt::arg("content_type", content_type),
-                fmt::arg("error", e.what()),
-                fmt::arg("error_code", static_cast<int>(e.code()))));
+                fmt::arg("error", TR_GLIB_EXCEPTION_WHAT(e)),
+                fmt::arg("error_code", e.code())));
     }
 }
 
@@ -398,7 +403,7 @@ void Application::Impl::on_main_window_size_allocated()
 
         int w = 0;
         int h = 0;
-        wind_->IF_GTKMM4(get_default_size, get_size)(w, h);
+        gtr_window_get_size(*wind_, w, h);
         prefs_.set(TR_KEY_main_window_width, w);
         prefs_.set(TR_KEY_main_window_height, h);
     }
@@ -468,11 +473,8 @@ void Application::Impl::on_startup()
     wind_->set_show_menubar(true);
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     wind_->property_maximized().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_main_window_size_allocated));
-    wind_->property_default_width().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_main_window_size_allocated));
-    wind_->property_default_height().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_main_window_size_allocated));
-#else
-    wind_->signal_size_allocate().connect(sigc::hide<0>(sigc::mem_fun(*this, &Impl::on_main_window_size_allocated)));
 #endif
+    gtr_window_on_size_changed(*wind_, sigc::mem_fun(*this, &Impl::on_main_window_size_allocated));
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     auto const shortcut_controller = Gtk::ShortcutController::create(gtr_shortcuts_get_from_menu(main_menu));
@@ -629,10 +631,8 @@ void Application::Impl::app_setup()
 
 void Application::Impl::placeWindowFromPrefs()
 {
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    wind_->set_default_size(prefs_.get<int>(TR_KEY_main_window_width), prefs_.get<int>(TR_KEY_main_window_height));
-#else
-    wind_->resize(prefs_.get<int>(TR_KEY_main_window_width), prefs_.get<int>(TR_KEY_main_window_height));
+    gtr_window_set_size(*wind_, prefs_.get<int>(TR_KEY_main_window_width), prefs_.get<int>(TR_KEY_main_window_height));
+#if !GTKMM_CHECK_VERSION(4, 0, 0)
     wind_->move(prefs_.get<int>(TR_KEY_main_window_x), prefs_.get<int>(TR_KEY_main_window_y));
 #endif
 }
@@ -732,9 +732,18 @@ void Application::Impl::main_window_setup()
         [this](Glib::ustring const& text) { return add_text(text.raw()); });
 }
 
+void Application::Impl::close_open_dialog()
+{
+    if (auto const dialog = std::exchange(open_dialog_, {})) {
+        gtr_native_dialog_destroy(*dialog);
+    }
+}
+
 bool Application::Impl::on_shut_down_finished()
 {
     closing_progress_tag_.disconnect();
+    close_open_dialog();
+    make_dialogs_.clear();
     details_.reset();
     about_dialog_.reset();
     stats_dialog_.reset();
@@ -744,6 +753,9 @@ bool Application::Impl::on_shut_down_finished()
     msgwin_.reset();
     icon_.reset();
     wind_.reset();
+
+    gtr_notify_shutdown();
+    gtr_actions_shutdown();
 
     app_.release();
     return false;
@@ -764,6 +776,10 @@ void Application::Impl::on_app_exit()
         // Tell the desktop why a logout should wait, while the window still exists to name.
         inhibit_logout(message);
 
+        // Cancel any torrent creation worker and close native file choosers right away.
+        close_open_dialog();
+        make_dialogs_.clear();
+
         // A widget commits its typed text when it loses focus, so the save that follows gets that text.
         for (auto* const window : Gtk::Window::list_toplevels()) {
             window->unset_focus();
@@ -777,7 +793,7 @@ void Application::Impl::on_app_exit()
                 continue;
             }
 #endif
-            gtr_widget_set_visible(*window, false);
+            window->set_visible(false);
         }
 
         wind_->get_display()->flush(); // the save and stop that follow clear a long list, which takes time
@@ -854,8 +870,12 @@ void Application::Impl::on_add_report(tr::app::Session::AddReport const& report)
     }
 
     if (auto const& duplicates = report.duplicates; !std::empty(duplicates)) {
+        // Pass 1 or 2 so existing plural catalogs match while Slavic 21, 31, ... still take the plural form.
         show_error(
-            ngettext("Couldn't add duplicate torrent", "Couldn't add duplicate torrents", std::size(duplicates)),
+            ngettext(
+                "Couldn't add duplicate torrent",
+                "Couldn't add duplicate torrents",
+                std::size(duplicates) == 1U ? 1UL : 2UL),
             list(duplicates, &tr::app::Session::AddReport::Duplicate::name));
     }
 }
@@ -917,14 +937,7 @@ void Application::Impl::on_add_prompt(tr::app::AddData const& add, tr::app::AddO
     auto w = std::shared_ptr<OptionsDialog>(OptionsDialog::create(*wind_, *core_, add, options));
 
     gtr_window_on_close(*w, [w] mutable { w.reset(); });
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    auto focus_controller = Gtk::EventControllerFocus::create();
-    focus_controller->signal_enter().connect(sigc::mem_fun(*this, &Impl::on_main_window_focus_in));
-    w->add_controller(focus_controller);
-#else
-    w->signal_focus_in_event().connect_notify(sigc::hide<0>(sigc::mem_fun(*this, &Impl::on_main_window_focus_in)));
-#endif
+    gtr_widget_on_focus_enter(*w, sigc::mem_fun(*this, &Impl::on_main_window_focus_in));
 
     gtr_window_set_urgency_hint(*wind_, true);
 
@@ -933,8 +946,7 @@ void Application::Impl::on_add_prompt(tr::app::AddData const& add, tr::app::AddO
 
 void Application::Impl::on_prefs_changed(tr_quark const key)
 {
-    switch (key) {
-    case TR_KEY_show_notification_area_icon:
+    if (key == TR_KEY_show_notification_area_icon) {
         if (bool const show = prefs_.get<bool>(key); show && icon_ == nullptr) {
             if (icon_ = SystemTrayIcon::create(*wind_, *core_); icon_ != nullptr) {
                 icon_->refresh(tr::app::transfer_stats(core_->torrents()));
@@ -942,14 +954,6 @@ void Application::Impl::on_prefs_changed(tr_quark const key)
         } else if (!show && icon_ != nullptr) {
             icon_.reset();
         }
-        break;
-
-    case TR_KEY_alt_speed_enabled:
-        gtr_action_set_toggled("alt-speed-enabled", prefs_.get<bool>(key));
-        break;
-
-    default:
-        break;
     }
 }
 
@@ -1009,15 +1013,8 @@ void Application::Impl::run_torrent_action(TorrentAction const action)
 
 void Application::Impl::copy_magnet_link_to_clipboard(tr_torrent_id_t const id) const
 {
-    core_->fetch_magnet_link(id, [display = wind_->get_display()](std::string_view const link) {
-        auto const magnet = Glib::ustring{ std::string{ link } };
-
-        IF_GTKMM4(display->get_clipboard(), Gtk::Clipboard::get_for_display(display, GDK_SELECTION_CLIPBOARD))
-            ->set_text(magnet);
-
-        // and X's primary selection, for middle-click paste
-        IF_GTKMM4(display->get_primary_clipboard(), Gtk::Clipboard::get_for_display(display, GDK_SELECTION_PRIMARY))
-            ->set_text(magnet);
+    core_->fetch_magnet_link(id, [](std::string_view const link) {
+        gtr_write_clipboard_text(Glib::ustring{ std::string{ link } });
     });
 }
 
@@ -1046,9 +1043,10 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
                 tr::app::Session::AddPrompt::Always);
         });
     } else if (action_name == "open-torrent") {
-        auto w = std::shared_ptr<TorrentFileChooserDialog>(TorrentFileChooserDialog::create(*wind_, *core_, prefs_));
-        w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
-        w->show();
+        close_open_dialog();
+        open_dialog_ = TorrentFileChooserDialog::create(*wind_, *core_, prefs_);
+        open_dialog_->signal_response().connect([this](int /*response*/) { open_dialog_.reset(); }, true);
+        open_dialog_->show();
     } else if (action_name == "show-stats") {
         gtr_window_present_single(stats_dialog_, [this] { return StatsDialog::create(*wind_, *core_); });
     } else if (action_name == "donate") {
@@ -1056,9 +1054,12 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
     } else if (auto const torrent_action = to_torrent_action(action_name)) {
         run_torrent_action(*torrent_action);
     } else if (action_name == "new-torrent") {
-        auto w = std::shared_ptr<MakeDialog>(MakeDialog::create(*wind_, *core_, prefs_));
-        gtr_window_on_close(*w, [w] mutable { w.reset(); });
-        w->show();
+        auto& dialog = make_dialogs_.emplace_back(MakeDialog::create(*wind_, *core_, prefs_));
+        auto* const raw = dialog.get();
+        gtr_window_on_close(*raw, [this, raw] {
+            std::erase_if(make_dialogs_, [raw](auto const& entry) { return entry.get() == raw; });
+        });
+        raw->show();
     } else if (action_name == "quit") {
         on_app_exit();
     } else if (action_name == "change-session") {

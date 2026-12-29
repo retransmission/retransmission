@@ -22,6 +22,7 @@
 #include <sigslot/signal.hpp>
 
 #include <memory>
+#include <utility>
 
 static auto constexpr TrResponseReset = 1;
 
@@ -71,9 +72,11 @@ void setLabelFromRatio(Gtk::Label* l, tr::Values::Ratio const& ratio)
     setLabel(l, ratio.to_string());
 }
 
-[[nodiscard]] auto startedTimesText(uint64_t n)
+[[nodiscard]] auto startedTimesText(uint64_t const n)
 {
-    return fmt::format(fmt::runtime(ngettext("Started {count:L} time", "Started {count:L} times", n)), fmt::arg("count", n));
+    return fmt::format(
+        fmt::runtime(ngettext("Started {count:L} time", "Started {count:L} times", gtr_plural_count(n))),
+        fmt::arg("count", n));
 }
 
 } // namespace
@@ -112,16 +115,14 @@ void StatsDialog::Impl::dialogResponse(int response)
 
         // The prompt asks about this session's statistics only. The response handler owns the connection,
         // so it lasts as long as the prompt.
-        auto const stopped_tag = std::make_shared<sigslot::scoped_connection>(
+        auto stopped_tag = std::make_shared<sigslot::scoped_connection>(
             core_.stopped.connect_scoped([prompt = w.get()] { prompt->response(TR_GTK_RESPONSE_TYPE(CANCEL)); }));
 
-        w->signal_response().connect([&core = core_, w, stopped_tag](int inner_response) mutable {
+        gtr_dialog_show(std::move(w), dialog_, [&core = core_, stopped_tag = std::move(stopped_tag)](int const inner_response) {
             if (inner_response == TrResponseReset) {
                 core.reset_session_stats();
             }
-            w.reset();
         });
-        w->show();
     }
 
     if (response == TR_GTK_RESPONSE_TYPE(CLOSE)) {

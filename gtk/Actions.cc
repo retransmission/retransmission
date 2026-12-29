@@ -15,6 +15,8 @@
 #include <glibmm/i18n.h>
 #include <glibmm/variant.h>
 
+#include <sigslot/signal.hpp>
+
 #include <array>
 #include <string>
 #include <string_view>
@@ -113,6 +115,42 @@ constexpr auto Entries = std::array{
 Gtk::Builder* my_builder = nullptr;
 
 std::unordered_map<Glib::ustring, Glib::RefPtr<Gio::SimpleAction>> key_to_action;
+sigslot::scoped_connection prefs_tag;
+
+void sync_pref_action(tr_quark const key)
+{
+    if (my_prefs == nullptr) {
+        return;
+    }
+
+    if (key == TR_KEY_sort_mode) {
+        if (auto const it = key_to_action.find("sort-torrents"); it != key_to_action.end()) {
+            auto const value = Glib::ustring{ my_prefs->get<std::string>(TR_KEY_sort_mode) };
+            auto current = Glib::ustring{};
+            it->second->get_state(current);
+            if (current != value) {
+                it->second->set_state(VariantString::create(value));
+            }
+        }
+        return;
+    }
+
+    for (auto const& [action_name_view, prefs_key] : PrefToggleEntries) {
+        if (prefs_key != key) {
+            continue;
+        }
+
+        if (auto const it = key_to_action.find(Glib::ustring{ std::string{ action_name_view } }); it != key_to_action.end()) {
+            auto const value = my_prefs->get<bool>(prefs_key);
+            auto current = false;
+            it->second->get_state(current);
+            if (current != value) {
+                it->second->set_state(Glib::Variant<bool>::create(value));
+            }
+        }
+        break;
+    }
+}
 
 } // namespace
 
@@ -121,6 +159,8 @@ Glib::RefPtr<Gio::SimpleActionGroup> gtr_actions_init(
     tr::app::Prefs& prefs,
     gpointer callback_user_data)
 {
+    gtr_actions_shutdown();
+
     my_builder = builder.get();
     my_prefs = &prefs;
 
@@ -163,7 +203,17 @@ Glib::RefPtr<Gio::SimpleActionGroup> gtr_actions_init(
         key_to_action.try_emplace(action_name, action);
     }
 
+    prefs_tag = prefs.observe_changes(&sync_pref_action);
+
     return action_group;
+}
+
+void gtr_actions_shutdown()
+{
+    prefs_tag.disconnect();
+    key_to_action.clear();
+    my_builder = nullptr;
+    my_prefs = nullptr;
 }
 
 namespace
