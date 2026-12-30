@@ -398,31 +398,28 @@ bool on_item_view_button_pressed(
 namespace
 {
 
-void on_item_view_button_released(Gtk::TreeView& view, double const event_x, double const event_y)
+[[nodiscard]] constexpr bool is_plain_primary_click(guint const button, TrGdkModifierType const state) noexcept
 {
-    if (event_x < 0.0 || event_y < 0.0) {
-        return;
-    }
+    auto constexpr ExtendMask = static_cast<unsigned>(TR_GDK_MODIFIED_TYPE(CONTROL_MASK)) |
+        static_cast<unsigned>(TR_GDK_MODIFIED_TYPE(SHIFT_MASK));
+    return button == GDK_BUTTON_PRIMARY && (static_cast<unsigned>(state) & ExtendMask) == 0U;
+}
 
-    if (Gtk::TreeModel::Path path; !view.get_path_at_pos(static_cast<int>(event_x), static_cast<int>(event_y), path)) {
-        view.get_selection()->unselect_all();
+void unselect_all(Gtk::TreeView& view)
+{
+    if (auto const selection = view.get_selection()) {
+        selection->unselect_all();
     }
 }
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 
-void on_item_view_button_released(Gtk::ListView& view, double const event_x, double const event_y)
+void unselect_all(Gtk::ListView& view)
 {
-    if (find_row(view, event_x, event_y) == nullptr) {
-        if (auto const selection_model = view.get_model()) {
-            selection_model->unselect_all();
-        }
+    if (auto const selection_model = view.get_model()) {
+        selection_model->unselect_all();
     }
 }
-
-#endif
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
 
 [[nodiscard]] std::pair<int, int> convert_widget_to_bin_window_coords(Gtk::TreeView const& view, int view_x, int view_y)
 {
@@ -437,6 +434,48 @@ void on_item_view_button_released(Gtk::ListView& view, double const event_x, dou
     return { view_x, view_y };
 }
 
+[[nodiscard]] bool is_within_view(Gtk::Widget const& view, double const view_x, double const view_y)
+{
+    return view_x >= 0.0 && view_y >= 0.0 && view_x < view.get_width() && view_y < view.get_height();
+}
+
+[[nodiscard]] bool is_empty_view_space(Gtk::TreeView const& view, double const view_x, double const view_y)
+{
+    if (!is_within_view(view, view_x, view_y)) {
+        return false;
+    }
+
+    auto const [event_x, event_y] = convert_widget_to_bin_window_coords(
+        view,
+        static_cast<int>(view_x),
+        static_cast<int>(view_y));
+    Gtk::TreeModel::Path path;
+    return event_x >= 0 && event_y >= 0 && !view.get_path_at_pos(event_x, event_y, path);
+}
+
+[[nodiscard]] bool is_empty_view_space(Gtk::ListView& view, double const view_x, double const view_y)
+{
+    return is_within_view(view, view_x, view_y) && find_row(view, view_x, view_y) == nullptr;
+}
+
+#else
+
+[[nodiscard]] bool is_empty_bin_window_space(Gtk::TreeView const& view, double const event_x, double const event_y)
+{
+    if (event_x < 0.0 || event_y < 0.0) {
+        return false;
+    }
+
+    int widget_x = 0;
+    int widget_y = 0;
+    auto const bx = static_cast<int>(event_x);
+    auto const by = static_cast<int>(event_y);
+    view.convert_bin_window_to_widget_coords(bx, by, widget_x, widget_y);
+    Gtk::TreeModel::Path path;
+    return widget_x >= 0 && widget_y >= 0 && widget_x < view.get_allocated_width() && widget_y < view.get_allocated_height() &&
+        !view.get_path_at_pos(bx, by, path);
+}
+
 #endif
 
 template<typename T>
@@ -444,64 +483,84 @@ void setup_item_view_button_event_handling_impl(
     T& view,
     std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback)
 {
+    auto const clear_on_release = std::make_shared<bool>(false);
+
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     auto controller = Gtk::GestureClick::create();
     auto* const controller_ptr = controller.get();
     controller->set_button(0);
     controller->set_propagation_phase(Gtk::PropagationPhase::CAPTURE);
-    if (press_callback) {
-        controller->signal_pressed().connect(
-            [&view, press_callback, controller_ptr](int /*n_press*/, double const view_x, double const view_y) {
-                auto const [event_x, event_y] = convert_widget_to_bin_window_coords(
-                    view,
-                    static_cast<int>(view_x),
-                    static_cast<int>(view_y));
-                if (event_x < 0 || event_y < 0) {
-                    return; // on a tree view's header
-                }
+    controller->signal_pressed().connect(
+        [&view, press_callback, controller_ptr, clear_on_release](int /*n_press*/, double const view_x, double const view_y) {
+            *clear_on_release = false;
 
-                auto* const sequence = controller_ptr->get_current_sequence();
-                auto const event = controller_ptr->get_last_event(sequence);
+            auto const [event_x, event_y] = convert_widget_to_bin_window_coords(
+                view,
+                static_cast<int>(view_x),
+                static_cast<int>(view_y));
+            if (event_x < 0 || event_y < 0) {
+                return; // on a tree view's header
+            }
 
-                if (event != nullptr && event->get_event_type() == Gdk::Event::Type::BUTTON_PRESS &&
-                    press_callback(
-                        event->get_button(),
-                        event->get_modifier_state(),
-                        event_x,
-                        event_y,
-                        event->triggers_context_menu())) {
-                    controller_ptr->set_sequence_state(sequence, Gtk::EventSequenceState::CLAIMED);
-                }
-            },
-            false);
-    }
-    controller->signal_released().connect([&view, controller_ptr](int /*n_press*/, double const view_x, double const view_y) {
-        auto const [event_x, event_y] = convert_widget_to_bin_window_coords(
-            view,
-            static_cast<int>(view_x),
-            static_cast<int>(view_y));
+            auto* const sequence = controller_ptr->get_current_sequence();
+            auto const event = controller_ptr->get_last_event(sequence);
+            if (event == nullptr || event->get_event_type() != Gdk::Event::Type::BUTTON_PRESS) {
+                return;
+            }
 
-        auto const event = controller_ptr->get_last_event(controller_ptr->get_current_sequence());
-        if (event != nullptr && event->get_event_type() == Gdk::Event::Type::BUTTON_RELEASE) {
-            on_item_view_button_released(view, event_x, event_y);
-        }
-    });
+            if (press_callback &&
+                press_callback(
+                    event->get_button(),
+                    event->get_modifier_state(),
+                    event_x,
+                    event_y,
+                    event->triggers_context_menu())) {
+                controller_ptr->set_sequence_state(sequence, Gtk::EventSequenceState::CLAIMED);
+                return;
+            }
+
+            *clear_on_release = is_plain_primary_click(event->get_button(), event->get_modifier_state()) &&
+                is_empty_view_space(view, view_x, view_y);
+        },
+        false);
+    controller->signal_released().connect(
+        [&view, controller_ptr, clear_on_release](int /*n_press*/, double const view_x, double const view_y) {
+            if (!std::exchange(*clear_on_release, false)) {
+                return;
+            }
+
+            auto const event = controller_ptr->get_last_event(controller_ptr->get_current_sequence());
+            if (event != nullptr && event->get_event_type() == Gdk::Event::Type::BUTTON_RELEASE &&
+                event->get_button() == GDK_BUTTON_PRIMARY && is_empty_view_space(view, view_x, view_y)) {
+                unselect_all(view);
+            }
+        });
     view.add_controller(controller);
 #else
-    if (press_callback) {
-        view.signal_button_press_event().connect(
-            [&view, press_callback](GdkEventButton* const event) {
-                auto const bin_window = view.get_bin_window();
-                if (!bin_window || event->window != bin_window->gobj() || event->type != GDK_BUTTON_PRESS) {
-                    return false;
-                }
-                return press_callback(event->button, event->state, event->x, event->y, event->button == GDK_BUTTON_SECONDARY);
-            },
-            false);
-    }
-    view.signal_button_release_event().connect([&view](GdkEventButton* const event) {
-        if (auto const bin_window = view.get_bin_window(); bin_window && event->window == bin_window->gobj()) {
-            on_item_view_button_released(view, event->x, event->y);
+    view.signal_button_press_event().connect(
+        [&view, press_callback, clear_on_release](GdkEventButton* const event) {
+            *clear_on_release = false;
+
+            auto const bin_window = view.get_bin_window();
+            if (!bin_window || event->window != bin_window->gobj() || event->type != GDK_BUTTON_PRESS) {
+                return false;
+            }
+
+            if (press_callback &&
+                press_callback(event->button, event->state, event->x, event->y, event->button == GDK_BUTTON_SECONDARY)) {
+                return true;
+            }
+
+            *clear_on_release = is_plain_primary_click(event->button, event->state) &&
+                is_empty_bin_window_space(view, event->x, event->y);
+            return false;
+        },
+        false);
+    view.signal_button_release_event().connect([&view, clear_on_release](GdkEventButton* const event) {
+        if (auto const bin_window = view.get_bin_window(); std::exchange(*clear_on_release, false) && bin_window &&
+            event->window == bin_window->gobj() && event->button == GDK_BUTTON_PRIMARY &&
+            is_empty_bin_window_space(view, event->x, event->y)) {
+            unselect_all(view);
         }
         return false;
     });
