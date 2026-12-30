@@ -23,10 +23,6 @@
 #include <glibmm/refptr.h>
 #include <glibmm/ustring.h>
 
-#if !GTKMM_CHECK_VERSION(4, 0, 0)
-#include <sigc++/signal.h>
-#endif
-
 #include <memory>
 #include <string>
 #include <vector>
@@ -82,11 +78,9 @@ public:
     [[nodiscard]] float get_percent_done_fraction() const;
     [[nodiscard]] bool get_sensitive() const;
     [[nodiscard]] std::vector<Glib::ustring> get_css_classes() const;
-#else
-    [[nodiscard]] sigc::signal<void()>& signal_changed() noexcept;
 #endif
 
-    // Notifies the views of the properties that `fields`, the shared torrent's changed fields, affect.
+    // Follows the shared torrent's changed `fields`. In GTK 4, notifies the views of the properties they affect.
     void update(Fields const& fields);
 
     // Keeps a copy of the shared torrent, which its list is about to destroy,

@@ -130,4 +130,12 @@ void TorrentListModel::on_torrents_changed(TorrentList::Changes const& changes)
     }
 
     signal_torrents_changed_.emit(changes.changed_fields);
+
+#if !GTKMM_CHECK_VERSION(4, 0, 0)
+    for (auto const& change : changes.changed) {
+        if ((change.fields & Torrent::RowFields).any()) {
+            sorted_model_->item_changed(static_cast<guint>(change.row));
+        }
+    }
+#endif
 }
