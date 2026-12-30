@@ -60,7 +60,11 @@ OptionsDialog::OptionsDialog(
             updateAcceptButton();
         });
         connect(ui_.sourceEdit, &QLineEdit::editingFinished, this, [this] {
-            prompt_.set_source(ui_.sourceEdit->text().toStdString());
+            // Not while a click on Open or Cancel is under way: the files of a source named now would push
+            // the button out from under the mouse.
+            if (!ui_.dialogButtons->isAncestorOf(focusWidget())) {
+                prompt_.set_source(ui_.sourceEdit->text().toStdString());
+            }
         });
         Utils::showStackPage(ui_.sourceStack, ui_.sourceEdit, ui_.sourceLabel);
     }
@@ -98,8 +102,6 @@ OptionsDialog::OptionsDialog(
     ui_.trashCheck->setChecked(prompt_.add().trash_source);
 
     setAttribute(Qt::WA_DeleteOnClose);
-    // a click on Cancel leaves the source field focused, so it doesn't end that field's editing
-    ui_.dialogButtons->button(QDialogButtonBox::Cancel)->setFocusPolicy(Qt::TabFocus);
     connect(ui_.dialogButtons, &QDialogButtonBox::rejected, this, &QDialog::reject);
     connect(ui_.dialogButtons, &QDialogButtonBox::accepted, this, &OptionsDialog::onAccepted);
 
@@ -123,7 +125,7 @@ OptionsDialog::OptionsDialog(
 void OptionsDialog::reject()
 {
     // before the dialog hides, which ends the source field's editing and so would name the typed source
-    prompt_.cancel();
+    prompt_.end();
     QDialog::reject();
 }
 

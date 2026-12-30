@@ -6,7 +6,6 @@
 #include <array>
 #include <cstddef> // size_t
 #include <cstdint>
-#include <ctime> // time_t
 #include <initializer_list>
 #include <iterator>
 #include <optional>
@@ -116,7 +115,7 @@ protected:
     template<typename... Rows>
     void update(Rows&&... rows)
     {
-        list_.update(make_args(make_list(std::forward<Rows>(rows)...)), TorrentList::Coverage::Complete, now_++);
+        list_.update(make_args(make_list(std::forward<Rows>(rows)...)), TorrentList::Coverage::Complete);
     }
 
     [[nodiscard]] std::string filter_trackers() const
@@ -138,7 +137,6 @@ protected:
     tr::app::Prefs prefs_;
     TorrentList list_{ prefs_ };
     tr::test::FakeTimerMaker timer_maker_;
-    time_t now_ = 1;
 };
 
 [[nodiscard]] int count(FilterCounts const& counts, ShowMode const mode)
@@ -152,7 +150,7 @@ TEST_F(AppFilterCountsTest, countsWhatIsListedWhenConstructed)
 {
     update(
         make_torrent(1, TR_STATUS_STOPPED, { "a.example"sv }),
-        make_torrent(2, TR_STATUS_DOWNLOAD, { "a.example"sv, "b.example"sv }),
+        make_torrent(2, TR_STATUS_DOWNLOAD, { "a.example"sv, "a.example"sv, "b.example"sv }), // counts once per site
         make_torrent(3, TR_STATUS_SEED));
 
     auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
@@ -229,14 +227,13 @@ TEST_F(AppFilterCountsTest, recountsWhenAFieldTheCountsReadChanges)
     auto recounts = 0;
     auto const tag = counts.mode_counts_changed.connect_scoped([&recounts] { ++recounts; });
 
-    list_.update(make_args(make_list(make_row(1, kv(TR_KEY_comment, "edited"sv)))), TorrentList::Coverage::Partial, now_++);
+    list_.update(make_args(make_list(make_row(1, kv(TR_KEY_comment, "edited"sv)))), TorrentList::Coverage::Partial);
     EXPECT_EQ(0, recounts);
     EXPECT_TRUE(std::empty(mirror.log()));
 
     list_.update(
         make_args(make_list(make_row(1, kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_DOWNLOAD))))),
-        TorrentList::Coverage::Partial,
-        now_++);
+        TorrentList::Coverage::Partial);
     EXPECT_EQ(1, recounts);
     EXPECT_EQ(1, count(counts, ShowMode::ShowDownloading));
     EXPECT_TRUE(std::empty(mirror.log()));
@@ -265,10 +262,7 @@ TEST_F(AppFilterCountsTest, keepsTheTrackerFilterUntilTheWholeListLoads)
     prefs_.set(TR_KEY_filter_trackers, "b.example"s);
     auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
 
-    list_.update(
-        make_args(make_list(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }))),
-        TorrentList::Coverage::Partial,
-        now_++);
+    list_.update(make_args(make_list(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }))), TorrentList::Coverage::Partial);
     EXPECT_EQ("b.example"s, filter_trackers());
 
     // the whole list has no more sites
@@ -287,6 +281,19 @@ TEST_F(AppFilterCountsTest, clearsATrackerFilterThatOtherSitesAreListedWithout)
     EXPECT_EQ(1, moves);
     EXPECT_EQ(""s, filter_trackers());
     EXPECT_EQ(FilterCounts::AllRow, counts.selected_tracker_row());
+}
+
+// e.g. the first torrent that the user adds after removing them all
+TEST_F(AppFilterCountsTest, clearsTheTrackerFilterWhenAnEmptySessionGetsATorrent)
+{
+    prefs_.set(TR_KEY_filter_trackers, "gone.example"s);
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
+
+    update();
+    EXPECT_EQ("gone.example"s, filter_trackers());
+
+    list_.update(make_args(make_list(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }))), TorrentList::Coverage::Partial);
+    EXPECT_EQ(""s, filter_trackers());
 }
 
 TEST_F(AppFilterCountsTest, clearsTheTrackerFilterWhenItsSiteGoes)
@@ -339,7 +346,6 @@ TEST_F(AppFilterCountsTest, keepsTheTrackerFilterWhenTheListEmpties)
     auto recounts = 0;
     auto const tag = counts.mode_counts_changed.connect_scoped([&recounts] { ++recounts; });
 
-    // `clear()` sends only row signals, e.g. when a remote session disconnects
     list_.clear();
     EXPECT_EQ(1, recounts);
     EXPECT_EQ(0, count(counts, ShowMode::ShowAll));
@@ -414,11 +420,11 @@ TEST_F(AppFilterCountsTest, selectsASiteByRow)
 
 TEST_F(AppFilterCountsTest, listsTheShowModesWithASeparatorAfterAll)
 {
-    auto expected = std::vector<std::optional<ShowMode>>{ std::begin(tr::app::ShowModes), std::end(tr::app::ShowModes) };
-    expected.insert(std::begin(expected) + 1, std::nullopt);
-    EXPECT_EQ(
-        expected,
-        (std::vector<std::optional<ShowMode>>{ std::begin(FilterCounts::ModeRows), std::end(FilterCounts::ModeRows) }));
+    EXPECT_EQ(std::optional{ ShowMode::ShowAll }, FilterCounts::ModeRows[0]);
+    EXPECT_EQ(std::nullopt, FilterCounts::ModeRows[1]);
+    for (size_t i = 1U; i < tr::app::ShowModeCount; ++i) {
+        EXPECT_EQ(std::optional{ static_cast<ShowMode>(i) }, FilterCounts::ModeRows[i + 1U]);
+    }
 }
 
 TEST_F(AppFilterCountsTest, selectsAShowModeByRow)

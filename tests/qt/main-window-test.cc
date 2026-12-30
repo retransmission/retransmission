@@ -4,7 +4,6 @@
 // License text can be found in the licenses/ folder.
 
 #include <cstddef> // size_t
-#include <ctime>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -240,8 +239,7 @@ void MainWindowTest::aRemovePromptClosesWhenTheSessionStops()
 
     client->session.torrents().update(
         make_args(make_list(make_row(1, kv(TR_KEY_hash_string, "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"sv)))),
-        tr::app::TorrentList::Coverage::Partial,
-        std::time(nullptr));
+        tr::app::TorrentList::Coverage::Partial);
 
     child<QAbstractItemView>(client->window, QStringLiteral("listView")).selectAll();
 
@@ -284,8 +282,7 @@ void MainWindowTest::aRemoveGoesToTheTorrentsThePromptAskedAbout()
 
     client->session.torrents().update(
         make_args(make_list(make_row(1, kv(TR_KEY_hash_string, AlphaHash)))),
-        tr::app::TorrentList::Coverage::Complete,
-        std::time(nullptr));
+        tr::app::TorrentList::Coverage::Complete);
     child<QAbstractItemView>(client->window, QStringLiteral("listView")).selectAll();
 
     // The prompt waits for an answer in a nested event loop, where the list is renumbered.
@@ -300,8 +297,7 @@ void MainWindowTest::aRemoveGoesToTheTorrentsThePromptAskedAbout()
         client->session.torrents().update(
             make_args(
                 make_list(make_row(1, kv(TR_KEY_hash_string, BravoHash)), make_row(2, kv(TR_KEY_hash_string, AlphaHash)))),
-            tr::app::TorrentList::Coverage::Complete,
-            std::time(nullptr));
+            tr::app::TorrentList::Coverage::Complete);
         prompt->button(QMessageBox::Ok)->click();
         answered = true;
     });
@@ -335,8 +331,7 @@ void MainWindowTest::theDetailsDialogEmptiesWhenTheSessionStops()
     auto const show_torrent_1 = [&client](std::string_view const name) {
         client->session.torrents().update(
             make_args(make_list(make_row(1, kv(TR_KEY_name, name)))),
-            tr::app::TorrentList::Coverage::Partial,
-            std::time(nullptr));
+            tr::app::TorrentList::Coverage::Partial);
     };
 
     show_torrent_1("alpha"sv);

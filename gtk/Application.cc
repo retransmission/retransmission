@@ -313,7 +313,7 @@ void Application::Impl::refresh_window(tr::app::WindowParts const parts)
         refresh_actions();
     }
 
-    if (parts.contains(tr::app::WindowPart::Status) && icon_ != nullptr) {
+    if (icon_ != nullptr && (parts.contains(tr::app::WindowPart::Status) || parts.contains(tr::app::WindowPart::Connection))) {
         icon_->refresh(window_refresh_->transfer_stats());
     }
 }

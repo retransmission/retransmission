@@ -5,6 +5,7 @@
 
 #include "libtransmission-app/tracker-status.h"
 
+#include "libtransmission/string-utils.h" // tr_strv_strip()
 #include "libtransmission/types.h" // tr_tracker_state
 
 #include "libtransmission-app/duration.h"
@@ -37,7 +38,7 @@ void add_announce_lines(TrackerStat const& tracker, time_t const now, TrackerSta
             lines.push_back(
                 { .phrase = Phrase::LastAnnounceError,
                   .seconds = seconds_between(tracker.last_announce_time, now),
-                  .message = tracker.last_announce_result.sv() });
+                  .message = tr_strv_strip(tracker.last_announce_result.sv()) });
         }
     }
 
@@ -68,7 +69,7 @@ void add_scrape_lines(TrackerStat const& tracker, time_t const now, TrackerStatu
             lines.push_back(
                 { .phrase = Phrase::LastScrapeError,
                   .seconds = seconds_between(tracker.last_scrape_time, now),
-                  .message = tracker.last_scrape_result.sv() });
+                  .message = tr_strv_strip(tracker.last_scrape_result.sv()) });
         } else if (tracker.seeder_count >= 0 && tracker.leecher_count >= 0) {
             lines.push_back(
                 { .phrase = Phrase::LastScrapeGotCounts,

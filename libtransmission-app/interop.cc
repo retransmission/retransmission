@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <cstdint> // uint64_t
 #include <cstdio> // stderr
 #include <optional>
 #include <string>
@@ -13,7 +14,6 @@
 
 #include <libtransmission/crypto-utils.h> // tr_base64_encode()
 #include <libtransmission/env.h> // tr_env_get_string()
-#include <libtransmission/file-utils.h> // tr_file_read()
 #include <libtransmission/file.h> // tr_sys_path_resolve()
 #include <libtransmission/macros.h> // TR_PROJ_SHARED_CONFIG_DIRNAME
 #include <libtransmission/magnet-metainfo.h>
@@ -52,22 +52,6 @@ std::string launch_config_dir(std::string_view const named)
     // 0777 defers to the umask, like every other config-dir create in libtransmission
     tr_sys_dir_create(dir, TR_SYS_DIR_CREATE_PARENTS, 0777);
     return canonical_config_dir(dir);
-}
-
-ThisProcess::ThisProcess(std::string config_dir) noexcept
-    : config_dir_{ std::move(config_dir) }
-{
-}
-
-std::string ThisProcess::config_dir()
-{
-    // an Instance's answer must be canonical, however this process was configured
-    return canonical_config_dir(config_dir_);
-}
-
-std::string ThisProcess::description() const
-{
-    return "this process";
 }
 
 Reply RemoteInstance::present_window(std::string_view const activation_token)
@@ -126,14 +110,30 @@ std::string local_filename(std::string_view const arg)
     return filename;
 }
 
+std::optional<std::string> read_torrent_file(std::string_view const filename, tr_torrent_metainfo* const parsed)
+{
+    static auto constexpr MaxSize = uint64_t{ 256U } * 1024U * 1024U; // a million files take about 100 MB
+
+    auto local_parsed = tr_torrent_metainfo{};
+    auto* const tm = parsed != nullptr ? parsed : &local_parsed;
+
+    auto buf = std::vector<char>{};
+    if (auto const info = tr_sys_path_get_info(filename);
+        !info || !info->isFile() || info->size > MaxSize || !tm->parse_torrent_file(filename, &buf)) {
+        return {};
+    }
+
+    return std::string{ std::data(buf), std::size(buf) };
+}
+
 std::optional<std::string> encode_metainfo_arg(std::string_view const arg)
 {
     if (is_metainfo_link(arg)) {
         return std::string{ arg };
     }
 
-    if (auto contents = std::vector<char>{}; tr_file_read(local_filename(arg), contents)) {
-        return tr_base64_encode({ std::data(contents), std::size(contents) });
+    if (auto const contents = read_torrent_file(local_filename(arg))) {
+        return tr_base64_encode(*contents);
     }
 
     return {};
@@ -155,11 +155,14 @@ std::vector<std::string> encode_metainfo_args(std::vector<std::string> const& ar
     return metainfos;
 }
 
-std::optional<std::string> decode_metainfo_torrent(std::string_view const metainfo)
+std::optional<std::string> decode_metainfo_torrent(std::string_view const metainfo, tr_torrent_metainfo* const parsed)
 {
+    auto local_parsed = tr_torrent_metainfo{};
+    auto* const tm = parsed != nullptr ? parsed : &local_parsed;
+
     // base64's alphabet includes '/', so a path decodes too; only parsing tells them apart
     auto contents = tr_base64_decode(metainfo);
-    if (std::empty(contents) || !tr_torrent_metainfo{}.parse_benc(contents)) {
+    if (std::empty(contents) || !tm->parse_benc(contents)) {
         return {};
     }
 

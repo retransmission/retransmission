@@ -6,6 +6,7 @@
 #pragma once
 
 #include <cstdint>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -25,7 +26,9 @@ struct AddData {
         None, // not something that can be added
         Magnet, // `source` is the link
         Url, // `source` is the link, which the session will fetch
-        File, // `source` is the local .torrent's absolute path, `metainfo` its contents
+        // `source` is a local file's absolute path, and `metainfo` its contents, or empty
+        // if it's no .torrent: it stays a `File` so that adding it reports the failure
+        File,
         Metainfo, // `metainfo` is a .torrent's contents; `source` is any URL they came from
     };
 
@@ -50,8 +53,10 @@ struct AddData {
     [[nodiscard]] std::string readable_name() const;
     [[nodiscard]] std::string readable_short_name() const;
 
-    // a magnet link's name and hash, or a .torrent's contents; nullopt for a URL or a non-torrent
-    [[nodiscard]] std::optional<tr_torrent_metainfo> parsed() const;
+    // a magnet link's name and hash, or a .torrent's contents; nullptr for a URL or a non-torrent
+    [[nodiscard]] tr_torrent_metainfo const* parsed() const;
+
+    void set_metainfo(std::string contents, tr_torrent_metainfo parsed);
 
     // all wanted, normal priority, nothing downloaded; empty where `parsed()` can't name them
     [[nodiscard]] std::vector<TorrentFile> files() const;
@@ -64,11 +69,14 @@ struct AddData {
     // if `from_watch_dir`, so the watch dir won't offer it again, else kept.
     bool trash_source = false;
     bool from_watch_dir = false;
+
+private:
+    mutable std::shared_ptr<tr_torrent_metainfo const> parsed_;
 };
 
 class Prefs;
 
-// where it was last used, if that folder still exists, else empty for the toolkit's default
+// where the open dialog last picked a file, if that folder still exists, else empty for the toolkit's default
 [[nodiscard]] std::string open_dialog_dir(Prefs const& prefs);
 
 // the folder of `first_file`, not the dialog's: with the XDG portal, the dialog reports the folder it started in.

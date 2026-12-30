@@ -47,11 +47,6 @@ struct TorrentFile {
     tr_priority_t priority = TR_PRI_NORMAL;
     bool wanted = true;
 
-    [[nodiscard]] constexpr tr::Values::Percent progress() const noexcept
-    {
-        return { have, size };
-    }
-
     static constexpr auto Fields = std::make_tuple(
         Field<&TorrentFile::have>{ TR_KEY_bytes_completed },
         Field<&TorrentFile::name>{ TR_KEY_name },
@@ -373,11 +368,7 @@ public:
     // empty until a `files` row names them: a `file_stats` row can size the list first
     [[nodiscard]] constexpr std::span<TorrentFile const> named_files() const noexcept
     {
-        if (std::ranges::any_of(files_, [](TorrentFile const& file) { return std::empty(file.name); })) {
-            return {};
-        }
-
-        return files_;
+        return files_named_ ? std::span{ files_ } : std::span<TorrentFile const>{};
     }
 
     [[nodiscard]] constexpr auto file_count() const noexcept
@@ -410,11 +401,6 @@ public:
         return left_until_done_;
     }
 
-    [[nodiscard]] constexpr bool is_done() const noexcept
-    {
-        return left_until_done_.is_zero();
-    }
-
     [[nodiscard]] constexpr auto have_unchecked() const noexcept
     {
         return have_unchecked_;
@@ -434,14 +420,6 @@ public:
     [[nodiscard]] constexpr auto desired_available() const noexcept
     {
         return desired_available_;
-    }
-
-    // everything on disk, wanted or not: `size_when_done` counts held unwanted data too
-    [[nodiscard]] constexpr auto size_done() const noexcept
-    {
-        auto const when_done = size_when_done_.base_quantity();
-        auto const left = std::min(left_until_done_.base_quantity(), when_done);
-        return Storage{ when_done - left, Storage::Units::Bytes };
     }
 
     [[nodiscard]] constexpr auto downloaded_ever() const noexcept
@@ -470,6 +448,17 @@ public:
     [[nodiscard]] bool has_metadata() const noexcept
     {
         return metadata_percent_complete().is_complete();
+    }
+
+    [[nodiscard]] static consteval TorrentFieldSet is_done_fields() noexcept
+    {
+        return metadata_percent_complete_fields() | fields<TR_KEY_left_until_done>();
+    }
+
+    // has everything it wants; false until the metadata says what that is
+    [[nodiscard]] bool is_done() const noexcept
+    {
+        return has_metadata() && left_until_done_.is_zero();
     }
 
     // a torrent without metadata has no data to verify
@@ -784,21 +773,21 @@ public:
     }
 
     // The seed ratio that applies to this torrent: its own, the session's, or none.
-    [[nodiscard]] std::optional<double> effective_seed_ratio() const;
+    [[nodiscard]] std::optional<double> effective_seed_ratio() const noexcept;
 
     [[nodiscard]] static consteval TorrentFieldSet is_seeding_toward_ratio_fields() noexcept
     {
         return effective_seed_ratio_fields() | fields<TR_KEY_status>();
     }
 
-    [[nodiscard]] bool is_seeding_toward_ratio() const
+    [[nodiscard]] bool is_seeding_toward_ratio() const noexcept
     {
         return is_seeding() && effective_seed_ratio().has_value();
     }
 
     [[nodiscard]] static consteval TorrentFieldSet seed_ratio_percent_done_fields() noexcept
     {
-        return effective_seed_ratio_fields() | fields<TR_KEY_is_finished, TR_KEY_left_until_done, TR_KEY_upload_ratio>();
+        return effective_seed_ratio_fields() | is_done_fields() | fields<TR_KEY_is_finished, TR_KEY_upload_ratio>();
     }
 
     // `upload_ratio` over the limit; complete unless done, unfinished, with a nonzero ratio to meet.
@@ -896,6 +885,7 @@ private:
     tr_ratiolimit seed_ratio_mode_ = TR_RATIOLIMIT_GLOBAL;
 
     bool download_limited_ = false;
+    bool files_named_ = false;
     bool honors_session_limits_ = true;
     bool is_finished_ = false;
     bool is_folder_ = false;

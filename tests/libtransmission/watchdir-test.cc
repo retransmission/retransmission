@@ -5,16 +5,19 @@
 
 #include <chrono>
 #include <cstdint>
+#include <filesystem>
 #include <memory>
 #include <set>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <utility>
 #include <vector>
 
 #ifdef _WIN32
 #include <ws2tcpip.h>
 #else
+#include <sys/resource.h> // setrlimit()
 #include <sys/time.h> // timeval
 #endif
 
@@ -28,6 +31,7 @@
 #include <libtransmission/tr-strbuf.h>
 #include <libtransmission/watchdir.h>
 
+#include "fake-timer.h"
 #include "test-fixtures.h"
 
 using namespace std::literals;
@@ -274,6 +278,93 @@ TEST_P(WatchDirTest, offersOnlyTheNamesItsFilterAccepts)
     });
     EXPECT_EQ(std::vector<std::string>{ "a.torrent" }, names_);
 }
+
+using WatchDirRetryTest = SandboxedTest;
+
+TEST_F(WatchDirRetryTest, retriesAFileUntilItStopsChanging)
+{
+    auto const path = tr_pathbuf{ sandboxDir(), "/test.torrent"sv };
+    auto contents = "a"s;
+    createFileWithContents(path, contents);
+
+    auto timer_maker = FakeTimerMaker{};
+    auto n_offers = 0;
+    auto const watchdir = Watchdir::create_generic(
+        sandboxDir(),
+        [&n_offers](std::string_view /*dirname*/, std::string_view /*basename*/) {
+            ++n_offers;
+            return Watchdir::Action::Retry;
+        },
+        timer_maker);
+    auto const* const retry_timer = timer_maker.timers().front();
+    auto const scan_and_retry = [&watchdir, retry_timer] {
+        watchdir->rescan();
+        retry_timer->fire();
+    };
+    EXPECT_EQ(1, n_offers);
+
+    // unchanged, so it's retried three times
+    for (int i = 0; i < 10; ++i) {
+        scan_and_retry();
+    }
+    EXPECT_EQ(4, n_offers);
+
+    // changing, so each scan offers it and each retry does
+    for (int i = 0; i < 10; ++i) {
+        createFileWithContents(path, contents += 'a');
+        scan_and_retry();
+    }
+    EXPECT_EQ(24, n_offers);
+
+    for (int i = 0; i < 10; ++i) {
+        scan_and_retry();
+    }
+    EXPECT_EQ(26, n_offers);
+
+#ifndef _WIN32
+    // e.g. a file that another user made, and now lets us read
+    std::this_thread::sleep_for(1100ms); // the change's time counts whole seconds
+    std::filesystem::permissions(path.c_str(), std::filesystem::perms::owner_all);
+    watchdir->rescan();
+    EXPECT_EQ(27, n_offers);
+#endif
+}
+
+#ifndef _WIN32
+// e.g. on a share that is down for a minute, which changes neither the file's size nor its times
+TEST_F(WatchDirRetryTest, offersAFileOnceItCanBeRead)
+{
+    auto const path = tr_pathbuf{ sandboxDir(), "/test.torrent"sv };
+    createFileWithContents(path, "a"s);
+
+    auto timer_maker = FakeTimerMaker{};
+    auto n_offers = 0;
+    auto const watchdir = Watchdir::create_generic(
+        sandboxDir(),
+        [&n_offers](std::string_view /*dirname*/, std::string_view /*basename*/) {
+            ++n_offers;
+            return Watchdir::Action::Retry;
+        },
+        timer_maker);
+    auto const* const retry_timer = timer_maker.timers().front();
+    EXPECT_EQ(1, n_offers);
+
+    // with no file descriptors left, nothing can be opened
+    auto old_limit = rlimit{};
+    ASSERT_EQ(0, getrlimit(RLIMIT_NOFILE, &old_limit));
+    auto no_files = old_limit;
+    no_files.rlim_cur = 0;
+    ASSERT_EQ(0, setrlimit(RLIMIT_NOFILE, &no_files));
+    for (int i = 0; i < 10; ++i) {
+        retry_timer->fire();
+    }
+    ASSERT_EQ(0, setrlimit(RLIMIT_NOFILE, &old_limit));
+    EXPECT_EQ(1, n_offers);
+
+    retry_timer->fire();
+    EXPECT_EQ(2, n_offers);
+}
+#endif
 
 INSTANTIATE_TEST_SUITE_P( //
     WatchDir,

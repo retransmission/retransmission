@@ -42,7 +42,6 @@
 #include <libtransmission/types.h>
 #include <libtransmission/values.h>
 
-#include <libtransmission-app/option-field.h>
 #include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/rpc-client.h>
@@ -244,11 +243,10 @@ void setCheck(QCheckBox* const check, std::optional<bool> const value, OptionSpi
 // One line per known flag, e.g. "D: Downloading from this peer"
 [[nodiscard]] QString peerFlagsTooltip(std::string_view const flag_str)
 {
-    auto const flags = tr::app::peer_flags(flag_str);
     auto lines = QStringList{};
 
     for (auto const& [flag, letter] : tr::app::PeerFlagLetters) {
-        if (flags.contains(flag)) {
+        if (flag_str.contains(letter)) {
             lines << QStringLiteral("%1: %2").arg(QLatin1Char{ letter }).arg(peerFlagDescription(flag));
         }
     }
@@ -428,7 +426,7 @@ void DetailsDialog::resizeEvent(QResizeEvent* event)
 
 void DetailsDialog::setIds(tr::app::TorrentList::Ids ids)
 {
-    details_.set_ids(std::move(ids), labels_field_, ui_.labelsLineEdit->text().toStdString());
+    details_.set_ids(std::move(ids), ui_.labelsLineEdit->text().toStdString());
 }
 
 void DetailsDialog::resetUI()
@@ -492,22 +490,23 @@ void DetailsDialog::scheduleRefreshUI(tr::app::DetailsParts const& parts)
 
 void DetailsDialog::commitLabels()
 {
-    details_.set_labels(labels_field_, ui_.labelsLineEdit->text().toStdString());
+    details_.set_labels(ui_.labelsLineEdit->text().toStdString());
     refreshLabels(); // the typed text may have held back a redraw
 }
 
 void DetailsDialog::refreshLabels()
 {
-    if (!details_.show_labels(labels_field_, ui_.labelsLineEdit->text().toStdString())) {
+    if (!details_.show_labels(ui_.labelsLineEdit->text().toStdString())) {
         return;
     }
 
+    auto const& field = details_.labels_field();
     auto const mixed = tr("Mixed");
-    ui_.labelsLineEdit->setText(Utils::qstringFromUtf8(labels_field_.text()));
-    ui_.labelsLineEdit->setPlaceholderText(labels_field_.mixed() ? mixed : tr("None"));
-    ui_.labelsLineEdit->setAccessibleDescription(labels_field_.mixed() ? mixed : QString{});
-    ui_.labelsLineEdit->setReadOnly(!labels_field_.editable());
-    ui_.labelsLineEdit->setEnabled(!labels_field_.mixed());
+    ui_.labelsLineEdit->setText(Utils::qstringFromUtf8(field.text()));
+    ui_.labelsLineEdit->setPlaceholderText(field.mixed() ? mixed : tr("None"));
+    ui_.labelsLineEdit->setAccessibleDescription(field.mixed() ? mixed : QString{});
+    ui_.labelsLineEdit->setReadOnly(!field.editable());
+    ui_.labelsLineEdit->setEnabled(!field.mixed());
 }
 
 void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts)
@@ -676,12 +675,10 @@ void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
         ui_.runningTimeValueLabel->setText(Formatter::timeToString(running->seconds));
     }
 
-    if (auto const& remaining = info->remaining_time; !remaining) {
+    if (auto const& eta = info->eta; !eta) {
         ui_.remainingTimeValueLabel->setText(mixed);
-    } else if (remaining->phrase == tr::app::RemainingTime::Phrase::Unknown) {
-        ui_.remainingTimeValueLabel->setText(unknown);
     } else {
-        ui_.remainingTimeValueLabel->setText(Formatter::timeToString(remaining->seconds));
+        ui_.remainingTimeValueLabel->setText(*eta ? Formatter::timeToString(**eta) : unknown);
     }
 
     ui_.lastActivityValueLabel->setText(lastActivityString(info->last_activity));
@@ -796,26 +793,19 @@ QString DetailsDialog::sizeString(tr::app::TorrentInfo::Size const& size)
 
 QString DetailsDialog::originString(tr::app::TorrentInfo::Origin const& origin)
 {
-    using Phrase = tr::app::TorrentInfo::Origin::Phrase;
+    auto const has_creator = !std::empty(origin.creator);
+    auto const date = Formatter::dateTimeToString(origin.date);
 
-    switch (origin.phrase) {
-    case Phrase::CreatedByOn:
-        if (auto const date = Formatter::dateTimeToString(origin.date)) {
-            return TR_FORMAT("Created by {creator} on {date}", fmt::arg("creator", origin.creator), fmt::arg("date", *date));
-        }
-        [[fallthrough]];
+    if (has_creator && date) {
+        return TR_FORMAT("Created by {creator} on {date}", fmt::arg("creator", origin.creator), fmt::arg("date", *date));
+    }
 
-    case Phrase::CreatedBy:
+    if (has_creator) {
         return TR_FORMAT("Created by {creator}", fmt::arg("creator", origin.creator));
+    }
 
-    case Phrase::CreatedOn:
-        if (auto const date = Formatter::dateTimeToString(origin.date)) {
-            return TR_FORMAT("Created on {date}", fmt::arg("date", *date));
-        }
-        break;
-
-    case Phrase::Unknown:
-        break;
+    if (date) {
+        return TR_FORMAT("Created on {date}", fmt::arg("date", *date));
     }
 
     return tr("N/A");

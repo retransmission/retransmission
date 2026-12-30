@@ -67,6 +67,7 @@ struct tr_sys_path_info {
     tr_sys_path_type_t type = {};
     uint64_t size = {};
     time_t last_modified_at = {};
+    time_t last_changed_at = {}; // also counts a change of e.g. its owner or permissions, but not on Windows
 
     [[nodiscard]] constexpr auto isFile() const noexcept
     {

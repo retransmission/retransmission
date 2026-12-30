@@ -6,7 +6,6 @@
 #pragma once
 
 #include <array>
-#include <cassert>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
@@ -81,6 +80,7 @@ struct AppPrefs {
     bool start_minimized_ = false;
     bool statusbar_ = true;
     bool toolbar_ = true;
+    bool trash_original_ = false;
 
     static constexpr auto Fields = std::make_tuple(
         Field<&AppPrefs::compact_view_>{ TR_KEY_compact_view },
@@ -122,7 +122,8 @@ struct AppPrefs {
         Field<&AppPrefs::start_minimized_>{ TR_KEY_start_minimized },
         Field<&AppPrefs::statusbar_>{ TR_KEY_show_statusbar },
         Field<&AppPrefs::statusbar_stats_>{ TR_KEY_statusbar_stats },
-        Field<&AppPrefs::toolbar_>{ TR_KEY_show_toolbar });
+        Field<&AppPrefs::toolbar_>{ TR_KEY_show_toolbar },
+        Field<&AppPrefs::trash_original_>{ TR_KEY_trash_original_torrent_files });
 };
 
 // mirrors of the session's settings, embedded or remote
@@ -177,7 +178,6 @@ struct SessionPrefs {
     bool script_torrent_done_seeding_enabled_ = {};
     bool start_ = {};
     bool torrent_complete_verify_enabled_ = {};
-    bool trash_original_ = {};
     bool uspeed_enabled_ = {};
     bool utp_enabled_ = {};
 
@@ -228,7 +228,6 @@ struct SessionPrefs {
         Field<&SessionPrefs::script_torrent_done_seeding_filename_>{ TR_KEY_script_torrent_done_seeding_filename },
         Field<&SessionPrefs::start_>{ TR_KEY_start_added_torrents },
         Field<&SessionPrefs::torrent_complete_verify_enabled_>{ TR_KEY_torrent_complete_verify_enabled },
-        Field<&SessionPrefs::trash_original_>{ TR_KEY_trash_original_torrent_files },
         Field<&SessionPrefs::uspeed_>{ TR_KEY_speed_limit_up },
         Field<&SessionPrefs::uspeed_enabled_>{ TR_KEY_speed_limit_up_enabled },
         Field<&SessionPrefs::utp_enabled_>{ TR_KEY_utp_enabled });
@@ -242,7 +241,7 @@ struct SessionPrefs {
     };
 };
 
-[[nodiscard]] constexpr bool prefs_is_core(tr_quark const key)
+[[nodiscard]] constexpr bool prefs_is_core(tr_quark const key) noexcept
 {
     return tr::serializer::has_key<SessionPrefs>(key);
 }

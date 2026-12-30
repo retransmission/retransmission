@@ -71,8 +71,6 @@ QString SessionErrors::errorText(tr::app::RequestError const& error)
         return tr("This magnet link appears to be intended for something other than BitTorrent.");
     case Kind::NotConnected:
         return tr("not connected to a session");
-    case Kind::SessionStopped:
-        return tr("session stopped");
     case Kind::TimedOut:
         return tr("request timed out");
     case Kind::CouldNotConnect:

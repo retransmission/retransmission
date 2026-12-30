@@ -125,14 +125,9 @@ std::optional<std::string> open_folder_path(Session const& session, Torrent cons
     return open_path(session, tor, tor.is_folder() ? top_subpath(tor) : std::string{}, PathKind::Folder);
 }
 
-bool opens_file(Torrent const& tor) noexcept
-{
-    return !tor.is_folder() && tor.is_done() && tor.is_seed();
-}
-
 std::optional<std::string> open_torrent_path(Session const& session, Torrent const& tor)
 {
-    if (opens_file(tor)) {
+    if (!tor.is_folder() && tor.is_done() && tor.is_seed()) {
         return open_path(session, tor, top_subpath(tor), PathKind::CompleteFile);
     }
 

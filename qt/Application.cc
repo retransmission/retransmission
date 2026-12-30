@@ -6,7 +6,6 @@
 #include "Application.h"
 
 #include <algorithm>
-#include <functional>
 #include <iterator>
 #include <string_view>
 #include <utility>
@@ -255,9 +254,8 @@ Application::Application(
     session_ = std::make_unique<tr::app::Session>(config_dir, prefs_, toolkit_);
     session_errors_ = std::make_unique<SessionErrors>(*session_);
     favicon_cache_ = std::make_unique<tr::app::FaviconCache<QPixmap>>(
-        session_->torrents(),
+        *session_,
         QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation).toStdString(),
-        [this](std::function<void()> func) { toolkit_.run_on_ui_thread(std::move(func)); },
         &decodeFavicon);
     model_ = std::make_unique<TorrentModel>(session_->torrents());
     window_ = std::make_unique<MainWindow>(*session_, prefs_, *model_, minimized);
@@ -354,7 +352,6 @@ void Application::beginShutdown()
             [this](tr_disk_activity const& activity) { window_->setClosingStatus(tr::app::closing_status(activity)); });
 
         // A dialog commits its pending edits when it hides, so this comes before the save.
-        // The save still misses a session key's edit that the session hasn't applied yet.
         setQuitOnLastWindowClosed(false);
         for (auto* const widget : topLevelWidgets()) {
             widget->hide();

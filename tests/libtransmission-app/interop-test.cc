@@ -102,11 +102,6 @@ public:
         return script_.config_dir;
     }
 
-    [[nodiscard]] std::string description() const override
-    {
-        return "scripted instance";
-    }
-
 private:
     Script& script_;
 };
@@ -257,16 +252,6 @@ TEST_F(InteropTest, aSymlinkAndItsTargetNameOneInstance)
 }
 #endif
 
-TEST_F(InteropTest, comparesConfigDirsThatDoNotResolveAsSpelled)
-{
-    auto const missing = sandboxDir() + "/missing";
-
-    auto script = Script{ missing };
-    auto coordinator = make_coordinator(missing, &script);
-
-    EXPECT_EQ(0, coordinator->delegate(Intent::Present, {}));
-}
-
 // e.g. a stuck client on another config dir, which would add the torrents to the wrong session
 TEST_F(InteropTest, ignoresAnInstanceThatNamesNoConfigDir)
 {
@@ -392,7 +377,7 @@ TEST_F(InteropTest, encodesLinksAsThemselves)
 
 TEST_F(InteropTest, encodesFilesAsTheirContentsBase64d)
 {
-    static auto constexpr Contents = "torrent-file-payload"sv;
+    static auto constexpr Contents = "d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee"sv;
     auto const filename = sandboxDir() + "/example one.torrent"; // space: %20 in URI form
     ASSERT_TRUE(tr_file_save(filename, Contents));
 
@@ -429,6 +414,13 @@ TEST_F(InteropTest, encodesNothingFromAnUnreadableArg)
     EXPECT_FALSE(interop::encode_metainfo_arg(sandboxDir() + "/no-such-file.torrent").has_value());
 }
 
+TEST_F(InteropTest, encodesNothingFromAFileThatIsNotATorrent)
+{
+    auto const filename = sandboxDir() + "/notes.pdf";
+    ASSERT_TRUE(tr_file_save(filename, "%PDF-1.7"sv));
+    EXPECT_FALSE(interop::encode_metainfo_arg(filename).has_value());
+}
+
 TEST_F(InteropTest, canonicalConfigDirIsAbsolute)
 {
     auto const missing = sandboxDir() + "/not-created-yet";
@@ -441,8 +433,7 @@ TEST_F(InteropTest, canonicalConfigDirIsAbsolute)
 }
 
 // The Windows lookup key, tested on every platform because every platform can.
-// A launch on Windows finds a running client only when the two build this string identically,
-// and nothing on that path re-canonicalizes it the way the D-Bus comparison does.
+// A launch on Windows finds a running client only if both build the same string.
 TEST_F(InteropTest, comMonikerItemCarriesTheSharedPrefix)
 {
     auto const item = interop::com_config_moniker_item(sandboxDir());
@@ -570,38 +561,6 @@ TEST_F(InteropTest, launchConfigDirIsTheNamedDirOrTheDefaultCreated)
     }();
     EXPECT_TRUE(tr_sys_path_exists(home));
     EXPECT_EQ(interop::canonical_config_dir(home), launched);
-}
-
-namespace
-{
-
-// A client's ThisProcess, minus the window and the adds.
-class Launched final : public interop::ThisProcess
-{
-public:
-    using ThisProcess::ThisProcess;
-
-    [[nodiscard]] interop::Reply present_window(std::string_view /*activation_token*/) noexcept override
-    {
-        return interop::Reply::Yes;
-    }
-
-    [[nodiscard]] interop::Reply add_metainfo(std::string_view /*metainfo*/) noexcept override
-    {
-        return interop::Reply::Yes;
-    }
-};
-
-} // namespace
-
-// A later launch compares the answer with its own canonical dir, however this process spelled its own.
-TEST_F(InteropTest, thisProcessAnswersItsCanonicalConfigDir)
-{
-    auto const dir = sandboxDir() + "/launched";
-    ASSERT_TRUE(tr_sys_dir_create(dir, TR_SYS_DIR_CREATE_PARENTS, 0700));
-
-    auto self = Launched{ dir + "/./" };
-    EXPECT_EQ(interop::canonical_config_dir(dir), self.config_dir());
 }
 
 #ifndef _WIN32
@@ -834,11 +793,6 @@ public:
     std::deque<interop::Reply> bool_answers;
     std::optional<std::string> string_answer;
     std::vector<std::string> calls;
-
-    [[nodiscard]] std::string description() const override
-    {
-        return "scripted wire";
-    }
 
 private:
     [[nodiscard]] interop::Reply call_bool(std::string_view const method, std::optional<std::string_view> const arg) override

@@ -4,7 +4,6 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
-#include <ctime>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -313,10 +312,7 @@ private slots:
         auto& session = client.session;
 
         auto row = make_row(1, kv(TR_KEY_hash_string, ListedHash.toStdString()), kv(TR_KEY_name, std::string_view{ "listed" }));
-        session.torrents().update(
-            make_args(make_list(std::move(row))),
-            tr::app::TorrentList::Coverage::Partial,
-            std::time(nullptr));
+        session.torrents().update(make_args(make_list(std::move(row))), tr::app::TorrentList::Coverage::Partial);
         QCOMPARE(session.torrents().size(), size_t{ 1U });
 
         auto duplicates = QStringList{};
@@ -333,11 +329,38 @@ private slots:
         }
 
         auto& edit = child<QLineEdit>(*dialog, QStringLiteral("sourceEdit"));
-        edit.setText(QStringLiteral("magnet:?xt=urn:btih:%1").arg(ListedHash));
-        emit edit.editingFinished();
+        edit.clear();
+        QTest::keyClicks(&edit, QStringLiteral("magnet:?xt=urn:btih:%1").arg(ListedHash));
+        child<QDialogButtonBox>(*dialog, QStringLiteral("dialogButtons")).button(QDialogButtonBox::Open)->click();
 
         QVERIFY(edit.text().isEmpty());
         QTRY_COMPARE(duplicates, QStringList{ ListedHash });
+    }
+
+    // e.g. the user leaves the field to copy the rest of a link, or to click Cancel
+    void leaving_the_field_keeps_half_a_link()
+    {
+        auto server = OldDaemon{};
+        auto client = TestClient{ sandboxDir(), &server };
+        auto reports = 0;
+        auto const tag = client.session.torrent_add_report.connect_scoped(
+            [&reports](tr::app::Session::AddReport const& /*report*/) { ++reports; });
+
+        auto const dialog = promptToAdd(client.session, {}, tr::app::AddData{});
+        QVERIFY(dialog != nullptr);
+        if (dialog == nullptr) {
+            return;
+        }
+        QVERIFY(drainFreeSpace(*dialog));
+
+        auto const text = QStringLiteral("magnet:?xt=urn:btih:0123");
+        auto& edit = child<QLineEdit>(*dialog, QStringLiteral("sourceEdit"));
+        QTest::keyClicks(&edit, text);
+        emit edit.editingFinished();
+
+        QVERIFY(drainReplies(client.session));
+        QCOMPARE(edit.text(), text);
+        QCOMPARE(reports, 0);
     }
 
     // Open URL's dialog for an empty clipboard: Open waits for a source to be typed,

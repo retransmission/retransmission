@@ -26,7 +26,7 @@ namespace detail
 {
 
 // the torrent listed first is greatest; equivalent when the keys tie, and always for `SortByName`
-[[nodiscard]] std::partial_ordering compare_torrents(Torrent const& a, Torrent const& b, SortMode mode);
+[[nodiscard]] std::weak_ordering compare_torrents(Torrent const& a, Torrent const& b, SortMode mode);
 
 // The fields `compare_torrents()` reads for `mode`, so a change to one of them may move a torrent.
 [[nodiscard]] constexpr TorrentFieldSet sort_mode_fields(SortMode const mode) noexcept
@@ -101,7 +101,8 @@ public:
         requires std::is_invocable_r_v<std::weak_ordering, CompareNames const&>
     [[nodiscard]] std::weak_ordering compare(Torrent const& a, Torrent const& b, CompareNames const& compare_names) const
     {
-        auto val = compare_keys(a, b);
+        // `compare_torrents()` ranks the torrent listed first greatest, so ask it about `b` first
+        auto val = detail::compare_torrents(b, a, mode_);
 
         if (val == 0) {
             val = compare_names();
@@ -120,9 +121,6 @@ public:
     sigslot::signal<Change> changed;
 
 private:
-    // the sort mode's keys alone, in list order; equivalent if they can't order the two
-    [[nodiscard]] std::weak_ordering compare_keys(Torrent const& a, Torrent const& b) const;
-
     std::optional<Change> load(tr_quark key);
 
     Prefs const& prefs_;

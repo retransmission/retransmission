@@ -11,7 +11,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant> // std::monostate
 
 #include "libtransmission/quark.h"
 #include "libtransmission/timer.h"
@@ -56,7 +55,7 @@ void FreeSpace::ask_anew()
 void FreeSpace::cancel()
 {
     timer_->stop();
-    request_ = std::make_shared<std::monostate const>();
+    request_ = std::make_shared<bool const>(true);
 }
 
 void FreeSpace::ask()
@@ -66,7 +65,7 @@ void FreeSpace::ask()
     session_.send(
         TR_KEY_free_space,
         std::move(params),
-        [this, request = std::weak_ptr<std::monostate const>{ request_ }](RpcResponse const& response) {
+        [this, request = std::weak_ptr<bool const>{ request_ }](RpcResponse const& response) {
             if (request.expired()) {
                 return;
             }

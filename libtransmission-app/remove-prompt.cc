@@ -26,16 +26,12 @@ std::optional<RemovePrompt> remove_prompt(
     using Note = RemovePrompt::Note;
     using Question = RemovePrompt::Question;
 
-    auto unique_ids = TorrentList::Ids(ids.begin(), ids.end());
-    TorrentList::normalize(unique_ids);
-
     auto prompt = RemovePrompt{};
-    prompt.hashes.reserve(std::size(unique_ids));
+    prompt.hashes.reserve(std::size(ids));
     auto incomplete = size_t{};
     auto connected = size_t{};
-    for (auto const id : unique_ids) {
-        auto const* const tor = torrents.find(id);
-        if (tor == nullptr || tor->hash() == tr_sha1_digest_t{}) {
+    for (auto const* const tor : torrents.find(ids)) {
+        if (tor->hash() == tr_sha1_digest_t{}) {
             continue;
         }
         prompt.hashes.push_back(tor->hash());

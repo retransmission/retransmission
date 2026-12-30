@@ -17,6 +17,9 @@
 #include <variant>
 #include <vector>
 
+#include <fmt/format.h>
+#include <fmt/ranges.h> // fmt::join()
+
 #include <libtransmission/types.h> // tr_file_index_t, tr_priority_t
 #include <libtransmission/values.h>
 
@@ -47,6 +50,8 @@ FileTree::FileTree(std::vector<TorrentFile> files)
     : files_{ std::move(files) }
     , nodes_(1U)
 {
+    nodes_.reserve(std::size(files_) + 1U);
+
     // a file's folders, by their parent and name; the names are views into `files_`
     auto folders = std::map<std::pair<Id, std::string_view>, Id>{};
 
@@ -112,6 +117,10 @@ std::variant<FileTree::Changes, FileTree> FileTree::update(std::span<TorrentFile
             return fresh;
         }
 
+        for (size_t i = 0, n = std::size(files_); i < n; ++i) {
+            files_[i].name = std::move(fresh.files_[i].name);
+        }
+
         for (Id id = 0, n = static_cast<Id>(size()); id < n; ++id) {
             if (auto& name = fresh.nodes_[id].name; nodes_[id].name != name) {
                 nodes_[id].name = std::move(name);
@@ -122,14 +131,14 @@ std::variant<FileTree::Changes, FileTree> FileTree::update(std::span<TorrentFile
 
     for (size_t i = 0, n = std::size(files_); i < n; ++i) {
         auto& file = files_[i];
-        auto const wanted = file.wanted;
-        auto const priority = file.priority;
+        auto const& next = files[i];
+        file.size = next.size;
+        file.have = next.have;
+        file.index = next.index;
 
-        file = files[i];
-
-        if (hold_choices) {
-            file.wanted = wanted;
-            file.priority = priority;
+        if (!hold_choices) {
+            file.wanted = next.wanted;
+            file.priority = next.priority;
         }
     }
 
@@ -184,15 +193,7 @@ std::string FileTree::path(Id id) const
         names.emplace_back(nodes_[id].name);
     }
 
-    auto path = std::string{};
-    for (auto const& name : names | std::views::reverse) {
-        if (!std::empty(path)) {
-            path += '/';
-        }
-        path += name;
-    }
-
-    return path;
+    return fmt::format("{}", fmt::join(names | std::views::reverse, "/"));
 }
 
 PathKind FileTree::path_kind(Id const id) const
@@ -209,8 +210,13 @@ PathKind FileTree::path_kind(Id const id) const
 
 std::vector<tr_file_index_t> FileTree::files_under(std::span<Id const> const rows) const
 {
+    if (std::empty(rows)) {
+        return {};
+    }
+
     auto files = std::vector<tr_file_index_t>{};
     auto pending = std::vector<Id>{ std::begin(rows), std::end(rows) };
+    auto visited = std::size(rows) > 1U ? std::vector<bool>(size()) : std::vector<bool>{};
 
     while (!std::empty(pending)) {
         auto const id = pending.back();
@@ -218,6 +224,12 @@ std::vector<tr_file_index_t> FileTree::files_under(std::span<Id const> const row
 
         if (id >= size()) {
             continue;
+        }
+        if (!std::empty(visited)) {
+            if (visited[id]) {
+                continue;
+            }
+            visited[id] = true;
         }
 
         auto const& node = nodes_[id];
@@ -229,8 +241,6 @@ std::vector<tr_file_index_t> FileTree::files_under(std::span<Id const> const row
     }
 
     std::ranges::sort(files);
-    auto const [first, last] = std::ranges::unique(files);
-    files.erase(first, last);
     return files;
 }
 
@@ -266,6 +276,35 @@ FileTree::Edit FileTree::set_wanted(std::span<tr_file_index_t const> const files
 FileTree::Edit FileTree::set_priority(std::span<tr_file_index_t const> const files, tr_priority_t const priority)
 {
     return set(files, &TorrentFile::priority, priority);
+}
+
+FileTree::WantOnlyEdit FileTree::want_only(std::span<Id const> const rows)
+{
+    auto const target = files_under(rows);
+    if (std::empty(target)) {
+        return {};
+    }
+
+    auto edit = WantOnlyEdit{};
+    auto cursor = size_t{};
+    for (size_t i = 0, n = std::size(files_); i < n; ++i) {
+        auto const file = static_cast<tr_file_index_t>(i);
+        auto const want = cursor < std::size(target) && target[cursor] == file;
+        if (want) {
+            ++cursor;
+        }
+
+        if (files_[i].wanted != want) {
+            files_[i].wanted = want;
+            (want ? edit.wanted : edit.unwanted).push_back(file);
+        }
+    }
+
+    if (!std::empty(edit.wanted) || !std::empty(edit.unwanted)) {
+        edit.rows = roll_up();
+    }
+
+    return edit;
 }
 
 FileTree::Click FileTree::click(Id const row, std::span<Id const> const selection) const

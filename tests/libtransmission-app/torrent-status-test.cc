@@ -17,7 +17,6 @@
 #include <libtransmission/values.h>
 
 #include "libtransmission-app/prefs.h"
-#include "libtransmission-app/torrent-icon.h"
 #include "libtransmission-app/torrent-status.h"
 #include "libtransmission-app/torrent.h"
 
@@ -25,7 +24,6 @@
 #include "torrent-get-helpers.h"
 
 using namespace std::literals;
-using tr::app::RemainingTime;
 using tr::app::RowLook;
 using tr::app::RowPart;
 using tr::app::RowParts;
@@ -551,26 +549,6 @@ TEST_F(AppTorrentStatusTest, theTimeLeftShowsWhileDownloadingOrSeedingTowardAGoa
     }
 }
 
-// --- remaining_time()
-
-TEST_F(AppTorrentStatusTest, theRemainingTimeIsTheEta)
-{
-    for (auto const seconds : { int64_t{ 0 }, int64_t{ 300 } }) {
-        EXPECT_EQ(
-            (RemainingTime{ .phrase = RemainingTime::Phrase::Duration, .seconds = seconds }),
-            tr::app::remaining_time(make_torrent(kv(TR_KEY_eta, seconds))));
-    }
-}
-
-TEST_F(AppTorrentStatusTest, anEtaWithoutADurationIsAnUnknownRemainingTime)
-{
-    for (auto const eta : { int64_t{ TR_ETA_NOT_AVAIL }, int64_t{ TR_ETA_UNKNOWN }, int64_t{ -3 } }) {
-        EXPECT_EQ(
-            (RemainingTime{ .phrase = RemainingTime::Phrase::Unknown }),
-            tr::app::remaining_time(make_torrent(kv(TR_KEY_eta, eta))));
-    }
-}
-
 // --- progress_line(), status_line() and compact_line()
 
 TEST_F(AppTorrentStatusTest, aDownloadsLinesShowEveryPart)
@@ -694,24 +672,4 @@ TEST_F(AppTorrentStatusTest, torrentsDoingDifferentThingsHaveNoActivityPhrase)
 
     EXPECT_EQ(std::nullopt, tr::app::activity_status(std::vector<Torrent const*>{ &downloading, &seeding }));
     EXPECT_EQ(std::nullopt, tr::app::activity_status(std::vector<Torrent const*>{}));
-}
-
-TEST_F(AppTorrentStatusTest, rowFieldsCoverEveryPartOfARowButNoDetailsTab)
-{
-    using tr::app::TorrentRowFields;
-
-    auto const covers = [](tr::app::TorrentFieldSet const& fields) {
-        return (TorrentRowFields & fields) == fields;
-    };
-    EXPECT_TRUE(covers(tr::app::CompactLineFields));
-    EXPECT_TRUE(covers(tr::app::ProgressLineFields));
-    EXPECT_TRUE(covers(tr::app::StatusLineFields));
-    EXPECT_TRUE(covers(tr::app::TorrentIconFields));
-    EXPECT_TRUE(covers(Torrent::activity_percent_done_fields()));
-
-    // a details dialog's poll leaves the rows alone
-    EXPECT_FALSE(
-        (TorrentRowFields &
-         Torrent::fields<TR_KEY_activity_date, TR_KEY_file_stats, TR_KEY_peers, TR_KEY_tracker_stats, TR_KEY_webseeds_ex>())
-            .any());
 }

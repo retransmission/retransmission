@@ -10,7 +10,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <variant> // std::monostate
 
 #include <sigslot/signal.hpp>
 
@@ -76,6 +75,7 @@ public:
 
     // Unless `key` names the current source, `add()` becomes it at once and again once readied
     // (a URL when its fetch ends), and `changed` fires each time.
+    // Typed text that can't be added, e.g. half a link, is left for the user to finish: only `accept()` reports it.
     void set_source(std::string_view key);
 
     [[nodiscard]] constexpr bool can_trash_source() const noexcept
@@ -86,36 +86,33 @@ public:
     // if the user typed in the source field, whether that text isn't blank; else whether the prompt has a source
     [[nodiscard]] bool can_accept() const;
 
-    // Sends the add with `options` and the choices in `files()`, which ends the prompt, trashing its
-    // source once added if `trash_source` and `can_trash_source()`. Returns false, sending nothing, if
-    // there is no source, or if the user typed another one: that is named as `set_source()` does, for
-    // the user to make choices for its files.
+    // Names any typed text as the source, then sends the add with `options` and the choices in `files()`,
+    // which ends the prompt, trashing its source once added if `trash_source` and `can_trash_source()`.
+    // Returns false, sending nothing, if there is no source.
     [[nodiscard]] bool accept(AddOptions options, bool trash_source);
 
-    void cancel() noexcept;
+    // An ended prompt ignores its user, and a fetch that lands later does nothing.
+    void end() noexcept;
 
     // when `add()` changes, and with it `files()`
     sigslot::signal<> changed;
 
-    // when the session stops, whose folder the destination is; not on `accept()` or `cancel()`
+    // when the session stops, whose folder the destination is; not on `accept()` or `end()`
     sigslot::signal<> ended;
 
 private:
-    // `set_source()`, returning whether `add()` changed
-    bool name_source(std::string_view key);
+    // whether the session could take `add`: a URL, or a torrent it doesn't have
+    [[nodiscard]] bool can_add(AddData const& add) const;
 
     // shows the new `add()`'s files, then fires `changed`
     void on_add_changed();
-
-    // An ended prompt ignores its user, and a fetch that lands later does nothing.
-    void end() noexcept;
 
     Session& session_;
     AddData add_;
     FileTreeController files_;
     std::string source_text_;
     std::optional<std::string> typed_; // the source field's text, if the user typed in it since naming a source
-    std::shared_ptr<std::monostate const> resolving_; // the pending `resolve_add()`'s token
+    std::shared_ptr<bool const> resolving_; // the pending `resolve_add()`'s token
     SourceField const source_field_;
     bool ended_ = false;
     sigslot::scoped_connection stopped_connection_;

@@ -161,12 +161,9 @@ protected:
     [[nodiscard]] bool wasReset(tr_web::FetchResponse const& response)
     {
         if constexpr (MaxResets > 0U) {
-            auto const error = errorOf(response);
-            // 7 is CURLE_COULDNT_CONNECT
-            auto const couldnt_connect = error.starts_with("curl error: "sv) && error.ends_with("(7)"sv);
-            if (couldnt_connect && !response.did_connect) {
+            if (response.failure == tr_web::FetchResponse::Failure::CouldNotConnect && !response.did_connect) {
                 ++n_resets_;
-                EXPECT_LE(n_resets_, MaxResets) << error;
+                EXPECT_LE(n_resets_, MaxResets) << errorOf(response);
                 return true;
             }
         }
@@ -588,6 +585,7 @@ TEST_F(WebTest, connectionsNotReusedAcrossBindAddresses)
     EXPECT_FALSE(failure.did_connect);
     ASSERT_TRUE(failure.errmsg);
     EXPECT_NE(std::string::npos, failure.errmsg->find("curl error: "));
+    EXPECT_EQ(tr_web::FetchResponse::Failure::CouldNotConnect, failure.failure);
 }
 
 TEST_F(WebTest, bindAddressesCapturedWhenQueued)
@@ -757,6 +755,16 @@ TEST_F(WebTest, zeroMaxFileSizeDisablesLimit)
     EXPECT_EQ(200, response.status);
     EXPECT_FALSE(response.errmsg);
     EXPECT_EQ(std::size(body), std::size(response.body));
+}
+
+TEST_F(WebTest, aServerThatClosesBeforeItRepliesIsAConnectionLost)
+{
+    server4_->setHandler([](evhttp_request* const req) { evhttp_connection_free(evhttp_request_get_connection(req)); });
+
+    auto const response = fetch(options());
+    EXPECT_EQ(0, response.status);
+    EXPECT_TRUE(response.errmsg);
+    EXPECT_EQ(tr_web::FetchResponse::Failure::ConnectionLost, response.failure);
 }
 
 TEST_F(WebTest, timeoutIsReported)

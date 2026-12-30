@@ -158,6 +158,8 @@ struct tr_disk_activity {
         // a move's files: the one it's on, counting from 0, and how many move
         size_t file_index = 0;
         size_t file_count = 0;
+
+        [[nodiscard]] bool operator==(Op const&) const = default;
     };
 
     tr_close_phase phase = tr_close_phase::None;
@@ -167,6 +169,8 @@ struct tr_disk_activity {
     size_t trackers_total = 0;
     std::chrono::seconds trackers_time_left = {};
     std::vector<Op> in_flight;
+
+    [[nodiscard]] bool operator==(tr_disk_activity const&) const = default;
 };
 
 /**

@@ -1020,8 +1020,6 @@ std::string gtr_request_error_text(tr::app::RequestError const& error)
         return _("This magnet link appears to be intended for something other than BitTorrent.");
     case Kind::NotConnected:
         return _("not connected to a session");
-    case Kind::SessionStopped:
-        return _("session stopped");
     case Kind::TimedOut:
         return _("request timed out");
     case Kind::CouldNotConnect:

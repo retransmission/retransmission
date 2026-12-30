@@ -12,6 +12,8 @@
 #include <string_view>
 #include <vector>
 
+struct tr_torrent_metainfo;
+
 namespace tr::interop
 {
 
@@ -67,9 +69,6 @@ public:
     // A client attached to a remote session answers with the config dir it was launched on;
     // torrents handed to it land in the session its window shows.
     [[nodiscard]] virtual std::string config_dir() = 0;
-
-    // For log messages. Never parsed.
-    [[nodiscard]] virtual std::string description() const = 0;
 };
 
 class Transport
@@ -94,21 +93,8 @@ public:
 // D-Bus, or COM on Windows; each client defines it in the transport file its build compiles
 [[nodiscard]] std::unique_ptr<Transport> make_transport(std::string_view config_dir);
 
-// a client subclasses it to add its window and its way to add a torrent
-class ThisProcess : public Instance
-{
-public:
-    explicit ThisProcess(std::string config_dir) noexcept;
-
-    [[nodiscard]] std::string config_dir() override;
-    [[nodiscard]] std::string description() const override;
-
-private:
-    std::string const config_dir_;
-};
-
 // Maps each Instance method onto its wire method in interop-names.h;
-// a transport supplies only how one call travels, and description().
+// a transport supplies only how one call travels.
 class RemoteInstance : public Instance
 {
 public:
@@ -126,14 +112,14 @@ private:
     [[nodiscard]] virtual std::optional<std::string> call_string(std::string_view method) = 0;
 };
 
-// the rule in interop-names.h; every ConfigDir() answer, comparison and COM moniker item uses it
+// the rule in interop-names.h; every ConfigDir() answer and COM moniker item uses it
 [[nodiscard]] std::string canonical_config_dir(std::string_view config_dir);
 
 // `named`, else the shared default. Created if missing: only an existing dir resolves,
 // and the COM moniker lookup needs every launch to spell it the same.
 [[nodiscard]] std::string launch_config_dir(std::string_view named);
 
-// The running-object-table item a Windows client registers and a launch looks up, matched exactly,
+// The running-object-table item a Windows client registers and a launch looks up, matched as a string,
 // so this canonicalizes `config_dir` itself rather than trust the caller to have done it.
 // Declared here rather than in the Windows code so that every platform can test it.
 [[nodiscard]] std::string com_config_moniker_item(std::string_view config_dir);
@@ -153,12 +139,18 @@ private:
 // client code, and StartupCoordinator's nothing-to-add exit relies on the report.
 [[nodiscard]] std::vector<std::string> encode_metainfo_args(std::vector<std::string> const& args);
 
+// A .torrent file's contents. nullopt if the file can't be read, isn't a torrent, or is too big to be one:
+// reading e.g. a dropped video would block the UI for seconds.
+[[nodiscard]] std::optional<std::string> read_torrent_file(std::string_view filename, tr_torrent_metainfo* parsed = nullptr);
+
 // files and file:// URIs become base64 .torrent contents; URLs and magnet links pass through;
-// nullopt if a file can't be read
+// nullopt if a file can't be read or isn't a torrent
 [[nodiscard]] std::optional<std::string> encode_metainfo_arg(std::string_view arg);
 
 // nullopt for a link, bad base64, or a non-torrent; ask is_metainfo_link() first,
 // since a link is the other form, not a malformed torrent
-[[nodiscard]] std::optional<std::string> decode_metainfo_torrent(std::string_view metainfo);
+[[nodiscard]] std::optional<std::string> decode_metainfo_torrent(
+    std::string_view metainfo,
+    tr_torrent_metainfo* parsed = nullptr);
 
 } // namespace tr::interop

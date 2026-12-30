@@ -158,6 +158,7 @@ std::optional<tr_sys_path_info> tr_sys_path_get_info(std::string_view const path
     }
 
     info.last_modified_at = sb.st_mtime;
+    info.last_changed_at = sb.st_ctime;
 
     return info;
 }

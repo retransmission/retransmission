@@ -58,7 +58,7 @@ private:
     [[nodiscard]] static QString partText(tr::app::RowPart part, tr::app::Torrent const& tor);
     [[nodiscard]] static QString progressText(tr::app::TorrentProgress const& progress);
     [[nodiscard]] static QString transferText(tr::app::Torrent const& tor);
-    [[nodiscard]] static QString timeLeftText(tr::app::RemainingTime const& remaining);
+    [[nodiscard]] static QString timeLeftText(std::optional<time_t> eta);
     [[nodiscard]] static QString statusString(tr::app::Torrent const& tor);
     [[nodiscard]] static QString progressString(tr::app::Torrent const& tor);
     [[nodiscard]] static QString shortStatusString(tr::app::Torrent const& tor);

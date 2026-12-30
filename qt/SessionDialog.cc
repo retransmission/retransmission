@@ -32,20 +32,9 @@ tr::app::SessionSource SessionDialog::source() const
 
 void SessionDialog::accept()
 {
-    using SourceChange = tr::app::Session::SourceChange;
-
-    switch (session_.change_source(source())) {
-    case SourceChange::Applied:
+    // if not, `config_dir_contended` has said why on this dialog
+    if (session_.change_source(source())) {
         QDialog::accept();
-        break;
-
-    case SourceChange::Invalid:
-    case SourceChange::ConfigDirTaken: // already said on this dialog
-        break;
-
-    case SourceChange::ConfigDirBusy:
-        showConfigDirBusy();
-        break;
     }
 }
 

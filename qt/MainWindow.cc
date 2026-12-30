@@ -616,9 +616,11 @@ void MainWindow::refreshWindow(tr::app::WindowParts const parts)
     }
 
     if (parts.contains(Status)) {
-        auto const& stats = window_refresh_.transfer_stats();
-        refreshTrayIcon(stats);
-        refreshStatusBar(stats);
+        refreshStatusBar(window_refresh_.transfer_stats());
+    }
+
+    if (parts.contains(Status) || parts.contains(Connection)) {
+        refreshTrayIcon(window_refresh_.transfer_stats());
     }
 
     if (parts.contains(Actions)) {

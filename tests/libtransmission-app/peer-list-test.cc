@@ -3,11 +3,11 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include <algorithm> // std::ranges::count_if()
 #include <array>
 #include <compare>
 #include <cstddef> // size_t
 #include <iterator> // std::size()
+#include <set>
 #include <string_view>
 #include <utility> // std::move()
 
@@ -20,12 +20,9 @@
 
 using namespace std::literals;
 using tr::app::Peer;
-using tr::app::peer_flags;
 using tr::app::PeerAddressKey;
 using tr::app::PeerColumn;
-using tr::app::PeerFlag;
 using tr::app::PeerFlagLetters;
-using tr::app::PeerFlags;
 using tr::app::PeerListItem;
 using tr::Values::Percent;
 using tr::Values::Speed;
@@ -54,13 +51,11 @@ void expect_before(PeerListItem const& lo, PeerListItem const& hi, PeerColumn co
 
 } // namespace
 
-TEST(PeerFlagsTest, decodesEachLetter)
+TEST(PeerFlagsTest, noTwoFlagsShareALetter)
 {
+    auto letters = std::set<char>{};
     for (auto const& [flag, letter] : PeerFlagLetters) {
-        auto const flags = peer_flags(std::string_view{ &letter, 1U });
-        EXPECT_TRUE(flags.contains(flag)) << letter;
-        EXPECT_EQ(std::ranges::count_if(PeerFlagLetters, [&](auto const& entry) { return flags.contains(entry.first); }), 1)
-            << letter;
+        EXPECT_TRUE(letters.insert(letter).second) << letter;
     }
 }
 
@@ -69,17 +64,6 @@ TEST(PeerFlagsTest, lettersAreInFlagOrder)
     for (size_t i = 0; i < std::size(PeerFlagLetters); ++i) {
         EXPECT_EQ(static_cast<size_t>(PeerFlagLetters[i].first), i);
     }
-}
-
-TEST(PeerFlagsTest, skipsUnknownLetters)
-{
-    EXPECT_TRUE(peer_flags(""sv).empty());
-    EXPECT_TRUE(peer_flags("Z!"sv).empty());
-
-    auto expected = PeerFlags{};
-    expected.insert(PeerFlag::DownloadingFrom);
-    expected.insert(PeerFlag::Encrypted);
-    EXPECT_EQ(peer_flags("DZE"sv), expected);
 }
 
 TEST(PeerAddressKeyTest, sortsIpv4ThenIpv6ThenText)

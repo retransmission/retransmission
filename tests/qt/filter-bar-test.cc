@@ -4,7 +4,6 @@
 // License text can be found in the licenses/ folder.
 
 #include <array>
-#include <ctime> // time_t
 #include <initializer_list>
 #include <string_view>
 #include <utility>
@@ -75,12 +74,11 @@ class FilterBarTest : public QObject
         tr::app::Prefs prefs;
         tr::app::TorrentList torrents{ prefs };
         FilterBar bar{ prefs, torrents };
-        time_t now = 1;
 
         // a complete response: torrents it omits are removed
         void list(std::initializer_list<std::string_view> const sitenames)
         {
-            torrents.update(torrentsOn(sitenames), tr::app::TorrentList::Coverage::Complete, now++);
+            torrents.update(torrentsOn(sitenames), tr::app::TorrentList::Coverage::Complete);
         }
     };
 

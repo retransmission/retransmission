@@ -20,7 +20,6 @@
 #include <libtransmission/values.h>
 #include <libtransmission/web-utils.h> // tr_address_sort_key
 
-#include "libtransmission-app/enum-set.h"
 #include "libtransmission-app/keyed-rows.h"
 #include "libtransmission-app/torrent.h"
 
@@ -43,7 +42,7 @@ enum class PeerFlag : uint8_t {
     Incoming, // I
 };
 
-// Each flag and its letter, in the order the session writes them
+// Each flag and the letter that names it in `Peer::flags`, in the order the session writes them
 inline constexpr auto PeerFlagLetters = std::to_array<std::pair<PeerFlag, char>>({
     { PeerFlag::Utp, 'T' },
     { PeerFlag::OptimisticUnchoke, 'O' },
@@ -59,22 +58,6 @@ inline constexpr auto PeerFlagLetters = std::to_array<std::pair<PeerFlag, char>>
     { PeerFlag::FromPex, 'X' },
     { PeerFlag::Incoming, 'I' },
 });
-
-using PeerFlags = EnumSet<PeerFlag>;
-
-// The flags that a peer's `flag_str` names; letters this version does not know are skipped
-[[nodiscard]] constexpr PeerFlags peer_flags(std::string_view const flag_str) noexcept
-{
-    auto flags = PeerFlags{};
-    for (auto const ch : flag_str) {
-        for (auto const& [flag, letter] : PeerFlagLetters) {
-            if (letter == ch) {
-                flags.insert(flag);
-            }
-        }
-    }
-    return flags;
-}
 
 // IPv4, then IPv6, each numerically, then any other address as text, ignoring ASCII case
 class PeerAddressKey

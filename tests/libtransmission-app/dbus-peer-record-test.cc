@@ -10,6 +10,7 @@
 #include <set>
 #include <string>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -472,20 +473,21 @@ TEST_F(DBusPeerRecordTest, findsAPeerThatTheTransportMakes)
     auto bus = Bus{};
     bus.give(":1.9", ":1.9");
 
-    auto timeouts = std::vector<int>{};
+    auto made = std::vector<std::pair<std::string, int>>{};
     auto const peer = interop::find_dbus_peer(
         sandboxDir(),
         ThisBus,
         Self,
         bus.owner_lookup(),
-        [&timeouts](interop::DBusPeerRecord record, int const timeout_msec) {
-            timeouts.push_back(timeout_msec);
+        [&made](interop::DBusPeerRecord record, int const timeout_msec) {
+            made.emplace_back(record.bus_name, timeout_msec);
             return std::make_unique<ConfigDirPeer>(std::move(record), timeout_msec);
         });
 
     ASSERT_NE(nullptr, peer);
-    EXPECT_EQ((std::vector{ interop::DBusPeerProbeTimeoutMsec, -1 }), timeouts);
-    EXPECT_EQ("D-Bus peer :1.9 (org.example.Client /org/example/Client)", peer->description());
+    auto const expected = std::vector<std::pair<std::string, int>>{ { ":1.9", interop::DBusPeerProbeTimeoutMsec },
+                                                                    { ":1.9", -1 } };
+    EXPECT_EQ(expected, made);
 }
 
 } // namespace tr::test

@@ -5,7 +5,6 @@
 #include "TorrentListModel.h"
 
 #include "Notify.h"
-#include "Utils.h"
 
 #include <libtransmission-app/notices.h>
 #include <libtransmission-app/session.h>
@@ -49,7 +48,7 @@ TorrentListModel::TorrentListModel(tr::app::Session& session, tr::app::Prefs con
     , prefs_{ prefs }
     , sorter_{ TorrentSorter::create(prefs) }
     , sorted_model_{ SortListModel<Torrent>::create(raw_model_, sorter_) }
-    , favicon_cache_{ session.torrents(), Glib::get_user_cache_dir(), &gtr_run_on_ui_thread, &decode_favicon }
+    , favicon_cache_{ session, Glib::get_user_cache_dir(), &decode_favicon }
 {
     signal_torrents_changed_.connect(sigc::mem_fun(*sorter_, &TorrentSorter::update));
 

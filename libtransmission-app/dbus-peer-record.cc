@@ -3,7 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#include <algorithm> // std::ranges::find()
+#include <algorithm> // std::ranges::all_of(), std::ranges::find()
 #include <array>
 #include <iterator> // std::end()
 #include <memory>
@@ -46,6 +46,28 @@ auto constexpr MaxNameLen = size_t{ 255U };
         (allow_hyphen && ch == '-');
 }
 
+[[nodiscard]] constexpr bool has_name_elements(
+    std::string_view text,
+    char const sep,
+    size_t const min_elements,
+    bool const allow_hyphen,
+    bool const allow_leading_digit) noexcept
+{
+    if (std::empty(text) || text.ends_with(sep)) {
+        return false;
+    }
+
+    auto n_elements = size_t{};
+    for (auto element = std::string_view{}; tr_strv_sep(&text, &element, sep); ++n_elements) {
+        if (std::empty(element) || (!allow_leading_digit && '0' <= element.front() && element.front() <= '9') ||
+            !std::ranges::all_of(element, [allow_hyphen](char const ch) { return is_name_char(ch, allow_hyphen); })) {
+            return false;
+        }
+    }
+
+    return n_elements >= min_elements;
+}
+
 // Two or more dot-separated elements, none empty. The flags are the only differences
 // between the bus-name and interface-name grammars.
 [[nodiscard]] constexpr bool is_dotted_name(
@@ -53,75 +75,19 @@ auto constexpr MaxNameLen = size_t{ 255U };
     bool const allow_hyphen,
     bool const allow_leading_digit) noexcept
 {
-    if (std::empty(name) || std::size(name) > MaxNameLen || name.front() == '.' || name.back() == '.') {
-        return false;
-    }
-
-    auto n_elements = size_t{ 1U };
-    auto starting_element = true;
-
-    for (auto const ch : name) {
-        if (ch == '.') {
-            if (starting_element) {
-                return false;
-            }
-
-            ++n_elements;
-            starting_element = true;
-            continue;
-        }
-
-        if (!is_name_char(ch, allow_hyphen) || (starting_element && !allow_leading_digit && ch >= '0' && ch <= '9')) {
-            return false;
-        }
-
-        starting_element = false;
-    }
-
-    return n_elements >= 2U;
+    return std::size(name) <= MaxNameLen && has_name_elements(name, '.', 2U, allow_hyphen, allow_leading_digit);
 }
 
 // A colon, then the elements of a bus name. Unlike an interface's, these may lead with a digit.
 [[nodiscard]] constexpr bool is_unique_bus_name(std::string_view const name) noexcept
 {
-    return !std::empty(name) && name.front() == ':' && is_dotted_name(name.substr(1U), true, true);
+    return name.starts_with(':') && is_dotted_name(name.substr(1U), true, true);
 }
 
 // Slash-separated elements, none empty, no hyphens. The root alone also counts.
 [[nodiscard]] constexpr bool is_object_path(std::string_view const path) noexcept
 {
-    if (std::empty(path) || path.front() != '/') {
-        return false;
-    }
-
-    if (std::size(path) == 1U) {
-        return true;
-    }
-
-    if (path.back() == '/') {
-        return false;
-    }
-
-    auto starting_element = true;
-
-    for (auto const ch : path.substr(1U)) {
-        if (ch == '/') {
-            if (starting_element) {
-                return false;
-            }
-
-            starting_element = true;
-            continue;
-        }
-
-        if (!is_name_char(ch, false)) {
-            return false;
-        }
-
-        starting_element = false;
-    }
-
-    return true;
+    return path == "/"sv || (path.starts_with('/') && has_name_elements(path.substr(1U), '/', 1U, false, true));
 }
 
 } // namespace
@@ -280,11 +246,6 @@ DBusPeer::DBusPeer(DBusPeerRecord record, int const timeout_msec) noexcept
     : record_{ std::move(record) }
     , timeout_msec_{ timeout_msec }
 {
-}
-
-std::string DBusPeer::description() const
-{
-    return fmt::format("D-Bus peer {:s} ({:s} {:s})", record_.bus_name, record_.interface, record_.path);
 }
 
 std::unique_ptr<Instance> find_dbus_peer(

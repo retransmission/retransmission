@@ -5,14 +5,13 @@
 
 #include "libtransmission-app/peer-list.h"
 
-#include <algorithm> // std::lexicographical_compare_three_way(), std::ranges::transform()
 #include <compare>
 #include <cstddef> // size_t
 #include <optional>
-#include <iterator> // std::back_inserter(), std::begin(), std::end()
 #include <string_view>
 #include <utility> // std::move()
 
+#include <libtransmission/string-utils.h> // tr_strlower()
 #include <libtransmission/types.h> // tr_torrent_id_t
 #include <libtransmission/values.h>
 #include <libtransmission/web-utils.h> // tr_addressSortKey()
@@ -21,28 +20,6 @@
 
 namespace tr::app
 {
-namespace
-{
-
-// unlike `std::tolower()`, leaves UTF-8 bytes alone in every locale
-[[nodiscard]] constexpr char to_ascii_lower(char const ch) noexcept
-{
-    return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch;
-}
-
-[[nodiscard]] std::weak_ordering compare_ignoring_ascii_case(std::string_view const a, std::string_view const b) noexcept
-{
-    return std::lexicographical_compare_three_way(
-        std::begin(a),
-        std::end(a),
-        std::begin(b),
-        std::end(b),
-        [](char const x, char const y) {
-            return static_cast<unsigned char>(to_ascii_lower(x)) <=> static_cast<unsigned char>(to_ascii_lower(y));
-        });
-}
-
-} // namespace
 
 PeerAddressKey::PeerAddressKey(std::string_view const address)
 {
@@ -52,8 +29,7 @@ PeerAddressKey::PeerAddressKey(std::string_view const address)
     }
 
     is_text_ = true;
-    text_.reserve(std::size(address));
-    std::ranges::transform(address, std::back_inserter(text_), to_ascii_lower);
+    text_ = tr_strlower(address);
 }
 
 PeerListItem::PeerListItem(tr_torrent_id_t const torrent_id, Peer peer, tr::Values::Percent const progress)
@@ -131,7 +107,7 @@ std::weak_ordering PeerListItem::compare_column(PeerListItem const& that, PeerCo
     case PeerColumn::Address:
         return address_key_ <=> that.address_key_;
     case PeerColumn::Client:
-        return compare_ignoring_ascii_case(a.client_name.sv(), b.client_name.sv());
+        return tr_strlower(a.client_name.sv()) <=> tr_strlower(b.client_name.sv());
     }
 
     return std::weak_ordering::equivalent;
