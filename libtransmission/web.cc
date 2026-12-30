@@ -394,6 +394,14 @@ public:
         void set_error(CURLcode const code)
         {
             response.errmsg = fmt::format("curl error: {} ({})", curl_easy_strerror(code), std::to_underlying(code));
+
+            if (code == CURLE_COULDNT_CONNECT) {
+                response.failure = FetchResponse::Failure::CouldNotConnect;
+            } else if (
+                code == CURLE_GOT_NOTHING || code == CURLE_PARTIAL_FILE || code == CURLE_RECV_ERROR ||
+                code == CURLE_SEND_ERROR) {
+                response.failure = FetchResponse::Failure::ConnectionLost;
+            }
         }
 
         // Read-only view of the fetch options. initEasy() and the curl

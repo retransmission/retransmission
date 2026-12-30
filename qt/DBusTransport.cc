@@ -32,12 +32,6 @@ class DBusTransport final : public tr::interop::Transport
 {
 public:
     explicit DBusTransport(std::string config_dir);
-    ~DBusTransport() override;
-
-    DBusTransport(DBusTransport&&) = delete;
-    DBusTransport(DBusTransport const&) = delete;
-    DBusTransport& operator=(DBusTransport&&) = delete;
-    DBusTransport& operator=(DBusTransport const&) = delete;
 
     void publish(tr::interop::Instance& self) override;
 
@@ -104,8 +98,6 @@ DBusTransport::DBusTransport(std::string config_dir)
     : config_dir_{ std::move(config_dir) }
 {
 }
-
-DBusTransport::~DBusTransport() = default;
 
 void DBusTransport::publish(tr::interop::Instance& self)
 {

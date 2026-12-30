@@ -26,10 +26,15 @@ tr_file_piece_map::tr_file_piece_map(tr_torrent_metainfo const& tm)
 
 tr_file_piece_map::tr_file_piece_map(tr_block_info const& block_info, std::span<uint64_t const> const file_sizes)
 {
-    file_bytes_.resize(file_sizes.size());
+    if (std::empty(file_sizes)) {
+        return;
+    }
+
+    file_byte_offsets_.reserve(file_sizes.size() + 1U);
     file_pieces_.resize(file_sizes.size());
 
     uint64_t offset = 0U;
+    file_byte_offsets_.push_back(offset);
     for (tr_file_index_t i = 0U; i < file_sizes.size(); ++i) {
         auto const file_size = file_sizes[i];
         auto const begin_byte = offset;
@@ -40,7 +45,7 @@ tr_file_piece_map::tr_file_piece_map(tr_block_info const& block_info, std::span<
         auto const begin_piece = std::min(block_info.byte_loc(begin_byte).piece, block_info.piece_count() - 1U);
         auto const end_piece = file_size != 0U ? block_info.byte_loc(end_byte - 1U).piece + 1U : begin_piece + 1U;
 
-        file_bytes_[i] = tr_byte_span_t{ .begin = begin_byte, .end = end_byte };
+        file_byte_offsets_.push_back(end_byte);
         file_pieces_[i] = piece_span_t{ .begin = begin_piece, .end = end_piece };
         offset = end_byte;
     }

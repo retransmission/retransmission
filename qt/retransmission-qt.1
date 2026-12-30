@@ -8,7 +8,9 @@
 .Fl h
 .Nm
 .Op Nm options
-.Op Ar torrent-file ...
+.Op Fl -
+.Op Ar torrent ...
+.Op Fl \-\- Ar Qt options ...
 .Sh DESCRIPTION
 .Nm
 is a fast and easy BitTorrent client.
@@ -39,16 +41,19 @@ Show version number and exit
 Password to use when connecting to an existing session
 .El
 .Pp
-Multiple .torrent files may be added at startup
-by appending them on the command line. If
-.Nm
-is already running, the torrents will be added to the running instance.
+Each
+.Ar torrent
+to add is a .torrent file, a URL or a magnet link.
 .Pp
-A client already running on the same config dir takes over the launch. It receives any
-torrents you named, or comes to the front when you named none. Either way, no second
-client starts. That client need not be
-.Nm ,
-since any client sharing the config dir will do.
+Any client already running on the same config dir takes over the launch: it receives the
+torrents you named, or comes to the front when you named none, and no second client starts.
+The exceptions are
+.Fl p ,
+.Fl r ,
+.Fl u
+and
+.Fl w ,
+which always start a client for the session they name.
 .Sh ENVIRONMENT
 .Bl -tag -width Fl
 .It Ev RETRANSMISSION_HOME

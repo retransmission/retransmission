@@ -53,7 +53,7 @@ struct RemovePrompt {
 
     using Notes = small::max_size_vector<Note, 2>;
 
-    std::vector<tr_sha1_digest_t> hashes; // the torrents being removed, in id order, for `Session::remove_torrents()`
+    std::vector<tr_sha1_digest_t> hashes; // the torrents being removed, for `Session::remove_torrents()`
     Question question = {};
     Notes notes; // one or two, one per line
 
@@ -65,7 +65,7 @@ struct RemovePrompt {
     [[nodiscard]] bool operator==(RemovePrompt const&) const noexcept = default;
 };
 
-// nullopt if `torrents` holds none of `ids` with a known hash. A repeated id counts once.
+// nullopt if `torrents` holds none of `ids`, which are unique, with a known hash.
 // The notes, by the first case that fits:
 // - none is incomplete or connected: what adding them again needs;
 // - all are incomplete: that they are;

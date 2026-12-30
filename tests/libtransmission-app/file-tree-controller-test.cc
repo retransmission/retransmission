@@ -6,9 +6,9 @@
 #include <algorithm>
 #include <cstddef> // size_t
 #include <cstdint>
-#include <ctime>
 #include <memory>
 #include <optional>
+#include <set>
 #include <string>
 #include <string_view>
 #include <tuple> // std::ignore
@@ -45,8 +45,6 @@ using tr::app::TorrentDetails;
 using tr::app::TorrentFile;
 using tr::app::TorrentList;
 using Ids = TorrentList::Ids;
-
-constexpr auto Now = time_t{ 1'700'000'000 };
 
 // the row named `name` below `parent`
 [[nodiscard]] FileTree::Id child(FileTree const& tree, FileTree::Id const parent, std::string_view const name)
@@ -96,7 +94,7 @@ protected:
     // applies `rows`, as a fetch for some torrents would
     void update_list(tr_variant::Vector rows)
     {
-        session_.torrents().update(make_args(std::move(rows)), TorrentList::Coverage::Partial, Now);
+        session_.torrents().update(make_args(std::move(rows)), TorrentList::Coverage::Partial);
     }
 };
 
@@ -107,6 +105,7 @@ TEST_F(AppFileTreeControllerTest, followsTheOneShownTorrent)
         make_row(2, kv(TR_KEY_files, make_list(make_file_row("bravo/one"sv, 3), make_file_row("bravo/two"sv, 4))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     auto& files = details.files();
     auto fired = Fired{ files };
     EXPECT_EQ(1U, files.tree().size());
@@ -129,6 +128,26 @@ TEST_F(AppFileTreeControllerTest, followsTheOneShownTorrent)
     EXPECT_TRUE(std::empty(files.files()));
 }
 
+// Rebuilding the rows of many files is slow, so a hidden view waits.
+TEST_F(AppFileTreeControllerTest, followsOnlyWhileItsPartIsShown)
+{
+    update_list(make_list(make_row(1, kv(TR_KEY_files, make_list(make_file_row("alpha"sv, 10))))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    auto& files = details.files();
+    details.set_ids({ 1 });
+    EXPECT_TRUE(std::empty(files.files()));
+
+    details.show_part(DetailsPart::Files);
+    ASSERT_EQ(1U, std::size(files.files()));
+
+    details.show_part(DetailsPart::Info);
+    update_list(make_list(make_row(1, kv(TR_KEY_files, make_list(make_file_row("alpha"sv, 10, 5))))));
+    EXPECT_EQ(0U, files.files()[0].have);
+    details.show_part(DetailsPart::Files);
+    EXPECT_EQ(5U, files.files()[0].have);
+}
+
 // the next session numbers its torrents anew, so a stop shows no files
 TEST_F(AppFileTreeControllerTest, aSessionStopShowsNoFiles)
 {
@@ -136,6 +155,7 @@ TEST_F(AppFileTreeControllerTest, aSessionStopShowsNoFiles)
         make_row(1, kv(TR_KEY_files, make_list(make_file_row("alpha/one"sv, 10), make_file_row("alpha/two"sv, 20))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     details.set_ids({ 1 });
     auto& files = details.files();
     ASSERT_EQ(2U, std::size(files.files()));
@@ -150,6 +170,7 @@ TEST_F(AppFileTreeControllerTest, aFetchChangesTheRowsInPlace)
         make_row(1, kv(TR_KEY_files, make_list(make_file_row("alpha/one"sv, 10), make_file_row("alpha/two"sv, 20))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     details.set_ids({ 1 });
     auto& files = details.files();
     auto const& tree = files.tree();
@@ -177,6 +198,7 @@ TEST_F(AppFileTreeControllerTest, aFetchThatNeedsOtherRowsBuildsANewTree)
     update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     details.set_ids({ 1 });
     auto& files = details.files();
     EXPECT_EQ(1U, files.tree().size());
@@ -194,6 +216,7 @@ TEST_F(AppFileTreeControllerTest, editsGoToTheSessionAndHoldUntilItAnswers)
         make_row(1, kv(TR_KEY_files, make_list(make_file_row("alpha/one"sv, 10), make_file_row("alpha/two"sv, 20))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     details.set_ids({ 1 });
     std::ignore = take_requests(1U);
     auto& files = details.files();
@@ -251,6 +274,7 @@ TEST_F(AppFileTreeControllerTest, onlyTheShownTorrentsFileEditsHoldItsValues)
     };
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     details.set_ids({ 1 });
     server_.answer_nothing(); // every edit stays pending
     auto& files = details.files();
@@ -283,32 +307,78 @@ TEST_F(AppFileTreeControllerTest, priorityAndMenuEditsSendTheFilesBelowTheRows)
                make_file_row("bravo/video.bin"sv, 3))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     details.set_ids({ 1 });
     std::ignore = take_requests(1U);
     auto& files = details.files();
     auto const& tree = files.tree();
-    auto const docs = std::vector{ child(tree, child(tree, FileTree::Root, "bravo"sv), "docs"sv) };
+    auto const bravo = child(tree, FileTree::Root, "bravo"sv);
+    auto const docs = std::vector{ child(tree, bravo, "docs"sv) };
+    auto const video = std::vector{ child(tree, bravo, "video.bin"sv) };
 
     files.priority_click(docs.front(), docs);
     files.set_priority(docs, TR_PRI_LOW);
     files.want_only(docs);
 
-    // each edit, then its re-fetch
-    auto requests = take_requests(6U);
-    std::erase_if(requests, [](Request const& req) { return req.method != "torrent_set"sv; });
-    ASSERT_EQ(3U, std::size(requests));
-    auto const sent = [&requests](tr_quark const key) -> std::optional<std::vector<tr_file_index_t>> {
-        for (auto const& req : requests) {
-            if (auto indices = tr::serializer::to_value<std::vector<tr_file_index_t>>(req.params, key)) {
-                EXPECT_EQ((Ids{ 1 }), req.ids);
-                return indices;
-            }
+    // flipping both wanted and unwanted files fires `changed` once
+    auto n_changed = 0;
+    auto const tag = files.changed.connect_scoped([&n_changed](FileTree::Changes const&) { ++n_changed; });
+    files.want_only(video);
+    EXPECT_EQ(1, n_changed);
+
+    // Each edit, then one re-fetch. The edits go out side by side, so they may arrive in any order.
+    static auto constexpr WantVideo = R"({"files_wanted":[2],"ids":[1]})"sv;
+    static auto constexpr UnwantDocs = R"({"files_unwanted":[0,1],"ids":[1]})"sv;
+    auto sent = std::vector<std::string>{};
+    for (auto& req : take_requests(6U)) {
+        if (req.method == "torrent_set"sv) {
+            sent.push_back(tr_variant_serde::json().compact().to_string(tr_variant{ std::move(req.params) }));
         }
-        return {};
+    }
+    auto const expected = std::multiset<std::string>{
+        R"({"ids":[1],"priority_high":[0,1]})",
+        R"({"ids":[1],"priority_low":[0,1]})",
+        R"({"files_unwanted":[2],"ids":[1]})", // the docs were wanted already
+        std::string{ WantVideo },
+        std::string{ UnwantDocs },
     };
-    EXPECT_EQ((std::vector<tr_file_index_t>{ 0U, 1U }), sent(TR_KEY_priority_high));
-    EXPECT_EQ((std::vector<tr_file_index_t>{ 0U, 1U }), sent(TR_KEY_priority_low));
-    EXPECT_EQ((std::vector<tr_file_index_t>{ 2U }), sent(TR_KEY_files_unwanted)) << "the docs were wanted already";
+    EXPECT_EQ(expected, std::multiset<std::string>(std::begin(sent), std::end(sent)));
+
+    // these two take turns, so that the torrent never wants nothing
+    EXPECT_LT(std::ranges::find(sent, WantVideo), std::ranges::find(sent, UnwantDocs));
+}
+
+// a session that refuses the wanted files is not asked to drop the others
+TEST_F(AppFileTreeControllerTest, wantOnlyStopsAtARefusal)
+{
+    auto const file = [](std::string_view const name, bool const wanted) {
+        auto row = make_file_row(name, 1);
+        row.try_emplace(TR_KEY_wanted, wanted);
+        return row;
+    };
+    update_list(make_list(make_row(1, kv(TR_KEY_files, make_list(file("alpha"sv, true), file("bravo"sv, false))))));
+
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
+    details.set_ids({ 1 });
+    std::ignore = take_requests(1U);
+    auto& files = details.files();
+    ASSERT_FALSE(files.files()[1].wanted);
+
+    server_.set_body_override(R"({"jsonrpc":"2.0","id":1,"error":{"code":-32602,"message":"nope"}})");
+    files.want_only(std::vector{ child(files.tree(), FileTree::Root, "bravo"sv) });
+    EXPECT_TRUE(details.edits_pending(DetailsPart::Files));
+    ASSERT_TRUE(loop_.pump_until([&details] { return !details.edits_pending(DetailsPart::Files); }));
+
+    auto const requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_TRUE(requests.front().params.contains(TR_KEY_files_wanted));
+    EXPECT_FALSE(requests.front().params.contains(TR_KEY_files_unwanted));
+    EXPECT_TRUE(no_requests());
+
+    // the rows show what the session still has
+    EXPECT_TRUE(files.files()[0].wanted);
+    EXPECT_FALSE(files.files()[1].wanted);
 }
 
 TEST_F(AppFileTreeControllerTest, renameSendsTheRowsPath)
@@ -317,6 +387,7 @@ TEST_F(AppFileTreeControllerTest, renameSendsTheRowsPath)
         make_row(1, kv(TR_KEY_files, make_list(make_file_row("alpha/one"sv, 10), make_file_row("alpha/two"sv, 20))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
+    details.show_part(DetailsPart::Files);
     details.set_ids({ 1 });
     std::ignore = take_requests(1U);
     auto& files = details.files();

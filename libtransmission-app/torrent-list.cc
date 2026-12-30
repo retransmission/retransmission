@@ -8,7 +8,6 @@
 #include <algorithm>
 #include <cstddef> // size_t, ptrdiff_t
 #include <cstdint> // uint64_t
-#include <ctime> // time_t
 #include <iterator> // std::back_inserter(), std::distance()
 #include <memory>
 #include <optional>
@@ -28,7 +27,6 @@
 #include "libtransmission/types.h"
 #include "libtransmission/variant.h"
 
-#include "libtransmission-app/duration.h"
 #include "libtransmission-app/prefs.h"
 #include "libtransmission-app/torrent.h"
 
@@ -37,7 +35,7 @@ namespace tr::app
 
 bool TorrentList::Changes::any() const noexcept
 {
-    return !std::empty(inserted) || !std::empty(changed) || !std::empty(added) || !std::empty(completed) ||
+    return cleared || !std::empty(inserted) || !std::empty(changed) || !std::empty(added) || !std::empty(completed) ||
         !std::empty(edited) || !std::empty(need_info) || !std::empty(removed);
 }
 
@@ -292,13 +290,18 @@ void TorrentList::insert_runs(std::vector<Entry>& newcomers)
     }
 }
 
-void TorrentList::erase_runs(Ids const& ids)
+TorrentList::Ids TorrentList::erase_runs(Ids ids, uint64_t const fetch)
 {
-    // ascending ids, ascending rows
-    auto rows = std::vector<size_t>{};
-    rows.reserve(std::size(ids));
+    normalize(ids);
+
+    auto listed = Ids{};
+    auto rows = std::vector<size_t>{}; // ascending, as the ids are
     for (auto const id : ids) {
+        auto& next_fetch = removed_[id];
+        next_fetch = std::max(next_fetch, fetch);
+
         if (auto const row = row_of(id)) {
+            listed.push_back(id);
             rows.push_back(*row);
         }
     }
@@ -319,9 +322,11 @@ void TorrentList::erase_runs(Ids const& ids)
 
         end = begin;
     }
+
+    return listed;
 }
 
-void TorrentList::report(std::span<Seen const> const seen, Ids removed, time_t const now)
+void TorrentList::report(std::span<Seen const> const seen, Ids removed, Coverage const coverage)
 {
     auto changes = Changes{};
     changes.removed = std::move(removed);
@@ -340,9 +345,6 @@ void TorrentList::report(std::span<Seen const> const seen, Ids removed, time_t c
         if (item.is_new) {
             // the torrent itself is the news; its first row's values aren't changes
             changes.inserted.push_back(row);
-            if (!tor.has_name()) {
-                changes.need_info.push_back(item.id);
-            }
         } else {
             if (item.fields.any()) {
                 changes.changed.push_back({ .id = item.id, .row = row, .fields = item.fields });
@@ -356,15 +358,18 @@ void TorrentList::report(std::span<Seen const> const seen, Ids removed, time_t c
                 changes.edited.push_back(item.id);
             }
 
-            if ((item.fields & Torrent::fields<TR_KEY_left_until_done>()).any() && tor.is_done() &&
-                !tor.downloaded_ever().is_zero()) {
+            if ((item.fields & Torrent::is_done_fields()).any() && tor.is_done() && !tor.downloaded_ever().is_zero()) {
                 changes.completed.push_back(item.id);
             }
         }
 
-        // the notification shows the name, so a nameless magnet waits for its name
-        if (!entry.added_reported && tor.has_name() && tor.added_date() != 0 &&
-            seconds_between(tor.added_date(), now) < AddedWindow) {
+        // The reply that would have named it may have been lost, so a complete response asks again.
+        if (!tor.has_name() && (item.is_new || coverage == Coverage::Complete)) {
+            changes.need_info.push_back(item.id);
+        }
+
+        // the notification shows the name, so a stats-only row waits for it
+        if (!entry.added_reported && tor.has_name() && item.id > last_old_id_) {
             changes.added.push_back(item.id);
             entry.added_reported = true;
         }
@@ -392,7 +397,7 @@ void TorrentList::report_seed_ratio_prefs_change()
     }
 }
 
-bool TorrentList::update(tr_variant::Map const& args, Coverage const coverage, time_t const now, uint64_t const fetch)
+bool TorrentList::update(tr_variant::Map const& args, Coverage const coverage, uint64_t const fetch)
 {
     TR_ASSERT(!updating_);
 
@@ -418,6 +423,11 @@ bool TorrentList::update(tr_variant::Map const& args, Coverage const coverage, t
     if (parsed.n_skipped != 0U) {
         tr_logAddWarn(fmt::format("Ignored {:d} torrent record(s) that had no usable id", parsed.n_skipped));
     }
+    std::erase_if(parsed.rows, [this, fetch](Row const& row) {
+        auto const iter = removed_.find(row.id);
+        return iter != std::end(removed_) && fetch < iter->second; // sent before the removal
+    });
+
     // against the list before any row applies or `removed` strips closing rows:
     // a reply that shows a renumbering changes nothing
     auto moved_ids = moved(parsed.rows);
@@ -438,11 +448,7 @@ bool TorrentList::update(tr_variant::Map const& args, Coverage const coverage, t
     apply_rows(parsed.rows, parsed.keys, fetch, newcomers, seen);
     insert_runs(newcomers);
 
-    for (auto const id : removed_ids) {
-        if (find(id) != nullptr) {
-            gone.push_back(id);
-        }
-    }
+    gone.insert(std::end(gone), std::begin(removed_ids), std::end(removed_ids));
 
     // a skipped row's torrent is unknown, so removing by absence could evict one the session still has
     if (coverage == Coverage::Complete && torrents != nullptr && parsed.n_skipped == 0U) {
@@ -455,32 +461,31 @@ bool TorrentList::update(tr_variant::Map const& args, Coverage const coverage, t
             std::back_inserter(gone));
     }
 
+    gone = erase_runs(std::move(gone), fetch);
+
     if (coverage == Coverage::Complete && torrents != nullptr) {
         is_loaded_ = true;
+
+        if (!std::empty(parsed.rows)) {
+            // This may lower it: once the newest torrents are gone, a restarted daemon uses their ids again.
+            last_old_id_ = std::min(last_old_id_, parsed.rows.back().id);
+        } else if (!std::empty(gone)) {
+            last_old_id_ = NoneIsNew; // e.g. a daemon that restarted and hasn't loaded its torrents yet
+        }
     }
 
-    normalize(gone);
-
-    erase_runs(gone);
-    report(seen, std::move(gone), now);
+    report(seen, std::move(gone), coverage);
 
     updating_ = false;
     return true;
 }
 
-void TorrentList::remove(Ids ids)
+void TorrentList::remove(Ids ids, uint64_t const next_fetch)
 {
     TR_ASSERT(!updating_);
 
-    normalize(ids);
-    std::erase_if(ids, [this](tr_torrent_id_t const id) { return find(id) == nullptr; });
-    if (std::empty(ids)) {
-        return;
-    }
-
     updating_ = true;
-    erase_runs(ids);
-    report({}, std::move(ids), {}); // nothing seen, so nothing for `now` to date
+    report({}, erase_runs(std::move(ids), next_fetch), Coverage::Partial);
     updating_ = false;
 }
 
@@ -497,6 +502,8 @@ void TorrentList::clear()
 
     ++generation_;
     is_loaded_ = false;
+    last_old_id_ = NoneIsNew;
+    removed_.clear();
 
     if (std::empty(entries_)) {
         return;
@@ -508,6 +515,9 @@ void TorrentList::clear()
     rows_removing(0U, count);
     entries_.clear();
     rows_removed(0U, count);
+    auto changes = Changes{};
+    changes.cleared = true;
+    changed(changes);
 
     updating_ = false;
 }

@@ -41,7 +41,8 @@ struct DBusPeerRecord {
 [[nodiscard]] std::optional<DBusPeerRecord> read_dbus_peer_record(std::string_view config_dir);
 
 // An empty `bus_id` is left out of the file. On failure, which sets `error`, a later launch
-// on this config dir may not find this client, and starts a second one instead.
+// on this config dir may not find this client. It then starts a second one, or ends on the config
+// dir lock if this client runs an embedded session.
 bool write_dbus_peer_record(std::string_view config_dir, DBusPeerRecord const& record, tr_error* error = nullptr);
 
 // the connection that owns `name`, or empty; supplied by the transport
@@ -54,7 +55,7 @@ using DBusNameOwner = std::function<std::string(std::string_view name)>;
 using DBusPeerProbe = std::function<bool(DBusPeerRecord const& record)>;
 
 // short: a record with no bus may name an unrelated process that never answers.
-// A client this slow looks absent, and the launch then ends on its config dir lock.
+// A client this slow is treated as one with no record: only its well-known name can still find it.
 inline constexpr auto DBusPeerProbeTimeout = std::chrono::seconds{ 3 };
 
 inline constexpr int DBusPeerProbeTimeoutMsec = static_cast<int>(std::chrono::milliseconds{ DBusPeerProbeTimeout }.count());
@@ -76,8 +77,6 @@ class DBusPeer : public RemoteInstance
 public:
     // `timeout_msec` goes to every call: -1 for the binding's default, which a merely busy client must be given.
     explicit DBusPeer(DBusPeerRecord record, int timeout_msec = -1) noexcept;
-
-    [[nodiscard]] std::string description() const override;
 
 protected:
     DBusPeerRecord const record_;

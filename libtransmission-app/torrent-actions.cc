@@ -101,6 +101,11 @@ constexpr auto SessionVerbs = std::array{
 
 } // namespace
 
+TorrentFieldSet torrent_action_fields() noexcept
+{
+    return Torrent::metadata_percent_complete_fields() | Torrent::fields<TR_KEY_status>();
+}
+
 TorrentActions torrent_actions(Session const& session, std::span<tr_torrent_id_t const> const selected)
 {
     return actions_for(session, find_selected(session.torrents(), selected));

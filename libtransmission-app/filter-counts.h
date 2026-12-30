@@ -41,9 +41,9 @@ class Prefs;
  * that inserts or removes rows or changes a field the counts read.
  *
  * It also settles the tracker filter, clearing it once its site is known to
- * be gone: other sites are listed without it, or every listed torrent's info
- * has arrived. Until then, e.g. at startup or after a renumbering, a site that
- * isn't listed may only mean the torrents haven't loaded yet.
+ * be gone: the whole list has loaded, isn't empty, and has every torrent's
+ * info. Until then, e.g. at startup or after a renumbering, a site that isn't
+ * listed may only mean the torrents haven't loaded yet.
  */
 class FilterCounts
 {
@@ -59,15 +59,19 @@ public:
     };
 
     // Each menu lists "All", a separator, then its other choices.
-    // the show menu's rows: `ShowModes`, with nullopt for the separator
-    static constexpr auto ModeRows = [] {
-        auto rows = std::array<std::optional<ShowMode>, ShowModeCount + 1U>{};
-        rows[0] = ShowModes[0];
-        for (size_t i = 1U; i < ShowModeCount; ++i) {
-            rows[i + 1U] = ShowModes[i];
-        }
-        return rows;
-    }();
+    // the show menu's rows, with nullopt for the separator
+    static constexpr auto ModeRows = std::to_array<std::optional<ShowMode>>({
+        ShowMode::ShowAll,
+        std::nullopt,
+        ShowMode::ShowActive,
+        ShowMode::ShowDownloading,
+        ShowMode::ShowSeeding,
+        ShowMode::ShowPaused,
+        ShowMode::ShowFinished,
+        ShowMode::ShowVerifying,
+        ShowMode::ShowError,
+    });
+    static_assert(std::size(ModeRows) == ShowModeCount + 1U);
     // the tracker menu's rows: "All", a separator, then `sites()`
     static constexpr int AllRow = 0;
     static constexpr int FirstSiteRow = 2;
@@ -160,9 +164,6 @@ private:
     // whether the tracker filter names a site that the listed torrents are known not to use
     [[nodiscard]] bool filter_site_gone() const;
 
-    // the row in `sites()` of the tracker filter's site; nullopt when no site is filtered, or it isn't listed
-    [[nodiscard]] std::optional<size_t> selected_site() const;
-
     // gives the text filter the search text it hasn't taken yet
     void apply_text();
 
@@ -173,7 +174,7 @@ private:
     std::optional<std::string> pending_text_; // the search text, until the text filter takes it
     std::unique_ptr<tr::Timer> const text_timer_;
     bool notifying_ = false; // firing signals, so a `select_*()` is an echo
-    std::array<sigslot::scoped_connection, 3U> connections_;
+    std::array<sigslot::scoped_connection, 2U> connections_;
 };
 
 } // namespace tr::app

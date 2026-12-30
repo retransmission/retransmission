@@ -85,6 +85,7 @@ public:
     virtual void set_retained_bytes(size_t max_bytes) = 0;
     virtual void set_write_hold(LocalData::WriteHold hold) = 0;
     virtual void end_write_hold() = 0;
+    virtual void release_unused_memory() = 0;
     [[nodiscard]] virtual bool has_unheld_writes() const = 0;
     [[nodiscard]] virtual bool has_held_writes() const = 0;
     virtual bool step(DiskThread which) = 0;

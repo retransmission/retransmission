@@ -84,7 +84,7 @@ private slots:
         auto const rows = std::vector{ FileTreeModel::idOf(docs) };
         client.files.set_wanted(rows, false);
         QCOMPARE(reset.count(), 0);
-        QCOMPARE(changed.count(), 4); // bravo, docs, and the two files below docs
+        QCOMPARE(changed.count(), 3); // bravo, docs, and the two files below docs as one span
         QVERIFY(docs.isValid());
         auto const bravo_wanted = QModelIndex{ bravo }.siblingAtColumn(FileTreeModel::COL_WANTED);
         QCOMPARE(bravo_wanted.data().toInt(), static_cast<int>(Qt::PartiallyChecked));

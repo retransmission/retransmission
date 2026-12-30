@@ -17,7 +17,6 @@
 #include "libtransmission/quark.h"
 #include "libtransmission/values.h"
 
-#include "libtransmission-app/torrent-icon.h"
 #include "libtransmission-app/torrent.h"
 
 // Each client maps a phrase to its own sentence, filled from the fields that phrase names,
@@ -112,18 +111,6 @@ struct TorrentProgress {
     [[nodiscard]] constexpr bool operator==(TorrentProgress const&) const noexcept = default;
 };
 
-struct RemainingTime {
-    enum class Phrase : uint8_t {
-        Duration, // `seconds`
-        Unknown,
-    };
-
-    Phrase phrase = Phrase::Unknown;
-    int64_t seconds = 0;
-
-    [[nodiscard]] constexpr bool operator==(RemainingTime const&) const noexcept = default;
-};
-
 // The error, if the torrent has one. `message` refers to `tor`.
 [[nodiscard]] std::optional<TorrentStatus> error_status(Torrent const& tor TR_LIFETIMEBOUND) noexcept;
 
@@ -141,16 +128,13 @@ struct RemainingTime {
 // while the torrent downloads, or seeds toward a ratio goal
 [[nodiscard]] bool shows_time_left(Torrent const& tor);
 
-// `Torrent::eta()`, or `Unknown` without one
-[[nodiscard]] RemainingTime remaining_time(Torrent const& tor) noexcept;
-
 // a client turns each part into text and joins a line's parts with its separator
 enum class RowPart : uint8_t {
     Status, // `torrent_status()`
     CompactStatus, // `compact_torrent_status()`
     Progress, // `torrent_progress()`
     Transfer, // `transfer_indicator()`
-    TimeLeft, // `remaining_time()`
+    TimeLeft, // `Torrent::eta()`
 };
 
 using RowParts = small::max_size_vector<RowPart, 3>;
@@ -221,33 +205,20 @@ inline constexpr auto TorrentProgressFields = Torrent::effective_seed_ratio_fiel
 
 inline constexpr auto ShowsTimeLeftFields = Torrent::is_seeding_toward_ratio_fields();
 
-inline constexpr auto RemainingTimeFields = Torrent::fields<TR_KEY_eta>();
-
 // plus the fields that each part's text reads
-inline constexpr auto ProgressLineFields = TorrentProgressFields | ShowsTimeLeftFields | RemainingTimeFields;
+inline constexpr auto ProgressLineFields = TorrentProgressFields | ShowsTimeLeftFields | Torrent::fields<TR_KEY_eta>();
 
 inline constexpr auto StatusLineFields = TorrentStatusFields | TransferIndicatorFields;
 
 inline constexpr auto CompactLineFields = TransferIndicatorFields |
     CompactTorrentStatusFields |
     ShowsTimeLeftFields |
-    RemainingTimeFields;
+    Torrent::fields<TR_KEY_eta>();
 
 // the fields that `row_look()` reads for each member
 inline constexpr auto RowToneFields = Torrent::fields<TR_KEY_status>();
 inline constexpr auto RowBarFields = Torrent::activity_percent_done_fields();
 inline constexpr auto RowDimmedFields = Torrent::fields<TR_KEY_status>();
 inline constexpr auto RowErrorFields = Torrent::fields<TR_KEY_error>();
-
-// the fields a main-window row reads, full or compact; a view repaints a row when one changes
-inline constexpr auto TorrentRowFields = TorrentIconFields |
-    CompactLineFields |
-    ProgressLineFields |
-    StatusLineFields |
-    RowToneFields |
-    RowBarFields |
-    RowDimmedFields |
-    RowErrorFields |
-    Torrent::fields<TR_KEY_name>();
 
 } // namespace tr::app

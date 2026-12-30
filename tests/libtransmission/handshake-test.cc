@@ -136,12 +136,11 @@ protected:
         return n;
     }
 
-    size_t try_write_impl(OutBuf& buf, size_t max, tr_error* /*error*/) override
+    [[nodiscard]] size_t try_write_impl(std::span<std::byte const> const buf, bool const /*more_queued*/, tr_error* /*error*/)
+        override
     {
-        auto const n = std::min(max, buf.size());
-        output.append(reinterpret_cast<char const*>(buf.data()), n);
-        buf.drain(n);
-        return n;
+        output.append(reinterpret_cast<char const*>(std::data(buf)), std::size(buf));
+        return std::size(buf);
     }
 
 private:

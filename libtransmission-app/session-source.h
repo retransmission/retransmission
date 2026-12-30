@@ -57,6 +57,8 @@ struct SessionSource {
     // the same embedded one, or the same daemon reached the same way with the same credentials;
     // compares the normalized sources, ignoring the fields neither one uses
     [[nodiscard]] bool starts_same_session_as(SessionSource const& that) const;
+
+    [[nodiscard]] bool operator==(SessionSource const&) const = default;
 };
 
 } // namespace tr::app

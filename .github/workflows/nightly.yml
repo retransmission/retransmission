@@ -86,9 +86,9 @@ jobs:
             gh api "repos/${{ github.repository }}/actions/artifacts/${ids[0]}/zip" > "in/$1.zip"
           }
           dl binaries-macos-xcodebuild-universal-git-26
-          dl binaries-windows-x64-windows-2022-msi
-          dl binaries-windows-arm64-windows-11-arm-msi
-          dl binaries-windows-x86-windows-2022-msi
+          dl binaries-windows-x64-windows-2022-installer
+          dl binaries-windows-arm64-windows-11-arm-installer
+          dl binaries-windows-x86-windows-2022-installer
           dl source-tarball
         env:
           STEPS_SRC_OUTPUTS_RID: ${{ steps.src.outputs.rid }}
@@ -97,29 +97,21 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist work
-          # macOS: repackage the .app in a clean zip (Retransmission.app at the root)
-          unzip -q in/binaries-macos-xcodebuild-universal-git-26.zip -d work/macos
-          apps=()
-          mapfile -t apps < <(find work/macos -name Retransmission.app -type d)
-          if [ "${#apps[@]}" -ne 1 ]; then
-            echo "::error::expected one Retransmission.app; found ${#apps[@]}"
-            exit 1
-          fi
-          app=${apps[0]}
-          ( cd "$(dirname "$app")" && zip -q -y -r "$GITHUB_WORKSPACE/dist/Retransmission-nightly-macos-universal.zip" Retransmission.app )
-          # Windows: pull the .msi out of each artifact
+          # macOS: the artifact holds a finished zip (Retransmission.app at the root)
+          unzip -p in/binaries-macos-xcodebuild-universal-git-26.zip Retransmission.app.zip > dist/Retransmission-nightly-macos-universal.zip
+          # Windows: pull the installer out of each artifact
           for pair in x64:windows-2022 arm64:windows-11-arm x86:windows-2022; do
             arch=${pair%%:*}
             runner=${pair#*:}
-            z="in/binaries-windows-$arch-$runner-msi.zip"
+            z="in/binaries-windows-$arch-$runner-installer.zip"
             unzip -q "$z" -d "work/win-$arch"
-            msis=()
-            mapfile -t msis < <(find "work/win-$arch" -name '*.msi' -type f)
-            if [ "${#msis[@]}" -ne 1 ]; then
-              echo "::error::expected one $arch MSI; found ${#msis[@]}"
+            setups=()
+            mapfile -t setups < <(find "work/win-$arch" -name '*-setup.exe' -type f)
+            if [ "${#setups[@]}" -ne 1 ]; then
+              echo "::error::expected one $arch installer; found ${#setups[@]}"
               exit 1
             fi
-            cp "${msis[0]}" "dist/Retransmission-nightly-$arch.msi"
+            cp "${setups[0]}" "dist/Retransmission-nightly-$arch-setup.exe"
           done
           # Source tarball: keep the semver name, add a -nightly.<date> pre-release tag
           unzip -q in/source-tarball.zip -d work/src
@@ -159,19 +151,19 @@ jobs:
             gh release create nightly --repo "$repo" --draft --title 'Nightly build' --target "$sha"
           fi
           gh release upload nightly dist/* --repo "$repo" --clobber
-          # Keep one dated source asset so the release page has one current tarball.
+          # Keep one dated source asset, and remove .msi assets left by early nightlies.
           source_asset=$(find dist -maxdepth 1 -type f -name 'retransmission*-nightly.*.tar.*' -printf '%f\n')
           release_id=$(gh release view nightly --repo "$repo" --json databaseId --jq .databaseId)
-          old_source_ids=()
-          mapfile -t old_source_ids < <(
+          old_asset_ids=()
+          mapfile -t old_asset_ids < <(
             gh api --paginate --slurp "repos/$repo/releases/$release_id/assets?per_page=100" |
               jq -r --arg keep "$source_asset" '
                 .[][]
                 | select(.name != $keep)
-                | select(.name | test("-nightly\\.[0-9]{8}\\.tar\\."))
+                | select(.name | test("-nightly\\.[0-9]{8}\\.tar\\.|^Retransmission-nightly-.*\\.msi$"))
                 | .id'
           )
-          for asset_id in "${old_source_ids[@]}"; do
+          for asset_id in "${old_asset_ids[@]}"; do
             gh api --method DELETE "repos/$repo/releases/assets/$asset_id"
           done
           # GitHub's generated source archives resolve through the release tag.

@@ -19,7 +19,8 @@ class Torrent;
 // the session's files are on this machine, and `tor` has its metadata
 [[nodiscard]] bool can_open_path(Session const& session, Torrent const& tor) noexcept;
 
-// The functions below return nullopt unless `can_open_path()`, or when `current_dir()` is missing or relative.
+// The functions below that return a path need `can_open_path()`, and `current_dir()` to be
+// an absolute path to a folder. Without either, they return nullopt.
 
 enum class PathKind : uint8_t {
     Folder,
@@ -40,10 +41,7 @@ enum class PathKind : uint8_t {
 // "Open Folder": a folder torrent's top folder, else `current_dir()`
 [[nodiscard]] std::optional<std::string> open_folder_path(Session const& session, Torrent const& tor);
 
-// whether `open_torrent_path()` aims at a file: a single-file torrent that has all its pieces
-[[nodiscard]] bool opens_file(Torrent const& tor) noexcept;
-
-// the torrent itself: its file when `opens_file()`, else as `open_folder_path()`
+// the torrent itself: a complete single-file torrent's file, else as `open_folder_path()`
 [[nodiscard]] std::optional<std::string> open_torrent_path(Session const& session, Torrent const& tor);
 
 } // namespace tr::app

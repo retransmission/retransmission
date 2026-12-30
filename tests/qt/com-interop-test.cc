@@ -50,11 +50,6 @@ public:
         return config_dir_;
     }
 
-    [[nodiscard]] std::string description() const override
-    {
-        return "com-interop-test instance";
-    }
-
     [[nodiscard]] std::vector<std::string> const& adds() const noexcept
     {
         return adds_;

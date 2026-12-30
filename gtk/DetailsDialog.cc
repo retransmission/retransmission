@@ -352,7 +352,6 @@ private:
     Gtk::Label* destination_lb_ = nullptr;
     Glib::RefPtr<Gtk::TextBuffer> comment_buffer_;
     Gtk::Entry* labels_entry_ = nullptr;
-    tr::app::LabelsField labels_field_;
 
     // a peer's row, and the item that its sort and tooltip read
     struct PeerRow {
@@ -646,29 +645,22 @@ void gtr_text_buffer_set_text(Glib::RefPtr<Gtk::TextBuffer> const& b, Glib::ustr
 
 [[nodiscard]] Glib::ustring originString(tr::app::TorrentInfo::Origin const& origin)
 {
-    using Phrase = tr::app::TorrentInfo::Origin::Phrase;
+    auto const has_creator = !std::empty(origin.creator);
+    auto const date = format_local_time(origin.date, "%x");
 
-    switch (origin.phrase) {
-    case Phrase::CreatedByOn:
-        if (auto const date = format_local_time(origin.date, "%x")) {
-            return fmt::format(
-                fmt::runtime(_("Created by {creator} on {date}")),
-                fmt::arg("creator", origin.creator),
-                fmt::arg("date", *date));
-        }
-        [[fallthrough]];
+    if (has_creator && date) {
+        return fmt::format(
+            fmt::runtime(_("Created by {creator} on {date}")),
+            fmt::arg("creator", origin.creator),
+            fmt::arg("date", *date));
+    }
 
-    case Phrase::CreatedBy:
+    if (has_creator) {
         return fmt::format(fmt::runtime(_("Created by {creator}")), fmt::arg("creator", origin.creator));
+    }
 
-    case Phrase::CreatedOn:
-        if (auto const date = format_local_time(origin.date, "%x")) {
-            return fmt::format(fmt::runtime(_("Created on {date}")), fmt::arg("date", *date));
-        }
-        break;
-
-    case Phrase::Unknown:
-        break;
+    if (date) {
+        return fmt::format(fmt::runtime(_("Created on {date}")), fmt::arg("date", *date));
     }
 
     return _("N/A");
@@ -750,12 +742,10 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
         gtr_label_set_text(*date_started_lb_, tr_format_time(running->seconds));
     }
 
-    if (auto const& remaining = info->remaining_time; !remaining) {
+    if (auto const& eta = info->eta; !eta) {
         gtr_label_set_text(*eta_lb_, mixed);
-    } else if (remaining->phrase == tr::app::RemainingTime::Phrase::Unknown) {
-        gtr_label_set_text(*eta_lb_, unknown);
     } else {
-        gtr_label_set_text(*eta_lb_, tr_format_time_left(remaining->seconds));
+        gtr_label_set_text(*eta_lb_, *eta ? Glib::ustring{ tr_format_time_left(**eta) } : unknown);
     }
 
     gtr_label_set_text(*size_lb_, info->size ? sizeString(*info->size) : unknown);
@@ -786,21 +776,22 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
 
 void DetailsDialog::Impl::refreshLabels()
 {
-    if (!details_.show_labels(labels_field_, labels_entry_->get_text().raw())) {
+    if (!details_.show_labels(labels_entry_->get_text().raw())) {
         return;
     }
 
-    auto const mixed = labels_field_.mixed();
-    labels_entry_->set_text(labels_field_.text());
+    auto const& field = details_.labels_field();
+    auto const mixed = field.mixed();
+    labels_entry_->set_text(field.text());
     labels_entry_->set_placeholder_text(mixed ? _("Mixed") : _("None"));
     set_accessible_description(*labels_entry_, mixed ? _("Mixed") : "");
-    labels_entry_->set_editable(labels_field_.editable());
+    labels_entry_->set_editable(field.editable());
     labels_entry_->set_sensitive(!mixed);
 }
 
 void DetailsDialog::Impl::commitLabels()
 {
-    details_.set_labels(labels_field_, labels_entry_->get_text().raw());
+    details_.set_labels(labels_entry_->get_text().raw());
     refreshLabels(); // the typed text may have held back a redraw
 }
 
@@ -1027,9 +1018,8 @@ bool DetailsDialog::Impl::onPeerViewQueryTooltip(int x, int y, bool keyboard_tip
     std::ostringstream gstr;
     gstr << "<b>" << Glib::Markup::escape_text(name) << "</b>\n" << Glib::Markup::escape_text(peer.address) << "\n \n";
 
-    auto const flags = tr::app::peer_flags(peer.flags);
     for (auto const& [flag, letter] : tr::app::PeerFlagLetters) {
-        if (flags.contains(flag)) {
+        if (peer.flags.contains(letter)) {
             gstr << letter << ": " << peer_flag_description(flag) << '\n';
         }
     }
@@ -1826,7 +1816,7 @@ void DetailsDialog::set_torrents(std::vector<tr_torrent_id_t> const& ids)
 
 void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> ids)
 {
-    details_.set_ids(std::move(ids), labels_field_, labels_entry_->get_text().raw());
+    details_.set_ids(std::move(ids), labels_entry_->get_text().raw());
 }
 
 void DetailsDialog::Impl::reset()

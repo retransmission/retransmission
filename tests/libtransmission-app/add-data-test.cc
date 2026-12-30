@@ -271,9 +271,9 @@ TEST_F(AddDataTest, parsesWhatItHasTheContentsOf)
     EXPECT_EQ(metainfo.info_hash(), AddData{ tr_base64_encode(minimal_torrent()) }.parsed()->info_hash());
     EXPECT_EQ(tr_sha1_from_string("0123456789abcdef0123456789abcdef01234567"sv), AddData{ Magnet }.parsed()->info_hash());
 
-    EXPECT_FALSE(AddData{ Url }.parsed().has_value());
-    EXPECT_FALSE(AddData{}.parsed().has_value());
-    EXPECT_FALSE(AddData{ save("corrupt.torrent"sv, "not a torrent"sv) }.parsed().has_value());
+    EXPECT_EQ(nullptr, AddData{ Url }.parsed());
+    EXPECT_EQ(nullptr, AddData{}.parsed());
+    EXPECT_EQ(nullptr, AddData{ save("corrupt.torrent"sv, "not a torrent"sv) }.parsed());
 }
 
 TEST_F(AddDataTest, listsTheFilesOfWhatItHasTheContentsOf)

@@ -13,6 +13,7 @@
 #include <deque>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -117,7 +118,7 @@ protected:
             ++endpoint.n_received;
             utp_process_udp(
                 endpoint.ctx,
-                reinterpret_cast<byte const*>(std::data(packet)),
+                reinterpret_cast<uint8_t const*>(std::data(packet)),
                 std::size(packet),
                 reinterpret_cast<sockaddr const*>(&from),
                 fromlen);
@@ -200,7 +201,7 @@ protected:
     std::optional<size_t> path_mtu_;
 
 private:
-    static uint64 onSendto(utp_callback_arguments* const args)
+    static uint64_t onSendto(utp_callback_arguments* const args)
     {
         auto* const self = static_cast<Endpoint*>(utp_context_get_userdata(args->context));
         self->largest_sent = std::max(self->largest_sent, args->len);
@@ -223,24 +224,23 @@ private:
         return 0;
     }
 
-    static uint64 onGetUdpMtu(utp_callback_arguments* const args)
+    static uint64_t onGetUdpMtu(utp_callback_arguments* const args)
     {
         auto const* const self = static_cast<Endpoint*>(utp_context_get_userdata(args->context));
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
-        return tr_utp_udp_mtu(args->address->sa_family, self->test->path_mtu_);
+        return tr_utp_udp_mtu(AF_INET, *self->test->path_mtu_);
     }
 
-    static uint64 onGetMilliseconds(utp_callback_arguments* const args)
+    static uint64_t onGetMilliseconds(utp_callback_arguments* const args)
     {
         return static_cast<Endpoint*>(utp_context_get_userdata(args->context))->test->now_msec_;
     }
 
-    static uint64 onGetMicroseconds(utp_callback_arguments* const args)
+    static uint64_t onGetMicroseconds(utp_callback_arguments* const args)
     {
         return onGetMilliseconds(args) * 1000U;
     }
 
-    static uint64 onAccept(utp_callback_arguments* const args)
+    static uint64_t onAccept(utp_callback_arguments* const args)
     {
         auto const* const self = static_cast<Endpoint*>(utp_context_get_userdata(args->context));
         auto* const test = self->test;
@@ -456,6 +456,37 @@ TEST_F(PeerSocketUtpTest, connectingWritesQueuedData)
     EXPECT_EQ(1, n_writes);
 }
 
+// The end of the output goes out at once, or a reply ends one round trip late. With more output
+// queued, a packet that is not full waits for it while earlier packets are unacked.
+TEST_F(PeerSocketUtpTest, lastPacketWaitsOnlyIfMoreIsQueued)
+{
+    tr_peer_socket_utp::init(sender_.ctx);
+    auto const outgoing = tr_peer_socket_utp::create(receiver_.address, sender_.ctx, timer_maker_, ReceiveWindow);
+    ASSERT_NE(nullptr, outgoing);
+    deliverAll();
+
+    auto error = tr_error{};
+    auto const write = [&](size_t const n_bytes, bool const more_queued) {
+        return outgoing->try_write(std::span{ chunk_ }.first(n_bytes), more_queued, &error);
+    };
+
+    // grow the congestion window past the packets below
+    for (auto i = 0; i < 16; ++i) {
+        ASSERT_EQ(std::size(chunk_), write(std::size(chunk_), false));
+        deliverAll();
+    }
+
+    static auto constexpr Small = size_t{ 100U };
+    for (auto const more_queued : { true, false, true }) {
+        ASSERT_EQ(Small, write(Small, more_queued)); // nothing is in flight, so it goes out either way
+        ASSERT_EQ(1U, std::size(receiver_.inbox));
+        ASSERT_EQ(Small, write(Small, more_queued));
+        EXPECT_EQ(more_queued ? 1U : 2U, std::size(receiver_.inbox)) << more_queued;
+        deliverAll();
+    }
+    EXPECT_FALSE(error) << error;
+}
+
 // A batch of received data reaches the peer IO before the batch's ACKs go out, so the
 // ACKs advertise the window after the read rather than the window minus the batch.
 TEST_F(PeerSocketUtpTest, receivedDataIsReadBeforeAcking)
@@ -556,24 +587,19 @@ using UtpUdpMtuTest = TransmissionTest;
 
 TEST_F(UtpUdpMtuTest, fitsTheRoute)
 {
-    // libutp's defaults when the route is unknown or wide enough
-    EXPECT_EQ(1402U, tr_utp_udp_mtu(AF_INET, std::nullopt));
-    EXPECT_EQ(1402U, tr_utp_udp_mtu(AF_INET, 1500U));
-    EXPECT_EQ(1402U, tr_utp_udp_mtu(AF_INET, 65536U));
-    EXPECT_EQ(1232U, tr_utp_udp_mtu(AF_INET6, std::nullopt));
-    // every IPv6 route carries at least 1280 bytes, so a known one changes nothing
-    EXPECT_EQ(1232U, tr_utp_udp_mtu(AF_INET6, 1280U));
-    EXPECT_EQ(1232U, tr_utp_udp_mtu(AF_INET6, 1500U));
-    EXPECT_EQ(1232U, tr_utp_udp_mtu(AF_INET6, 65536U));
-
-    // narrower routes: less IPv4 and UDP headers
+    // less IP and UDP headers
+    EXPECT_EQ(1472U, tr_utp_udp_mtu(AF_INET, 1500U));
     EXPECT_EQ(1392U, tr_utp_udp_mtu(AF_INET, 1420U));
-    EXPECT_EQ(1372U, tr_utp_udp_mtu(AF_INET, 1400U));
+    EXPECT_EQ(1452U, tr_utp_udp_mtu(AF_INET6, 1500U));
+    EXPECT_EQ(1232U, tr_utp_udp_mtu(AF_INET6, 1280U));
 
-    // never below libutp's search floor
-    EXPECT_EQ(576U, tr_utp_udp_mtu(AF_INET, 576U));
-    EXPECT_EQ(576U, tr_utp_udp_mtu(AF_INET, 28U));
-    EXPECT_EQ(576U, tr_utp_udp_mtu(AF_INET, 0U));
+    // capped at Ethernet's
+    EXPECT_EQ(1472U, tr_utp_udp_mtu(AF_INET, 65536U));
+    EXPECT_EQ(1452U, tr_utp_udp_mtu(AF_INET6, 65536U));
+
+    // narrower than the 576-byte packets an IPv4 connection starts with
+    EXPECT_EQ(548U, tr_utp_udp_mtu(AF_INET, 576U));
+    EXPECT_EQ(40U, tr_utp_udp_mtu(AF_INET, 68U));
 }
 
 TEST_F(UtpUdpMtuTest, routeMtuOfLoopback)
@@ -590,15 +616,14 @@ TEST_F(UtpUdpMtuTest, routeMtuOfLoopback)
             fromlen);
     };
 
-    // IPv6 routes are not looked up
-    EXPECT_FALSE(route_mtu("::1").has_value());
-
     // the systems tr_utp_route_mtu() has a lookup for
-#if (defined(__linux__) || defined(_WIN32)) && defined(IP_MTU)
+#if defined(IP_MTU) && defined(IPV6_MTU)
     auto const mtu = route_mtu("127.0.0.1");
     ASSERT_TRUE(mtu.has_value());
     // loopback is at least as wide as the IPv6 minimum
     EXPECT_GE(*mtu, 1280U);
+    // unknown if the host has no IPv6
+    EXPECT_GE(route_mtu("::1").value_or(1280U), 1280U);
 #else
     GTEST_SKIP() << "no route MTU lookup on this system";
 #endif

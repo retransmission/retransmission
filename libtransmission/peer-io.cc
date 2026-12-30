@@ -6,6 +6,7 @@
 #include <algorithm> // std::clamp, std::min
 #include <cstdint>
 #include <ranges>
+#include <span>
 #include <utility>
 
 #ifdef _WIN32
@@ -45,10 +46,10 @@ namespace
 {
 [[nodiscard]] size_t get_desired_output_buffer_size(tr_peerIo const* io, uint64_t now)
 {
-    // this is all kind of arbitrary, but what seems to work well is
-    // being large enough to hold the next 15 seconds' worth of output,
-    // within the bounds below. OK to tweak this as needed.
-    static auto constexpr PeriodSecs = uint64_t{ 15U };
+    // Hold the next second of output, within the bounds below.
+    // That keeps the peer busy through a slow disk read. A longer
+    // period costs memory, which adds up when there are many peers.
+    static auto constexpr PeriodSecs = uint64_t{ 1U };
 
     // the 3 is an arbitrary number of blocks;
     // the .5 is to leave room for protocol messages
@@ -206,6 +207,7 @@ tr_peerIo::~tr_peerIo()
 
     clear_callbacks();
     close();
+    bandwidth_.set_parent(nullptr); // leave the parent's list while the session is locked
 }
 
 // ---
@@ -346,20 +348,35 @@ size_t tr_peerIo::try_write(size_t max)
         return {};
     }
 
+    // Wrapped output sits in two spans; a socket writes one span per call.
     auto error = tr_error{};
-    auto const n_written = socket_->try_write(buf, max, &error);
+    auto n_written = size_t{};
+    for (auto const span : buf.peek(max)) {
+        if (std::empty(span)) {
+            break;
+        }
+        auto const more_queued = n_written + std::size(span) < std::size(buf);
+        auto const n = socket_->try_write(span, more_queued, &error);
+        n_written += n;
+        if (n < std::size(span)) {
+            break;
+        }
+    }
+    buf.drain(n_written);
     // enable further writes if there's more data to write
     set_enabled(Dir, !std::empty(buf) && (!error || error.is_transient()));
 
-    if (error) {
-        if (!error.is_transient()) {
-            tr_logAddTraceIo(
-                this,
-                fmt::format("try_write err: wrote:{}, errno:{} ({})", n_written, error.code(), error.message()));
-            call_error_callback(error);
-        }
-    } else if (n_written > 0U) {
+    // Keep `this` alive across `did_write_wrapper()` in case the second span also hit a fatal error.
+    auto const keep_alive = shared_from_this();
+
+    // the first span can be sent before the second fails or would block
+    if (n_written > 0U) {
         did_write_wrapper(n_written);
+    }
+
+    if (error && !error.is_transient()) {
+        tr_logAddTraceIo(this, fmt::format("try_write err: wrote:{}, errno:{} ({})", n_written, error.code(), error.message()));
+        call_error_callback(error);
     }
 
     return n_written;
@@ -538,9 +555,10 @@ void tr_peerIo::write_bytes(void const* bytes, size_t n_bytes, bool is_piece_dat
         outbuf_info_.emplace_back(n_bytes, is_piece_data);
     }
 
-    auto [resbuf, reslen] = outbuf_.reserve_space(n_bytes);
-    filter_.encrypt(static_cast<std::byte const*>(bytes), n_bytes, resbuf);
-    outbuf_.commit_space(n_bytes);
+    outbuf_.write(n_bytes, [this, src = static_cast<std::byte const*>(bytes)](std::span<std::byte> const dst) mutable noexcept {
+        filter_.encrypt(src, std::size(dst), std::data(dst));
+        src += std::size(dst);
+    });
 
     if (flush == Flush::Soon) {
         flush_outbuf_soon();

@@ -5,7 +5,6 @@
 
 #include <array>
 #include <cstdint> // int64_t
-#include <ctime> // time_t
 #include <initializer_list>
 #include <iterator> // std::size()
 #include <optional>
@@ -57,8 +56,6 @@ void PrintTo(TorrentActions const& actions, std::ostream* os)
 namespace
 {
 
-auto constexpr Now = time_t{ 1'000'000 };
-
 // a torrent in the list
 struct Spec {
     tr_torrent_id_t id = 0;
@@ -76,7 +73,7 @@ void list_torrents(Session& session, std::initializer_list<Spec> const specs)
             kv(TR_KEY_status, static_cast<int64_t>(spec.status)),
             kv(TR_KEY_metadata_percent_complete, spec.has_metadata ? 1.0 : 0.0)));
     }
-    session.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Complete, Now);
+    session.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Complete);
 }
 
 class AppTorrentActionsTest

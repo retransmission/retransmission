@@ -12,12 +12,12 @@
 
 #import <AppKit/AppKit.h>
 
-[[nodiscard]] bool hasSFSymbol(QString const symbol_name)
+[[nodiscard]] bool hasSFSymbol(QString const& symbol_name)
 {
     return [NSImage imageWithSystemSymbolName:symbol_name.toNSString() accessibilityDescription:nil] != nil;
 }
 
-[[nodiscard]] QPixmap loadSFSymbol(QString const symbol_name, int const pixel_size, QColor const& color)
+[[nodiscard]] QPixmap loadSFSymbol(QString const& symbol_name, int const pixel_size, QColor const& color)
 {
     if (pixel_size <= 0) {
         return {};

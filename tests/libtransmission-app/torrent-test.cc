@@ -329,7 +329,7 @@ TEST_F(AppTorrentTest, fileCountFallsBackToTheFiles)
     EXPECT_EQ(tor.file_count(), 2U);
 }
 
-TEST_F(AppTorrentTest, sizeDoneClampsLeftToSizeWhenDone)
+TEST_F(AppTorrentTest, percentDoneClampsLeftToSizeWhenDone)
 {
     auto tor = Torrent{ prefs_, 1 };
     auto row = tr_variant::Map{ 3U };
@@ -338,7 +338,6 @@ TEST_F(AppTorrentTest, sizeDoneClampsLeftToSizeWhenDone)
     row.try_emplace(TR_KEY_left_until_done, 200);
     tor.update(row);
 
-    EXPECT_EQ(tor.size_done(), Storage(0, Storage::Units::Bytes));
     EXPECT_EQ(tor.percent_done(), Percent(0, 100));
 }
 
@@ -390,6 +389,20 @@ TEST_F(AppTorrentTest, tableRowWithFewerValuesThanKeysAppliesThePairs)
     EXPECT_EQ(tor.name(), "short row"sv);
     EXPECT_EQ(tor.total_size(), Storage(99, Storage::Units::Bytes));
     EXPECT_EQ(tor.eta(), std::nullopt);
+}
+
+TEST_F(AppTorrentTest, onlyANonNegativeEtaIsADuration)
+{
+    auto const eta_of = [this](int64_t const eta) {
+        auto tor = Torrent{ prefs_, 1 };
+        tor.update(std::array{ tr_quark{ TR_KEY_eta } }, std::array{ tr_variant{ eta } });
+        return tor.eta();
+    };
+
+    EXPECT_EQ(std::optional{ time_t{ 0 } }, eta_of(0));
+    for (auto const eta : { int64_t{ TR_ETA_NOT_AVAIL }, int64_t{ TR_ETA_UNKNOWN }, int64_t{ -3 } }) {
+        EXPECT_EQ(std::nullopt, eta_of(eta)) << eta;
+    }
 }
 
 TEST_F(AppTorrentTest, ignoresUnknownKeysAndWrongTypes)
@@ -602,17 +615,6 @@ TEST_F(AppTorrentTest, peerProgressFallsBackToTheDouble)
     auto peer = tr::app::Peer{};
     peer.progress = 0.25;
     EXPECT_EQ(tor.peer_progress(peer), (Percent{ 1U, 4U }));
-}
-
-TEST_F(AppTorrentTest, fileProgressFromByteCounts)
-{
-    auto file = tr::app::TorrentFile{};
-    file.size = 20U;
-    file.have = 5U;
-    EXPECT_EQ(file.progress(), (Percent{ 5U, 20U }));
-
-    // an empty file is complete
-    EXPECT_TRUE(tr::app::TorrentFile{}.progress().is_complete());
 }
 
 TEST_F(AppTorrentTest, currentDirFallsBackToTheDownloadDir)
@@ -880,7 +882,7 @@ TEST_F(AppTorrentTest, effectiveSeedRatioFollowsModeAndPrefs)
 
 TEST_F(AppTorrentTest, seedRatioPercentDoneFollowsTheUploadRatio)
 {
-    auto row = tr_variant::Map{};
+    auto row = make_metadata_row(1000, 1000);
     row.try_emplace(TR_KEY_left_until_done, 0);
     row.try_emplace(TR_KEY_upload_ratio, 0.5);
     row.try_emplace(TR_KEY_is_finished, false);
@@ -987,6 +989,6 @@ TEST_F(AppTorrentTest, fieldMasksCombine)
     static_assert((Torrent::shows_speed_fields() & Torrent::fields<TR_KEY_metadata_size>()).any());
     static_assert((Torrent::activity_percent_done_fields() & Torrent::fields<TR_KEY_seed_ratio_mode>()).any());
     static_assert((Torrent::activity_percent_done_fields() & Torrent::fields<TR_KEY_metadata_size>()).any());
-    static_assert((Torrent::seed_ratio_percent_done_fields() & Torrent::fields<TR_KEY_metadata_size>()).none());
+    static_assert((Torrent::seed_ratio_percent_done_fields() & Torrent::fields<TR_KEY_metadata_size>()).any());
     static_assert((Torrent::percent_complete_fields() & Torrent::fields<TR_KEY_have_unchecked>()).any());
 }

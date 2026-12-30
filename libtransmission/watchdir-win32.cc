@@ -8,6 +8,7 @@
 #include <cstddef> // for offsetof
 #include <memory>
 #include <utility>
+#include <vector>
 
 #include <process.h> // for _beginthreadex()
 

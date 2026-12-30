@@ -342,7 +342,6 @@ TEST_F(AppPrefsFormTest, theTrayIconPrefsNeedATray)
     auto const trayless = PrefsForm{ prefs_, session_, timer_maker_, false };
     EXPECT_FALSE(trayless.is_supported(TR_KEY_show_notification_area_icon));
     EXPECT_FALSE(trayless.is_supported(TR_KEY_start_minimized));
-    EXPECT_TRUE(tr::app::hides_when_unsupported(PrefsForm::control(TR_KEY_start_minimized).gate));
 }
 
 TEST_F(AppPrefsFormTest, aPrefWithoutAControlRefreshesNothing)
@@ -669,12 +668,6 @@ TEST(AppScheduleDayChoicesTest, listsTheGroupsThenTheWeekFromItsFirstDay)
                      TR_SCHED_THURS,
                      TR_SCHED_FRI }),
         schedule_day_choices(6)); // Saturday
-}
-
-TEST(AppScheduleDayChoicesTest, startsOnMondayForANumberThatIsNoWeekday)
-{
-    EXPECT_EQ(schedule_day_choices(1), schedule_day_choices(0));
-    EXPECT_EQ(schedule_day_choices(1), schedule_day_choices(8));
 }
 
 // as Glib::Date::Weekday and Qt::DayOfWeek count them

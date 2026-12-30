@@ -6,7 +6,6 @@
 #include "Application.h"
 
 #include <algorithm>
-#include <functional>
 #include <iterator>
 #include <string_view>
 #include <utility>
@@ -46,6 +45,7 @@
 
 #ifdef QT_DBUS_LIB
 #include <QtCore/QUrl>
+#include <QtCore/QVariant>
 
 #include <QtGui/QDesktopServices>
 
@@ -75,6 +75,7 @@
 #include "OptionsDialog.h"
 #include "QtCompat.h"
 #include "TorrentModel.h"
+#include "TrFormat.h"
 #include "Utils.h"
 
 namespace
@@ -113,13 +114,9 @@ auto const FDONotificationsInterfaceName = QStringLiteral("org.freedesktop.Notif
     QLocale const& locale,
     QStringList const& search_directories)
 {
-    for (QString const& directory : search_directories) {
-        if (translator.load(locale, name, QStringLiteral("_"), directory)) {
-            return true;
-        }
-    }
-
-    return false;
+    return std::ranges::any_of(search_directories, [&](QString const& directory) {
+        return translator.load(locale, name, QStringLiteral("_"), directory);
+    });
 }
 
 void initUnits()
@@ -226,9 +223,10 @@ void quitOnTerminationSignals(QObject* const parent)
 Application::Application(
     tr::app::Prefs& prefs,
     std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator,
-    bool minimized,
-    QString const& config_dir,
-    QStringList const& filenames,
+    bool const minimized,
+    bool const source_given,
+    std::string const& config_dir,
+    std::span<std::string const> const filenames,
     int& argc,
     char** argv)
     : QApplication{ argc, argv }
@@ -240,8 +238,9 @@ Application::Application(
 
     setWindowIcon(makeWindowIcon());
 
-#ifdef __APPLE__
-    setAttribute(Qt::AA_DontShowIconsInMenus);
+#if QT_VERSION < QT_VERSION_CHECK(6, 0, 0)
+    // the "?" in a dialog's title bar, which Qt 6 shows only when asked to
+    setAttribute(Qt::AA_DisableWindowContextHelpButton);
 #endif
 
 #if QT_CONFIG(accessibility)
@@ -252,12 +251,11 @@ Application::Application(
     quitOnTerminationSignals(this);
 #endif
 
-    session_ = std::make_unique<tr::app::Session>(config_dir.toStdString(), prefs_, toolkit_);
+    session_ = std::make_unique<tr::app::Session>(config_dir, prefs_, toolkit_);
     session_errors_ = std::make_unique<SessionErrors>(*session_);
     favicon_cache_ = std::make_unique<tr::app::FaviconCache<QPixmap>>(
-        session_->torrents(),
+        *session_,
         QStandardPaths::writableLocation(QStandardPaths::GenericCacheLocation).toStdString(),
-        [this](std::function<void()> func) { toolkit_.run_on_ui_thread(std::move(func)); },
         &decodeFavicon);
     model_ = std::make_unique<TorrentModel>(session_->torrents());
     window_ = std::make_unique<MainWindow>(*session_, prefs_, *model_, minimized);
@@ -302,13 +300,15 @@ Application::Application(
         }
     });
 
-    if (!session_->launch()) {
+    if (source_given) {
+        session_->start();
+    } else if (!session_->launch()) {
         window_->openSession();
     }
 
-    for (QString const& filename : filenames) {
-        if (session_->request_add_key(filename.toStdString())) {
-            raise();
+    for (auto const& filename : filenames) {
+        if (session_->request_add_key(filename)) {
+            alert(window_.get());
         }
     }
 
@@ -332,16 +332,13 @@ Application::Application(
 
 #endif
 
-    // Publish whichever session this client shows. A launch handed here lands in that
-    // session, a remote one included; the click reaches the window the user has open
-    // on this config dir rather than starting a second client beside it.
-    // Show and unminimize the window rather than just alert the user.
-    // We took over another launch, and a launch that produces no window did nothing.
+    // Another launch on this config dir hands itself to this client, whichever session it shows.
+    // Show the window rather than just alert: a launch that shows nothing looks broken.
     session_->publish(
         std::move(startup_coordinator),
         [this](std::string_view const activation_token) { window_->presentWindow(Utils::qstringFromUtf8(activation_token)); },
         {},
-        [this] { raise(); });
+        [this] { alert(window_.get()); });
 }
 
 Application::~Application() = default;
@@ -349,15 +346,12 @@ Application::~Application() = default;
 void Application::beginShutdown()
 {
     session_->shut_down([this] {
-        saveGeometry();
-
         auto const message = tr("Shutting down…");
         window_->setShuttingDown(message);
         closing_progress_connection_ = session_->closing_progress.connect_scoped(
             [this](tr_disk_activity const& activity) { window_->setClosingStatus(tr::app::closing_status(activity)); });
 
         // A dialog commits its pending edits when it hides, so this comes before the save.
-        // The save still misses a session key's edit that the session hasn't applied yet.
         setQuitOnLastWindowClosed(false);
         for (auto* const widget : topLevelWidgets()) {
             widget->hide();
@@ -375,7 +369,7 @@ void Application::shutdown()
 {
     beginShutdown();
 
-    // An event loop rather than wait_for_close(), so that the tray icon stays responsive.
+    // An event loop rather than wait_for_close(), so that the tray icon can show the closing's progress.
     if (!session_->has_shut_down()) {
         auto loop = QEventLoop{};
         auto const finished_connection = session_->shut_down_finished.connect_scoped([&loop] { loop.quit(); });
@@ -390,18 +384,11 @@ bool Application::configDirIsContended() const noexcept
 
 void Application::loadTranslations()
 {
-    auto const qt_qm_dirs = QStringList{} << //
-        IF_QT6(QLibraryInfo::path(QLibraryInfo::TranslationsPath), QLibraryInfo::location(QLibraryInfo::TranslationsPath)) <<
-#ifdef TRANSLATIONS_DIR
-        QStringLiteral(TRANSLATIONS_DIR) <<
-#endif
-        (applicationDirPath() + QStringLiteral("/translations"));
-
-    QStringList const app_qm_dirs = QStringList{} <<
-#ifdef TRANSLATIONS_DIR
-        QStringLiteral(TRANSLATIONS_DIR) <<
-#endif
-        (applicationDirPath() + QStringLiteral("/translations"));
+    auto const app_qm_dirs = QStringList{ QStringLiteral(TRANSLATIONS_DIR),
+                                          applicationDirPath() + QStringLiteral("/translations") };
+    auto const qt_qm_dirs = QStringList{
+        IF_QT6(QLibraryInfo::path(QLibraryInfo::TranslationsPath), QLibraryInfo::location(QLibraryInfo::TranslationsPath))
+    } + app_qm_dirs;
 
     auto const qt_file_name = QStringLiteral("qtbase");
     auto const app_file_name = QStringLiteral(TRANSLATIONS_NAME);
@@ -494,7 +481,7 @@ void Application::showNotice(tr::app::Notice const& notice)
 
     auto const title = notice.kind == Notice::Kind::Added ?
         tr("Torrent Added") :
-        tr("Torrent(s) Completed", nullptr, static_cast<int>(std::size(notice.names)));
+        tr("Torrent(s) Completed", nullptr, trqt::pluralCount(std::size(notice.names)));
 
 #ifdef QT_DBUS_LIB
     if (sendDBusNotice(notice, title)) {
@@ -503,35 +490,6 @@ void Application::showNotice(tr::app::Notice const& notice)
 #endif
 
     window_->trayIcon().showMessage(title, Utils::qstringFromUtf8(tr::app::NoticeService{}.body(notice)));
-}
-
-void Application::saveGeometry() const
-{
-    if (window_ != nullptr) {
-        bool const is_maximized = window_->isMaximized();
-        prefs_.set(TR_KEY_main_window_is_maximized, is_maximized);
-
-        // a maximized window keeps the saved normal geometry, to restore when un-maximized
-        if (!is_maximized) {
-            auto const geometry = window_->geometry();
-            prefs_.set(TR_KEY_main_window_height, std::max(100, geometry.height()));
-            prefs_.set(TR_KEY_main_window_width, std::max(100, geometry.width()));
-            prefs_.set(TR_KEY_main_window_x, geometry.x());
-            prefs_.set(TR_KEY_main_window_y, geometry.y());
-        }
-    }
-}
-
-void Application::addTorrent(tr::app::AddData add) const
-{
-    if (session_->request_add(std::move(add))) {
-        raise();
-    }
-}
-
-void Application::raise() const
-{
-    alert(window_.get());
 }
 
 #ifdef QT_DBUS_LIB

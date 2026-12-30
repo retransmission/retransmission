@@ -5,13 +5,16 @@
 
 #include "libtransmission-app/filter-counts.h"
 
-#include <algorithm> // std::ranges::all_of(), std::ranges::find(), std::ranges::lower_bound()
+#include <algorithm> // std::ranges::all_of(), std::ranges::find(), std::ranges::lower_bound(), std::ranges::sort()
+#include <array>
 #include <cstddef> // size_t
 #include <iterator> // std::distance()
 #include <optional>
 #include <string>
 #include <string_view>
+#include <unordered_map>
 #include <utility> // std::cmp_greater_equal(), std::cmp_less(), std::exchange()
+#include <vector>
 
 #include "libtransmission/quark.h"
 #include "libtransmission/shared-string.h"
@@ -32,6 +35,47 @@ namespace
 // what a site recount reads: the trackers, and the name, which arrives with them
 auto constexpr SiteFields = Torrent::fields<TR_KEY_name, TR_KEY_trackers>();
 
+[[nodiscard]] std::array<int, ShowModeCount> count_per_mode(TorrentList const& torrents) noexcept
+{
+    auto counts = std::array<int, ShowModeCount>{};
+
+    for (auto const& tor : torrents.torrents()) {
+        for (auto mode = 0U; mode < ShowModeCount; ++mode) {
+            if (should_show_torrent(tor, static_cast<ShowMode>(mode))) {
+                ++counts[mode];
+            }
+        }
+    }
+
+    return counts;
+}
+
+struct SharedStringPoolHash {
+    [[nodiscard]] size_t operator()(tr::shared_string const& str) const noexcept
+    {
+        return static_cast<size_t>(str.pool_hash());
+    }
+};
+
+[[nodiscard]] std::vector<FilterCounts::Site> count_per_sitename(TorrentList const& torrents)
+{
+    auto counts = std::unordered_map<tr::shared_string, int, SharedStringPoolHash>{};
+
+    for (auto const& tor : torrents.torrents()) {
+        for (auto const& sitename : tor.sitenames()) {
+            ++counts[sitename];
+        }
+    }
+
+    auto sites = std::vector<FilterCounts::Site>{};
+    sites.reserve(std::size(counts));
+    for (auto const& [sitename, count] : counts) {
+        sites.push_back({ .sitename = sitename, .count = count });
+    }
+    std::ranges::sort(sites, {}, &FilterCounts::Site::sitename);
+    return sites;
+}
+
 } // namespace
 
 FilterCounts::FilterCounts(TorrentList& torrents, Prefs& prefs, tr::TimerMaker& timer_maker)
@@ -39,12 +83,6 @@ FilterCounts::FilterCounts(TorrentList& torrents, Prefs& prefs, tr::TimerMaker& 
     , prefs_{ prefs }
     , text_timer_{ timer_maker.create([this] { apply_text(); }) }
     , connections_{
-        // `TorrentList::clear()` sends no `changed` to recount on, but an empty list costs nothing to count
-        torrents.rows_removed.connect_scoped([this](size_t /*row*/, size_t /*count*/) {
-            if (torrents_.empty()) {
-                refresh(true, true);
-            }
-        }),
         torrents.changed.connect_scoped(&FilterCounts::on_torrents_changed, this),
         prefs.observe_changes([this](tr_quark const key) { on_pref_changed(key); }),
     }
@@ -88,16 +126,6 @@ std::optional<size_t> FilterCounts::site_row(std::string_view const sitename) co
     return static_cast<size_t>(std::distance(std::begin(sites_), iter));
 }
 
-std::optional<size_t> FilterCounts::selected_site() const
-{
-    auto const sitename = prefs_.get<std::string, TR_KEY_filter_trackers>();
-    if (std::empty(sitename)) {
-        return {};
-    }
-
-    return site_row(sitename);
-}
-
 int FilterCounts::selected_mode_row() const
 {
     auto const iter = std::ranges::find(ModeRows, std::optional{ prefs_.get<ShowMode>(TR_KEY_show_mode) });
@@ -117,7 +145,7 @@ void FilterCounts::select_mode_row(int const row)
 
 int FilterCounts::selected_tracker_row() const
 {
-    auto const site = selected_site();
+    auto const site = site_row(prefs_.get<std::string, TR_KEY_filter_trackers>());
     return site ? tracker_row(*site) : AllRow;
 }
 
@@ -177,7 +205,7 @@ void FilterCounts::clear_filters()
 
 void FilterCounts::on_torrents_changed(TorrentList::Changes const& changes)
 {
-    auto const rows_moved = !std::empty(changes.inserted) || !std::empty(changes.removed);
+    auto const rows_moved = changes.cleared || !std::empty(changes.inserted) || !std::empty(changes.removed);
     auto const& fields = changes.changed_fields;
     refresh(rows_moved || (fields & show_mode_fields()).any(), rows_moved || (fields & SiteFields).any());
 }
@@ -187,7 +215,7 @@ void FilterCounts::refresh(bool const modes, bool const sites)
     auto const was_notifying = std::exchange(notifying_, true);
 
     if (modes) {
-        if (auto const counts = count_torrents_per_mode(torrents_); counts != mode_counts_) {
+        if (auto const counts = count_per_mode(torrents_); counts != mode_counts_) {
             mode_counts_ = counts;
             mode_counts_changed();
         }
@@ -201,25 +229,25 @@ void FilterCounts::refresh(bool const modes, bool const sites)
 
 bool FilterCounts::merge_sites()
 {
-    auto const counts = count_torrents_per_sitename(torrents_);
+    auto fresh = count_per_sitename(torrents_);
     auto moved = false;
     auto row = size_t{};
 
     // both are sorted by sitename, so one pass pairs them up
-    for (auto iter = std::begin(counts); row < std::size(sites_) || iter != std::end(counts);) {
-        if (iter == std::end(counts) || (row < std::size(sites_) && sites_[row].sitename < iter->first)) {
+    for (auto iter = std::begin(fresh); row < std::size(sites_) || iter != std::end(fresh);) {
+        if (iter == std::end(fresh) || (row < std::size(sites_) && sites_[row].sitename < iter->sitename)) {
             sites_.erase(std::begin(sites_) + static_cast<std::ptrdiff_t>(row));
             site_removed(row);
             moved = true;
-        } else if (row == std::size(sites_) || iter->first < sites_[row].sitename) {
-            sites_.emplace(std::begin(sites_) + static_cast<std::ptrdiff_t>(row), iter->first, iter->second);
+        } else if (row == std::size(sites_) || iter->sitename < sites_[row].sitename) {
+            sites_.insert(std::begin(sites_) + static_cast<std::ptrdiff_t>(row), std::move(*iter));
             site_inserted(row);
             moved = true;
             ++row;
             ++iter;
         } else {
-            if (auto& site = sites_[row]; site.count != iter->second) {
-                site.count = iter->second;
+            if (auto& site = sites_[row]; site.count != iter->count) {
+                site.count = iter->count;
                 site_changed(row);
             }
             ++row;
@@ -244,7 +272,7 @@ void FilterCounts::settle_selected_site(bool const moved)
 
 bool FilterCounts::filter_site_gone() const
 {
-    if (std::empty(prefs_.get<std::string, TR_KEY_filter_trackers>()) || selected_site()) {
+    if (auto const sitename = prefs_.get<std::string, TR_KEY_filter_trackers>(); std::empty(sitename) || site_row(sitename)) {
         return false;
     }
 

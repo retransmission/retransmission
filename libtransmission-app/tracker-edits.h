@@ -7,7 +7,9 @@
 
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t
+#include <deque>
 #include <iterator> // std::empty()
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
@@ -34,28 +36,24 @@ class Prefs;
 class TorrentDetails;
 class TorrentList;
 
-struct TrackerListSet {
-    std::vector<tr_torrent_id_t> ids;
-    std::string tracker_list; // as `tr_announce_list::to_string()` writes it
-
-    [[nodiscard]] bool operator==(TrackerListSet const&) const = default;
-};
+// the torrents to give each list, as `tr_announce_list::to_string()` writes it
+using TrackerListSets = std::map<std::string /*tracker_list*/, std::vector<tr_torrent_id_t>>;
 
 struct TrackerEdit {
-    std::vector<TrackerListSet> sets; // none when no torrent's list changes
+    TrackerListSets sets; // none when no torrent's list changes
     std::optional<tr_announce_list::ParseError> error; // the text's first bad line; no sets then
 };
 
 struct TrackerRef {
     tr_torrent_id_t torrent_id = {};
-    std::string announce;
+    std::string_view announce;
 };
 
 // Sessions older than 4.0 don't report `tracker_list`, and ignore a set of it.
 [[nodiscard]] bool can_edit_trackers(Torrent const& torrent);
 
 // Each URL in `text`, as `tr_announce_list::parse()` takes it, gets a tier of its own after the torrent's
-// trackers, unless it differs from one of them only in scheme and joins that one's tier.
+// trackers, unless one of them has its host and path, e.g. `udp://` beside `https://`; then it joins that one's tier.
 // A torrent skips a URL it already has. Torrents left with the same list share a set;
 // a torrent that gains nothing, or that `!can_edit_trackers()`, gets none.
 [[nodiscard]] TrackerEdit plan_tracker_add(std::span<Torrent const* const> torrents, std::string_view text);
@@ -63,8 +61,8 @@ struct TrackerRef {
 // no set when `text` is its list already, or when `!can_edit_trackers(torrent)`
 [[nodiscard]] TrackerEdit plan_tracker_replace(Torrent const& torrent, std::string_view text);
 
-// one set per resulting list; skips trackers and torrents that are gone
-[[nodiscard]] std::vector<TrackerListSet> plan_tracker_remove(TorrentList const& list, std::span<TrackerRef const> trackers);
+// skips trackers and torrents that are gone
+[[nodiscard]] TrackerListSets plan_tracker_remove(TorrentList const& list, std::span<TrackerRef const> trackers);
 
 struct TrackerActions {
     // the only shown torrent; nullptr if several are shown or it `!can_edit_trackers()`
@@ -94,7 +92,7 @@ public:
     TrackerEditor& operator=(TrackerEditor const&) = delete;
 
     // Sends `sets`. Returns false, and fires nothing, if there was nothing to send.
-    bool send(std::span<TrackerListSet const> sets);
+    bool send(TrackerListSets const& sets);
 
     [[nodiscard]] constexpr bool pending() const noexcept
     {
@@ -179,7 +177,7 @@ public:
     void refresh();
 
     // by torrent id, then tier, a tier's current tracker before its backups, then announce URL
-    [[nodiscard]] constexpr std::span<TrackerRow const> rows() const noexcept
+    [[nodiscard]] constexpr std::deque<TrackerRow> const& rows() const noexcept
     {
         return rows_;
     }
@@ -210,7 +208,7 @@ private:
     Session& session_;
     TorrentDetails const& details_;
     Prefs const& prefs_;
-    std::vector<TrackerRow> rows_;
+    std::deque<TrackerRow> rows_; // a smaller selection erases thousands from the front, one by one
     TrackerEditor editor_;
     sigslot::scoped_connection prefs_connection_;
 };

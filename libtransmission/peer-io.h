@@ -15,6 +15,7 @@
 #include <deque>
 #include <memory>
 #include <optional>
+#include <ratio>
 #include <utility> // std::pair
 
 #include <small/vector.hpp>
@@ -417,7 +418,11 @@ private:
     tr_sha1_digest_t info_hash_;
 
     PeerBuffer inbuf_;
-    PeerBuffer outbuf_;
+    // A fast peer's output fills up to 2 MiB (see get_desired_output_buffer_size()).
+    // Buffers never shrink: with 3/2 growth from PeerBufferSize, growth stops between 2.1 and 2.8 MB,
+    // depending on the sizes of the writes that grow the buffer.
+    // Before changing the GrowthFactor, work out which size the growth would stop at.
+    tr::RingBuffer<tr_peer_socket::PeerBufferSize, std::byte, std::ratio<3, 2>> outbuf_;
 
     tr_session* const session_;
 

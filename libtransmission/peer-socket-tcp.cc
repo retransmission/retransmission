@@ -17,10 +17,12 @@
 #include <sys/utsname.h>
 #endif
 
-#include <algorithm> // std::clamp, std::max
+#include <algorithm> // std::clamp, std::max, std::min
 #include <cstddef> // offsetof
+#include <limits>
 #include <memory> // std::unique_ptr
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility> // std::cmp_equal, std::pair
 
@@ -449,7 +451,8 @@ protected:
         return {};
     }
 
-    size_t try_write_impl(OutBuf& buf, size_t n_bytes, tr_error* error) override
+    [[nodiscard]] size_t try_write_impl(std::span<std::byte const> const buf, bool const /*more_queued*/, tr_error* const error)
+        override
     {
         if (connect_error_ != 0) {
             if (error != nullptr) {
@@ -458,19 +461,14 @@ protected:
             return {};
         }
 
-        n_bytes = std::min(n_bytes, std::size(buf));
-        if (n_bytes == 0U) {
-            return {};
-        }
-
+        auto const n_bytes = std::min(std::size(buf), static_cast<size_t>(std::numeric_limits<int>::max()));
         if (auto const n_sent = send(
                 sock_,
                 reinterpret_cast<char const*>(std::data(buf)),
                 TR_IF_WIN32(static_cast<int>(n_bytes), n_bytes),
                 0);
             n_sent >= 0) {
-            buf.drain(n_sent);
-            return n_sent;
+            return static_cast<size_t>(n_sent);
         }
 
         if (error != nullptr) {

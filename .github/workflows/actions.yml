@@ -20,6 +20,7 @@ env:
   CACHE_WARNING_GIB: '9'
   # Bumping CACHE_SCHEMA re-keys every ccache and win-deps family; the
   # janitor deletes keys that do not carry the current value.
+  # sign-windows.yml needs the same value.
   CACHE_SCHEMA: cache-v2
   # Identify the compiler by its contents. Runner images are respun more
   # often than the compilers they ship, and the mtime default counts a
@@ -896,10 +897,13 @@ jobs:
           printf '\n#ifdef __cplusplus\n#pragma message("DHT header reached C++")\n#endif\n' >> "$header"
           build_xcode Debug YES
           grep -F 'DHT header reached C++' "$RUNNER_TEMP/xcode.log"
+      # upload-artifact replaces symlinks with copies, which breaks Sparkle's signature.
+      - name: Pack the app
+        run: cd pfx/Build/Products/Release+Asserts && ditto -c -k --sequesterRsrc --keepParent Retransmission.app Retransmission.app.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
-          path: pfx/Build/Products/Release+Asserts/Retransmission.app*
+          path: pfx/Build/Products/Release+Asserts/Retransmission.app.*
 
   macos-cmake-intel-git-15:
     env:
@@ -1108,8 +1112,7 @@ jobs:
             ipo: 'ON'
             runner: windows-2022
             publish: true
-          # Coverage-only (newer toolchain, extra warnings). Not published: its
-          # MSI would require a VC++ redist too new for most machines.
+          # Coverage-only (newer toolchain, extra warnings). Not published.
           - arch: x64
             ipo: 'OFF'
             runner: windows-2025-vs2026
@@ -1198,27 +1201,28 @@ jobs:
           }
       - name: Install
         run: cmake --install obj --config Release
-      - name: Get Packaging Tools
-        if: ${{ needs.what-to-make.outputs.make-dist == 'true' || (needs.what-to-make.outputs.make-daemon == 'true' && needs.what-to-make.outputs.make-qt == 'true') }}
-        run: |
-          choco install wixtoolset
-          (Join-Path (Get-Item -Path "${Env:ProgramFiles(x86)}\WiX Toolset v3.*")[0].FullName bin) | Out-File $Env:GITHUB_PATH -Append
-      - name: Package
-        if: ${{ matrix.publish && (needs.what-to-make.outputs.make-dist == 'true' || (needs.what-to-make.outputs.make-daemon == 'true' && needs.what-to-make.outputs.make-qt == 'true')) }}
-        run: |
-          cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake --build obj --config Release --target pack-msi"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ matrix.publish }}
         with:
           name: binaries-${{ github.job }}-${{ matrix.arch }}-${{ matrix.runner }}
           path: pfx/**/*
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ matrix.publish }}
-        with:
-          name: binaries-${{ github.job }}-${{ matrix.arch }}-${{ matrix.runner }}-msi
-          path: obj/dist/msi/*.msi
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
+      - name: Package
+        id: package
+        if: ${{ matrix.publish && (needs.what-to-make.outputs.make-dist == 'true' || (needs.what-to-make.outputs.make-daemon == 'true' && needs.what-to-make.outputs.make-qt == 'true')) }}
+        run: cmake --build obj --config Release --target pack-inno
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ steps.package.outcome == 'success' }}
+        with:
+          name: binaries-${{ github.job }}-${{ matrix.arch }}-${{ matrix.runner }}-installer
+          path: obj/dist/inno/*-setup.exe
+          compression-level: 0
+      - name: Test Installer
+        if: ${{ steps.package.outcome == 'success' }}
+        uses: $/.github/actions/test-installer-win32
+        with:
+          installer: obj/dist/inno/*-setup.exe
 
   make-source-tarball:
     runs-on: ubuntu-latest
@@ -1296,7 +1300,7 @@ jobs:
         run: brew install --formula gtkmm3
       - name: Get Dependencies (Qt)
         if: ${{ needs.what-to-make.outputs.make-qt == 'true' }}
-        run: brew install --formula qt
+        run: brew install --formulae qtbase qtsvg qttools
       - name: Get Composite Actions
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -1329,7 +1333,6 @@ jobs:
             -DCMAKE_CXX_FLAGS='--system-header-prefix=fmt/' `# Needed to supress system header warnings in macos-26` \
             -DCMAKE_C_FLAGS='--system-header-prefix=fmt/' `# Needed to supress system header warnings in macos26` \
             -DCMAKE_INSTALL_PREFIX=pfx \
-            -DCMAKE_PREFIX_PATH=`brew --prefix`/opt/qt \
             -DENABLE_CLI=${{ (needs.what-to-make.outputs.make-cli == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \

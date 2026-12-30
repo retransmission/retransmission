@@ -127,7 +127,7 @@ TEST(AppTrackerStatusTest, lastAnnounceError)
 {
     auto st = make_tracker();
     st.last_announce_succeeded = false;
-    st.last_announce_result = tr::shared_string{ "<b>Unregistered torrent</b>" };
+    st.last_announce_result = tr::shared_string{ "<b>Unregistered torrent</b>\n" }; // as some trackers end it
 
     auto const lines = tracker_status_lines(st, false, Now);
     ASSERT_EQ(2U, std::size(lines));

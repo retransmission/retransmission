@@ -142,13 +142,10 @@ public:
     TorrentDetails& operator=(TorrentDetails&&) = delete;
     TorrentDetails& operator=(TorrentDetails const&) = delete;
 
-    // Returns false, doing nothing, if `ids` are already shown; else shows their files in `files()`,
-    // then fires `ids_changed`.
-    bool set_ids(Ids ids);
-
-    // As `set_ids(ids)`, but first commits `typed_labels`, the labels field's text, to the
-    // torrents shown until now, as `set_labels()` does: a typed labels edit is for them.
-    bool set_ids(Ids ids, LabelsField& labels_field, std::string_view typed_labels);
+    // Returns false, doing nothing, if `ids` are already shown; else shows them, then fires `ids_changed`.
+    // `typed_labels`, the labels field's text, may hold an edit of the torrents shown until now, so it
+    // goes to them first, as `set_labels()` does.
+    bool set_ids(Ids ids, std::optional<std::string_view> typed_labels = {});
 
     // the shown torrents that `Session::torrents()` holds, in id order
     [[nodiscard]] std::vector<Torrent const*> torrents() const;
@@ -159,25 +156,35 @@ public:
     // nullopt while the Options tab holds still: no shown torrent is listed, or `edits_pending(DetailsPart::Options)`
     [[nodiscard]] std::optional<TorrentOptions> options() const;
 
-    // the shown torrents' labels, or nullopt when no shown torrent is in the list
-    [[nodiscard]] std::optional<TorrentLabels> labels() const;
-
-    // sends what `field` commits for `text` to the shown torrents the list holds
-    void set_labels(LabelsField& field, std::string_view text);
-
-    // Shows `labels()` in `field`, unless that would undo an edit: one in `text`, the field's, or a pending one.
-    // Returns whether the view must redraw the field.
-    [[nodiscard]] bool show_labels(LabelsField& field, std::string_view text) const;
-
-    // An Options tab edit: `Session::set_torrents()` for the shown torrents that the list holds.
-    // A shown torrent that has left the list may have left the session, and its id may name another by then.
-    template<typename Val>
-    void set_torrents(tr_quark const key, Val const& val)
+    // the labels that the view's field last showed or sent
+    [[nodiscard]] constexpr LabelsField const& labels_field() const noexcept
     {
-        set_torrents(key, val, DetailsPart::Options);
+        return labels_field_;
     }
 
-    // the Files tab's rows: `single_torrent()`'s files, with the user's edits
+    // sends what the field commits for `text`, its text, to the shown torrents the list holds
+    void set_labels(std::string_view text);
+
+    // Shows the shown torrents' labels in the field, or none when the list holds no shown torrent, unless
+    // that would undo an edit: one in `text`, the field's, or a pending one. Returns whether the view must
+    // redraw the field.
+    [[nodiscard]] bool show_labels(std::string_view text);
+
+    // `Session::set_torrents()` for the shown torrents that the list holds, counted in `edits_pending(part)`
+    // until answered. A shown torrent that has left the list may have left the session, and its id may name
+    // another by then. `then` is sent once the session has taken `params`.
+    void set_torrents(tr_variant::Map params, DetailsPart part = DetailsPart::Options, tr_variant::Map then = {});
+
+    template<typename Val>
+    void set_torrents(tr_quark const key, Val const& val, DetailsPart const part = DetailsPart::Options)
+    {
+        auto params = tr_variant::Map{ 2U };
+        params.insert_or_assign(key, tr::serializer::to_variant(val));
+        set_torrents(std::move(params), part);
+    }
+
+    // The Files tab's rows: `single_torrent()`'s files, with the user's edits. They follow only while the
+    // view shows `DetailsPart::Files`, since a view takes long to rebuild the rows of many files.
     [[nodiscard]] constexpr FileTreeController& files() noexcept
     {
         return files_;
@@ -197,19 +204,19 @@ public:
     // Fires with the parts to redraw: those showing fields a fetch changed; every part when a shown
     // torrent joins the list; a part when its last pending edit is answered; and info or trackers, when
     // it comes into view and at each poll while shown, since its relative-time text goes stale.
-    // `files()` has followed by then. A slot may destroy this object.
+    // `files()`, if shown, has followed by then. A slot may destroy this object.
     sigslot::signal<DetailsParts> changed;
 
     // The shown torrents are others now: the view redraws all of itself.
     // Fires for a `set_ids()` that changes the ids, when a shown torrent leaves the list, and when
     // the session stops or renumbers its torrents while some are shown, since their ids may name
-    // others then. `files()` has followed by then. A slot may destroy this object.
+    // others then. `files()`, if shown, has followed by then. A slot may destroy this object.
     sigslot::signal<> ids_changed;
 
 private:
-    friend class FileTreeController;
-
     [[nodiscard]] bool is_shown(tr_torrent_id_t id) const noexcept;
+
+    void sync_files();
 
     // `changed`, after `files()` follows what changed
     void notify(DetailsParts parts);
@@ -219,18 +226,16 @@ private:
     // redraws the shown part if it has text relative to now
     void redraw_times();
 
+    // what a poll asks for while the view shows `part`, and an edit of `part` re-fetches
+    [[nodiscard]] TorrentKeySet poll_keys(DetailsPart part) const noexcept;
+
     // the shown torrents that the list holds, which the edits go to
     [[nodiscard]] Ids listed_ids() const;
 
-    // `Session::set_torrents()` for `listed_ids()`, which `edits_pending(part)` counts until answered
-    template<typename Val>
-    void set_torrents(tr_quark const key, Val const& val, DetailsPart const part)
-    {
-        // 0 means nothing was sent, and never fires
-        if (auto const tag = session_.set_torrents(listed_ids(), key, val); tag != Session::Tag{}) {
-            pending_.push_back({ .tag = tag, .part = part });
-        }
-    }
+    // the shown torrents' labels, or nullopt when no shown torrent is in the list
+    [[nodiscard]] std::optional<TorrentLabels> labels() const;
+
+    void set_torrents(Ids ids, tr_variant::Map params, DetailsPart part, tr_variant::Map then = {});
     void on_set_done(Session::Tag tag);
     void on_torrents_changed(TorrentList::Changes const& changes);
 
@@ -244,6 +249,7 @@ private:
     };
 
     std::vector<Edit> pending_; // edits to the torrents shown now
+    LabelsField labels_field_;
     FileTreeController files_{ session_, *this };
     std::unique_ptr<tr::Timer> const timer_;
     sigslot::scoped_connection torrents_connection_;

@@ -36,6 +36,8 @@ private:
 class QtTimerMaker final : public tr::TimerMaker
 {
 public:
+    [[nodiscard]] static QtTimerMaker& instance() noexcept;
+
     [[nodiscard]] std::unique_ptr<tr::Timer> create() override;
 
     using tr::TimerMaker::create;

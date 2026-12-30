@@ -55,12 +55,14 @@
 SqueezeLabel::SqueezeLabel(QWidget* parent)
     : QLabel{ parent }
 {
+    setTextFormat(Qt::PlainText);
+    setTextInteractionFlags(Qt::TextBrowserInteraction | Qt::TextSelectableByKeyboard);
 }
 
 void SqueezeLabel::paintEvent(QPaintEvent* paint_event)
 {
 #if QT_CONFIG(accessibility)
-    // NOTE: QLabel doesn't notify on text/cursor changes so we're checking for it when repaint is requested
+    // NOTE: QLabel doesn't notify on text changes so we're checking for it when repaint is requested
     updateAccessibilityIfNeeded();
 #endif
 
@@ -105,18 +107,6 @@ void SqueezeLabel::updateAccessibilityIfNeeded()
         }
 
         old_text_ = new_text;
-    }
-
-    // NOTE: Due to QLabel implementation specifics, this block will never be entered :(
-    if (auto const new_position = selectionStart(); new_position != old_position_ && !hasSelectedText()) {
-        if (QAccessible::isActive()) {
-            QTimer::singleShot(0, this, [this, new_position] {
-                QAccessibleTextCursorEvent event(this, new_position);
-                QAccessible::updateAccessibility(&event);
-            });
-        }
-
-        old_position_ = new_position;
     }
 }
 

@@ -29,7 +29,6 @@ struct TorrentInfo {
 
     static constexpr auto Fields = ActivityStatusFields |
         ErrorStatusFields |
-        RemainingTimeFields |
         Torrent::metadata_percent_complete_fields() |
         Torrent::fields<TR_KEY_activity_date,
                         TR_KEY_added_date,
@@ -40,6 +39,7 @@ struct TorrentInfo {
                         TR_KEY_desired_available,
                         TR_KEY_download_dir,
                         TR_KEY_downloaded_ever,
+                        TR_KEY_eta,
                         TR_KEY_file_count,
                         TR_KEY_files,
                         TR_KEY_hash_string,
@@ -118,24 +118,16 @@ struct TorrentInfo {
     };
 
     struct Origin {
-        enum class Phrase : uint8_t {
-            CreatedByOn, // `creator`, `date`
-            CreatedBy, // `creator`
-            CreatedOn, // `date`
-            Unknown,
-        };
-
-        Phrase phrase = Phrase::Unknown;
-        // without surrounding whitespace
+        // without surrounding whitespace; empty if unknown
         std::string_view creator = {}; // NOLINT(readability-redundant-member-init): lets designated initializers omit it
-        time_t date = 0;
+        time_t date = 0; // 0 if unknown
 
         [[nodiscard]] constexpr bool operator==(Origin const&) const noexcept = default;
     };
 
     std::optional<TorrentStatus> state; // `activity_status()`
     std::optional<RunningTime> running_time;
-    std::optional<RemainingTime> remaining_time; // `remaining_time()`
+    std::optional<std::optional<time_t>> eta; // `Torrent::eta()`, so nullopt inside if unknown
     LastActivity last_activity;
     std::optional<Error> error;
 

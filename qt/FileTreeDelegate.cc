@@ -49,21 +49,18 @@ void FileTreeDelegate::paint(QPainter* painter, QStyleOptionViewItem const& opti
 
     if (column == FileTreeModel::COL_PROGRESS) {
         QStyleOptionProgressBar p;
-        p.state = option.state | QStyle::State_Horizontal | QStyle::State_Small;
         p.direction = QApplication::layoutDirection();
         p.rect = option.rect;
         p.rect.setSize(QSize{ option.rect.width() - 4, option.rect.height() - 8 });
         p.rect.moveCenter(option.rect.center());
-        p.fontMetrics = QFontMetrics{ QApplication::font() };
-        p.minimum = 0;
         p.maximum = 100;
         p.textAlignment = Qt::AlignCenter;
         p.textVisible = true;
         auto const percent = progress.value<tr::Values::Percent>();
         p.progress = static_cast<int>(percent.to_whole());
         p.text = Formatter::percentToString(percent);
-        StyleHelper::drawProgressBar(*painter, p);
-    } else if (column == FileTreeModel::COL_WANTED) {
+        StyleHelper::drawProgressBar(*painter, p, option.font);
+    } else {
         QStyleOptionViewItem vi(option);
         vi.features |= QStyleOptionViewItem::HasCheckIndicator;
         QRect check_rect = style->subElementRect(QStyle::SE_ItemViewItemCheckIndicator, &vi, nullptr);

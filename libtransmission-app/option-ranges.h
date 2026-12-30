@@ -12,8 +12,9 @@
 namespace tr::app
 {
 
-// What a number option's spin offers. The range is inclusive, spanning what libtransmission stores,
-// so a spin never clamps another client's value; a wider type stops at a round number that fits in an `int`.
+// What a number option's spin offers, `min` and `max` included. `max` is the most that libtransmission
+// stores, so a spin never lowers another client's value; for a wider type it is a round number that fits
+// in an `int`, more than anyone sets. Where `min` is 1, a stored 0 shows as 1.
 struct OptionRange {
     double min = 0.0;
     double max = 0.0;

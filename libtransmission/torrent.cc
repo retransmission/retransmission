@@ -115,6 +115,10 @@ void run_in_session_thread_by_id(tr_torrent& tor, Work&& work)
 
 void tr_torrent::Error::set_tracker_warning(tr::shared_string announce_url, std::string_view errmsg)
 {
+    if (is_local_error()) {
+        return;
+    }
+
     announce_url_ = std::move(announce_url);
     errmsg_.assign(errmsg);
     error_type_ = tr_stat::Error::TrackerWarning;
@@ -122,6 +126,10 @@ void tr_torrent::Error::set_tracker_warning(tr::shared_string announce_url, std:
 
 void tr_torrent::Error::set_tracker_error(tr::shared_string announce_url, std::string_view errmsg)
 {
+    if (is_local_error()) {
+        return;
+    }
+
     announce_url_ = std::move(announce_url);
     errmsg_.assign(errmsg);
     error_type_ = tr_stat::Error::TrackerError;
@@ -905,7 +913,6 @@ void tr_torrentFreeInSessionThread(tr_torrent* tor)
 void tr_torrent::on_metainfo_updated()
 {
     completion_ = tr_completion{ this, &block_info() };
-    obfuscated_hash_ = tr_sha1::digest("req2"sv, info_hash());
     fpm_ = std::empty(metainfo_) ? tr_file_piece_map::empty_shared() : std::make_shared<tr_file_piece_map const>(metainfo_);
     file_mtimes_.resize(file_count());
     file_priorities_ = tr_file_priorities{ fpm_.get() };
@@ -922,7 +929,7 @@ void tr_torrent::on_metainfo_completed()
     // Potentially, we are in `tr_torrent::init`,
     // and we don't want any file created before `tr_torrent::start`
     // so we Verify but we don't Create files.
-    queue_verify(true, true);
+    queue_verify(VerifyReason::NewTorrent, true);
 }
 
 namespace
@@ -1759,9 +1766,14 @@ void tr_torrentStartNow(tr_torrent* tor)
 class tr_torrent::VerifyMediator final : public tr_verifier::Mediator
 {
 public:
-    VerifyMediator(tr_torrent* const tor, bool const has_local_data, std::vector<time_t> mtimes)
+    VerifyMediator(
+        tr_torrent* const tor,
+        bool const has_local_data,
+        std::vector<time_t> mtimes,
+        bool const verify_on_completion)
         : tor_{ tor }
         , has_local_data_{ has_local_data }
+        , verify_on_completion_{ verify_on_completion }
         , mtimes_{ std::move(mtimes) }
     {
     }
@@ -1778,6 +1790,7 @@ public:
 private:
     tr_torrent* const tor_;
     bool const has_local_data_;
+    bool const verify_on_completion_;
     std::vector<time_t> mtimes_;
     std::optional<time_t> time_started_;
 };
@@ -1786,13 +1799,13 @@ void tr_torrentVerify(tr_torrent* const torrent_in)
 {
     tr_return_if_fail(tr_isTorrent(torrent_in));
 
-    torrent_in->queue_verify(false);
+    torrent_in->queue_verify(tr_torrent::VerifyReason::Manual);
 }
 
-void tr_torrent::queue_verify(bool const new_torrent, bool const run_added_script)
+void tr_torrent::queue_verify(VerifyReason const reason, bool const run_added_script)
 {
     // A new torrent that looks complete on disk is a seed if its first piece checks out.
-    auto const look_for_seed = new_torrent && !session->shouldFullyVerifyAddedTorrents();
+    auto const look_for_seed = reason == VerifyReason::NewTorrent && !session->shouldFullyVerifyAddedTorrents();
 
     // The script is told the torrent's dir, which a lookup queued before
     // this one may still be finding.
@@ -1802,7 +1815,7 @@ void tr_torrent::queue_verify(bool const new_torrent, bool const run_added_scrip
         }
     };
 
-    run_in_session_thread_by_id(*this, [look_for_seed, added_script](tr_torrent* const tor) {
+    run_in_session_thread_by_id(*this, [reason, look_for_seed, added_script](tr_torrent* const tor) {
         auto* const session = tor->session;
         TR_ASSERT(session->am_in_session_thread());
         auto const lock = session->unique_lock();
@@ -1818,9 +1831,11 @@ void tr_torrent::queue_verify(bool const new_torrent, bool const run_added_scrip
             return;
         }
 
-        if (tor->is_running()) {
+        auto const was_running = tor->is_running();
+        if (was_running) {
             tor->stop_now();
         }
+        auto const verify_on_completion = reason == VerifyReason::OnCompletion && was_running;
 
         tr_logAddTraceTor(tor, "Queued for verification");
         tor->pending_stop_close_ = false;
@@ -1830,7 +1845,7 @@ void tr_torrent::queue_verify(bool const new_torrent, bool const run_added_scrip
         session->local_data.find_files(
             tor->id(),
             false,
-            [session, token, look_for_seed, added_script](tr_torrent_id_t const id, auto const found) {
+            [session, token, look_for_seed, verify_on_completion, added_script](tr_torrent_id_t const id, auto const found) {
                 auto* const torrent = session->torrents().get(id);
                 if (torrent != nullptr) {
                     added_script(torrent);
@@ -1860,7 +1875,7 @@ void tr_torrent::queue_verify(bool const new_torrent, bool const run_added_scrip
                 }
 
                 auto const has_local_data = std::ranges::any_of(found, [](auto const& file) { return file.has_value(); });
-                torrent->start_verifier(has_local_data, std::move(mtimes));
+                torrent->start_verifier(has_local_data, std::move(mtimes), verify_on_completion);
             });
     });
 }
@@ -1998,7 +2013,7 @@ void tr_torrent::check_new_seed(uint64_t const token, std::vector<time_t> mtimes
     });
 }
 
-void tr_torrent::start_verifier(bool const has_local_data, std::vector<time_t> mtimes)
+void tr_torrent::start_verifier(bool const has_local_data, std::vector<time_t> mtimes, bool const verify_on_completion)
 {
     if (did_files_disappear(this, has_local_data)) {
         error().set_local_error(
@@ -2008,7 +2023,7 @@ void tr_torrent::start_verifier(bool const has_local_data, std::vector<time_t> m
     }
 
     session->verifier().add(
-        std::make_unique<VerifyMediator>(this, has_local_data, std::move(mtimes)),
+        std::make_unique<VerifyMediator>(this, has_local_data, std::move(mtimes), verify_on_completion),
         get_priority(),
         has_local_data);
 }
@@ -2115,13 +2130,13 @@ void tr_torrent::VerifyMediator::on_verify_done(bool const aborted)
     tor_->file_mtimes_ = std::move(mtimes_);
     tor_->set_dirty();
 
-    auto finish = [session = tor_->session](tr_torrent_id_t const id) {
+    auto finish = [session = tor_->session, verify_on_completion = verify_on_completion_](tr_torrent_id_t const id) {
         auto* const tor = session->torrents().get(id);
         if (tor == nullptr || tor->is_deleting_) {
             return;
         }
 
-        tor->recheck_completeness();
+        tor->recheck_completeness(verify_on_completion && tor->start_when_stable_);
 
         session->verify_done_(id);
 
@@ -2192,7 +2207,7 @@ namespace completeness_helpers
 } // namespace completeness_helpers
 } // namespace
 
-void tr_torrent::recheck_completeness()
+void tr_torrent::recheck_completeness(bool const verified_on_completion)
 {
     using namespace completeness_helpers;
 
@@ -2201,13 +2216,15 @@ void tr_torrent::recheck_completeness()
     needs_completeness_check_ = false;
 
     if (auto const new_completeness = completion_.status(); completeness_ != new_completeness) {
-        bool const recent_change = bytes_downloaded_.during_this_session() != 0U;
-        bool const was_running = is_running();
-
-        if (new_completeness != TR_LEECH && was_running && session->shouldFullyVerifyCompleteTorrents()) {
-            tr_torrentVerify(this);
+        if (new_completeness != TR_LEECH && is_running() && !verified_on_completion &&
+            session->shouldFullyVerifyCompleteTorrents()) {
+            queue_verify(VerifyReason::OnCompletion);
             return;
         }
+
+        bool const recent_change = bytes_downloaded_.during_this_session() != 0U;
+        // Completion verification paused a running torrent before checking completeness.
+        bool const was_running = is_running() || verified_on_completion;
 
         tr_logAddTraceTor(
             this,
@@ -3025,7 +3042,7 @@ void tr_torrent::set_download_dir(std::string_view path, bool is_new_torrent)
     session->add_recent_download_dir(path);
 
     if (is_new_torrent) {
-        queue_verify(true);
+        queue_verify(VerifyReason::NewTorrent);
     } else if (error_.is_local_error() && !set_local_error_if_files_disappeared(this)) {
         error_.clear();
     }
@@ -3088,7 +3105,7 @@ namespace rename_helpers
 {
 [[nodiscard]] bool renameArgsAreValid(tr_torrent const* tor, std::string_view oldpath, std::string_view newname)
 {
-    if (std::empty(oldpath) || std::empty(newname) || newname == "."sv || newname == ".."sv || newname.contains('/')) {
+    if (std::empty(oldpath) || !tr_torrent_files::is_valid_subpath_component(newname)) {
         return false;
     }
 

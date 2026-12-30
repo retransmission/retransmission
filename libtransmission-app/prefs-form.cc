@@ -300,9 +300,9 @@ PrefControl const& PrefsForm::control(tr_quark const key)
     return Unregistered;
 }
 
-bool PrefsForm::is_supported(tr_quark const key) const
+bool PrefsForm::is_supported(PrefControl const& ctrl) const noexcept
 {
-    switch (control(key).gate) {
+    switch (ctrl.gate) {
     case PrefGate::None:
         return true;
     case PrefGate::RpcServer:
@@ -316,13 +316,23 @@ bool PrefsForm::is_supported(tr_quark const key) const
     return false;
 }
 
-bool PrefsForm::is_enabled(tr_quark const key) const
+bool PrefsForm::is_supported(tr_quark const key) const
 {
-    if (key == TR_KEY_peer_port && session_.port_test_pending()) {
+    return is_supported(control(key));
+}
+
+bool PrefsForm::is_enabled(PrefControl const& ctrl) const
+{
+    if (ctrl.key == TR_KEY_peer_port && session_.port_test_pending()) {
         return false;
     }
 
-    return is_supported(key) && prefs_allow(prefs_, control(key));
+    return is_supported(ctrl) && prefs_allow(prefs_, ctrl);
+}
+
+bool PrefsForm::is_enabled(tr_quark const key) const
+{
+    return is_enabled(control(key));
 }
 
 bool PrefsForm::can_update_blocklist(std::string_view const typed_url) const
@@ -429,15 +439,16 @@ void PrefsFormBinder::refresh(tr_quark const key)
 
 ControlState PrefsFormBinder::state(tr_quark const key) const
 {
-    auto const gate = PrefsForm::control(key).gate;
-    auto const supported = form_.is_supported(key);
+    auto const& ctrl = PrefsForm::control(key);
+    auto const gate = ctrl.gate;
+    auto const supported = form_.is_supported(ctrl);
 
-    auto state = ControlState{ .enabled = form_.is_enabled(key) };
+    auto state = ControlState{ .enabled = form_.is_enabled(ctrl) };
     if (gate == PrefGate::None) {
         return state;
     }
 
-    if (hides_when_unsupported(gate)) {
+    if (gate == PrefGate::InhibitSleep || gate == PrefGate::TrayIcon) {
         state.visible = supported;
     } else {
         state.unsupported = supported ? PrefGate::None : gate;

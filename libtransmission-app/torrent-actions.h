@@ -18,6 +18,7 @@ namespace tr::app
 {
 
 class Session;
+class TorrentFieldSet;
 
 // Each is enabled while a torrent is selected, unless its comment names another rule.
 // Each client keeps one table from its menu items, buttons and shortcuts to these.
@@ -54,6 +55,9 @@ static_assert(TorrentActionCount <= 32U); // see `EnumSet`
 
 // the torrent actions that are enabled for a selection
 using TorrentActions = EnumSet<TorrentAction>;
+
+// the torrent fields `torrent_actions()` reads
+[[nodiscard]] TorrentFieldSet torrent_action_fields() noexcept;
 
 // skips ids that `session.torrents()` doesn't list
 [[nodiscard]] TorrentActions torrent_actions(Session const& session, std::span<tr_torrent_id_t const> selected);

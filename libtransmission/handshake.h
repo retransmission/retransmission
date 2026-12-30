@@ -315,7 +315,7 @@ private:
     // How long each transport of an outgoing handshake may take to connect.
     // A dial to a host that never answers holds a socket this long, so it is far below
     // HandshakeTimeoutSec. A peer that answers still gets through after lost SYNs:
-    // Linux resends a TCP SYN at 1, 3 and 7 s, libutp a µTP SYN at 3 and 9 s,
+    // Linux and libutp both resend a SYN at 1, 3 and 7 s,
     // and peers' round trips are under a second (50–700 ms on a busy seeding session).
     static auto constexpr ConnectTimeout = std::chrono::seconds{ 10 };
 

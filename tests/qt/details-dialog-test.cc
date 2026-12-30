@@ -5,7 +5,6 @@
 
 #include <algorithm>
 #include <cstdint> // int64_t
-#include <ctime>
 #include <memory>
 #include <string>
 #include <string_view>
@@ -68,7 +67,13 @@ private slots:
     void deletingTheDialogDetachesTrackerModelBeforeHiding();
     void aStopReportsNoTrackerRemovalItCutShort();
     void aStopDropsTheTextTypedIntoASpin();
+    void switchingTorrentsDropsTheTextTypedIntoASpin_data();
     void switchingTorrentsDropsTheTextTypedIntoASpin();
+    void switchingTorrentsRedrawsAComboThatHasFocus();
+    void anotherClientsEditReachesAWidgetThatHasFocus();
+    void aRefreshLeavesTypedTextAlone();
+    void aRefusedEditRevertsTheControlThatMadeIt();
+    void passingThroughARoundedSpinSendsNothing();
     void aStopDropsTheTextTypedIntoTheLabelsField();
     void aPeersClientAndEncryptionFollowTheSession();
 
@@ -88,15 +93,32 @@ private:
                     kv(TR_KEY_seed_ratio_mode, int64_t{ TR_RATIOLIMIT_GLOBAL }),
                     kv(TR_KEY_tracker_list, ""sv),
                     kv(TR_KEY_files, make_list(make_file_row("alpha/one", 10)))))),
-                tr::app::TorrentList::Coverage::Partial,
-                std::time(nullptr));
+                tr::app::TorrentList::Coverage::Partial);
         }
 
         QTemporaryDir dir;
         tr::app::Prefs prefs;
         QtToolkit toolkit;
         tr::app::Session session;
+
+        // merges into torrent `id`'s row
+        template<typename... KeyValues>
+        void update(tr_torrent_id_t const id, KeyValues&&... key_values)
+        {
+            session.torrents().update(
+                make_args(make_list(make_row(id, std::forward<KeyValues>(key_values)...))),
+                tr::app::TorrentList::Coverage::Partial);
+        }
     };
+
+    static void showOptionsTab(DetailsDialog& dialog)
+    {
+        child<QTabWidget>(dialog, QStringLiteral("tabs"))
+            .setCurrentWidget(&child<QWidget>(dialog, QStringLiteral("optionsTab")));
+        dialog.show();
+        dialog.activateWindow();
+        QVERIFY(QTest::qWaitForWindowActive(&dialog));
+    }
 };
 
 // e.g. once the main window's selection is empty
@@ -148,8 +170,7 @@ void DetailsDialogTest::aPeersClientAndEncryptionFollowTheSession()
         peer.try_emplace(TR_KEY_is_encrypted, is_encrypted);
         client->session.torrents().update(
             make_args(make_list(make_row(1, kv(TR_KEY_peers, make_list(std::move(peer)))))),
-            tr::app::TorrentList::Coverage::Partial,
-            std::time(nullptr));
+            tr::app::TorrentList::Coverage::Partial);
     };
 
     update_peer("guess"sv, false);
@@ -214,8 +235,7 @@ void DetailsDialogTest::aTrackerDialogKeepsItsTextWhileItsTorrentIsNotListed()
 
     client->session.torrents().update(
         make_args({}, std::vector<tr_torrent_id_t>{ 1 }),
-        tr::app::TorrentList::Coverage::Partial,
-        std::time(nullptr));
+        tr::app::TorrentList::Coverage::Partial);
     child<QDialogButtonBox>(*trackers_dialog, QStringLiteral("dialogButtons")).button(QDialogButtonBox::Ok)->click();
 
     QVERIFY(!trackers_dialog.isNull());
@@ -315,8 +335,7 @@ void DetailsDialogTest::aStopReportsNoTrackerRemovalItCutShort()
             kv(TR_KEY_tracker_list, Announce),
             kv(TR_KEY_tracker_stats, make_list(make_tracker(Announce))),
             kv(TR_KEY_trackers, make_list(make_tracker(Announce)))))),
-        tr::app::TorrentList::Coverage::Partial,
-        std::time(nullptr));
+        tr::app::TorrentList::Coverage::Partial);
 
     auto dialog = DetailsDialog{ session, client.prefs };
     dialog.setIds({ 1 });
@@ -369,22 +388,26 @@ void DetailsDialogTest::aStopDropsTheTextTypedIntoASpin()
     QCOMPARE(sets, 0);
 }
 
+void DetailsDialogTest::switchingTorrentsDropsTheTextTypedIntoASpin_data()
+{
+    QTest::addColumn<int>("old_limit");
+    QTest::newRow("another limit") << 50;
+    QTest::newRow("the same limit") << 42;
+}
+
 // Text typed for one torrent is dropped when the dialog switches to another, never committed to it.
 void DetailsDialogTest::switchingTorrentsDropsTheTextTypedIntoASpin()
 {
+    QFETCH(int const, old_limit);
+
     auto const client = std::make_unique<Client>();
     QVERIFY(client->dir.isValid());
-    client->session.torrents().update(
-        make_args(make_list(make_row(2, kv(TR_KEY_peer_limit, int64_t{ 42 })))),
-        tr::app::TorrentList::Coverage::Partial,
-        std::time(nullptr));
+    client->update(1, kv(TR_KEY_peer_limit, int64_t{ old_limit }));
+    client->update(2, kv(TR_KEY_peer_limit, int64_t{ 42 }));
 
     auto dialog = DetailsDialog{ client->session, client->prefs };
     dialog.setIds({ 1 });
-    child<QTabWidget>(dialog, QStringLiteral("tabs")).setCurrentWidget(&child<QWidget>(dialog, QStringLiteral("optionsTab")));
-    dialog.show();
-    dialog.activateWindow();
-    QVERIFY(QTest::qWaitForWindowActive(&dialog));
+    showOptionsTab(dialog);
 
     auto& spin = child<QAbstractSpinBox>(dialog, QStringLiteral("peerLimitSpin"));
     spin.setFocus();
@@ -399,6 +422,111 @@ void DetailsDialogTest::switchingTorrentsDropsTheTextTypedIntoASpin()
     QCOMPARE(spin.text(), QStringLiteral("42"));
 
     dialog.close();
+    QTest::qWait(10); // a set's answer would land on a later turn
+    QCOMPARE(sets, 0);
+}
+
+// e.g. when one of several shown torrents leaves the list
+void DetailsDialogTest::switchingTorrentsRedrawsAComboThatHasFocus()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    client->update(1, kv(TR_KEY_bandwidth_priority, int64_t{ TR_PRI_HIGH }));
+    client->update(2, kv(TR_KEY_bandwidth_priority, int64_t{ TR_PRI_LOW }));
+
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1, 2 });
+    showOptionsTab(dialog);
+    auto& combo = child<QComboBox>(dialog, QStringLiteral("bandwidthPriorityCombo"));
+    QCOMPARE(combo.currentIndex(), -1);
+    combo.setFocus();
+    QVERIFY(combo.hasFocus());
+
+    dialog.setIds({ 1 });
+    QCOMPARE(combo.currentData().toInt(), TR_PRI_HIGH);
+}
+
+void DetailsDialogTest::anotherClientsEditReachesAWidgetThatHasFocus()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1 });
+    showOptionsTab(dialog);
+
+    auto& combo = child<QComboBox>(dialog, QStringLiteral("bandwidthPriorityCombo"));
+    combo.setFocus();
+    client->update(1, kv(TR_KEY_bandwidth_priority, int64_t{ TR_PRI_HIGH }));
+    QTRY_COMPARE(combo.currentData().toInt(), TR_PRI_HIGH);
+
+    auto& spin = child<QAbstractSpinBox>(dialog, QStringLiteral("peerLimitSpin"));
+    spin.setFocus();
+    client->update(1, kv(TR_KEY_peer_limit, int64_t{ 60 }));
+    QTRY_COMPARE(spin.text(), QStringLiteral("60"));
+}
+
+// e.g. after another client's edit of some other option
+void DetailsDialogTest::aRefreshLeavesTypedTextAlone()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1 });
+    showOptionsTab(dialog);
+
+    auto& spin = child<QAbstractSpinBox>(dialog, QStringLiteral("peerLimitSpin"));
+    spin.setFocus();
+    spin.selectAll();
+    QTest::keyClicks(&spin, QStringLiteral("12"));
+
+    auto const& combo = child<QComboBox>(dialog, QStringLiteral("bandwidthPriorityCombo"));
+    client->update(1, kv(TR_KEY_bandwidth_priority, int64_t{ TR_PRI_HIGH }));
+    QTRY_COMPARE(combo.currentData().toInt(), TR_PRI_HIGH);
+    QCOMPARE(spin.text(), QStringLiteral("12"));
+}
+
+// This session is never started, so it refuses every edit.
+void DetailsDialogTest::aRefusedEditRevertsTheControlThatMadeIt()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    client->update(1, kv(TR_KEY_peer_limit, int64_t{ 42 }), kv(TR_KEY_bandwidth_priority, int64_t{ TR_PRI_NORMAL }));
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1 });
+    showOptionsTab(dialog);
+
+    auto& combo = child<QComboBox>(dialog, QStringLiteral("bandwidthPriorityCombo"));
+    combo.setFocus();
+    combo.setCurrentIndex(combo.findData(TR_PRI_HIGH));
+    QTRY_COMPARE(combo.currentData().toInt(), static_cast<int>(TR_PRI_NORMAL));
+    QVERIFY(combo.hasFocus());
+
+    auto& spin = child<QAbstractSpinBox>(dialog, QStringLiteral("peerLimitSpin"));
+    spin.setFocus();
+    spin.selectAll();
+    QTest::keyClicks(&spin, QStringLiteral("77"));
+    QTest::keyClick(&spin, Qt::Key_Return);
+    QTRY_COMPARE(spin.text(), QStringLiteral("42"));
+    QVERIFY(spin.hasFocus());
+}
+
+void DetailsDialogTest::passingThroughARoundedSpinSendsNothing()
+{
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    client->update(1, kv(TR_KEY_seed_ratio_limit, 1.23456), kv(TR_KEY_seed_ratio_mode, int64_t{ TR_RATIOLIMIT_SINGLE }));
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1 });
+    showOptionsTab(dialog);
+
+    auto sets = 0;
+    auto const tag = client->session.torrent_set_done.connect_scoped(
+        [&sets](tr::app::Session::Tag /*tag*/, tr::app::Session::SetResult const& /*result*/) { ++sets; });
+    auto& spin = child<QAbstractSpinBox>(dialog, QStringLiteral("ratioSpin"));
+    spin.setFocus();
+    QVERIFY(spin.hasFocus());
+    spin.clearFocus();
+
     QTest::qWait(10); // a set's answer would land on a later turn
     QCOMPARE(sets, 0);
 }

@@ -19,9 +19,11 @@
 #include <fmt/ranges.h> // fmt::join()
 
 #include "libtransmission/quark.h"
+#include "libtransmission/serializer.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/timer.h"
-#include "libtransmission/transmission.h" // tr_torrent_id_t
+#include "libtransmission/types.h" // tr_torrent_id_t
+#include "libtransmission/variant.h"
 
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-info.h"
@@ -40,22 +42,6 @@ namespace
 {
     constexpr auto Max = double{ std::numeric_limits<int>::max() };
     return static_cast<int>(std::min(speed.count(Torrent::Speed::Units::KByps), Max));
-}
-
-// what a poll asks for while the view shows `part`
-[[nodiscard]] constexpr TorrentKeySet poll_keys(DetailsPart const part) noexcept
-{
-    switch (part) {
-    case DetailsPart::Info:
-    case DetailsPart::Files:
-        return TorrentKeySet::DetailPollFiles;
-    case DetailsPart::Peers:
-        return TorrentKeySet::DetailPollPeers;
-    case DetailsPart::Trackers:
-        return TorrentKeySet::DetailPollTrackers;
-    default:
-        return TorrentKeySet::DetailPoll;
-    }
 }
 
 [[nodiscard]] DetailsParts parts_showing(TorrentFieldSet const& fields) noexcept
@@ -141,30 +127,23 @@ TorrentDetails::TorrentDetails(Session& session, tr::TimerMaker& timer_maker)
     timer_->start_repeating(PollInterval);
 }
 
-bool TorrentDetails::set_ids(Ids ids)
+bool TorrentDetails::set_ids(Ids ids, std::optional<std::string_view> const typed_labels)
 {
     TorrentList::normalize(ids);
     if (ids == ids_) {
         return false;
+    }
+
+    if (typed_labels) {
+        set_labels(*typed_labels);
     }
 
     ids_ = std::move(ids);
     pending_.clear(); // they edit other torrents
     session_.refresh_torrents(ids_, TorrentKeySet::DetailAll);
-    files_.follow();
+    sync_files();
     ids_changed();
     return true;
-}
-
-bool TorrentDetails::set_ids(Ids ids, LabelsField& labels_field, std::string_view const typed_labels)
-{
-    TorrentList::normalize(ids);
-    if (ids == ids_) {
-        return false;
-    }
-
-    set_labels(labels_field, typed_labels);
-    return set_ids(std::move(ids));
 }
 
 bool TorrentDetails::is_shown(tr_torrent_id_t const id) const noexcept
@@ -233,25 +212,47 @@ std::optional<TorrentLabels> TorrentDetails::labels() const
     return result;
 }
 
-void TorrentDetails::set_labels(LabelsField& field, std::string_view const text)
+void TorrentDetails::set_labels(std::string_view const text)
 {
-    if (std::empty(listed_ids())) {
+    auto ids = listed_ids();
+    if (std::empty(ids)) {
         return;
     }
 
-    if (auto const labels = field.commit(text)) {
-        set_torrents(TR_KEY_labels, *labels, DetailsPart::Labels);
+    if (auto const labels = labels_field_.commit(text)) {
+        auto params = tr_variant::Map{ 2U };
+        params.insert_or_assign(TR_KEY_labels, tr::serializer::to_variant(*labels));
+        set_torrents(std::move(ids), std::move(params), DetailsPart::Labels);
     }
 }
 
-bool TorrentDetails::show_labels(LabelsField& field, std::string_view const text) const
+void TorrentDetails::set_torrents(tr_variant::Map params, DetailsPart const part, tr_variant::Map then)
+{
+    set_torrents(listed_ids(), std::move(params), part, std::move(then));
+}
+
+void TorrentDetails::set_torrents(Ids ids, tr_variant::Map params, DetailsPart const part, tr_variant::Map then)
+{
+    // 0 means nothing was sent, and never fires
+    if (auto const tag = session_.set_torrents(
+            std::move(ids),
+            std::move(params),
+            poll_keys(part),
+            Session::RefusalReport::Session,
+            std::move(then));
+        tag != Session::Tag{}) {
+        pending_.push_back({ .tag = tag, .part = part });
+    }
+}
+
+bool TorrentDetails::show_labels(std::string_view const text)
 {
     auto labels = this->labels();
-    if (labels && (field.holds(*labels) || field.has_typed(text) || edits_pending(DetailsPart::Labels))) {
+    if (labels && (labels_field_.holds(*labels) || labels_field_.has_typed(text) || edits_pending(DetailsPart::Labels))) {
         return false;
     }
 
-    field.show(std::move(labels));
+    labels_field_.show(std::move(labels));
     return true;
 }
 
@@ -268,6 +269,22 @@ TorrentDetails::Ids TorrentDetails::listed_ids() const
     return ids;
 }
 
+TorrentKeySet TorrentDetails::poll_keys(DetailsPart const part) const noexcept
+{
+    switch (part) {
+    case DetailsPart::Info:
+        return TorrentKeySet::DetailPollFiles;
+    case DetailsPart::Files: // it shows only a single torrent's
+        return std::size(ids_) == 1U ? TorrentKeySet::DetailPollFiles : TorrentKeySet::DetailPoll;
+    case DetailsPart::Peers:
+        return TorrentKeySet::DetailPollPeers;
+    case DetailsPart::Trackers:
+        return TorrentKeySet::DetailPollTrackers;
+    default:
+        return TorrentKeySet::DetailPoll;
+    }
+}
+
 void TorrentDetails::show_part(DetailsPart const part)
 {
     auto const old_part = std::exchange(shown_part_, part);
@@ -279,6 +296,7 @@ void TorrentDetails::show_part(DetailsPart const part)
     if (auto const keys = poll_keys(part); keys != poll_keys(old_part) && keys != TorrentKeySet::DetailPoll) {
         session_.refresh_torrents(ids_, keys);
     }
+    sync_files();
     redraw_times();
 }
 
@@ -343,7 +361,7 @@ void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
         if (std::empty(ids_)) {
             pending_.clear();
         }
-        files_.follow();
+        sync_files();
         ids_changed();
         return;
     }
@@ -365,10 +383,17 @@ void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
     }
 }
 
+void TorrentDetails::sync_files()
+{
+    if (shown_part_ == DetailsPart::Files) {
+        files_.follow();
+    }
+}
+
 void TorrentDetails::notify(DetailsParts const parts)
 {
     if (parts.contains(DetailsPart::Files)) {
-        files_.follow();
+        sync_files();
     }
 
     changed(parts);

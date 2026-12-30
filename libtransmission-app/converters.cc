@@ -24,7 +24,7 @@ using LookupTable = std::array<std::pair<std::string_view, T>, N>;
 
 // NOLINTBEGIN(modernize-avoid-c-arrays)
 template<typename T, size_t N>
-consteval LookupTable<std::remove_cv_t<T>, N> to_lookup(std::pair<std::string_view, T> (&&a)[N])
+[[nodiscard]] consteval LookupTable<std::remove_cv_t<T>, N> to_lookup(std::pair<std::string_view, T> (&&a)[N])
 {
     return std::to_array(std::move(a));
 }

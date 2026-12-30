@@ -24,6 +24,8 @@
 #include <fmt/format.h>
 
 #include "libtransmission/benc.h"
+#include "libtransmission/block-info.h"
+#include "libtransmission/constants.h"
 #include "libtransmission/crypto-utils.h"
 #include "libtransmission/error.h"
 #include "libtransmission/file-utils.h"
@@ -90,7 +92,7 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
     tr_torrent_metainfo& tm_;
     tr_torrent_files files_;
     size_t n_pieces_ = 0;
-    uint32_t piece_size_ = {};
+    int64_t piece_size_ = 0;
     int64_t length_ = 0;
     std::string encoding_ = "UTF-8";
     std::string_view info_dict_begin_;
@@ -227,8 +229,8 @@ struct MetainfoHandler final : public tr::benc::BasicHandler<MaxBencDepth> {
             tm_.date_created_ = value;
         } else if (pathIs(InfoKey, PrivateKey)) {
             tm_.is_private_ = value != 0;
-        } else if (pathIs(PieceLengthKey) || pathIs(InfoKey, PieceLengthKey)) {
-            piece_size_ = static_cast<uint32_t>(value);
+        } else if (pathIs(InfoKey, PieceLengthKey)) {
+            piece_size_ = value;
         } else if (pathIs(InfoKey, LengthKey)) {
             length_ = value;
         } else if (pathIs(InfoKey, MetaVersionKey)) {
@@ -473,8 +475,10 @@ private:
         // If 'length' is present then the download represents a single file,
         // otherwise it represents a set of files which go in a directory structure.
         // In the single file case, 'length' maps to the length of the file in bytes."
-        if (files_.file_count() == 0 && length_ != 0 && !std::empty(tm_.name_)) {
-            files_.add(tr_torrent_files::sanitize_subpath(tm_.name_), length_);
+        if (files_.file_count() == 0 && length_ != 0) {
+            if (auto const name = tr_torrent_files::sanitize_subpath(tm_.name_); !std::empty(name)) {
+                files_.add(name, length_);
+            }
         }
 
         if (auto const has_metainfo = tm_.info_dict_size() != 0U; has_metainfo) {
@@ -486,21 +490,30 @@ private:
                 return false;
             }
 
-            if (piece_size_ == 0U) {
+            if (piece_size_ == 0 || !std::in_range<uint32_t>(piece_size_)) {
                 if (!context.error) {
                     context.error.set(EINVAL, fmt::format("invalid 'piece length': {}", piece_size_));
                 }
                 return false;
             }
 
-            if (tm_.is_v2_ && (piece_size_ < TrBlockSize || !std::has_single_bit(piece_size_))) {
+            auto const piece_size = static_cast<uint32_t>(piece_size_);
+            if (tm_.is_v2_ && (piece_size < TrBlockSize || !std::has_single_bit(piece_size))) {
                 if (!context.error) {
                     context.error.set(EINVAL, fmt::format("BTv2 piece sizes must be powers of 2 and at least 16 KiB"));
                 }
                 return false;
             }
 
-            tm_.block_info_ = tr_block_info{ files_.total_size(), piece_size_ };
+            // This also catches negative lengths: as uint64_t they are huge, and `files_` saturates its total.
+            if (files_.total_size() > tr_block_info::max_total_size(piece_size)) {
+                if (!context.error) {
+                    context.error.set(EINVAL, "torrent size exceeds maximum supported size");
+                }
+                return false;
+            }
+
+            tm_.block_info_ = tr_block_info{ files_.total_size(), piece_size };
             if (tm_.block_info_.piece_count() != n_pieces_) {
                 if (!context.error) {
                     context.error.set(

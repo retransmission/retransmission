@@ -6,7 +6,7 @@
 #include "libtransmission-app/window-refresh.h"
 
 #include <chrono>
-#include <cstddef> // size_t
+#include <iterator> // std::empty()
 #include <utility> // std::exchange, std::move
 
 #include <sigslot/signal.hpp>
@@ -27,7 +27,6 @@ WindowRefresh::WindowRefresh(Session& session, Prefs const& prefs, tr::TimerMake
     : session_{ session }
     , selected_{ std::move(selected) }
     , flush_timer_{ timer_maker.create([this] { flush(); }) }
-    , network_error_{ session.has_network_error() }
 {
     using enum WindowPart;
 
@@ -36,29 +35,23 @@ WindowRefresh::WindowRefresh(Session& session, Prefs const& prefs, tr::TimerMake
     };
     on(session.source_changed, { Connection });
     on(session.stopped, { Connection });
+    on(session.connection_status_changed, { Connection });
     on(session.stats_updated, { Status });
     on(session.type_changed, { Actions }); // e.g. Open Folder needs a local filesystem
 
-    connections_.push_back(session.connection_status_changed.connect_scoped([this] {
-        auto parts = WindowParts{ Connection };
-
-        // the tray tells of a network error
-        if (auto const network_error = session_.has_network_error(); network_error != network_error_) {
-            network_error_ = network_error;
-            parts |= WindowParts{ Status };
+    connections_.push_back(session.torrents().changed.connect_scoped([this](TorrentList::Changes const& changes) {
+        auto const rows_moved = changes.cleared || !std::empty(changes.inserted) || !std::empty(changes.removed);
+        auto parts = WindowParts{};
+        if (rows_moved || (changes.changed_fields & transfer_stats_fields()).any()) {
+            parts.insert(Status);
         }
-
-        schedule(parts);
+        if (rows_moved || (changes.changed_fields & torrent_action_fields()).any()) {
+            parts.insert(Actions);
+        }
+        if (!parts.empty()) {
+            schedule(parts);
+        }
     }));
-
-    // the speeds, and the actions that read every torrent, e.g. Start All
-    static auto constexpr TorrentParts = WindowParts{ Status, Actions };
-    auto& torrents = session.torrents();
-    // `rows_removed` covers `clear()`, which doesn't fire `changed`
-    connections_.push_back(
-        torrents.rows_removed.connect_scoped([this](size_t /*row*/, size_t /*count*/) { schedule(TorrentParts); }));
-    connections_.push_back(
-        torrents.changed.connect_scoped([this](TorrentList::Changes const& /*changes*/) { schedule(TorrentParts); }));
 
     connections_.push_back(prefs.observe_changes([this](tr_quark const key) {
         if (key == TR_KEY_statusbar_stats) {
