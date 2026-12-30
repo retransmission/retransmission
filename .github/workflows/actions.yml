@@ -1219,73 +1219,9 @@ jobs:
           compression-level: 0
       - name: Test Installer
         if: ${{ steps.package.outcome == 'success' }}
-        env:
-          # the unit tests use "offscreen", which isn't in the installer
-          QT_QPA_PLATFORM: windows
-        run: |
-          $AppDir = 'C:\Installer Test'
-          $Flags = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
-          $Setup = (Get-Item obj/dist/inno/*-setup.exe)[0].FullName
-          $Log = Join-Path $PWD install.log
-          $HiddenDepsPrefix = "$Env:DEPS_PREFIX.hidden"
-          $Client = $null
-          try {
-            # Hide the build prefix so installed programs can't load missing DLLs or Qt plugins from it.
-            Rename-Item $Env:DEPS_PREFIX (Split-Path $HiddenDepsPrefix -Leaf)
-            foreach ($Pass in 'install', 'upgrade') {
-              $Install = Start-Process $Setup ($Flags + @('/COMPONENTS=qt,daemon,cli,web', "/DIR=`"$AppDir`"", "/LOG=`"$Log`"")) -Wait -PassThru
-              if ($Install.ExitCode -ne 0) { throw "the $Pass exited with $($Install.ExitCode)" }
-              (Get-Service Retransmission).WaitForStatus('Running', '00:00:30')
-            }
-            $Service = Get-Service Retransmission
-            if ($Service.UserName -ne 'NT AUTHORITY\LocalService') { throw "the service runs as $($Service.UserName)" }
-            if ($Service.BinaryPathName -ne "`"$AppDir\retransmission-daemon.exe`"") { throw "the service runs $($Service.BinaryPathName)" }
-            ($Failure = sc.exe qfailure Retransmission)
-            if (@($Failure -match 'RESTART.*5000').Count -ne 2) { throw 'the service does not restart twice after a failure' }
-            $Capabilities = (Get-ItemProperty HKLM:\Software\RegisteredApplications).Retransmission
-            if (-not (Test-Path "HKLM:\$Capabilities\FileAssociations")) { throw 'the app is not registered for .torrent files' }
-            if (-not (Test-Path "$AppDir\vcruntime140.dll")) { throw 'the C++ runtime is missing' }
-            & "$AppDir\retransmission-show.exe" --version
-            if ($LASTEXITCODE -ne 0) { throw "retransmission-show exited with $LASTEXITCODE" }
-            $Client = Start-Process "$AppDir\retransmission-qt.exe" -PassThru
-            for ($i = 0; $i -lt 150; $i++) {
-              $Client.Refresh()
-              if ($Client.HasExited -or ($Client.MainWindowTitle -cmatch '^Retransmission($| - )')) { break }
-              Start-Sleep -Milliseconds 200
-            }
-            if ($Client.HasExited -or ($Client.MainWindowTitle -cnotmatch '^Retransmission($| - )')) {
-              throw "the app did not open its main window (exited=$($Client.HasExited), title='$($Client.MainWindowTitle)')"
-            }
-            $Refused = Start-Process "$AppDir\unins000.exe" ($Flags + @("/LOG=`"$Log`"")) -Wait -PassThru
-            if ($Refused.ExitCode -eq 0) { throw 'uninstalled the app while it was running' }
-            $Client.Kill()
-            $Client.WaitForExit()
-            $Client = $null
-            $Uninstall = Start-Process "$AppDir\unins000.exe" ($Flags + @("/LOG=`"$Log`"")) -Wait -PassThru
-            if ($Uninstall.ExitCode -ne 0) { throw "uninstall exited with $($Uninstall.ExitCode)" }
-            # The uninstaller exits before its temporary helper deletes unins000.exe and $AppDir.
-            for ($i = 0; ($i -lt 50) -and (Test-Path $AppDir); $i++) {
-              Start-Sleep -Milliseconds 200
-            }
-            if (Get-Service Retransmission -ErrorAction Ignore) { throw 'the service is still installed' }
-            if (Test-Path $AppDir) { throw 'installed files remain after uninstall' }
-            if (Test-Path "HKLM:\$Capabilities") { throw 'the app capabilities key is still registered' }
-            if (Get-ItemProperty HKLM:\Software\RegisteredApplications -Name Retransmission -ErrorAction Ignore) {
-              throw 'the app is still in RegisteredApplications'
-            }
-          } catch {
-            # Setup exits with 0 even if a service command failed, and only its log has that command's output.
-            Get-Content -Raw $Log -ErrorAction SilentlyContinue
-            throw
-          } finally {
-            if ($Client -and -not $Client.HasExited) {
-              $Client.Kill()
-              $Client.WaitForExit()
-            }
-            if (Test-Path $HiddenDepsPrefix) {
-              Rename-Item $HiddenDepsPrefix (Split-Path $Env:DEPS_PREFIX -Leaf)
-            }
-          }
+        uses: $/.github/actions/test-installer-win32
+        with:
+          installer: obj/dist/inno/*-setup.exe
 
   make-source-tarball:
     runs-on: ubuntu-latest
