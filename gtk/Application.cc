@@ -138,7 +138,10 @@ public:
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
     Impl& operator=(Impl const&) = delete;
-    ~Impl() = default;
+    ~Impl()
+    {
+        notify_callbacks();
+    }
 
     // files this instance was handed, e.g. on its command line, added with the launch's flags
     void open_handed_files(std::vector<Glib::RefPtr<Gio::File>> const& files);
@@ -250,6 +253,7 @@ private:
 
     // until `core_` takes it
     std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator_;
+    std::shared_ptr<bool const> const alive_ = std::make_shared<bool const>(true);
 };
 
 namespace
@@ -369,8 +373,11 @@ void ensure_magnet_handler_exists()
 
 void Application::Impl::on_main_window_size_allocated()
 {
-    bool const is_maximized = gtr_window_is_maximized(*wind_);
+    if (wind_ == nullptr) {
+        return;
+    }
 
+    bool const is_maximized = gtr_window_is_maximized(*wind_);
     prefs_.set(TR_KEY_main_window_is_maximized, is_maximized);
 
     if (!is_maximized) {
@@ -493,6 +500,10 @@ void Application::on_activate()
 
 void Application::Impl::on_activate()
 {
+    if (is_shutting_down()) {
+        return;
+    }
+
     activation_count_++;
 
     // the primary's first 'activate' must not show a window that starts hidden in the tray
@@ -617,6 +628,10 @@ void Application::Impl::placeWindowFromPrefs()
 
 void Application::Impl::presentMainWindow(Glib::ustring const& activation_token)
 {
+    if (wind_ == nullptr || is_shutting_down()) {
+        return;
+    }
+
     if (!activation_token.empty()) {
         // GTK spends the token when it presents: startup-notification id on X11, xdg-activation
         // token on Wayland. Without one the compositor may leave the window unfocused.
@@ -720,6 +735,10 @@ void Application::Impl::close_open_dialog()
 bool Application::Impl::on_shut_down_finished()
 {
     closing_progress_tag_.disconnect();
+    window_refresh_tag_.disconnect();
+    window_refresh_.reset();
+    core_tags_.clear();
+
     close_open_dialog();
     make_dialogs_.clear();
     details_.reset();
@@ -993,12 +1012,19 @@ namespace
 
 void Application::Impl::actions_handler(Glib::ustring const& action_name)
 {
+    if (wind_ == nullptr || is_shutting_down()) {
+        return;
+    }
+
     if (action_name == "open-torrent-from-url") {
-        gtr_read_clipboard_text([&core = *core_](Glib::ustring const& selection, Glib::ustring const& clipboard) {
-            core.request_add(
-                tr::app::AddData::from_clipboard(selection.raw(), clipboard.raw()),
-                tr::app::Session::AddPrompt::Always);
-        });
+        gtr_read_clipboard_text(
+            [this, alive = std::weak_ptr{ alive_ }](Glib::ustring const& selection, Glib::ustring const& clipboard) {
+                if (!alive.expired() && !is_shutting_down()) {
+                    core_->request_add(
+                        tr::app::AddData::from_clipboard(selection.raw(), clipboard.raw()),
+                        tr::app::Session::AddPrompt::Always);
+                }
+            });
     } else if (action_name == "open-torrent") {
         close_open_dialog();
         open_dialog_ = TorrentFileChooserDialog::create(*wind_, *core_, prefs_);
