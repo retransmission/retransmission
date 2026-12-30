@@ -53,7 +53,7 @@ typedef NS_ENUM(NSUInteger, FilePriorityMenuTag) { //
 
     self.fOutline.dataSource = self;
     self.fOutline.delegate = self;
-    self.fOutline.target = self;
+    self.fOutline.target = self.fOutline;
     self.fOutline.doubleAction = @selector(revealFile:);
 
     self.torrent = nil;
@@ -371,22 +371,6 @@ typedef NS_ENUM(NSUInteger, FilePriorityMenuTag) { //
     [self reloadVisibleRows];
 }
 
-- (void)revealFile:(id)sender
-{
-    NSIndexSet* indexes = self.fOutline.selectedRowIndexes;
-    NSMutableArray* paths = [NSMutableArray arrayWithCapacity:indexes.count];
-    for (NSUInteger i = indexes.firstIndex; i != NSNotFound; i = [indexes indexGreaterThanIndex:i]) {
-        NSString* path = [self.torrent fileLocation:[self.fOutline itemAtRow:i]];
-        if (path) {
-            [paths addObject:[NSURL fileURLWithPath:path]];
-        }
-    }
-
-    if (paths.count > 0) {
-        [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:paths];
-    }
-}
-
 - (void)renameSelected:(id)sender
 {
     NSIndexSet* indexes = self.fOutline.selectedRowIndexes;
@@ -404,17 +388,17 @@ typedef NS_ENUM(NSUInteger, FilePriorityMenuTag) { //
         }];
     } else {
         [FileRenameSheetController presentSheetForFileListNode:node modalForWindow:self.fOutline.window completionHandler:^(BOOL didRename) {
-#warning instead of calling reset inspector, just resort?
-            if (didRename)
+            // The inspector holds a filtered copy of the sorted file list.
+            if (didRename) {
                 [NSNotificationCenter.defaultCenter postNotificationName:@"ResetInspector" object:self
                                                                 userInfo:@{ @"Torrent" : torrent }];
+            }
         }];
     }
 }
 
 #pragma mark - NSMenuItemValidation
 
-#warning make real view controller (Leopard-only) so that Command-R will work
 - (BOOL)validateMenuItem:(NSMenuItem*)menuItem
 {
     if (!self.torrent) {
@@ -422,16 +406,6 @@ typedef NS_ENUM(NSUInteger, FilePriorityMenuTag) { //
     }
 
     SEL action = menuItem.action;
-
-    if (action == @selector(revealFile:)) {
-        NSIndexSet* indexSet = self.fOutline.selectedRowIndexes;
-        for (NSInteger i = indexSet.firstIndex; i != NSNotFound; i = [indexSet indexGreaterThanIndex:i]) {
-            if ([self.torrent fileLocation:[self.fOutline itemAtRow:i]] != nil) {
-                return YES;
-            }
-        }
-        return NO;
-    }
 
     if (action == @selector(setCheck:)) {
         if (self.fOutline.numberOfSelectedRows == 0) {
@@ -595,7 +569,7 @@ typedef NS_ENUM(NSUInteger, FilePriorityMenuTag) { //
     if (@available(macOS 26.0, *)) {
         item.image = [NSImage imageWithSystemSymbolName:@"finder" accessibilityDescription:nil];
     }
-    item.target = self;
+    item.target = self.fOutline;
     [menu addItem:item];
 
     [menu addItem:[NSMenuItem separatorItem]];
