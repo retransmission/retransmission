@@ -1152,7 +1152,7 @@ void tr_torrent::init(tr_torrent_builder const& builder)
     // That's up to the session that holds the config dir.
     if (completion_move_pending_ && is_done() && session->mayWriteConfigDir()) {
         session->queue_session_thread([session = this->session, tor_id = id()] {
-            auto const lock = session->unique_lock();
+            auto const session_lock = session->unique_lock();
             if (auto* const tor = session->torrents().get(tor_id);
                 tor != nullptr && !tor->is_deleting_ && tor->completion_move_pending_ && tor->is_done()) {
                 tor->finish_completion(false, false, true);
@@ -1215,7 +1215,7 @@ tr_torrent* tr_torrentNew(tr_torrent_builder* builder, tr_torrent** setme_duplic
 // --- Location
 
 void tr_torrent::set_location_in_session_thread(
-    std::function<std::string()> path,
+    std::function<std::string()> get_path,
     bool const move_from_old_path,
     int volatile* setme_state,
     bool const clear_killed_move,
@@ -1273,15 +1273,15 @@ void tr_torrent::set_location_in_session_thread(
         // results cannot mark pieces checked or queue reads for the new one.
         cancel_piece_checks();
 
-        // The files already live under `path`, but changing the dirs
+        // The files already live at the new path, but changing the dirs
         // still changes where ops resolve their paths. Wait for the
         // ops in flight like any other storage change, and let the
         // now-stale fds close with them.
         session->local_data.close_torrent(
             id(),
-            [path = std::move(path), on_placed = std::move(on_placed), on_done = std::move(on_done)](
+            [get_path = std::move(get_path), on_placed = std::move(on_placed), on_done = std::move(on_done)](
                 tr_torrent_id_t const tor_id) {
-                auto const dir = path();
+                auto const dir = get_path();
                 on_placed(tor_id, dir);
                 on_done(tor_id, dir, {});
             });
@@ -1298,8 +1298,8 @@ void tr_torrent::set_location_in_session_thread(
         *setme_state = TR_LOC_MOVING;
     }
 
-    auto target = [path = std::move(path), clear_killed_move] {
-        return tr::LocalData::MoveTarget{ .parent = path(), .clear_killed_move = clear_killed_move };
+    auto target = [get_path = std::move(get_path), clear_killed_move] {
+        return tr::LocalData::MoveTarget{ .parent = get_path(), .clear_killed_move = clear_killed_move };
     };
 
     // A verify under way carries on at the new location: the move keeps the bytes.
@@ -1816,11 +1816,10 @@ void tr_torrent::queue_verify(VerifyReason const reason, bool const run_added_sc
     };
 
     run_in_session_thread_by_id(*this, [reason, look_for_seed, added_script](tr_torrent* const tor) {
-        auto* const session = tor->session;
-        TR_ASSERT(session->am_in_session_thread());
-        auto const lock = session->unique_lock();
+        TR_ASSERT(tor->session->am_in_session_thread());
+        auto const lock = tor->unique_lock();
 
-        if (tor->is_deleting_ || session->isClosing()) {
+        if (tor->is_deleting_ || tor->session->isClosing()) {
             added_script(tor);
             return;
         }
@@ -1841,11 +1840,13 @@ void tr_torrent::queue_verify(VerifyReason const reason, bool const run_added_sc
         tor->pending_stop_close_ = false;
         tor->set_verify_state(tr_torrent::VerifyState::Queued);
         auto const token = ++tor->verify_token_;
-        session->local_data.close_torrent(tor->id());
-        session->local_data.find_files(
+        tor->session->local_data.close_torrent(tor->id());
+        tor->session->local_data.find_files(
             tor->id(),
             false,
-            [session, token, look_for_seed, verify_on_completion, added_script](tr_torrent_id_t const id, auto const found) {
+            [session = tor->session, token, look_for_seed, verify_on_completion, added_script](
+                tr_torrent_id_t const id,
+                auto const found) {
                 auto* const torrent = session->torrents().get(id);
                 if (torrent != nullptr) {
                     added_script(torrent);
@@ -2245,7 +2246,7 @@ void tr_torrent::recheck_completeness(bool const verified_on_completion)
             // Clients call this on their own threads too, but
             // peers must be written to from the session thread.
             run_in_session_thread_by_id(*this, [](tr_torrent* const tor) {
-                auto const lock = tor->unique_lock();
+                auto const session_lock = tor->unique_lock();
                 tor->undone_(tor);
             });
             return;
@@ -3085,15 +3086,17 @@ void tr_torrent::refresh_current_dir(std::optional<tr::shared_string> const& fir
             return;
         }
 
-        auto* const session = tor->session;
-        session->local_data.find_files(tor->id(), true, [session, token](tr_torrent_id_t const id, auto const found) {
-            auto* const torrent = session->torrents().get(id);
-            if (torrent == nullptr || torrent->current_dir_token_ != token || std::empty(found) || !found.back()) {
-                return;
-            }
+        tor->session->local_data.find_files(
+            tor->id(),
+            true,
+            [session = tor->session, token](tr_torrent_id_t const id, auto const found) {
+                auto* const torrent = session->torrents().get(id);
+                if (torrent == nullptr || torrent->current_dir_token_ != token || std::empty(found) || !found.back()) {
+                    return;
+                }
 
-            torrent->refresh_current_dir(tr::shared_string{ found.back()->base });
-        });
+                torrent->refresh_current_dir(tr::shared_string{ found.back()->base });
+            });
     });
 }
 
@@ -3232,15 +3235,16 @@ void tr_torrent::rename_path(std::string_view oldpath, std::string_view newname,
         [oldpath = std::string(oldpath), newname = std::string(newname), cb = std::move(callback)](
             tr_torrent* const tor) mutable {
             auto const lock = tor->unique_lock();
-            auto* const session = tor->session;
             auto const tor_id = tor->id();
 
-            auto check = [session, tor_id, oldpath, newname] {
+            auto check = [session = tor->session, tor_id, oldpath, newname] {
                 auto const* const torrent = session->torrents().get(tor_id);
                 return torrent != nullptr ? torrent->check_rename(oldpath, newname) : tr_error::from_errno(EINVAL);
             };
 
-            auto on_rename = [session, oldpath, newname, cb = std::move(cb)](tr_torrent_id_t const id, tr_error const& error) {
+            auto on_rename = [session = tor->session, oldpath, newname, cb = std::move(cb)](
+                                 tr_torrent_id_t const id,
+                                 tr_error const& error) {
                 if (auto* const torrent = session->torrents().get(id); torrent != nullptr) {
                     if (!error) {
                         torrent->apply_rename(oldpath, newname);
@@ -3253,7 +3257,7 @@ void tr_torrent::rename_path(std::string_view oldpath, std::string_view newname,
                 }
             };
 
-            session->local_data.rename(
+            tor->session->local_data.rename(
                 tor_id,
                 { .oldpath = oldpath, .newname = newname, .check = std::move(check), .on_done = std::move(on_rename) });
         },
@@ -3431,12 +3435,11 @@ void tr_torrent::check_files_at_startup(std::function<void(tr_torrent*, bool has
 {
     run_in_session_thread_by_id(*this, [then = std::move(then)](tr_torrent* const tor) {
         auto const lock = tor->unique_lock();
-        auto* const session = tor->session;
         auto const dir_token = tor->current_dir_token_;
-        session->local_data.find_files(
+        tor->session->local_data.find_files(
             tor->id(),
             false,
-            [session, then, dir_token](tr_torrent_id_t const id, auto const found) {
+            [session = tor->session, then, dir_token](tr_torrent_id_t const id, auto const found) {
                 auto* const torrent = session->torrents().get(id);
                 if (torrent == nullptr || torrent->is_deleting_) {
                     return;

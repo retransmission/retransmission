@@ -845,9 +845,9 @@ TEST_F(AppTorrentDetailsTest, aFileEditSendsItsKeyForSomeFiles)
 
     auto const sent_files = [&requests](tr_quark const key) -> std::optional<std::vector<tr_file_index_t>> {
         for (auto const& req : requests) {
-            if (auto files = tr::serializer::to_value<std::vector<tr_file_index_t>>(req.params, key)) {
+            if (auto indices = tr::serializer::to_value<std::vector<tr_file_index_t>>(req.params, key)) {
                 EXPECT_EQ((Ids{ 1 }), req.ids);
-                return files;
+                return indices;
             }
         }
         return {};
