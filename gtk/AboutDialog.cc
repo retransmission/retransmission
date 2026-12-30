@@ -7,13 +7,23 @@
 #include "GtkCompat.h"
 #include "Utils.h"
 
+#include <libtransmission-app/session.h>
+
 #include <libtransmission/macros.h>
 #include <libtransmission/version.h>
 
 #include <gtkmm/image.h>
 #include <gtkmm/label.h>
 
+#include <glibmm/i18n.h>
+#include <glibmm/markup.h>
+
+#include <fmt/format.h>
+
 #include <memory>
+#include <optional>
+#include <string>
+#include <string_view>
 
 namespace
 {
@@ -22,8 +32,32 @@ auto constexpr CreditsResponse = 1;
 
 } // namespace
 
-AboutDialog::AboutDialog(BaseObjectType* const cast_item, Glib::RefPtr<Gtk::Builder> const& builder, Gtk::Window& parent)
+std::string AboutDialog::title_markup(std::optional<std::string_view> const server_version)
+{
+    if (!server_version || std::empty(*server_version)) {
+        return fmt::format(
+            "<span size='x-large' weight='bold'>{:s}</span>",
+            Glib::Markup::escape_text(TR_PROJ_APPNAME_TITLECASE " " LONG_VERSION_STRING));
+    }
+
+    auto const client_line = fmt::format(fmt::runtime(_("Client: {version}")), fmt::arg("version", LONG_VERSION_STRING));
+    auto const server_line = fmt::format(fmt::runtime(_("Server: {version}")), fmt::arg("version", *server_version));
+    return fmt::format(
+        "<span size='x-large' weight='bold'>{:s}</span>\n{:s}\n{:s}",
+        Glib::Markup::escape_text(TR_PROJ_APPNAME_TITLECASE),
+        Glib::Markup::escape_text(client_line),
+        Glib::Markup::escape_text(server_line));
+}
+
+AboutDialog::AboutDialog(
+    BaseObjectType* const cast_item,
+    Glib::RefPtr<Gtk::Builder> const& builder,
+    Gtk::Window& parent,
+    tr::app::Session& core)
     : Gtk::Dialog{ cast_item }
+    , core_{ core }
+    , title_label_{ gtr_get_widget<Gtk::Label>(builder, "title_label") }
+    , session_version_tag_{ core.remote_session_version_changed.connect_scoped(&AboutDialog::update_title, this) }
 {
     set_transient_for(parent);
     set_title(gtr_with_app_name(get_title()));
@@ -35,7 +69,7 @@ AboutDialog::AboutDialog(BaseObjectType* const cast_item, Glib::RefPtr<Gtk::Buil
     icon->set_from_icon_name(TR_GTK_ICON_NAME, Gtk::ICON_SIZE_DIALOG);
 #endif
 
-    gtr_get_widget<Gtk::Label>(builder, "title_label")->set_text(TR_PROJ_APPNAME_TITLECASE " " LONG_VERSION_STRING);
+    update_title();
     auto* const copyright = gtr_get_widget<Gtk::Label>(builder, "copyright_label");
     copyright->set_text(gtr_with_app_name(copyright->get_text()));
     gtr_get_widget<Gtk::Label>(builder, "homepage_label")
@@ -51,8 +85,16 @@ AboutDialog::AboutDialog(BaseObjectType* const cast_item, Glib::RefPtr<Gtk::Buil
     });
 }
 
-std::unique_ptr<AboutDialog> AboutDialog::create(Gtk::Window& parent)
+void AboutDialog::update_title() const
+{
+    auto const markup = title_markup(core_.remote_session_version());
+    if (!title_label_->get_use_markup() || title_label_->get_label().raw() != markup) {
+        title_label_->set_markup(markup);
+    }
+}
+
+std::unique_ptr<AboutDialog> AboutDialog::create(Gtk::Window& parent, tr::app::Session& core)
 {
     auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("AboutDialog.ui"));
-    return std::unique_ptr<AboutDialog>{ gtr_get_widget_derived<AboutDialog>(builder, "AboutDialog", parent) };
+    return std::unique_ptr<AboutDialog>{ gtr_get_widget_derived<AboutDialog>(builder, "AboutDialog", parent, core) };
 }
