@@ -13,12 +13,12 @@
 
 #include <gtkmm/cellrenderertext.h>
 #include <gtkmm/combobox.h>
-#include <gtkmm/dialog.h>
 #include <gtkmm/filechoosernative.h>
 #include <gtkmm/liststore.h>
 #include <gtkmm/treemodel.h>
 #include <gtkmm/treemodelcolumn.h>
 #include <gtkmm/treemodelfilter.h>
+#include <gtkmm/treerowreference.h>
 #include <gtkmm/treeview.h>
 
 #include <giomm/application.h>
@@ -39,15 +39,13 @@
 #include <algorithm>
 #include <array>
 #include <chrono>
-#include <cstddef> // size_t, ptrdiff_t
+#include <cstddef> // ptrdiff_t, size_t
 #include <iterator>
 #include <memory>
-#include <optional>
 #include <string>
 #include <utility>
 #include <variant> // std::monostate
 #include <vector>
-
 
 namespace
 {
@@ -86,6 +84,9 @@ public:
 
 private:
     bool onRefresh();
+    bool add_messages(tr_log_messages new_messages);
+    void reset_store();
+    void rebuild_store();
 
     void onSaveRequest();
     void onSaveDialogResponse(int response);
@@ -94,20 +95,10 @@ private:
     void onClearRequest();
     void onPauseToggled(Gio::SimpleAction& action);
 
-    // where the user is in the log, as indices into `log_messages()`, which the store's rows match one to one
-    struct Place {
-        std::optional<int> top; // the first row in view
-        std::optional<int> selected;
-    };
-
-    [[nodiscard]] Place get_place() const;
-    // after the `n_evicted` oldest messages went
-    void restore_place(Place const& place, int n_evicted);
-
-    void rebuild_model();
     void scroll_to_bottom();
-    void level_combo_changed_cb(Gtk::ComboBox* combo_box);
-    static void level_combo_init(Gtk::ComboBox* level_combo, tr_log_level pref_level);
+    void apply_level(tr_log_level level);
+    void on_level_combo_changed();
+    [[nodiscard]] static tr_log_level level_combo_init(Gtk::ComboBox& level_combo, tr_log_level pref_level);
 
     [[nodiscard]] bool is_pinned_to_new() const;
     [[nodiscard]] bool isRowVisible(Gtk::TreeModel::const_iterator const& iter) const;
@@ -117,6 +108,7 @@ private:
     tr::app::Prefs& prefs_;
 
     Gtk::TreeView* view_ = nullptr;
+    Gtk::ComboBox* level_combo_ = nullptr;
     Glib::RefPtr<Gtk::ListStore> store_;
     Glib::RefPtr<Gtk::TreeModelFilter> filter_;
     tr_log_level maxLevel_ = TR_LOG_INFO;
@@ -158,67 +150,19 @@ bool MessageLogWindow::Impl::is_pinned_to_new() const
 
     Gtk::TreeModel::Path first_visible;
     Gtk::TreeModel::Path last_visible;
-    if (!view_->get_visible_range(first_visible, last_visible)) {
-        return false;
-    }
-
-    auto const iter = filter_->children()[row_count - 1U];
-    return iter && last_visible == filter_->get_path(TR_GTK_TREE_MODEL_CHILD_ITER(iter));
+    return view_->get_visible_range(first_visible, last_visible) &&
+        std::cmp_equal(last_visible.front() + 1, row_count);
 }
 
 void MessageLogWindow::Impl::scroll_to_bottom()
 {
-    auto const row_count = filter_->children().size();
-    if (row_count == 0U) {
-        return;
-    }
-
-    if (auto const iter = filter_->children()[row_count - 1U]; iter) {
-        view_->scroll_to_row(filter_->get_path(TR_GTK_TREE_MODEL_CHILD_ITER(iter)), 1);
-    }
-}
-
-MessageLogWindow::Impl::Place MessageLogWindow::Impl::get_place() const
-{
-    auto const to_index = [this](Gtk::TreeModel::Path const& path) {
-        return filter_->convert_path_to_child_path(path).front();
-    };
-
-    auto place = Place{};
-
-    // not get_visible_range(), which can give the row above when a row starts right at the top
-    if (Gtk::TreeModel::Path path; view_->get_path_at_pos(1, 1, path)) {
-        place.top = to_index(path);
-    }
-
-    if (auto const iter = view_->get_selection()->get_selected(); iter) {
-        place.selected = to_index(filter_->get_path(iter));
-    }
-
-    return place;
-}
-
-void MessageLogWindow::Impl::restore_place(Place const& place, int const n_evicted)
-{
-    auto const to_path = [this, n_evicted](int const old_index) {
-        auto path = Gtk::TreeModel::Path{};
-        path.push_back(old_index - n_evicted);
-        return filter_->convert_child_path_to_path(path);
-    };
-
-    // the cursor, not only the selection, so that the arrow keys go on from this row
-    if (place.selected && *place.selected >= n_evicted) {
-        view_->set_cursor(to_path(*place.selected));
-    }
-
-    // last, since set_cursor() scrolls to its row
-    if (place.top && !filter_->children().empty()) {
-        view_->scroll_to_row(*place.top >= n_evicted ? to_path(*place.top) : Gtk::TreeModel::Path{ "0" }, 0.0F);
+    if (auto const row_count = filter_->children().size(); row_count != 0U) {
+        view_->scroll_to_row(Gtk::TreeModel::Path(1U, static_cast<int>(row_count) - 1), 1);
     }
 }
 
 // static
-void MessageLogWindow::Impl::level_combo_init(Gtk::ComboBox* const level_combo, tr_log_level const pref_level)
+tr_log_level MessageLogWindow::Impl::level_combo_init(Gtk::ComboBox& level_combo, tr_log_level const pref_level)
 {
     auto const default_level = TR_LOG_INFO;
 
@@ -230,18 +174,24 @@ void MessageLogWindow::Impl::level_combo_init(Gtk::ComboBox* const level_combo, 
         has_pref_level |= level == pref_level;
     }
 
-    gtr_combo_box_set_enum(*level_combo, items);
-    gtr_combo_box_set_active_enum(*level_combo, has_pref_level ? pref_level : default_level);
+    auto const active_level = has_pref_level ? pref_level : default_level;
+    gtr_combo_box_set_enum(level_combo, items);
+    gtr_combo_box_set_active_enum(level_combo, active_level);
+    return active_level;
 }
 
-void MessageLogWindow::Impl::level_combo_changed_cb(Gtk::ComboBox* combo_box)
+void MessageLogWindow::Impl::apply_level(tr_log_level const level)
 {
-    auto const level = static_cast<tr_log_level>(gtr_combo_box_get_active_enum(*combo_box));
-    bool const pinned_to_new = is_pinned_to_new();
-
+    maxLevel_ = level;
     tr_logSetLevel(level);
     prefs_.set(TR_KEY_message_level, level);
-    maxLevel_ = level;
+}
+
+void MessageLogWindow::Impl::on_level_combo_changed()
+{
+    bool const pinned_to_new = is_pinned_to_new();
+
+    apply_level(static_cast<tr_log_level>(gtr_combo_box_get_active_enum(*level_combo_)));
     filter_->refilter();
 
     if (pinned_to_new) {
@@ -269,9 +219,7 @@ void MessageLogWindow::Impl::doSave(Glib::RefPtr<Gio::File> const& file)
         auto const* const node = row.get_value(message_log_cols.tr_msg);
         auto const date = gtr_asctime(node->when);
 
-        auto const iter = std::ranges::find_if(LevelNames, [key = node->level](auto const& item) {
-            return item.first == key;
-        });
+        auto const iter = std::ranges::find_if(LevelNames, [key = node->level](auto const& item) { return item.first == key; });
         auto const level_str = iter != std::ranges::end(LevelNames) ?
             Glib::ustring(g_dpgettext2(nullptr, "Logging level", iter->second)) :
             Glib::ustring("???");
@@ -342,8 +290,9 @@ void MessageLogWindow::Impl::onSaveRequest()
 
 void MessageLogWindow::Impl::onClearRequest()
 {
-    store_->clear();
+    reset_store();
     log_messages().clear();
+    rebuild_store();
 }
 
 void MessageLogWindow::Impl::onPauseToggled(Gio::SimpleAction& action)
@@ -456,59 +405,83 @@ void warnForError(tr_log_message const& message)
     gtr_warning(gstr);
 }
 
-void appendMessageRow(Gtk::ListStore& store, tr_log_message const& message, Glib::ustring const& default_name)
+void append_row(Gtk::ListStore& store, tr_log_message const& message)
 {
     auto const row_it = store.append();
     auto& row = *row_it;
     row[message_log_cols.tr_msg] = &message;
-    row[message_log_cols.name] = !std::empty(message.name) ? message.name.c_str() : default_name.c_str();
+    row[message_log_cols.name] = !std::empty(message.name) ? message.name.c_str() : Glib::get_application_name();
     row[message_log_cols.message] = message.message;
-}
-
-void addLatestMessagesToStore(Gtk::ListStore& store, tr_log_messages const& messages, size_t const n_messages)
-{
-    auto const default_name = Glib::get_application_name();
-    auto const total = std::size(messages);
-
-    for (auto i = total - std::min(total, n_messages); i < total; ++i) {
-        appendMessageRow(store, messages[i], default_name);
-    }
-}
-
-[[nodiscard]] size_t trimAndComputeExcess(tr_log_messages const& messages, tr_log_messages& queued)
-{
-    if (std::size(queued) > MaxLogMessages) {
-        queued.erase(queued.begin(), queued.end() - static_cast<std::ptrdiff_t>(MaxLogMessages));
-    }
-
-    return std::size(messages) + std::size(queued) > MaxLogMessages ? std::size(messages) + std::size(queued) - MaxLogMessages :
-                                                                      size_t{ 0U };
-}
-
-void evictAndPushQueuedMessages(tr_log_messages& messages, tr_log_messages& queued, size_t const excess)
-{
-    for (size_t i = 0U; i < excess; ++i) {
-        messages.pop_front();
-    }
-
-    for (auto& msg : queued) {
-        warnForError(msg);
-        messages.push_back(std::move(msg));
-    }
 }
 
 } // namespace
 
-void MessageLogWindow::Impl::rebuild_model()
+void MessageLogWindow::Impl::reset_store()
 {
-    // Populate the store before wrapping it in a filter and attaching it to the view, avoiding per-row signals.
-    auto const& messages = log_messages();
-    store_ = Gtk::ListStore::create(message_log_cols);
-    addLatestMessagesToStore(*store_, messages, std::size(messages));
+    view_->unset_model();
+    filter_.reset();
+    store_.reset();
+}
 
-    filter_ = Gtk::TreeModelFilter::create(store_);
-    filter_->set_visible_func(sigc::mem_fun(*this, &Impl::isRowVisible));
-    view_->set_model(filter_);
+void MessageLogWindow::Impl::rebuild_store()
+{
+    // filled before the view and the filter follow it, which would handle each row on its own
+    auto store = Gtk::ListStore::create(message_log_cols);
+    for (auto const& message : log_messages()) {
+        append_row(*store, message);
+    }
+
+    auto filter = Gtk::TreeModelFilter::create(store);
+    filter->set_visible_func(sigc::mem_fun(*this, &Impl::isRowVisible));
+    view_->set_model(filter);
+    filter_ = std::move(filter);
+    store_ = std::move(store);
+}
+
+// moves `new_messages` to `log_messages()` and `store_`, whose rows match one to one; true if older ones made room
+bool MessageLogWindow::Impl::add_messages(tr_log_messages new_messages)
+{
+    for (auto const& message : new_messages) {
+        warnForError(message);
+    }
+
+    auto& messages = log_messages();
+    auto const old_count = std::size(messages);
+    auto const new_count = std::size(new_messages);
+    auto const rebuild = !store_ || new_count >= MaxLogMessages;
+    auto const evicted = old_count + new_count > MaxLogMessages;
+
+    if (rebuild && store_) {
+        reset_store();
+    }
+
+    if (new_count >= MaxLogMessages) {
+        messages.clear();
+    } else if (evicted) {
+        for (auto drop = (old_count + new_count) - MaxLogMessages; drop > 0U; --drop) {
+            if (store_) {
+                store_->erase(store_->children().begin()); // the row first, since it points to the message
+            }
+            messages.pop_front();
+        }
+    }
+
+    auto first_to_keep = std::begin(new_messages);
+    if (new_count > MaxLogMessages) {
+        std::advance(first_to_keep, static_cast<std::ptrdiff_t>(new_count - MaxLogMessages));
+    }
+    for (auto it = first_to_keep; it != std::end(new_messages); ++it) {
+        auto const& saved = messages.emplace_back(std::move(*it));
+        if (store_) {
+            append_row(*store_, saved);
+        }
+    }
+
+    if (rebuild) {
+        rebuild_store();
+    }
+
+    return evicted;
 }
 
 bool MessageLogWindow::Impl::onRefresh()
@@ -523,37 +496,23 @@ bool MessageLogWindow::Impl::onRefresh()
     }
 
     bool const pinned_to_new = is_pinned_to_new();
-    auto& messages = log_messages();
-    auto const excess = trimAndComputeExcess(messages, new_messages);
 
-    // Front-erasing or appending many rows on a TreeModelFilter-wrapped ListStore triggers quadratic
-    // filter offset updates and per-row signals; rebuild off-view in O(N) on large bursts.
-    auto constexpr RebuildThreshold = size_t{ 64U };
-    if (excess > RebuildThreshold || std::size(new_messages) > RebuildThreshold) {
-        auto const place = get_place();
-        view_->unset_model();
-        filter_ = {};
-        store_ = {};
-
-        evictAndPushQueuedMessages(messages, new_messages, excess);
-        rebuild_model();
-        restore_place(place, static_cast<int>(excess));
-    } else {
-        for (size_t i = 0U; i < excess; ++i) {
-            // Erase from the store before popping so row `tr_msg` pointers stay valid during erase signals.
-            if (auto const first = store_->children().begin(); first != store_->children().end()) {
-                store_->erase(first);
-            }
-            messages.pop_front();
+    // the first row in view; get_visible_range() can give the one above when a row starts right at the top
+    auto top = Gtk::TreeRowReference{};
+    if (!pinned_to_new && view_->get_mapped() && std::size(new_messages) < MaxLogMessages &&
+        std::size(log_messages()) + std::size(new_messages) > MaxLogMessages) {
+        if (Gtk::TreeModel::Path path; view_->get_path_at_pos(1, 1, path)) {
+            top = Gtk::TreeRowReference{ filter_, path };
         }
-
-        auto const n_messages = std::size(new_messages);
-        evictAndPushQueuedMessages(messages, new_messages, 0U);
-        addLatestMessagesToStore(*store_, messages, n_messages);
     }
+
+    bool const evicted = add_messages(std::move(new_messages));
 
     if (pinned_to_new) {
         scroll_to_bottom();
+    } else if (evicted && view_->get_mapped() && !filter_->children().empty()) {
+        // the view scrolls as the rows above it go
+        view_->scroll_to_row(top.is_valid() ? top.get_path() : Gtk::TreeModel::Path{ "0" }, 0.0F);
     }
 
     return true;
@@ -583,6 +542,7 @@ MessageLogWindow::Impl::Impl(MessageLogWindow& window, Glib::RefPtr<Gtk::Builder
     : window_(window)
     , prefs_(prefs)
     , view_(gtr_get_widget<Gtk::TreeView>(builder, "messages_view"))
+    , level_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "level_combo"))
     , maxLevel_{ prefs.get<tr_log_level>(TR_KEY_message_level) }
     , refresh_tag_(Glib::signal_timeout().connect_seconds(sigc::mem_fun(*this, &Impl::onRefresh), RefreshIntervalSeconds))
 {
@@ -600,22 +560,12 @@ MessageLogWindow::Impl::Impl(MessageLogWindow& window, Glib::RefPtr<Gtk::Builder
     pause_action->signal_activate().connect([this, &action = *pause_action](auto const& /*value*/) { onPauseToggled(action); });
     action_group->add_action(pause_action);
 
-    auto* const level_combo = gtr_get_widget<Gtk::ComboBox>(builder, "level_combo");
-    level_combo_init(level_combo, maxLevel_);
-    maxLevel_ = static_cast<tr_log_level>(gtr_combo_box_get_active_enum(*level_combo));
-    tr_logSetLevel(maxLevel_);
-    prefs_.set(TR_KEY_message_level, maxLevel_);
-    level_combo->signal_changed().connect([this, level_combo] { level_combo_changed_cb(level_combo); });
+    apply_level(level_combo_init(*level_combo_, maxLevel_));
+    level_combo_->signal_changed().connect([this] { on_level_combo_changed(); });
 
     window_.insert_action_group("win", action_group);
 
-    // Drain any queued log messages before building the model so the initial populate runs once with no listeners.
-    auto& messages = log_messages();
-    auto queued = tr_logGetQueue();
-    auto const excess = trimAndComputeExcess(messages, queued);
-    evictAndPushQueuedMessages(messages, queued, excess);
-
-    rebuild_model();
+    add_messages(tr_logGetQueue());
 
     setup_item_view_button_event_handling(*view_);
     appendTimeColumn(*view_);
