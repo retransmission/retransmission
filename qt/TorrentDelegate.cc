@@ -543,7 +543,7 @@ void TorrentDelegate::drawFullTorrent(QPainter& painter, QStyleOptionViewItem co
     drawLine(painter, m.small_font, layout.progress_rect, progressString(tor));
     drawLine(painter, m.small_font, layout.status_rect, statusString(tor));
     state.bar.rect = layout.bar_rect;
-    StyleHelper::drawProgressBar(painter, state.bar);
+    StyleHelper::drawProgressBar(painter, state.bar, m.small_font);
 }
 
 // +---------+-----------------------------------------------+
@@ -584,5 +584,5 @@ void TorrentDelegate::drawCompactTorrent(QPainter& painter, QStyleOptionViewItem
     state.bar.text = Formatter::percentToString(look.bar);
     state.bar.textVisible = true;
     state.bar.textAlignment = Qt::AlignCenter;
-    StyleHelper::drawProgressBar(painter, state.bar);
+    StyleHelper::drawProgressBar(painter, state.bar, m.compact_status_font);
 }

@@ -9,6 +9,7 @@
 
 #include <QtWidgets/QStyle>
 
+class QFont;
 class QPainter;
 class QStyleOptionProgressBar;
 
@@ -17,6 +18,6 @@ class StyleHelper
 public:
     [[nodiscard]] static QIcon::Mode getIconMode(QStyle::State const& state);
 
-    // `option.progress` runs from 0 to `option.maximum`
-    static void drawProgressBar(QPainter& painter, QStyleOptionProgressBar const& option);
+    // `option.progress` runs from 0 to `option.maximum`, and `font` is the label's
+    static void drawProgressBar(QPainter& painter, QStyleOptionProgressBar const& option, QFont const& font);
 };

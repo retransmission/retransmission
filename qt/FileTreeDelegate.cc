@@ -61,7 +61,7 @@ void FileTreeDelegate::paint(QPainter* painter, QStyleOptionViewItem const& opti
         auto const percent = progress.value<tr::Values::Percent>();
         p.progress = static_cast<int>(percent.to_whole());
         p.text = Formatter::percentToString(percent);
-        StyleHelper::drawProgressBar(*painter, p);
+        StyleHelper::drawProgressBar(*painter, p, option.font);
     } else {
         QStyleOptionViewItem vi(option);
         vi.features |= QStyleOptionViewItem::HasCheckIndicator;

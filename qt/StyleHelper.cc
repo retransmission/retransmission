@@ -7,6 +7,7 @@
 
 #include <algorithm>
 
+#include <QtGui/QFont>
 #include <QtGui/QPainter>
 #include <QtGui/QStaticText>
 
@@ -25,7 +26,7 @@ QIcon::Mode StyleHelper::getIconMode(QStyle::State const& state)
     return QIcon::Normal;
 }
 
-void StyleHelper::drawProgressBar(QPainter& painter, QStyleOptionProgressBar const& option)
+void StyleHelper::drawProgressBar(QPainter& painter, QStyleOptionProgressBar const& option, QFont const& font)
 {
     painter.save();
 
@@ -48,12 +49,13 @@ void StyleHelper::drawProgressBar(QPainter& painter, QStyleOptionProgressBar con
 
         auto text = QStaticText(option.text);
         text.setTextFormat(Qt::PlainText);
-        text.prepare({}, painter.font());
+        text.prepare({}, font);
         auto const text_pos = QStyle::alignedRect(option.direction, option.textAlignment, text.size().toSize(), rect).topLeft();
 
         auto const text_color = option.palette.color(QPalette::WindowText);
         auto const shadow_color = text_color.value() <= 128 ? QColor(255, 255, 255, 160) : QColor(0, 0, 0, 160);
 
+        painter.setFont(font);
         painter.setPen(shadow_color);
         for (int i = -1; i <= 1; ++i) {
             for (int j = -1; j <= 1; ++j) {
