@@ -409,8 +409,9 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
                 connectedText = [connectedText stringByAppendingFormat:@": %@", [upDownComponents componentsJoinedByString:@", "]];
             }
 
-            connectedText = [connectedText
-                stringByAppendingFormat:@"\n%@", [self connectedTextFrom:tracker:incoming:cache:lpd:pex:dht:ltep]];
+            NSString* sources = [self connectedTextFromTracker:tracker incoming:incoming cache:cache lpd:lpd pex:pex dht:dht
+                                                          ltep:ltep];
+            connectedText = [connectedText stringByAppendingFormat:@"\n%@", sources];
         }
 
         self.fConnectedPeersField.stringValue = connectedText;
@@ -425,7 +426,10 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
         self.fConnectedPeersField.stringValue = notActiveString;
     }
     auto totalKnown = knownTracker + knownIncoming + knownCache + knownLpd + knownPex + knownDht + knownLtep;
-    NSString* knownText = [self connectedTextFrom:knownTracker:knownIncoming:knownCache:knownLpd:knownPex:knownDht:knownLtep];
+    NSString* knownText = [self connectedTextFromTracker:knownTracker incoming:knownIncoming cache:knownCache lpd:knownLpd
+                                                     pex:knownPex
+                                                     dht:knownDht
+                                                    ltep:knownLtep];
     if (totalKnown <= 1) {
         self.fConnectedPeersField.toolTip = [NSLocalizedString(@"Known:", "Inspector -> Peers tab -> peers")
             stringByAppendingFormat:@" %@", totalKnown > 0 ? knownText : @"0"];
@@ -436,13 +440,13 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
     }
 }
 
-- (NSString*)connectedTextFrom:(NSUInteger)
-                       tracker:(NSUInteger)incoming
-                              :(NSUInteger)cache
-                              :(NSUInteger)lpd
-                              :(NSUInteger)pex
-                              :(NSUInteger)dht
-                              :(NSUInteger)ltep
+- (NSString*)connectedTextFromTracker:(NSUInteger)tracker
+                             incoming:(NSUInteger)incoming
+                                cache:(NSUInteger)cache
+                                  lpd:(NSUInteger)lpd
+                                  pex:(NSUInteger)pex
+                                  dht:(NSUInteger)dht
+                                 ltep:(NSUInteger)ltep
 {
     NSMutableArray* fromComponents = [NSMutableArray arrayWithCapacity:7];
     if (tracker > 0) {
