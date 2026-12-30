@@ -103,11 +103,12 @@ public:
 
     [[nodiscard]] constexpr file_offset_t file_offset(uint64_t const offset) const noexcept
     {
-        // First span with `offset < end`; skips 0-byte files `[offset, offset)`.
-        auto const it = std::ranges::upper_bound(file_bytes_, offset, {}, &tr_byte_span_t::end);
+        // First file whose end is > `offset`; skips 0-byte files.
+        // If there are files, never begin(): the leading 0 is <= any offset.
+        auto const it = std::ranges::upper_bound(file_byte_offsets_, offset);
         return {
-            .index = static_cast<tr_file_index_t>(it - std::begin(file_bytes_)),
-            .offset = offset - it->begin,
+            .index = static_cast<tr_file_index_t>(it - std::begin(file_byte_offsets_) - 1),
+            .offset = offset - *(it - 1),
         };
     }
 
@@ -118,11 +119,13 @@ public:
 
     [[nodiscard]] constexpr tr_byte_span_t byte_span_for_file(tr_file_index_t const file) const noexcept
     {
-        return file_bytes_[file];
+        return { .begin = file_byte_offsets_[file], .end = file_byte_offsets_[file + 1U] };
     }
 
 private:
-    std::vector<tr_byte_span_t> file_bytes_;
+    // File `i` is bytes `[file_byte_offsets_[i], file_byte_offsets_[i + 1])`.
+    // Has `file_count() + 1` entries, or none if there are no files.
+    std::vector<uint64_t> file_byte_offsets_;
     std::vector<piece_span_t> file_pieces_;
 };
 
