@@ -9,6 +9,7 @@
 #include <cstdint>
 #include <memory>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -133,7 +134,10 @@ protected:
         return {};
     }
 
-    [[nodiscard]] constexpr size_t try_write_impl(OutBuf& /*buf*/, size_t /*n_bytes*/, tr_error* /*error*/) noexcept override
+    [[nodiscard]] constexpr size_t try_write_impl(
+        std::span<std::byte const> /*buf*/,
+        bool /*more_queued*/,
+        tr_error* /*error*/) noexcept override
     {
         return {};
     }

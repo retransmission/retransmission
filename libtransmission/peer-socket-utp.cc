@@ -7,6 +7,7 @@
 #include <cerrno> // ENOBUFS
 #include <cstddef> // size_t
 #include <memory>
+#include <span>
 #include <utility> // std::cmp_greater
 #include <vector>
 
@@ -125,8 +126,8 @@ public:
             return stats;
         }
 
-        auto ours = uint32{};
-        auto theirs = uint32{};
+        auto ours = uint32_t{};
+        auto theirs = uint32_t{};
         if (utp_get_delays(sock_, &ours, &theirs, nullptr) == 0) {
             stats.queue_delay_ours_usec = ours;
             stats.queue_delay_theirs_usec = theirs;
@@ -286,8 +287,9 @@ protected:
         inbuf_.drain(n_bytes);
 
         // Draining inbuf_ reopens the receive window, and the sender must hear of it.
-        // utp_read_drained() sends that update at once only if the last ACK advertised 0 bytes;
-        // otherwise it schedules an ACK, and scheduled ACKs wait for the next incoming UDP batch.
+        // utp_read_drained() sends that update at once only if the last ACK advertised less than an
+        // Ethernet packet; otherwise it schedules an ACK, at most, and scheduled ACKs wait for the next
+        // incoming UDP batch or utp_check_timeouts().
         // Waiting is safe if the window before this read fit a packet: the sender still had room,
         // so its next packet brings that batch. With less room it may have stopped, so flush now.
         // While a UDP batch's sockets are being read, the batch's own ACK pass follows, so leave
@@ -302,18 +304,17 @@ protected:
         return n_bytes;
     }
 
-    size_t try_write_impl(OutBuf& buf, size_t n_bytes, tr_error* error) override
+    [[nodiscard]] size_t try_write_impl(std::span<std::byte const> const buf, bool const more_queued, tr_error* const error)
+        override
     {
-        n_bytes = std::min(n_bytes, std::size(buf));
-        if (n_bytes == 0U) {
-            return {};
-        }
+        // With nothing queued behind this write, its last packet may not fill up soon.
+        // Send it at once, or a reply ends one round trip late.
+        utp_setsockopt(sock_, UTP_NODELAY, more_queued ? 0 : 1);
 
         set_sockerrno(0);
         // NB: utp_write() does not modify its 2nd arg, but a wart in
         // libutp's public API requires it to be non-const anyway :shrug:
-        if (auto const n_written = utp_write(sock_, const_cast<std::byte*>(std::data(buf)), n_bytes); n_written >= 0) {
-            buf.drain(n_written);
+        if (auto const n_written = utp_write(sock_, const_cast<std::byte*>(std::data(buf)), std::size(buf)); n_written >= 0) {
             return static_cast<size_t>(n_written);
         }
 
@@ -464,7 +465,7 @@ void tr_peer_socket_utp::init([[maybe_unused]] struct_utp_context* ctx)
     // note: all the callback handlers here need to check `userdata` for nullptr
     // because libutp can fire callbacks on a socket after utp_close() is called
 
-    utp_set_callback(ctx, UTP_ON_READ, [](utp_callback_arguments* const args) -> uint64 {
+    utp_set_callback(ctx, UTP_ON_READ, [](utp_callback_arguments* const args) -> uint64_t {
         if (auto* const s = static_cast<tr_peer_socket_utp_impl*>(utp_get_userdata(args->socket)); s != nullptr) {
             s->on_utp_read(args->buf, args->len);
 
@@ -476,21 +477,21 @@ void tr_peer_socket_utp::init([[maybe_unused]] struct_utp_context* ctx)
         return {};
     });
 
-    utp_set_callback(ctx, UTP_GET_READ_BUFFER_SIZE, [](utp_callback_arguments* const args) -> uint64 {
+    utp_set_callback(ctx, UTP_GET_READ_BUFFER_SIZE, [](utp_callback_arguments* const args) -> uint64_t {
         if (auto const* const s = static_cast<tr_peer_socket_utp_impl*>(utp_get_userdata(args->socket)); s != nullptr) {
             return s->window_used();
         }
         return {};
     });
 
-    utp_set_callback(ctx, UTP_ON_ERROR, [](utp_callback_arguments* const args) -> uint64 {
+    utp_set_callback(ctx, UTP_ON_ERROR, [](utp_callback_arguments* const args) -> uint64_t {
         if (auto const* const s = static_cast<tr_peer_socket_utp_impl*>(utp_get_userdata(args->socket)); s != nullptr) {
             s->on_utp_error(args->error_code);
         }
         return {};
     });
 
-    utp_set_callback(ctx, UTP_ON_STATE_CHANGE, [](utp_callback_arguments* const args) -> uint64 {
+    utp_set_callback(ctx, UTP_ON_STATE_CHANGE, [](utp_callback_arguments* const args) -> uint64_t {
         if (auto* const s = static_cast<tr_peer_socket_utp_impl*>(utp_get_userdata(args->socket)); s != nullptr) {
             s->on_utp_state_change(args->state);
         }
