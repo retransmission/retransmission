@@ -816,6 +816,24 @@ jobs:
           # in compiler arguments correctly
           ctcache-ref: 311a479de1ef92d7f5547181c31fd856f8c6e7cd
 
+  macos-xcodebuild-16-4:
+    runs-on: macos-15
+    needs: [ what-to-make ]
+    if: ${{ needs.what-to-make.outputs.make-mac == 'true' }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - name: Get Source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Build with the minimum supported Xcode
+        run: |
+          xcodebuild -project Transmission.xcodeproj -scheme Transmission \
+            -derivedDataPath build -configuration Debug ONLY_ACTIVE_ARCH=YES -quiet build
+          test -s build/Build/Products/Debug/Retransmission.app/Contents/Resources/AppIcon.icns
+
   macos-xcodebuild-universal-git-26:
     runs-on: macos-26
     needs: [ what-to-make ]
