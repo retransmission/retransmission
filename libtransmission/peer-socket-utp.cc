@@ -326,7 +326,7 @@ protected:
 
 private:
     // A bound on any sender's µTP packet: the payload of a 9000-byte jumbo frame.
-    // Senders on standard Ethernet send at most about 1400 bytes.
+    // Senders on standard Ethernet send at most 1472 bytes.
     static constexpr auto MaxPacketSize = size_t{ 9000U };
 
     void read_now()

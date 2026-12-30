@@ -955,7 +955,7 @@ void Application::Impl::on_prefs_changed(tr_quark const key)
 
 void Application::Impl::show_about_dialog()
 {
-    gtr_window_present_single(about_dialog_, [this] { return AboutDialog::create(*wind_); });
+    gtr_window_present_single(about_dialog_, [this] { return AboutDialog::create(*wind_, *core_); });
 }
 
 void Application::Impl::run_torrent_action(TorrentAction const action)

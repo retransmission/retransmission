@@ -540,6 +540,20 @@ public:
         return session_version_;
     }
 
+    // non-empty version of the remote daemon when connected to one;
+    // nullopt for an embedded session, none, or before the first reply
+    [[nodiscard]] constexpr std::optional<std::string_view> remote_session_version() const noexcept
+    {
+        if (daemon_endpoint_ && !std::empty(session_version_)) {
+            return session_version_;
+        }
+
+        return {};
+    }
+
+    // when `remote_session_version()` changes
+    sigslot::signal<> remote_session_version_changed;
+
     // Asks the session to download its blocklist, unless an update is pending already.
     // `blocklist_updated` or `blocklist_update_failed` answers each update sent, unless the session stops
     // first, which ends the update unreported. A success also refreshes the session info, for the new size and date.

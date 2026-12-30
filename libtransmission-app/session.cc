@@ -309,6 +309,7 @@ bool Session::launch(bool const paused)
 void Session::start_remote()
 {
     start_after_close_.reset(); // the latest start wins
+    session_version_.clear();
 
     auto source = remote_source(prefs_);
     daemon_endpoint_ = DaemonEndpoint{ .host = url_host(source), .port = source.port };
@@ -416,6 +417,7 @@ void Session::stop()
 void Session::stop_session()
 {
     start_after_close_.reset();
+    auto const had_remote_version = remote_session_version().has_value();
     rpc_.stop();
     daemon_endpoint_.reset();
     last_reply_.reset();
@@ -461,6 +463,9 @@ void Session::stop_session()
     set_session_type({});
     forget_recent_paths();
     clear_caches();
+    if (had_remote_version) {
+        remote_session_version_changed();
+    }
     if (blocklist_was_pending) {
         blocklist_update_changed();
     }
@@ -1483,7 +1488,9 @@ void Session::import_session_info(tr_variant::Map const& args)
 {
     import_session_settings(args);
 
-    if (auto const version = args.value_if<std::string_view>(TR_KEY_version)) {
+    auto const version = args.value_if<std::string_view>(TR_KEY_version);
+    auto const version_updated = version && *version != session_version_;
+    if (version_updated) {
         session_version_ = *version;
     }
 
@@ -1493,6 +1500,10 @@ void Session::import_session_info(tr_variant::Map const& args)
         session_id_ = id.value_or(std::string_view{});
         set_session_type(
             id.transform([](std::string_view const val) { return tr_session_id::is_local(val) ? Type::Local : Type::Remote; }));
+    }
+
+    if (version_updated && daemon_endpoint_) {
+        remote_session_version_changed();
     }
 }
 
@@ -1548,11 +1559,17 @@ void Session::test_port()
 
 void Session::clear_session_info()
 {
+    auto const had_remote_version = remote_session_version().has_value();
     session_version_.clear();
     session_id_.clear();
-    if (blocklist_info_ != BlocklistInfo{}) {
-        blocklist_info_ = {};
+    auto const had_blocklist_info = std::exchange(blocklist_info_, {}) != BlocklistInfo{};
+
+    if (had_blocklist_info) {
         blocklist_info_changed();
+    }
+
+    if (had_remote_version) {
+        remote_session_version_changed();
     }
 }
 

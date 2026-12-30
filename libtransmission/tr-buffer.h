@@ -243,10 +243,13 @@ public:
     {
         if (auto const free_at_end = capacity_ - end_pos_; free_at_end < n_bytes) {
             auto const size = this->size();
-            if (auto const total_free = begin_pos_ + free_at_end; total_free >= n_bytes) {
+            // Moving the data of a nearly full buffer frees little space, so the next few
+            // calls would each move it again. Growing instead keeps the copying in
+            // proportion to what is written.
+            if (capacity_ - size >= std::max(n_bytes, capacity_ / 4U)) {
                 // move data so that all free space is at the end
                 std::copy(data(), data() + size, buf_);
-            } else // even `total_free` is not enough, so grow
+            } else // too little free space, so grow
             {
                 auto const grown = capacity_ * static_cast<size_t>(GrowthFactor::num) / static_cast<size_t>(GrowthFactor::den);
                 auto const capacity = std::max(size + n_bytes, grown);

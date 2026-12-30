@@ -396,7 +396,9 @@ TEST_F(AppSessionTest, importingInfoReadsTheVersionAndType)
     GTEST_SKIP();
 #endif
 
+    auto remote_version_changes = Emissions{ session_.remote_session_version_changed };
     EXPECT_TRUE(std::empty(session_.session_version()));
+    EXPECT_EQ(std::nullopt, session_.remote_session_version());
 
     // a session id is local while this machine holds its lock file
     auto const local_id = tr_session_id{ [] { return std::time(nullptr); } };
@@ -424,6 +426,7 @@ TEST_F(AppSessionTest, importingInfoReadsTheVersionAndType)
 
     session_.clear_session_info();
     EXPECT_TRUE(std::empty(session_.session_version()));
+    EXPECT_TRUE(std::empty(remote_version_changes));
 }
 
 // Session tests against a real embedded session, its replies pumped through a UiLoop.
@@ -4021,6 +4024,79 @@ TEST_F(AppSessionLifecycleTest, daemonEndpointNamesTheDaemon)
         session_.stop();
         EXPECT_EQ(std::nullopt, session_.daemon_endpoint());
     }
+}
+
+TEST_F(AppSessionLifecycleTest, remoteSessionVersionRequiresARemoteSessionWithAKnownVersion)
+{
+    auto changes = Emissions{ session_.remote_session_version_changed };
+    EXPECT_EQ(std::nullopt, session_.remote_session_version());
+
+    auto args = tr_variant::Map{ 2U };
+    args.try_emplace(TR_KEY_version, "4.1.0 (abc1234)"sv);
+    args.try_emplace(TR_KEY_blocklist_size, 42);
+    session_.import_session_info(args);
+    EXPECT_EQ(std::nullopt, session_.remote_session_version());
+    EXPECT_TRUE(std::empty(changes));
+
+    // embedded sessions never expose a remote version or fire the signal
+    session_.start();
+    session_.import_session_info(args);
+    EXPECT_EQ(std::nullopt, session_.remote_session_version());
+    session_.stop();
+    ASSERT_TRUE(pump_until_closed());
+    EXPECT_TRUE(std::empty(changes));
+
+    // a stale pre-start version does not leak into a newly started remote session
+    session_.import_session_info(args);
+    set_remote_prefs("example.com"sv, 9092);
+    session_.start();
+    EXPECT_EQ(std::nullopt, session_.remote_session_version());
+    EXPECT_TRUE(std::empty(changes));
+
+    // listeners see updated session info and type when the signal fires
+    session_.set_session_type(Session::Type::Local);
+    ASSERT_TRUE(session_.is_local_filesystem());
+    auto observed_blocklist_rules = std::optional<int64_t>{};
+    auto observed_local_filesystem = true;
+    auto const observer = session_.remote_session_version_changed.connect_scoped(
+        [this, &observed_blocklist_rules, &observed_local_filesystem] {
+            observed_blocklist_rules = session_.blocklist_info().rule_count;
+            observed_local_filesystem = session_.is_local_filesystem();
+        });
+
+    auto remote_args = tr_variant::Map{ 3U };
+    remote_args.try_emplace(TR_KEY_version, "4.1.0 (abc1234)"sv);
+    remote_args.try_emplace(TR_KEY_session_id, "not-a-local-session"sv);
+    remote_args.try_emplace(TR_KEY_blocklist_size, 99);
+    session_.import_session_info(remote_args);
+    EXPECT_EQ("4.1.0 (abc1234)"sv, session_.remote_session_version());
+    EXPECT_EQ(1U, std::size(changes));
+    EXPECT_EQ(99, observed_blocklist_rules);
+    EXPECT_FALSE(observed_local_filesystem);
+
+    // unchanged or omitted version does not fire again
+    session_.import_session_info(remote_args);
+    session_.import_session_info(tr_variant::Map{});
+    EXPECT_EQ(1U, std::size(changes));
+
+    // clearing session info finishes resetting fields before notifying
+    session_.clear_session_info();
+    EXPECT_EQ(std::nullopt, session_.remote_session_version());
+    EXPECT_EQ(2U, std::size(changes));
+    EXPECT_EQ(std::nullopt, observed_blocklist_rules);
+
+    // clearing an already-empty version does not fire again
+    session_.clear_session_info();
+    EXPECT_EQ(2U, std::size(changes));
+
+    session_.import_session_info(remote_args);
+    EXPECT_EQ("4.1.0 (abc1234)"sv, session_.remote_session_version());
+    EXPECT_EQ(3U, std::size(changes));
+    EXPECT_EQ(99, observed_blocklist_rules);
+
+    session_.stop();
+    EXPECT_EQ(std::nullopt, session_.remote_session_version());
+    EXPECT_EQ(4U, std::size(changes));
 }
 
 TEST_F(AppSessionLifecycleTest, connectionStatusFollowsTheReplies)

@@ -473,8 +473,10 @@ private:
         // If 'length' is present then the download represents a single file,
         // otherwise it represents a set of files which go in a directory structure.
         // In the single file case, 'length' maps to the length of the file in bytes."
-        if (files_.file_count() == 0 && length_ != 0 && !std::empty(tm_.name_)) {
-            files_.add(tr_torrent_files::sanitize_subpath(tm_.name_), length_);
+        if (files_.file_count() == 0 && length_ != 0) {
+            if (auto const name = tr_torrent_files::sanitize_subpath(tm_.name_); !std::empty(name)) {
+                files_.add(name, length_);
+            }
         }
 
         if (auto const has_metainfo = tm_.info_dict_size() != 0U; has_metainfo) {
