@@ -227,7 +227,7 @@
 "Are you sure you want to remove this tracker?" = "Biztos, hogy eltávolítja ezt a trackert?";
 
 /* Stats reset -> title */
-"Are you sure you want to reset usage statistics?" = "Biztos törölni szeretné a használati statisztikát?";
+"Reset your statistics?" = "Biztos törölni szeretné a használati statisztikát?";
 
 /* inspector -> peer table -> header tool tip */
 "Available" = "Elérhető";
@@ -1006,7 +1006,7 @@
 "This transfer is active. Once removed, continuing the transfer will require the torrent file or magnet link." = "Ez az átvitel aktív. Az eltávolítás után az átvitel folytatásához torrent fájl vagy magnet link szükséges.";
 
 /* Stats reset -> message */
-"This will clear the global statistics displayed by Transmission. Individual transfer statistics will not be affected." = "Ez törli a Transmission által megjelenített globális statisztikákat. Az egyéni átviteli statisztikákra nem lesz hatással.";
+"This will clear the global statistics displayed by %@. Individual torrent statistics will not be affected." = "Ez törli a %@ által megjelenített globális statisztikákat. Az egyéni átviteli statisztikákra nem lesz hatással.";
 
 /* Inspector -> tracker table */
 "Tier %ld" = "Szint %ld";

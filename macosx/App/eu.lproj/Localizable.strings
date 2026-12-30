@@ -227,7 +227,7 @@
 "Are you sure you want to remove this tracker?" = "Ziur zaude aztarnari hau kendu nahi duzula?";
 
 /* Stats reset -> title */
-"Are you sure you want to reset usage statistics?" = "Ziur zaude erabilera-estatistikak berrabiarazi nahi dituzula?";
+"Reset your statistics?" = "Ziur zaude erabilera-estatistikak berrabiarazi nahi dituzula?";
 
 /* inspector -> peer table -> header tool tip */
 "Available" = "Erabilgarria";
@@ -1006,7 +1006,7 @@
 "This transfer is active. Once removed, continuing the transfer will require the torrent file or magnet link." = "Transferentzia hau aktibo dago. Behin kenduta, transferentziarekin jarraitzeko torrent fitxategia ala magnet esteka bat beharko da.";
 
 /* Stats reset -> message */
-"This will clear the global statistics displayed by Transmission. Individual transfer statistics will not be affected." = "Honek Transmission-ek erakutsitako estatistika orokorrak garbituko ditu. Banakako transferentzien estatistikak ez dira aldatuko.";
+"This will clear the global statistics displayed by %@. Individual torrent statistics will not be affected." = "Honek %@-ek erakutsitako estatistika orokorrak garbituko ditu. Banakako transferentzien estatistikak ez dira aldatuko.";
 
 /* Inspector -> tracker table */
 "Tier %ld" = "%ld Maila";

@@ -227,7 +227,7 @@
 "Are you sure you want to remove this tracker?" = "Na pewno usunąć ten serwer śledzący?";
 
 /* Stats reset -> title */
-"Are you sure you want to reset usage statistics?" = "Na pewno usunąć statystyki?";
+"Reset your statistics?" = "Na pewno usunąć statystyki?";
 
 /* inspector -> peer table -> header tool tip */
 "Available" = "Dostępne";
@@ -1006,7 +1006,7 @@
 "This transfer is active. Once removed, continuing the transfer will require the torrent file or magnet link." = "To przesyłanie jest aktywne. Po usunięciu, wznowienie go będzie wymagało pliku torrent lub odnośnika magnet.";
 
 /* Stats reset -> message */
-"This will clear the global statistics displayed by Transmission. Individual transfer statistics will not be affected." = "Usunie to globalne statystyki wyświetlane przez program Transmission. Nie wpłynie to na oddzielne statystyki przesyłania.";
+"This will clear the global statistics displayed by %@. Individual torrent statistics will not be affected." = "Usunie to globalne statystyki wyświetlane przez program %@. Nie wpłynie to na oddzielne statystyki przesyłania.";
 
 /* Inspector -> tracker table */
 "Tier %ld" = "%ld. poziom";

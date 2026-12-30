@@ -227,7 +227,7 @@
 "Are you sure you want to remove this tracker?" = "Bu izleyiciyi kaldırmak istediğinize emin misiniz?";
 
 /* Stats reset -> title */
-"Are you sure you want to reset usage statistics?" = "Kullanım istatistiklerini sıfırlamak istediğinize emin misiniz?";
+"Reset your statistics?" = "Kullanım istatistiklerini sıfırlamak istediğinize emin misiniz?";
 
 /* inspector -> peer table -> header tool tip */
 "Available" = "Kullanılabilir";
@@ -1006,7 +1006,7 @@
 "This transfer is active. Once removed, continuing the transfer will require the torrent file or magnet link." = "Bu aktarım şu anda etkin. Kaldırıldıktan sonra yeniden başlatmak için torrent dosyası veya mıknatıs bağı gerekecek.";
 
 /* Stats reset -> message */
-"This will clear the global statistics displayed by Transmission. Individual transfer statistics will not be affected." = "Genel Transmission istatistikleri silinecektir. Bireysel istatistikler bundan etkilenmeyecek.";
+"This will clear the global statistics displayed by %@. Individual torrent statistics will not be affected." = "Genel %@ istatistikleri silinecektir. Bireysel istatistikler bundan etkilenmeyecek.";
 
 /* Inspector -> tracker table */
 "Tier %ld" = "%ld. sıra";
