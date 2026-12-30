@@ -1111,8 +1111,7 @@ jobs:
             ipo: 'ON'
             runner: windows-2022
             publish: true
-          # Coverage-only (newer toolchain, extra warnings). Not published: its
-          # MSI would require a VC++ redist too new for most machines.
+          # Coverage-only (newer toolchain, extra warnings). Not published.
           - arch: x64
             ipo: 'OFF'
             runner: windows-2025-vs2026
@@ -1201,27 +1200,92 @@ jobs:
           }
       - name: Install
         run: cmake --install obj --config Release
-      - name: Get Packaging Tools
-        if: ${{ needs.what-to-make.outputs.make-dist == 'true' || (needs.what-to-make.outputs.make-daemon == 'true' && needs.what-to-make.outputs.make-qt == 'true') }}
-        run: |
-          choco install wixtoolset
-          (Join-Path (Get-Item -Path "${Env:ProgramFiles(x86)}\WiX Toolset v3.*")[0].FullName bin) | Out-File $Env:GITHUB_PATH -Append
-      - name: Package
-        if: ${{ matrix.publish && (needs.what-to-make.outputs.make-dist == 'true' || (needs.what-to-make.outputs.make-daemon == 'true' && needs.what-to-make.outputs.make-qt == 'true')) }}
-        run: |
-          cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake --build obj --config Release --target pack-msi"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         if: ${{ matrix.publish }}
         with:
           name: binaries-${{ github.job }}-${{ matrix.arch }}-${{ matrix.runner }}
           path: pfx/**/*
-      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: ${{ matrix.publish }}
-        with:
-          name: binaries-${{ github.job }}-${{ matrix.arch }}-${{ matrix.runner }}-msi
-          path: obj/dist/msi/*.msi
       - name: Finalize ccache
         uses: $/.github/actions/finalize-ccache
+      - name: Package
+        id: package
+        if: ${{ matrix.publish && (needs.what-to-make.outputs.make-dist == 'true' || (needs.what-to-make.outputs.make-daemon == 'true' && needs.what-to-make.outputs.make-qt == 'true')) }}
+        run: cmake --build obj --config Release --target pack-inno
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: ${{ steps.package.outcome == 'success' }}
+        with:
+          name: binaries-${{ github.job }}-${{ matrix.arch }}-${{ matrix.runner }}-installer
+          path: obj/dist/inno/*-setup.exe
+          compression-level: 0
+      - name: Test Installer
+        if: ${{ steps.package.outcome == 'success' }}
+        env:
+          # the unit tests use "offscreen", which isn't in the installer
+          QT_QPA_PLATFORM: windows
+        run: |
+          $AppDir = 'C:\Installer Test'
+          $Flags = @('/VERYSILENT', '/SUPPRESSMSGBOXES', '/NORESTART')
+          $Setup = (Get-Item obj/dist/inno/*-setup.exe)[0].FullName
+          $Log = Join-Path $PWD install.log
+          $HiddenDepsPrefix = "$Env:DEPS_PREFIX.hidden"
+          $Client = $null
+          try {
+            # Hide the build prefix so installed programs can't load missing DLLs or Qt plugins from it.
+            Rename-Item $Env:DEPS_PREFIX (Split-Path $HiddenDepsPrefix -Leaf)
+            foreach ($Pass in 'install', 'upgrade') {
+              $Install = Start-Process $Setup ($Flags + @('/COMPONENTS=qt,daemon,cli,web', "/DIR=`"$AppDir`"", "/LOG=`"$Log`"")) -Wait -PassThru
+              if ($Install.ExitCode -ne 0) { throw "the $Pass exited with $($Install.ExitCode)" }
+              (Get-Service Retransmission).WaitForStatus('Running', '00:00:30')
+            }
+            $Service = Get-Service Retransmission
+            if ($Service.UserName -ne 'NT AUTHORITY\LocalService') { throw "the service runs as $($Service.UserName)" }
+            if ($Service.BinaryPathName -ne "`"$AppDir\retransmission-daemon.exe`"") { throw "the service runs $($Service.BinaryPathName)" }
+            ($Failure = sc.exe qfailure Retransmission)
+            if (@($Failure -match 'RESTART.*5000').Count -ne 2) { throw 'the service does not restart twice after a failure' }
+            $Capabilities = (Get-ItemProperty HKLM:\Software\RegisteredApplications).Retransmission
+            if (-not (Test-Path "HKLM:\$Capabilities\FileAssociations")) { throw 'the app is not registered for .torrent files' }
+            if (-not (Test-Path "$AppDir\vcruntime140.dll")) { throw 'the C++ runtime is missing' }
+            & "$AppDir\retransmission-show.exe" --version
+            if ($LASTEXITCODE -ne 0) { throw "retransmission-show exited with $LASTEXITCODE" }
+            $Client = Start-Process "$AppDir\retransmission-qt.exe" -PassThru
+            for ($i = 0; $i -lt 150; $i++) {
+              $Client.Refresh()
+              if ($Client.HasExited -or ($Client.MainWindowTitle -cmatch '^Retransmission($| - )')) { break }
+              Start-Sleep -Milliseconds 200
+            }
+            if ($Client.HasExited -or ($Client.MainWindowTitle -cnotmatch '^Retransmission($| - )')) {
+              throw "the app did not open its main window (exited=$($Client.HasExited), title='$($Client.MainWindowTitle)')"
+            }
+            $Refused = Start-Process "$AppDir\unins000.exe" ($Flags + @("/LOG=`"$Log`"")) -Wait -PassThru
+            if ($Refused.ExitCode -eq 0) { throw 'uninstalled the app while it was running' }
+            $Client.Kill()
+            $Client.WaitForExit()
+            $Client = $null
+            $Uninstall = Start-Process "$AppDir\unins000.exe" ($Flags + @("/LOG=`"$Log`"")) -Wait -PassThru
+            if ($Uninstall.ExitCode -ne 0) { throw "uninstall exited with $($Uninstall.ExitCode)" }
+            # The uninstaller exits before its temporary helper deletes unins000.exe and $AppDir.
+            for ($i = 0; ($i -lt 50) -and (Test-Path $AppDir); $i++) {
+              Start-Sleep -Milliseconds 200
+            }
+            if (Get-Service Retransmission -ErrorAction Ignore) { throw 'the service is still installed' }
+            if (Test-Path $AppDir) { throw 'installed files remain after uninstall' }
+            if (Test-Path "HKLM:\$Capabilities") { throw 'the app capabilities key is still registered' }
+            if (Get-ItemProperty HKLM:\Software\RegisteredApplications -Name Retransmission -ErrorAction Ignore) {
+              throw 'the app is still in RegisteredApplications'
+            }
+          } catch {
+            # Setup exits with 0 even if a service command failed, and only its log has that command's output.
+            Get-Content -Raw $Log -ErrorAction SilentlyContinue
+            throw
+          } finally {
+            if ($Client -and -not $Client.HasExited) {
+              $Client.Kill()
+              $Client.WaitForExit()
+            }
+            if (Test-Path $HiddenDepsPrefix) {
+              Rename-Item $HiddenDepsPrefix (Split-Path $Env:DEPS_PREFIX -Leaf)
+            }
+          }
 
   make-source-tarball:
     runs-on: ubuntu-latest
