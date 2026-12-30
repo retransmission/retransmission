@@ -16,7 +16,7 @@
 
 #define LStr(key) NSLocalizedStringFromTable(key, @"PreferencesGroupsTab", @"")
 
-static NSString* const kGroupTableViewDataType = @"GroupTableViewDataType";
+static NSPasteboardType const kGroupTableViewDataType = @"org.retransmission.retransmission.group-id";
 
 typedef NS_ENUM(NSInteger, SegmentTag) {
     SegmentTagAdd = 0,
@@ -261,12 +261,14 @@ typedef NS_ENUM(NSInteger, SegmentTag) {
     return cellView;
 }
 
-- (BOOL)tableView:(NSTableView*)tableView writeRowsWithIndexes:(NSIndexSet*)rowIndexes toPasteboard:(NSPasteboard*)pboard
+- (id<NSPasteboardWriting>)tableView:(NSTableView*)tableView pasteboardWriterForRow:(NSInteger)row
 {
-    [pboard declareTypes:@[ kGroupTableViewDataType ] owner:self];
-    [pboard setData:[NSKeyedArchiver archivedDataWithRootObject:rowIndexes requiringSecureCoding:YES error:nil]
-            forType:kGroupTableViewDataType];
-    return YES;
+    NSInteger const index = [GroupsController.groups indexForRow:row];
+    if (index < 0) {
+        return nil;
+    }
+    NSPasteboardItem* writer = [[NSPasteboardItem alloc] init];
+    return [writer setPropertyList:@(index) forType:kGroupTableViewDataType] ? writer : nil;
 }
 
 - (NSDragOperation)tableView:(NSTableView*)tableView
@@ -274,7 +276,7 @@ typedef NS_ENUM(NSInteger, SegmentTag) {
                  proposedRow:(NSInteger)row
        proposedDropOperation:(NSTableViewDropOperation)operation
 {
-    if ([info.draggingPasteboard.types containsObject:kGroupTableViewDataType]) {
+    if (info.draggingSource == tableView && [info.draggingPasteboard.types containsObject:kGroupTableViewDataType]) {
         [self.fTableView setDropRow:row dropOperation:NSTableViewDropAbove];
         return NSDragOperationGeneric;
     }
@@ -286,17 +288,28 @@ typedef NS_ENUM(NSInteger, SegmentTag) {
               row:(NSInteger)newRow
     dropOperation:(NSTableViewDropOperation)operation
 {
-    if ([info.draggingPasteboard.types containsObject:kGroupTableViewDataType]) {
-        NSIndexSet* indexes = [NSKeyedUnarchiver unarchivedObjectOfClass:NSIndexSet.class fromData:[info.draggingPasteboard dataForType:kGroupTableViewDataType]
-                                                                   error:nil];
-        NSInteger oldRow = indexes.firstIndex;
-        if (oldRow < newRow) {
-            newRow--;
-        }
-        [self.fTableView beginUpdates];
+    if (info.draggingSource != tableView || newRow < 0 || newRow > tableView.numberOfRows) {
+        return NO;
+    }
+
+    NSArray<NSPasteboardItem*>* items = info.draggingPasteboard.pasteboardItems;
+    NSNumber* index = [items.firstObject propertyListForType:kGroupTableViewDataType];
+    if (items.count != 1 || ![index isKindOfClass:NSNumber.class]) {
+        return NO;
+    }
+
+    NSInteger const oldRow = [GroupsController.groups rowValueForIndex:index.integerValue];
+    if (oldRow < 0) {
+        return NO;
+    }
+    if (oldRow < newRow) {
+        --newRow;
+    }
+    if (oldRow != newRow) {
+        [tableView beginUpdates];
         [GroupsController.groups moveGroupAtRow:oldRow toRow:newRow];
-        [self.fTableView moveRowAtIndex:oldRow toIndex:newRow];
-        [self.fTableView endUpdates];
+        [tableView moveRowAtIndex:oldRow toIndex:newRow];
+        [tableView endUpdates];
     }
     return YES;
 }
