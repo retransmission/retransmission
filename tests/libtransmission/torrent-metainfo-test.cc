@@ -7,6 +7,8 @@
 #include <array>
 #include <cerrno>
 #include <cstddef> // size_t
+#include <cstdint>
+#include <limits>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -15,6 +17,8 @@
 #include <gtest/gtest.h>
 
 #include <libtransmission/announce-list.h>
+#include <libtransmission/block-info.h>
+#include <libtransmission/constants.h>
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/error.h>
 #include <libtransmission/file-utils.h>
@@ -531,6 +535,94 @@ TEST_F(TorrentMetainfoTest, singleFileDotNameSanitizesOrRejects)
     ASSERT_TRUE(tm.parse_benc(benc, &error)) << error;
     EXPECT_EQ("_.."sv, tm.file_subpath(0));
 #endif
+}
+
+namespace
+{
+[[nodiscard]] std::string makeSingleFileBenc(int64_t const length, int64_t const piece_length, size_t const n_pieces = 1U)
+{
+    auto const pieces = std::string(n_pieces * std::tuple_size_v<tr_sha1_digest_t>, 'h');
+    return fmt::format(
+        "d4:infod6:lengthi{}e4:name1:t12:piece lengthi{}e6:pieces{}:{}ee",
+        length,
+        piece_length,
+        std::size(pieces),
+        pieces);
+}
+} // namespace
+
+TEST_F(TorrentMetainfoTest, rejectsOutOfRangeSizes)
+{
+    static auto constexpr BadPieceLength = "invalid 'piece length': "sv;
+    static auto constexpr TooBig = "torrent size exceeds maximum supported size"sv;
+    static auto constexpr MaxInt64 = std::numeric_limits<int64_t>::max();
+    static auto constexpr MaxTotalSize = tr_block_info::max_total_size(TrBlockSize);
+
+    auto const make_multi_file_benc = [](int64_t const a, int64_t const b, int64_t const c) {
+        return fmt::format(
+            "d4:infod5:filesld6:lengthi{}e4:pathl1:aeed6:lengthi{}e4:pathl1:beed6:lengthi{}e4:pathl1:ceee"
+            "4:name1:t12:piece lengthi16384e6:pieces20:hhhhhhhhhhhhhhhhhhhhee",
+            a,
+            b,
+            c);
+    };
+
+    auto const tests = std::vector<std::pair<std::string, std::string_view>>{
+        { makeSingleFileBenc(1, -16384), BadPieceLength },
+        { makeSingleFileBenc(1, 0), BadPieceLength },
+        { makeSingleFileBenc(1, int64_t{ 1 } << 32), BadPieceLength },
+        { makeSingleFileBenc(1, (int64_t{ 1 } << 32) + 16384), BadPieceLength }, // is 16384 in 32 bits
+        // 'piece length' is outside of 'info'
+        { "d4:infod6:lengthi1e4:name1:t6:pieces20:hhhhhhhhhhhhhhhhhhhhe12:piece lengthi16384ee", BadPieceLength },
+
+        { makeSingleFileBenc(-16384, 16384), TooBig },
+        { makeSingleFileBenc(MaxTotalSize + 1U, 16384), TooBig },
+        { makeSingleFileBenc((int64_t{ 1 } << 32) + 1, 1), TooBig }, // is one piece in 32 bits
+        { make_multi_file_benc(32768, -16384, 0), TooBig }, // sums to 16384
+        { make_multi_file_benc(MaxTotalSize, 1, 0), TooBig },
+        { make_multi_file_benc(MaxInt64, MaxInt64, 16386), TooBig }, // sums to 16384 in 64 bits
+    };
+
+    for (auto const& [benc, errmsg] : tests) {
+        auto tm = tr_torrent_metainfo{};
+        auto error = tr_error{};
+        EXPECT_FALSE(tm.parse_benc(benc, &error)) << benc;
+        EXPECT_EQ(EINVAL, error.code()) << benc;
+        EXPECT_TRUE(error.message().starts_with(errmsg)) << benc << ' ' << error;
+    }
+}
+
+TEST_F(TorrentMetainfoTest, acceptsSizesAtTheLimits)
+{
+    static auto constexpr MaxPieceSize = std::numeric_limits<uint32_t>::max();
+
+    auto tm = tr_torrent_metainfo{};
+    auto error = tr_error{};
+
+    // v1 torrents can have pieces smaller than a block
+    ASSERT_TRUE(tm.parse_benc(makeSingleFileBenc(20000, 8192, 3U), &error)) << error;
+    EXPECT_EQ(8192U, tm.piece_size());
+    EXPECT_EQ(3U, tm.piece_count());
+    EXPECT_EQ(2U, tm.block_info().block_count());
+
+    ASSERT_TRUE(tm.parse_benc(makeSingleFileBenc(1, MaxPieceSize), &error)) << error;
+    EXPECT_EQ(MaxPieceSize, tm.piece_size());
+
+    static auto constexpr PieceSize = uint32_t{ 1U } << 31;
+    static auto constexpr MaxTotalSize = tr_block_info::max_total_size(PieceSize);
+    ASSERT_TRUE(tm.parse_benc(makeSingleFileBenc(MaxTotalSize, PieceSize, 32768U), &error)) << error;
+    EXPECT_EQ(MaxTotalSize, tm.total_size());
+    EXPECT_EQ(32768U, tm.piece_count());
+}
+
+TEST_F(TorrentMetainfoTest, ignoresPieceLengthOutsideInfo)
+{
+    static auto constexpr Benc =
+        "d4:infod6:lengthi1e4:name1:t12:piece lengthi32768e6:pieces20:hhhhhhhhhhhhhhhhhhhhe12:piece lengthi16384ee"sv;
+
+    auto tm = tr_torrent_metainfo{};
+    ASSERT_TRUE(tm.parse_benc(Benc));
+    EXPECT_EQ(32768U, tm.piece_size());
 }
 
 } // namespace tr::test

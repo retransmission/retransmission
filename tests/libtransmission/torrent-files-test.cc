@@ -9,6 +9,7 @@
 #include <cstddef> // size_t
 #include <cstdint> // uint64_t
 #include <filesystem>
+#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -945,4 +946,16 @@ TEST_F(TorrentFilesTest, sanitizeSubpathAppends)
 
     tr_torrent_files::sanitize_subpath(""sv, output, false);
     EXPECT_EQ("prefix_NUL.txtA_B"sv, output);
+}
+
+TEST_F(TorrentFilesTest, totalSizeSaturatesOnOverflow)
+{
+    auto constexpr MaxU64 = std::numeric_limits<uint64_t>::max();
+    auto files = tr_torrent_files{};
+    files.add("dir/a"sv, MaxU64 - 10U);
+    files.add("dir/b"sv, 10U);
+    EXPECT_EQ(MaxU64, files.total_size());
+
+    files.add("dir/c"sv, 1U);
+    EXPECT_EQ(MaxU64, files.total_size());
 }
