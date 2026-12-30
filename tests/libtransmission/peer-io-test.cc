@@ -290,12 +290,12 @@ TEST_F(PeerIoTest, writeBufferSpaceCountsWrappedBytes)
         auto const socket = makeBudgetPeerIo();
         ASSERT_TRUE(peer_io_);
 
-        auto constexpr now = uint64_t{ 1000U };
-        auto const empty_space = peer_io_->get_write_buffer_space(now);
+        auto constexpr Now = uint64_t{ 1000U };
+        auto const empty_space = peer_io_->get_write_buffer_space(Now);
         ASSERT_GT(empty_space, 12000U);
 
         (void)writeWrappedOutput();
-        EXPECT_EQ(empty_space - 8000U, peer_io_->get_write_buffer_space(now));
+        EXPECT_EQ(empty_space - 8000U, peer_io_->get_write_buffer_space(Now));
     });
 }
 
