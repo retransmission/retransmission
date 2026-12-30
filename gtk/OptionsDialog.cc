@@ -64,7 +64,10 @@ public:
     Impl(Impl const&) = delete;
     Impl& operator=(Impl&&) = delete;
     Impl& operator=(Impl const&) = delete;
-    ~Impl() = default;
+    ~Impl()
+    {
+        notify_callbacks();
+    }
 
 private:
     void on_prompt_changed();
@@ -88,7 +91,7 @@ private:
     Gtk::CheckButton* trash_check_ = nullptr;
     Gtk::ComboBox* priority_combo_ = nullptr;
     FreeSpaceLabel* freespace_label_ = nullptr;
-    bool source_edited_ = false;
+    bool source_focused_ = false;
     sigslot::scoped_connection recent_paths_tag_;
     sigslot::scoped_connection prompt_changed_tag_;
     sigslot::scoped_connection prompt_ended_tag_;
@@ -96,8 +99,6 @@ private:
 
 void OptionsDialog::Impl::addResponseCB(int const response)
 {
-    source_edited_ = false;
-
     if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
         auto options = tr::app::AddOptions{};
         options.download_dir = destination_chooser_->get_filename();
@@ -111,6 +112,7 @@ void OptionsDialog::Impl::addResponseCB(int const response)
         prompt_.end();
     }
 
+    source_focused_ = false;
     dialog_.close();
 }
 
@@ -133,30 +135,25 @@ void OptionsDialog::Impl::on_source_chosen()
 
 void OptionsDialog::Impl::on_source_edited()
 {
-    source_edited_ = true;
     prompt_.edit_source(source_chooser_->get_filename());
     update_accept();
 }
 
 void OptionsDialog::Impl::on_focus_widget_changed()
 {
-    if (!source_edited_) {
-        return;
-    }
-
     // Typed text commits as focus moves to another control, but not to Open, which commits it itself,
     // nor to Cancel, which drops it.
     auto const* const focus = dialog_.get_focus();
     auto const is_focus_in = [focus](Gtk::Widget* const widget) {
         return focus != nullptr && widget != nullptr && (focus == widget || focus->is_ancestor(*widget));
     };
-    if (focus == nullptr || is_focus_in(source_chooser_) ||
-        is_focus_in(dialog_.get_widget_for_response(TR_GTK_RESPONSE_TYPE(ACCEPT))) ||
+    auto const in_source = is_focus_in(source_chooser_);
+    auto const left_source = std::exchange(source_focused_, in_source) && !in_source;
+    if (!left_source || focus == nullptr || is_focus_in(dialog_.get_widget_for_response(TR_GTK_RESPONSE_TYPE(ACCEPT))) ||
         is_focus_in(dialog_.get_widget_for_response(TR_GTK_RESPONSE_TYPE(CANCEL)))) {
         return;
     }
 
-    source_edited_ = false;
     prompt_.set_source(source_chooser_->get_filename());
 }
 void OptionsDialog::Impl::update_accept()
@@ -242,11 +239,11 @@ OptionsDialog::Impl::Impl(
     source_chooser_->set_browsable(browse_source);
     source_chooser_->set_activates_default(true);
     source_chooser_->set_filename(prompt_.source_text());
-    // tracked: the field commits typed text as it unmaps, which may be after this is gone
     if (browse_source) {
         source_chooser_->signal_selection_changed().connect(sigc::mem_fun(*this, &Impl::on_source_chosen));
     } else {
         source_chooser_->signal_text_edited().connect(sigc::mem_fun(*this, &Impl::on_source_edited));
+        // tracked: focus changes as the dialog tears down, after this Impl is gone
 #if GTKMM_CHECK_VERSION(4, 0, 0)
         dialog_.property_focus_widget().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_focus_widget_changed));
 #else
@@ -269,9 +266,12 @@ OptionsDialog::Impl::Impl(
 
     // a typed source is the user's to fill in or confirm
     if (browse_source) {
-        dialog_.get_widget_for_response(TR_GTK_RESPONSE_TYPE(ACCEPT))->grab_focus();
+        if (auto* const accept_widget = dialog_.get_widget_for_response(TR_GTK_RESPONSE_TYPE(ACCEPT))) {
+            accept_widget->grab_focus();
+        }
     } else {
         std::ignore = source_chooser_->mnemonic_activate(false);
+        on_focus_widget_changed();
     }
 }
 
