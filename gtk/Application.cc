@@ -471,9 +471,6 @@ void Application::Impl::on_startup()
     /* create main window now to be a parent to any error dialogs */
     wind_ = MainWindow::create(app_, actions, *core_, *model_, prefs_);
     wind_->set_show_menubar(true);
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    wind_->property_maximized().signal_changed().connect(sigc::mem_fun(*this, &Impl::on_main_window_size_allocated));
-#endif
     gtr_window_on_size_changed(*wind_, sigc::mem_fun(*this, &Impl::on_main_window_size_allocated));
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)

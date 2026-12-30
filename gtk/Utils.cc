@@ -68,8 +68,6 @@
 #include <stdexcept>
 #include <string>
 #include <tuple>
-#include <type_traits>
-#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -458,10 +456,8 @@ void setup_item_view_button_event_handling_impl(
                     view,
                     static_cast<int>(view_x),
                     static_cast<int>(view_y));
-                if constexpr (std::is_same_v<T, Gtk::TreeView>) {
-                    if (event_x < 0 || event_y < 0) {
-                        return;
-                    }
+                if (event_x < 0 || event_y < 0) {
+                    return; // on a tree view's header
                 }
 
                 auto* const sequence = controller_ptr->get_current_sequence();
@@ -673,7 +669,6 @@ void gtr_window_set_visible(Gtk::Window& root, bool const is_visible)
     // Collect `root` and its affected transient descendants in parent-before-child order.
     auto const toplevels = Gtk::Window::list_toplevels();
     auto windows = std::vector<Gtk::Window*>{ &root };
-    auto visited = std::unordered_set<Gtk::Window*>{ &root };
 
     for (std::size_t i = 0U; i < std::size(windows); ++i) {
         auto* const parent = windows[i];
@@ -683,19 +678,10 @@ void gtr_window_set_visible(Gtk::Window& root, bool const is_visible)
                 continue;
             }
 #endif
-            if (toplevel->get_transient_for() != parent || !visited.insert(toplevel).second) {
-                continue;
+            if (toplevel->get_transient_for() == parent &&
+                (is_visible ? toplevel->get_data(child_hidden_key) != nullptr : toplevel->get_visible())) {
+                windows.push_back(toplevel);
             }
-
-            if (is_visible) {
-                if (toplevel->get_data(child_hidden_key) == nullptr) {
-                    continue;
-                }
-            } else if (!toplevel->get_visible()) {
-                continue;
-            }
-
-            windows.push_back(toplevel);
         }
     }
 
@@ -756,16 +742,11 @@ void gtr_popover_set_child(Gtk::Popover& popover, Gtk::Widget& child)
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     popover.set_child(child);
 #else
-    if (auto* const old_child = popover.get_child(); old_child != nullptr) {
-        if (old_child == &child) {
-            return;
-        }
+    if (auto const* const old_child = popover.get_child(); old_child != nullptr) {
         popover.remove();
-        if (old_child->is_managed_()) {
-            // Gtk::Container::remove() leaves a removed managed child floating for the caller to delete.
-            // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-            delete old_child;
-        }
+        // Gtk::Container::remove() leaves a removed managed child floating for the caller to delete.
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+        delete old_child;
     }
     popover.add(child);
 #endif
@@ -774,23 +755,19 @@ void gtr_popover_set_child(Gtk::Popover& popover, Gtk::Widget& child)
 void gtr_popover_unparent([[maybe_unused]] Gtk::Popover& popover)
 {
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-    if (popover.get_parent() != nullptr) {
-        popover.unparent();
-    }
+    popover.unparent();
 #endif
 }
 
-sigc::connection gtr_popover_attach(Gtk::Popover& popover, Gtk::Widget& parent)
+void gtr_popover_attach(Gtk::Popover& popover, Gtk::Widget& parent)
 {
-    auto destroy_conn = sigc::connection{};
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     popover.set_parent(parent);
-    destroy_conn = parent.signal_destroy().connect([&popover] { gtr_popover_unparent(popover); });
+    parent.signal_destroy().connect(sigc::mem_fun(popover, &Gtk::Widget::unparent));
 #else
     popover.set_relative_to(parent);
 #endif
     popover.set_position(TR_GTK_POSITION_TYPE(BOTTOM));
-    return destroy_conn;
 }
 
 void gtr_native_dialog_destroy(Gtk::NativeDialog& dialog)
@@ -897,12 +874,7 @@ std::optional<double> gtr_spin_parse_number(Glib::ustring const& text)
 
 double gtr_spin_round(Gtk::SpinButton const& spin, double const value) noexcept
 {
-    auto const digits = spin.get_digits();
-    if (digits == 0U) {
-        return std::round(value);
-    }
-
-    auto const scale = std::pow(10.0, digits);
+    auto const scale = std::pow(10.0, spin.get_digits());
     auto const scaled = value * scale;
     return std::isfinite(scaled) ? std::round(scaled) / scale : value;
 }
@@ -994,11 +966,7 @@ void gtr_window_close_now(Gtk::Window& window)
 
 void gtr_window_set_size(Gtk::Window& window, int const width, int const height)
 {
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    window.set_default_size(width, height);
-#else
-    window.resize(width, height);
-#endif
+    window.IF_GTKMM4(set_default_size, resize)(width, height);
 }
 
 void gtr_window_get_size(Gtk::Window const& window, int& width, int& height)
@@ -1006,15 +974,14 @@ void gtr_window_get_size(Gtk::Window const& window, int& width, int& height)
     window.IF_GTKMM4(get_default_size, get_size)(width, height);
 }
 
-std::vector<sigc::connection> gtr_window_on_size_changed(Gtk::Window& window, sigc::slot<void()> const& callback)
+void gtr_window_on_size_changed(Gtk::Window& window, sigc::slot<void()> const& callback)
 {
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-    return {
-        window.property_default_width().signal_changed().connect(callback),
-        window.property_default_height().signal_changed().connect(callback),
-    };
+    window.property_default_width().signal_changed().connect(callback);
+    window.property_default_height().signal_changed().connect(callback);
+    window.property_maximized().signal_changed().connect(callback);
 #else
-    return { window.signal_size_allocate().connect(sigc::hide<0>(callback)) };
+    window.signal_size_allocate().connect(sigc::hide<0>(callback));
 #endif
 }
 
@@ -1064,15 +1031,9 @@ void gtr_dialog_show(std::shared_ptr<Gtk::Dialog> dialog, Gtk::Window& parent, s
 
     raw->signal_response().connect(
         [dialog = std::move(dialog), on_response = std::move(on_response)](int const response) mutable {
-            // Destroy `callback` (and any captured signal connections) before `owned` tears down the dialog.
-            auto const owned = std::exchange(dialog, {});
-            auto const callback = std::exchange(on_response, {});
-            if (!owned) {
-                return;
-            }
-
-            if (callback) {
-                callback(response);
+            // The callback, and any signal connections it holds, go before `owned` tears down the dialog.
+            if (auto const owned = std::exchange(dialog, {}); owned && on_response) {
+                std::exchange(on_response, {})(response);
             }
         });
     raw->show();
@@ -1125,13 +1086,13 @@ std::string gtr_activation_token()
 
 void gtr_read_clipboard_text(std::function<void(Glib::ustring const& selection, Glib::ustring const& clipboard)> const& on_read)
 {
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     auto const display = Gdk::Display::get_default();
     if (!display) {
         on_read({}, {});
         return;
     }
 
+#if GTKMM_CHECK_VERSION(4, 0, 0)
     auto const read = [](Glib::RefPtr<Gdk::Clipboard> const& clipboard, std::function<void(Glib::ustring const&)> on_text) {
         clipboard->read_text_async([clipboard, on_text = std::move(on_text)](Glib::RefPtr<Gio::AsyncResult>& result) {
             auto text = Glib::ustring{};
@@ -1148,20 +1109,9 @@ void gtr_read_clipboard_text(std::function<void(Glib::ustring const& selection, 
         read(display->get_clipboard(), [selection, on_read](Glib::ustring const& clipboard) { on_read(selection, clipboard); });
     });
 #else
-    auto const display = Gdk::Display::get_default();
-    if (!display) {
-        on_read({}, {});
-        return;
-    }
-
     auto const primary = Gtk::Clipboard::get_for_display(display, GDK_SELECTION_PRIMARY);
-    auto const clipboard = Gtk::Clipboard::get_for_display(display, GDK_SELECTION_CLIPBOARD);
-    if (!primary || !clipboard) {
-        on_read({}, {});
-        return;
-    }
-
-    primary->request_text([display, clipboard, on_read](Glib::ustring const& selection) {
+    primary->request_text([display, on_read](Glib::ustring const& selection) {
+        auto const clipboard = Gtk::Clipboard::get_for_display(display, GDK_SELECTION_CLIPBOARD);
         clipboard->request_text([selection, on_read](Glib::ustring const& text) { on_read(selection, text); });
     });
 #endif
@@ -1169,21 +1119,11 @@ void gtr_read_clipboard_text(std::function<void(Glib::ustring const& selection, 
 
 void gtr_write_clipboard_text(Glib::ustring const& text)
 {
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     if (auto const display = Gdk::Display::get_default()) {
-        display->get_clipboard()->set_text(text);
-        display->get_primary_clipboard()->set_text(text);
+        IF_GTKMM4(display->get_clipboard(), Gtk::Clipboard::get_for_display(display, GDK_SELECTION_CLIPBOARD))->set_text(text);
+        IF_GTKMM4(display->get_primary_clipboard(), Gtk::Clipboard::get_for_display(display, GDK_SELECTION_PRIMARY))
+            ->set_text(text);
     }
-#else
-    if (auto const display = Gdk::Display::get_default()) {
-        if (auto const clipboard = Gtk::Clipboard::get_for_display(display, GDK_SELECTION_CLIPBOARD)) {
-            clipboard->set_text(text);
-        }
-        if (auto const primary = Gtk::Clipboard::get_for_display(display, GDK_SELECTION_PRIMARY)) {
-            primary->set_text(text);
-        }
-    }
-#endif
 }
 
 void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const& buffer)

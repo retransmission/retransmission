@@ -24,7 +24,6 @@
 
 #include <giomm/file.h>
 
-#include <glibmm/objectbase.h>
 #include <glibmm/refptr.h>
 #include <glibmm/ustring.h>
 #include <glibmm/variant.h>
@@ -42,7 +41,6 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <ctime>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -144,7 +142,7 @@ sigc::connection gtr_widget_on_focus_leave(Gtk::Widget& widget, sigc::slot<void(
 
 void gtr_popover_set_child(Gtk::Popover& popover, Gtk::Widget& child);
 void gtr_popover_unparent(Gtk::Popover& popover);
-[[nodiscard]] sigc::connection gtr_popover_attach(Gtk::Popover& popover, Gtk::Widget& parent);
+void gtr_popover_attach(Gtk::Popover& popover, Gtk::Widget& parent);
 
 void gtr_native_dialog_destroy(Gtk::NativeDialog& dialog);
 
@@ -178,7 +176,8 @@ void gtr_window_close_now(Gtk::Window& window);
 
 void gtr_window_set_size(Gtk::Window& window, int width, int height);
 void gtr_window_get_size(Gtk::Window const& window, int& width, int& height);
-std::vector<sigc::connection> gtr_window_on_size_changed(Gtk::Window& window, sigc::slot<void()> const& callback);
+// calls back after a resize, a maximize or a restore
+void gtr_window_on_size_changed(Gtk::Window& window, sigc::slot<void()> const& callback);
 
 void gtr_priority_combo_init(Gtk::ComboBox& combo);
 
@@ -257,21 +256,13 @@ struct RequestError;
 template<typename T, typename U>
 [[nodiscard]] inline Glib::RefPtr<T> gtr_ptr_static_cast(Glib::RefPtr<U> const& ptr)
 {
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    return std::static_pointer_cast<T>(ptr);
-#else
-    return Glib::RefPtr<T>::cast_static(ptr);
-#endif
+    return IF_GTKMM4(std::static_pointer_cast<T>(ptr), Glib::RefPtr<T>::cast_static(ptr));
 }
 
 template<typename T, typename U>
 [[nodiscard]] inline Glib::RefPtr<T> gtr_ptr_dynamic_cast(Glib::RefPtr<U> const& ptr)
 {
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    return std::dynamic_pointer_cast<T>(ptr);
-#else
-    return Glib::RefPtr<T>::cast_dynamic(ptr);
-#endif
+    return IF_GTKMM4(std::dynamic_pointer_cast<T>(ptr), Glib::RefPtr<T>::cast_dynamic(ptr));
 }
 
 template<>

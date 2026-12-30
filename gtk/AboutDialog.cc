@@ -63,11 +63,7 @@ AboutDialog::AboutDialog(
     set_title(gtr_with_app_name(get_title()));
 
     auto* const icon = gtr_get_widget<Gtk::Image>(builder, "icon_image");
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    icon->set_from_icon_name(TR_GTK_ICON_NAME);
-#else
-    icon->set_from_icon_name(TR_GTK_ICON_NAME, Gtk::ICON_SIZE_DIALOG);
-#endif
+    icon->IF_GTKMM4(set_from_icon_name(TR_GTK_ICON_NAME), set_from_icon_name(TR_GTK_ICON_NAME, Gtk::ICON_SIZE_DIALOG));
 
     update_title();
     auto* const copyright = gtr_get_widget<Gtk::Label>(builder, "copyright_label");

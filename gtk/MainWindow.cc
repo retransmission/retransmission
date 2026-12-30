@@ -634,11 +634,7 @@ void MainWindow::Impl::refresh_network_indicator() const
         }
         return "network-idle-symbolic";
     }();
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    network_image_->set_from_icon_name(icon_name);
-#else
-    network_image_->set_from_icon_name(icon_name, Gtk::ICON_SIZE_MENU);
-#endif
+    network_image_->IF_GTKMM4(set_from_icon_name(icon_name), set_from_icon_name(icon_name, Gtk::ICON_SIZE_MENU));
 
     auto const& host = endpoint->host;
     auto const health = [&status, &host, this] -> std::string {
