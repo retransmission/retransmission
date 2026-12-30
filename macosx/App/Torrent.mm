@@ -1470,6 +1470,27 @@ static NSArray<NSDictionary*>* peerDicts(std::vector<tr_peer_stat> const& peers,
     return self.fileCount != 1 && !self.complete;
 }
 
+- (FileSelectionActions)fileSelectionActions
+{
+    FileSelectionActions actions;
+    if (![self canChangeDownloadChecks]) {
+        return actions;
+    }
+
+    auto const count = self.fileCount;
+    for (NSUInteger i = 0; i < count; ++i) {
+        auto const file = tr_torrentFile(self.fHandle, i);
+        if (canChangeDownloadCheck(file)) {
+            actions.canCheckAll |= !file.wanted;
+            actions.canUncheckAll |= file.wanted;
+            if (actions.canCheckAll && actions.canUncheckAll) {
+                break;
+            }
+        }
+    }
+    return actions;
+}
+
 - (BOOL)canChangeDownloadCheckForFiles:(NSIndexSet*)indexSet
 {
     if ([self canChangeDownloadChecks]) {
