@@ -1600,6 +1600,10 @@ void DetailsDialog::Impl::refresh(tr::app::DetailsParts const& parts)
 
 void DetailsDialog::Impl::on_details_window_size_allocated()
 {
+    if (gtr_window_is_maximized(dialog_)) {
+        return;
+    }
+
     int w = 0;
     int h = 0;
     gtr_window_get_size(dialog_, w, h);

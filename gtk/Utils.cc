@@ -1034,6 +1034,16 @@ void gtr_window_close_now(Gtk::Window& window)
 #endif
 }
 
+bool gtr_window_is_maximized(Gtk::Window const& window)
+{
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    return window.is_maximized();
+#else
+    auto const gdk_window = window.get_window();
+    return gdk_window != nullptr && (gdk_window->get_state() & Gdk::WINDOW_STATE_MAXIMIZED) != 0;
+#endif
+}
+
 void gtr_window_set_size(Gtk::Window& window, int const width, int const height)
 {
     window.IF_GTKMM4(set_default_size, resize)(width, height);

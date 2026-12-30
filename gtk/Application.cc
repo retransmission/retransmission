@@ -369,12 +369,7 @@ void ensure_magnet_handler_exists()
 
 void Application::Impl::on_main_window_size_allocated()
 {
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    bool const is_maximized = wind_->is_maximized();
-#else
-    auto const gdk_window = wind_->get_window();
-    bool const is_maximized = gdk_window != nullptr && (gdk_window->get_state() & Gdk::WINDOW_STATE_MAXIMIZED) != 0;
-#endif
+    bool const is_maximized = gtr_window_is_maximized(*wind_);
 
     prefs_.set(TR_KEY_main_window_is_maximized, is_maximized);
 

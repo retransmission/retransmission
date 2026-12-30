@@ -178,6 +178,7 @@ void gtr_window_raise(Gtk::Window& window);
 // then drops it if another window holds a modal grab by then, e.g. a dialog just opened.
 void gtr_window_close_now(Gtk::Window& window);
 
+[[nodiscard]] bool gtr_window_is_maximized(Gtk::Window const& window);
 void gtr_window_set_size(Gtk::Window& window, int width, int height);
 void gtr_window_get_size(Gtk::Window const& window, int& width, int& height);
 // calls back after a resize, a maximize or a restore
