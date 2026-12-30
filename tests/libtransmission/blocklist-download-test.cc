@@ -32,7 +32,7 @@
 
 #include "fake-timer.h"
 #include "loopback-server.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using namespace std::literals;
 

@@ -28,6 +28,7 @@
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/tr-buffer.h"
 #include "libtransmission/types.h"
+#include "libtransmission/utils.h" // tr_time()
 #include "libtransmission/web-utils.h"
 #include "libtransmission/web.h"
 #include "libtransmission/webseed.h"
@@ -240,6 +241,9 @@ public:
     void ban() override
     {
         is_banned_ = true;
+
+        // offer the blocks its tasks won't deliver to others
+        on_rejection({ .begin = 0U, .end = tor.block_count() });
         stop();
     }
 

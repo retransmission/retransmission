@@ -135,6 +135,44 @@ using Handshakes = std::map<tr_socket_address, tr_handshake>;
 
 } // anonymous namespace
 
+tr_peer_info::tr_peer_info(
+    tr_socket_address const socket_address,
+    uint8_t const pex_flags,
+    tr_peer_from const from,
+    tr_address const client_external_address,
+    std::function<tr_port()> get_client_advertised_port)
+    : tr_peer_info{ socket_address.address(), pex_flags, from, std::move(get_client_advertised_port) }
+{
+    TR_ASSERT(!std::empty(socket_address.port()));
+    client_external_address_ = client_external_address;
+    set_listen_port(socket_address.port());
+}
+
+tr_peer_info::tr_peer_info(
+    tr_address const address,
+    uint8_t const pex_flags,
+    tr_peer_from const from,
+    std::function<tr_port()> get_client_advertised_port)
+    : listen_socket_address_{ address, tr_port{} }
+    , from_first_{ from }
+    , from_best_{ from }
+    , get_client_advertised_port_{ std::move(get_client_advertised_port) }
+{
+    set_pex_flags(pex_flags);
+}
+
+tr_peer_info::~tr_peer_info() = default;
+
+bool tr_peer_info::is_dial_unanswered() const noexcept
+{
+    return has_handshake() && !outgoing_handshake_->was_answered();
+}
+
+void tr_peer_info::destroy_handshake() noexcept
+{
+    outgoing_handshake_.reset();
+}
+
 void tr_peer_info::merge(tr_peer_info& that) noexcept
 {
     TR_ASSERT(is_connectable_.value_or(true) || !is_connected());
@@ -380,8 +418,6 @@ public:
                       [this](tr_torrent*, tr_bitfield const& bitfield) { wishlist_.on_got_bitfield(bitfield); }),
                   swarm_.got_block.connect_scoped(
                       [this](tr_torrent*, tr_block_index_t block) { wishlist_.on_got_block(block); }),
-                  swarm_.got_choke.connect_scoped(
-                      [this](tr_torrent*, tr_bitfield const& bitfield) { wishlist_.on_got_choke(bitfield); }),
                   swarm_.got_dont_have.connect_scoped(
                       [this](tr_torrent*, tr_piece_index_t piece) { wishlist_.on_got_dont_have(piece); }),
                   swarm_.got_have.connect_scoped([this](tr_torrent*, tr_piece_index_t piece) { wishlist_.on_got_have(piece); }),
@@ -393,8 +429,6 @@ public:
                   tor_.priority_changed_.connect_scoped([this](tr_torrent*, std::span<tr_file_index_t const>, tr_priority_t) {
                       wishlist_.on_priority_changed();
                   }),
-                  swarm_.sent_cancel.connect_scoped(
-                      [this](tr_torrent*, tr_peer*, tr_block_index_t block) { wishlist_.on_sent_cancel(block); }),
                   swarm_.sent_request.connect_scoped(
                       [this](tr_torrent*, tr_peer*, tr_block_span_t block_span) { wishlist_.on_sent_request(block_span); }),
                   swarm_.stale_bitfield.connect_scoped(
@@ -410,6 +444,11 @@ public:
         [[nodiscard]] auto next(size_t const n_wanted_blocks, std::function<bool(tr_piece_index_t)> const& peer_has_piece)
         {
             return wishlist_.next(n_wanted_blocks, peer_has_piece);
+        }
+
+        [[nodiscard]] auto endgame_blocks() const
+        {
+            return wishlist_.endgame_blocks();
         }
 
         [[nodiscard]] bool client_has_block(tr_block_index_t const block) const override
@@ -483,7 +522,7 @@ public:
         tr_torrent& tor_;
         tr_swarm& swarm_;
         Wishlist wishlist_;
-        std::array<sigslot::scoped_connection, 17U> signal_tags_; // depends-on: wishlist_
+        std::array<sigslot::scoped_connection, 15U> signal_tags_; // depends-on: wishlist_
     };
 
     [[nodiscard]] auto unique_lock() const
@@ -504,7 +543,10 @@ public:
               tor_in->started_.connect_scoped([this](tr_torrent*) { on_torrent_started(); }),
               tor_in->stopped_.connect_scoped([this](tr_torrent*) { on_torrent_stopped(); }),
               tor_in->swarm_is_all_upload_only_.connect_scoped([this](tr_torrent* /*tor*/) { on_swarm_is_all_upload_only(); }),
-              tor_in->undone_.connect_scoped([this](tr_torrent*) { send_upload_only(); }),
+              tor_in->undone_.connect_scoped([this](tr_torrent*) {
+                  send_upload_only();
+                  update_is_active();
+              }),
           } }
     {
         rebuild_webseeds();
@@ -540,6 +582,14 @@ public:
         return std::size(peers);
     }
 
+    void add_peer(std::shared_ptr<tr_peerMsgs> peer)
+    {
+        peers.push_back(std::move(peer));
+        if (std::size(peers) == 1U) {
+            update_is_active();
+        }
+    }
+
     void remove_peer(std::shared_ptr<tr_peerMsgs> const& peer)
     {
         auto const lock = unique_lock();
@@ -559,6 +609,9 @@ public:
 
         if (auto const iter = std::ranges::find(peers, peer); iter != std::ranges::end(peers)) {
             peers.erase(iter);
+            if (std::empty(peers)) {
+                update_is_active();
+            }
             TR_ASSERT(stats.peer_count == peerCount());
             unchoke_waiting_peer();
         }
@@ -568,6 +621,7 @@ public:
     {
         auto tmp = Peers{};
         std::swap(tmp, peers);
+        update_is_active();
         for (auto const& peer : tmp) {
             remove_peer(peer);
         }
@@ -689,14 +743,6 @@ public:
         auto const lock = s->unique_lock();
 
         switch (event.type) {
-        case tr_peer_event::Type::ClientSentCancel:
-            {
-                auto* const tor = s->tor;
-                auto const loc = tor->piece_loc(event.pieceIndex, event.offset);
-                s->sent_cancel(tor, msgs, loc.block);
-            }
-            break;
-
         case tr_peer_event::Type::ClientSentPieceData:
             {
                 auto* const tor = s->tor;
@@ -764,10 +810,6 @@ public:
             s->stale_bitfield(s->tor, msgs->has());
             break;
 
-        case tr_peer_event::Type::ClientGotChoke:
-            s->got_choke(s->tor, msgs->active_requests());
-            break;
-
         case tr_peer_event::Type::ClientGotPort:
             // We have 2 cases:
             // 1. We don't know the listening port of this peer (i.e. incoming connection and first time ClientGotPort)
@@ -803,12 +845,10 @@ public:
     sigslot::signal<tr_torrent*, tr_bitfield const& /*bitfield*/, tr_bitfield const& /*active requests*/> peer_disconnect;
     sigslot::signal<tr_torrent*, tr_bitfield const&> got_bitfield;
     sigslot::signal<tr_torrent*, tr_block_index_t> got_block;
-    sigslot::signal<tr_torrent*, tr_bitfield const&> got_choke;
     sigslot::signal<tr_torrent*, tr_piece_index_t> got_dont_have;
     sigslot::signal<tr_torrent*, tr_piece_index_t> got_have;
     sigslot::signal<tr_torrent*> got_have_all;
     sigslot::signal<tr_torrent*, tr_peer*, tr_block_index_t> got_reject;
-    sigslot::signal<tr_torrent*, tr_peer*, tr_block_index_t> sent_cancel;
     sigslot::signal<tr_torrent*, tr_peer*, tr_block_span_t> sent_request;
     sigslot::signal<tr_torrent*, tr_bitfield const&> stale_bitfield;
 
@@ -837,7 +877,114 @@ public:
         return tor->session->advertisedPeerPort();
     };
 
+    // Endgame: once every block that a connected peer has is requested, lets a second peer
+    // request each. The first copy wins, and the other request is cancelled.
+    // Webseeds take no part, since HTTP has no cancel.
+    void request_duplicates()
+    {
+        if (std::empty(peers) || !wishlist_controller || tor->session->local_data.admin_op_pending(tor->id())) {
+            return;
+        }
+
+        auto const blocks = wishlist_controller->endgame_blocks();
+        if (std::empty(blocks)) {
+            return;
+        }
+
+        // Speed margin for replacing a slow requester, and floor for the 2 s allowance.
+        // Keeps idle peers from trading blocks on noise.
+        static auto constexpr MinMarginByps = uint64_t{ 64U } * 1024U;
+
+        struct Racer {
+            tr_peerMsgs* peer;
+            uint64_t byps;
+            size_t n_active;
+            size_t max_takeover;
+            size_t max_copy;
+        };
+
+        auto const now_msec = tr_time_msec();
+        auto racers = std::vector<Racer>{};
+        racers.reserve(std::size(peers));
+        for (auto const& peer : peers) {
+            // 1 s of requests leaves blocks for faster peers; fast peers get 2 s
+            // for second copies so a long round-trip doesn't run them dry.
+            auto const byps = peer->get_piece_speed(now_msec, tr_direction::PeerToClient).base_quantity();
+            auto const max_reqs = uint64_t{ peer->max_available_reqs() };
+            auto const max_takeover = static_cast<size_t>(std::min(max_reqs, std::max(uint64_t{ 1U }, byps / TrBlockSize)));
+            auto const max_copy = byps >= MinMarginByps ? static_cast<size_t>(std::min(max_reqs, byps / (TrBlockSize / 2U))) :
+                                                          max_takeover;
+            racers.push_back(
+                {
+                    .peer = peer.get(),
+                    .byps = byps,
+                    .n_active = peer->active_requests().count(),
+                    .max_takeover = max_takeover,
+                    .max_copy = max_copy,
+                });
+        }
+        std::ranges::sort(racers, std::ranges::greater{}, &Racer::byps);
+
+        auto const threshold = tor->session->request_refill_threshold_blocks();
+        for (auto const block : blocks) {
+            auto const spare = tor->session->spare_request_blocks();
+            auto const allow_copy = !spare || *spare >= threshold;
+            if (!std::ranges::any_of(racers, [allow_copy](Racer const& racer) {
+                    return allow_copy ? racer.n_active < racer.max_copy :
+                                        (racer.n_active < racer.max_takeover && racer.byps >= MinMarginByps);
+                })) {
+                break;
+            }
+
+            auto const is_asked = [block](auto const& peer) {
+                return peer->active_requests().test(block);
+            };
+            if (std::ranges::any_of(webseeds, is_asked)) {
+                continue;
+            }
+
+            Racer const* slowest = nullptr;
+            auto is_full = false;
+            for (auto const& racer : racers | std::views::reverse) {
+                if (!is_asked(racer.peer)) {
+                    continue;
+                }
+                if (slowest != nullptr) {
+                    is_full = true;
+                    break;
+                }
+                slowest = &racer;
+            }
+
+            if (!is_full && !allow_copy) {
+                continue; // the last of the write budget is for blocks that nobody is sending yet
+            }
+
+            auto const min_byps = is_full ? std::max(slowest->byps * 4U, slowest->byps + MinMarginByps) : uint64_t{};
+            auto const piece = tor->block_loc(block).piece;
+            auto eligible = racers | std::views::take_while([min_byps](Racer const& racer) { return racer.byps >= min_byps; });
+            auto const taker = std::ranges::find_if(eligible, [&](Racer const& racer) {
+                auto const max = is_full ? racer.max_takeover : racer.max_copy;
+                return racer.n_active < max && racer.peer->has_piece(piece) && !is_asked(racer.peer);
+            });
+            if (taker == std::ranges::end(eligible)) {
+                continue;
+            }
+
+            if (is_full) {
+                slowest->peer->maybe_cancel_block_request(block);
+            }
+            auto const span = tr_block_span_t{ .begin = block, .end = block + 1U };
+            taker->peer->request_blocks(&span, 1U);
+            ++taker->n_active;
+        }
+    }
+
 private:
+    // An active swarm has peers, or webseeds that its running torrent may still download from.
+    // The pulses skip the others. Call when any of that may have changed.
+    void update_is_active();
+
     void rebuild_webseeds()
     {
         auto const n = tor->webseed_count();
@@ -848,6 +995,7 @@ private:
             webseeds.emplace_back(tr_webseed::create(*tor, tor->webseed(i), &tr_swarm::peer_callback_webseed, this));
         }
         webseeds.shrink_to_fit();
+        update_is_active();
 
         stats.active_webseed_count = 0;
     }
@@ -878,20 +1026,6 @@ private:
         }
     }
 
-    static void maybe_send_cancel_request(tr_peer* peer, tr_block_index_t block, tr_peer const* muted)
-    {
-        if (peer != nullptr && peer != muted) {
-            peer->maybe_cancel_block_request(block);
-        }
-    }
-
-    void cancel_all_requests_for_block(tr_block_index_t block, tr_peer const* no_notify)
-    {
-        for (auto const& peer : peers) {
-            maybe_send_cancel_request(peer.get(), block, no_notify);
-        }
-    }
-
     void mark_all_upload_only_flag_dirty() noexcept
     {
         pool_is_all_upload_only_.reset();
@@ -910,6 +1044,7 @@ private:
         std::ranges::for_each(peers, [](auto const& peer) { peer->set_interested(false); });
         send_upload_only();
         wishlist_controller.reset(); // the next request builds another
+        update_is_active();
     }
 
     void send_upload_only() const
@@ -1041,7 +1176,9 @@ private:
                 // data we have until tr_torrent::on_block_written() runs.
                 auto* const tor = s->tor;
                 auto const loc = tor->piece_loc(event.pieceIndex, event.offset);
-                s->cancel_all_requests_for_block(loc.block, peer);
+                for (auto const& other : s->peers) {
+                    other->maybe_cancel_block_request(loc.block);
+                }
                 peer->blame.set(loc.piece);
                 s->got_block(tor, loc.block);
             }
@@ -1156,10 +1293,10 @@ private:
     // We want to cache it long enough to avoid excess CPU cycles,
     // but short enough that the data isn't too stale.
     static auto constexpr OutboundCandidatesListTtl = BandwidthTimerPeriod * 4U;
+    static auto constexpr OutboundCandidatesTtlPulses = static_cast<size_t>(OutboundCandidatesListTtl / BandwidthTimerPeriod);
 
     // How big the candidate list should be when we create it.
-    static auto constexpr OutboundCandidateListCapacity = MaxConnectionsPerPulse * OutboundCandidatesListTtl /
-        BandwidthTimerPeriod;
+    static auto constexpr OutboundCandidateListCapacity = MaxConnectionsPerPulse * OutboundCandidatesTtlPulses;
 
 public:
     // The peers we might try connecting to in the next few seconds.
@@ -1208,6 +1345,7 @@ public:
         bandwidth_timer_->stop();
     }
 
+    void bandwidth_pulse();
     void rechoke_pulse() const;
 
     // The peers and webseeds sending to us over all torrents, and how fast they deliver. Peer
@@ -1289,6 +1427,9 @@ public:
     tr_session* const session;
     tr_torrents& torrents_;
     tr::Blocklists const& blocklists_;
+
+    // The active swarms, in no order: see tr_swarm::update_is_active().
+    std::vector<tr_swarm*> active_swarms_;
     Handshakes incoming_handshakes;
 
     HandshakeMediator handshake_mediator_;
@@ -1304,7 +1445,6 @@ private:
     // it alone: it is over, was answered, or is a downloading torrent's.
     [[nodiscard]] std::shared_ptr<tr_peer_info> find_unanswered(Dial const& dial) const;
 
-    void bandwidth_pulse();
     void make_new_peer_connections();
     void peer_info_pulse();
     void reconnect_pulse();
@@ -1340,19 +1480,19 @@ private:
             senders.rate_byps += peer.sender_rate_byps;
         };
 
-        for (auto const* const tor : torrents_) {
-            if (tor->is_done() || !tor->has_metainfo() || !tor->client_can_download() ||
+        for (auto const* const swarm : active_swarms_) {
+            if (auto const* const tor = swarm->tor; tor->is_done() || !tor->has_metainfo() || !tor->client_can_download() ||
                 session->local_data.admin_op_pending(tor->id())) {
                 continue;
             }
 
-            for (auto const& peer : tor->swarm->peers) {
+            for (auto const& peer : swarm->peers) {
                 if (peer->is_active(tr_direction::PeerToClient) && !peer->is_disconnecting()) {
                     add(*peer);
                 }
             }
 
-            for (auto const& webseed : tor->swarm->webseeds) {
+            for (auto const& webseed : swarm->webseeds) {
                 if (webseed->active_req_count(tr_direction::ClientToPeer) != 0U ||
                     webseed->get_piece_speed(now_msec, tr_direction::PeerToClient).base_quantity() != 0U) {
                     add(*webseed);
@@ -1364,6 +1504,9 @@ private:
     }
 
     OutboundCandidates outbound_candidates_;
+
+    // How many more pulses make_new_peer_connections() waits before it rebuilds an empty list.
+    size_t outbound_candidates_ttl_pulses_ = 0U;
 
     // Our dials, oldest first, some of them over.
     std::deque<Dial> dials_;
@@ -1381,6 +1524,16 @@ private:
 
     sigslot::scoped_connection blocklists_tag_;
 };
+
+void tr_swarm::update_is_active()
+{
+    auto const is_active = !std::empty(peers) || (is_running && !std::empty(webseeds) && !tor->is_done());
+    std::erase(manager->active_swarms_, this);
+    if (is_active) {
+        manager->active_swarms_.push_back(this);
+    }
+    tor->bandwidth().set_active(is_active);
+}
 
 // --- tr_peer virtual functions
 
@@ -1429,12 +1582,11 @@ void tr_peerMgrFree(tr_peerMgr const* const manager)
  *
  * There are two data structures associated with managing block requests:
  *
- * 1. tr_swarm::active_requests, an opaque class that tracks what requests
- *    we currently have, i.e. which blocks and from which peers.
+ * 1. tr_peer::active_requests(), the blocks that we have requested from a peer.
  *    This is used for cancelling requests that have been waiting
- *    for too long and avoiding duplicate requests.
+ *    for too long and limiting a block to two peers in endgame.
  *
- * 2. tr_swarm::wishlist, a class that tracks the pieces that we want to
+ * 2. tr_swarm::wishlist_controller, a class that tracks the pieces that we want to
  *    request. It's used to decide which blocks to return next when
  *    tr_peerMgrGetNextRequests() is called.
  */
@@ -1461,6 +1613,7 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
 
     // Keep the session's in-flight data under its disk budget. Every
     // requester comes through here, so this is the one place to clamp.
+    auto is_cut_short = false;
     if (auto const spare = torrent->session->spare_request_blocks(); spare) {
         // Each peer asks for seconds of data, so many peers can want far more than the budget.
         // Capping each peer at its share keeps the first peer in a refill pass from taking every
@@ -1477,32 +1630,14 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
             budget_full.stop();
         }
 
-        // A peer cut short by its share asks again as its blocks arrive. While little is spare, refill
-        // it as writes finish too: shares grow as writes drain. With more spare, a refill per finished
-        // write would walk its torrent's peers for a few blocks each.
-        auto const share_cut = share_left < std::min(numwant, *spare) &&
-            *spare < torrent->session->request_refill_threshold_blocks();
-        if (share_cut || *spare == 0U) {
-            torrent->session->defer_requests(torrent->id());
-        }
-
-        // A peer cut short by the spare count that takes the last of it waits for writes like a peer
-        // turned away. One the wishlist serves short leaves blocks spare, and deferring it would
-        // refill its torrent on every finished write for nothing.
-        auto const& controller = torrent->swarm->wishlist_controller;
-        if (controller && *spare != 0U && *spare < numwant && *spare <= share_left) {
-            auto spans = controller->next(*spare, [peer](tr_piece_index_t p) { return peer->has_piece(p); });
-            auto n_blocks = size_t{};
-            for (auto const& span : spans) {
-                n_blocks += span.end - span.begin;
-            }
-            if (n_blocks == *spare) {
-                torrent->session->defer_requests(torrent->id());
-            }
-            return spans;
-        }
-
-        numwant = std::min({ numwant, *spare, share_left });
+        // A peer cut short by the spare count waits for writes. One cut short by its share asks
+        // again as its blocks arrive. While little is spare, refill it as writes finish too: shares
+        // grow as writes drain. With more spare, a refill per finished write would walk its
+        // torrent's peers for a few blocks each.
+        auto const n_allowed = std::min(*spare, share_left);
+        is_cut_short = n_allowed < numwant &&
+            (*spare <= share_left || *spare < torrent->session->request_refill_threshold_blocks());
+        numwant = std::min(numwant, n_allowed);
     }
 
     // Built by the first request, so a torrent with nothing to download holds none.
@@ -1512,7 +1647,21 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
         controller = std::make_unique<tr_swarm::WishlistController>(*torrent->swarm);
     }
 
-    return controller->next(numwant, [peer](tr_piece_index_t p) { return peer->has_piece(p); });
+    auto spans = controller->next(numwant, [peer](tr_piece_index_t p) { return peer->has_piece(p); });
+
+    // Defer the peer only if it took all it was allowed. If the wishlist had less for
+    // it, a refill on every finished write would find nothing more.
+    if (is_cut_short) {
+        auto n_blocks = size_t{};
+        for (auto const& [begin, end] : spans) {
+            n_blocks += end - begin;
+        }
+        if (n_blocks == numwant) {
+            torrent->session->defer_requests(torrent->id());
+        }
+    }
+
+    return spans;
 }
 
 // --- BEP 55: Holepunch extension ---
@@ -1705,7 +1854,7 @@ void create_bit_torrent_peer(
 
     auto const
         msgs = tr_peerMsgs::create(tor, std::move(peer_info), std::move(io), peer_id, &tr_swarm::peer_callback_bt, swarm);
-    swarm->peers.emplace_back(msgs);
+    swarm->add_peer(msgs);
 
     ++swarm->stats.peer_count;
     ++swarm->stats.peer_from_count[msgs->peer_info->from_first()];
@@ -1894,6 +2043,19 @@ std::shared_ptr<tr_peer_info> tr_peerMgr::find_unanswered(Dial const& dial) cons
     }
 
     return peer_info;
+}
+
+void tr_peer_info::start_handshake(tr_peerMgr& mgr, std::shared_ptr<tr_peerIo> peer_io)
+{
+    TR_ASSERT(!outgoing_handshake_);
+    TR_ASSERT(peer_io != nullptr);
+    if (!outgoing_handshake_) {
+        outgoing_handshake_ = std::make_unique<tr_handshake>(
+            &mgr.handshake_mediator_,
+            std::move(peer_io),
+            mgr.session->encryptionMode(),
+            [&mgr](tr_handshake::Result const& result) { return handshake_helpers::on_handshake_done(&mgr, result); });
+    }
 }
 
 void tr_peerMgrAddIncoming(tr_peerMgr* manager, std::shared_ptr<tr_peer_socket> socket)
@@ -2103,6 +2265,7 @@ void tr_swarm::on_torrent_started()
 {
     auto const lock = unique_lock();
     is_running = true;
+    update_is_active();
 }
 
 void tr_swarm::on_torrent_stopped()
@@ -2756,7 +2919,7 @@ void enforceSwarmPeerLimit(tr_swarm* const swarm, size_t const max)
     std::ranges::for_each(peers, close_peer);
 }
 
-void enforceSessionPeerLimit(size_t global_peer_limit, tr_torrents& torrents)
+void enforceSessionPeerLimit(size_t const global_peer_limit, std::vector<tr_swarm*> const& active_swarms)
 {
     // if we're under the limit, then no action needed
     auto const current_size = tr_peerMsgs::size();
@@ -2767,8 +2930,8 @@ void enforceSessionPeerLimit(size_t global_peer_limit, tr_torrents& torrents)
     // make a list of all the peers
     auto peers = std::vector<std::shared_ptr<tr_peerMsgs>>{};
     peers.reserve(current_size);
-    for (auto const* const tor : torrents) {
-        peers.insert(std::end(peers), std::begin(tor->swarm->peers), std::end(tor->swarm->peers));
+    for (auto const* const swarm : active_swarms) {
+        peers.insert(std::end(peers), std::begin(swarm->peers), std::end(swarm->peers));
     }
 
     TR_ASSERT(current_size == std::size(peers));
@@ -2791,27 +2954,24 @@ void tr_peerMgr::reconnect_pulse()
     auto const lock = unique_lock();
     auto const now_sec = tr_time();
 
-    // remove crappy peers
-    auto bad_peers_buf = bad_peers_t{};
-    for (auto const* const tor : torrents_) {
-        auto* const swarm = tor->swarm;
+    // Closing a swarm's last peer can take it out of active_swarms_, so walk a copy.
+    auto const active_swarms = small::vector<tr_swarm*, 128U>(std::begin(active_swarms_), std::end(active_swarms_));
 
+    // remove crappy peers and enforce per-torrent peer limits
+    auto bad_peers_buf = bad_peers_t{};
+    for (auto* const swarm : active_swarms) {
         if (!swarm->is_running) {
             swarm->remove_all_peers();
         } else {
             close_bad_peers(swarm, now_sec, bad_peers_buf);
-        }
-    }
-
-    // if we're over the per-torrent peer limits, cull some peers
-    for (auto const* const tor : torrents_) {
-        if (tor->is_running()) {
-            enforceSwarmPeerLimit(tor->swarm, tor->peer_limit());
+            if (auto const* const tor = swarm->tor; tor->is_running()) {
+                enforceSwarmPeerLimit(swarm, tor->peer_limit());
+            }
         }
     }
 
     // if we're over the per-session peer limits, cull some peers
-    enforceSessionPeerLimit(session->peerLimit(), torrents_);
+    enforceSessionPeerLimit(session->peerLimit(), active_swarms_);
 
     // try to make new peer connections
     make_new_peer_connections();
@@ -2910,8 +3070,8 @@ void shuffle(small::vector<Peer*, TrDefaultPeerLimitGlobal>& peers)
 [[nodiscard]] auto shuffled_peers(tr_peerMgr const* const mgr)
 {
     auto peers = small::vector<tr_peerMsgs*, TrDefaultPeerLimitGlobal>{};
-    for (auto* const tor : mgr->torrents_) {
-        std::ranges::transform(tor->swarm->peers, std::back_inserter(peers), [](auto const& p) { return p.get(); });
+    for (auto const* const swarm : mgr->active_swarms_) {
+        std::ranges::transform(swarm->peers, std::back_inserter(peers), [](auto const& p) { return p.get(); });
     }
 
     shuffle(peers);
@@ -2957,6 +3117,11 @@ void tr::detail::tr_peerMgrStopBandwidthTimer(tr_peerMgr* const manager)
     manager->stop_bandwidth_timer();
 }
 
+void tr::detail::tr_peerMgrBandwidthPulse(tr_peerMgr* const manager)
+{
+    manager->bandwidth_pulse();
+}
+
 void tr::detail::tr_peerMgrRechoke(tr_peerMgr* const manager)
 {
     manager->rechoke_pulse();
@@ -2992,10 +3157,13 @@ void tr_peerMgr::bandwidth_pulse()
     static auto constexpr Msec = std::chrono::duration_cast<std::chrono::milliseconds>(BandwidthTimerPeriod).count();
     session->top_bandwidth_.allocate(Msec);
 
-    // torrent upkeep
-    for (auto* const tor : torrents_) {
-        tor->do_idle_work();
+    // after every peer's pulse, so that first copies get the write budget first
+    for (auto* const swarm : active_swarms_) {
+        swarm->request_duplicates();
     }
+
+    // torrent upkeep
+    session->do_idle_work();
 
     reconnect_pulse();
 }
@@ -3127,7 +3295,11 @@ struct ScoreCriterion {
     return tr_peer_socket::open_count() < dial_limit(session);
 }
 
-void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_peerMgr::OutboundCandidates& setme)
+void get_peer_candidates(
+    tr_session const& session,
+    tr_torrents& torrents,
+    std::vector<tr_swarm*> const& active_swarms,
+    tr_peerMgr::OutboundCandidates& setme)
 {
     struct peer_candidate {
         peer_candidate() = default;
@@ -3156,9 +3328,9 @@ void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_pe
     // A downloading torrent also dials into a session that other torrents have filled:
     // enforceSessionPeerLimit() makes room by closing one of their peers.
     auto n_downloading_peers = size_t{};
-    for (auto const* const tor : torrents) {
-        if (is_downloading(*tor)) {
-            n_downloading_peers += tor->swarm->peerCount();
+    for (auto const* const swarm : active_swarms) {
+        if (is_downloading(*swarm->tor)) {
+            n_downloading_peers += swarm->peerCount();
         }
     }
     auto const downloading_can_dial = n_downloading_peers < dial_limit(session);
@@ -3168,14 +3340,13 @@ void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_pe
     }
 
     auto candidates = std::vector<peer_candidate>{};
-    candidates.reserve(tr_peer_info::known_connectable_count());
 
     /* populate the candidate array */
     auto salter = tr_salt_shaker{};
     for (auto* const tor : torrents) {
         auto* const swarm = tor->swarm;
 
-        if (!swarm->is_running) {
+        if (!swarm->is_running || std::empty(swarm->connectable_pool)) {
             continue;
         }
 
@@ -3243,8 +3414,6 @@ void get_peer_candidates(tr_session const& session, tr_torrents& torrents, tr_pe
 
 void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
 {
-    using namespace handshake_helpers;
-
     auto const now = tr_time();
     auto* const session = mgr->session;
     auto const peer_supports_utp = peer_info.supports_utp().value_or(true);
@@ -3264,11 +3433,7 @@ void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
         peer_info.set_connectable(false);
         peer_info.on_fruitless_connection();
     } else {
-        peer_info.start_handshake(
-            &mgr->handshake_mediator_,
-            peer_io,
-            session->encryptionMode(),
-            [mgr](tr_handshake::Result const& result) { return on_handshake_done(mgr, result); });
+        peer_info.start_handshake(*mgr, std::move(peer_io));
     }
 
     peer_info.set_connection_attempt_time(now);
@@ -3383,11 +3548,7 @@ void initiate_connection(tr_peerMgr* mgr, tr_swarm* s, tr_peer_info& peer_info)
 
     // Count the attempt only once its dial starts.
     peer_info->on_holepunch_attempt(unsolicited);
-    peer_info->start_handshake(
-        &s->manager->handshake_mediator_,
-        peer_io,
-        session->encryptionMode(),
-        [mgr = s->manager](tr_handshake::Result const& result) { return on_handshake_done(mgr, result); });
+    peer_info->start_handshake(*s->manager, std::move(peer_io));
 
     peer_info->set_connection_attempt_time(tr_time());
     s->manager->add_dial(*tor, *peer_info);
@@ -3423,16 +3584,27 @@ void tr_peerMgr::make_new_peer_connections()
 
     auto const lock = unique_lock();
 
-    // get the candidates if we need to
+    // counted per pulse, so reset it even on a pulse that dials nothing
+    auto const n_budget = MaxConnectionsPerPulse - std::min(n_unsolicited_punches_, MaxConnectionsPerPulse);
+    n_unsolicited_punches_ = 0U;
+
+    // An empty list waits as long to be rebuilt as a full one would take to be used up.
     auto& candidates = outbound_candidates_;
     if (std::empty(candidates)) {
-        get_peer_candidates(*session, torrents_, candidates);
+        if (outbound_candidates_ttl_pulses_ > 0U) {
+            --outbound_candidates_ttl_pulses_;
+            return;
+        }
+
+        get_peer_candidates(*session, torrents_, active_swarms_, candidates);
+        if (std::empty(candidates)) {
+            outbound_candidates_ttl_pulses_ = OutboundCandidatesTtlPulses - 1U;
+            return;
+        }
     }
 
     // initiate connections to the last N candidates,
     // less the unsolicited hole punches that peers had us start since the last pass
-    auto const n_budget = MaxConnectionsPerPulse - std::min(n_unsolicited_punches_, MaxConnectionsPerPulse);
-    n_unsolicited_punches_ = 0U;
     auto const n_this_pass = std::min(std::size(candidates), n_budget);
     for (auto const& [tor_id, sock_addr] : candidates | std::views::reverse | std::views::take(n_this_pass)) {
         if (auto* const tor = torrents_.get(tor_id); tor != nullptr) {
@@ -3472,7 +3644,7 @@ std::vector<std::pair<tr_torrent_id_t, tr_socket_address>> tr::detail::tr_peerMg
 
     auto const lock = manager->unique_lock();
     auto candidates = tr_peerMgr::OutboundCandidates{};
-    get_peer_candidates(*manager->session, manager->torrents_, candidates);
+    get_peer_candidates(*manager->session, manager->torrents_, manager->active_swarms_, candidates);
     return { std::rbegin(candidates), std::rend(candidates) };
 }
 

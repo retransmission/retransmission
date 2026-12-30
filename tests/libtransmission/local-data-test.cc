@@ -30,6 +30,8 @@
 
 #include <gtest/gtest.h>
 
+#include <libtransmission/transmission.h>
+
 #include <libtransmission/bitfield.h>
 #include <libtransmission/block-data.h>
 #include <libtransmission/block-info.h>
@@ -49,6 +51,7 @@
 #include <libtransmission/types.h>
 #include <libtransmission/utils-ev.h>
 
+#include "local-data-test-utils.h"
 #include "test-fixtures.h"
 
 using namespace std::literals;
@@ -2787,6 +2790,47 @@ TEST_F(LocalDataThreadlessTest, emptyFilesAreCreatedOnTheShortLane)
     EXPECT_FALSE(tr_sys_path_exists(pathOf("unwanted")));
     EXPECT_EQ("x", readFile("kept"));
     EXPECT_FALSE(tr::detail::step(*local_data));
+
+    shutdown(*local_data);
+}
+
+TEST_F(LocalDataThreadlessTest, unusedMemoryIsReleasedOnceAfterEachBurstOfWrites)
+{
+    static auto constexpr FileSize = size_t{ 8U } * 1024U * 1024U;
+    static auto constexpr PieceSize = uint32_t{ 1024U * 1024U };
+    static auto constexpr Interval = 10;
+    auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", FileSize } }, PieceSize));
+
+    auto const write = [&local_data](size_t const n_bytes) {
+        writeBlocks(*local_data, 0U, n_bytes, [] {});
+        tr::test::runThreadlessDiskIo(*local_data, DiskThread::Worker);
+    };
+    // a release is the only job this test gives the short lane
+    auto const released_within = [&](int const n_seconds, bool const slow_download = false) {
+        for (auto i = 0; i < n_seconds; ++i) {
+            if (slow_download) {
+                write(BlockSize);
+            }
+            local_data->release_memory_sometimes();
+        }
+        return tr::detail::step(*local_data, DiskThread::ShortLane);
+    };
+
+    // nothing written, or only a little
+    EXPECT_FALSE(released_within(Interval));
+    write(PieceSize);
+    EXPECT_FALSE(released_within(Interval));
+
+    for (auto burst = 0; burst < 2; ++burst) {
+        write(FileSize);
+        EXPECT_FALSE(released_within(Interval - 1));
+        EXPECT_TRUE(released_within(1));
+        EXPECT_FALSE(released_within(6 * Interval));
+    }
+
+    // a download that never pauses doesn't put it off
+    write(FileSize);
+    EXPECT_TRUE(released_within(Interval, true));
 
     shutdown(*local_data);
 }

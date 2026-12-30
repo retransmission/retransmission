@@ -26,7 +26,7 @@
 #include <libtransmission/torrent.h> // tr_isTorrent()
 #include <libtransmission/tr-strbuf.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 struct tr_torrent_builder;
 
@@ -197,6 +197,15 @@ TEST_F(RenameTest, singleFilenameTorrent)
     EXPECT_EQ(EINVAL, torrentRenameAndWait(tor, "hello-world.txt", ".."));
     EXPECT_EQ(0, torrentRenameAndWait(tor, "hello-world.txt", "hello-world.txt"));
     EXPECT_EQ(EINVAL, torrentRenameAndWait(tor, "hello-world.txt", "hello/world.txt"));
+    EXPECT_EQ(EINVAL, torrentRenameAndWait(tor, "hello-world.txt", "hello\0world.txt"sv));
+    EXPECT_EQ(EINVAL, torrentRenameAndWait(tor, "hello-world.txt", "hello\tworld.txt"sv));
+#ifdef _WIN32
+    EXPECT_EQ(EINVAL, torrentRenameAndWait(tor, "hello-world.txt", R"(hello\world.txt)"));
+    EXPECT_EQ(EINVAL, torrentRenameAndWait(tor, "hello-world.txt", R"(..\..\escaped.txt)"));
+    EXPECT_EQ(EINVAL, torrentRenameAndWait(tor, "hello-world.txt", "victim.txt:ads"));
+    EXPECT_EQ(EINVAL, torrentRenameAndWait(tor, "hello-world.txt", ".. "));
+    EXPECT_EQ(EINVAL, torrentRenameAndWait(tor, "hello-world.txt", "CON"));
+#endif
     EXPECT_STREQ("hello-world.txt", tr_torrentFile(tor, 0).name);
 
     /***

@@ -15,12 +15,12 @@
 #include <cstddef> // size_t
 #include <cstdint> // uintX_t
 #include <ctime> // time_t
+#include <functional>
 #include <future>
 #include <limits>
 #include <memory>
 #include <mutex>
 #include <optional>
-#include <span>
 #include <string>
 #include <string_view>
 #include <utility> // for std::pair
@@ -38,42 +38,51 @@
 #include <sigslot/signal.hpp>
 
 #include "libtransmission/announce-list.h"
-#include "libtransmission/announcer.h"
 #include "libtransmission/bandwidth.h"
-#include "libtransmission/blocklist-download.h"
 #include "libtransmission/blocklist.h"
 #include "libtransmission/config-dir-lock.h"
 #include "libtransmission/converters.h"
-#include "libtransmission/digest.h"
-#include "libtransmission/ip-cache.h"
 #include "libtransmission/local-data.h"
 #include "libtransmission/net.h" // for tr_port, tr_tos_t
-#include "libtransmission/port-forwarding.h"
 #include "libtransmission/quark.h"
-#include "libtransmission/rpc-server.h"
 #include "libtransmission/session-alt-speeds.h"
 #include "libtransmission/session-id.h"
+#include "libtransmission/session-settings.h"
 #include "libtransmission/session-thread.h"
 #include "libtransmission/stats.h"
 #include "libtransmission/timer.h"
 #include "libtransmission/torrent-queue.h"
 #include "libtransmission/torrents.h"
 #include "libtransmission/tr-assert.h"
-#include "libtransmission/tr-dht.h"
-#include "libtransmission/tr-lpd.h"
 #include "libtransmission/types.h"
 #include "libtransmission/utils-ev.h"
+#include "libtransmission/variant.h"
 #include "libtransmission/web.h"
 
 [[nodiscard]] tr_peer_id_t tr_peerIdInit();
 
+class tr_announcer;
+class tr_announcer_udp;
+enum class tr_close_phase : uint8_t;
+class tr_dht;
+struct tr_disk_activity;
+class tr_ip_cache;
+class tr_lpd;
 class tr_open_files;
+struct tr_peerMgr;
 class tr_peer_socket;
-struct tr_pex;
+class tr_port_forwarding;
+class tr_rpc_server;
 struct tr_torrent;
 struct struct_utp_context;
-struct tr_variant;
 class tr_verifier;
+
+namespace tr::blocklist
+{
+
+class Updater;
+
+} // namespace tr::blocklist
 
 namespace tr::test
 {
@@ -130,108 +139,11 @@ private:
         tr_session& session_;
     };
 
-    class AnnouncerUdpMediator final : public tr_announcer_udp::Mediator
-    {
-    public:
-        explicit AnnouncerUdpMediator(tr_session& session) noexcept
-            : session_{ session }
-        {
-        }
+    class AnnouncerUdpMediator;
 
-        ~AnnouncerUdpMediator() noexcept override = default;
+    class DhtMediator;
 
-        void sendto(void const* buf, size_t buflen, sockaddr const* addr, socklen_t addrlen) override
-        {
-            session_.udp_core_->sendto(buf, buflen, addr, addrlen);
-        }
-
-        [[nodiscard]] std::optional<tr_address> announce_ip() const override
-        {
-            if (!session_.useAnnounceIP()) {
-                return {};
-            }
-
-            return tr_address::from_string(session_.announceIP());
-        }
-
-    private:
-        tr_session& session_;
-    };
-
-    class DhtMediator : public tr_dht::Mediator
-    {
-    public:
-        explicit DhtMediator(tr_session& session) noexcept
-            : session_{ session }
-        {
-        }
-
-        ~DhtMediator() noexcept override = default;
-
-        [[nodiscard]] std::vector<tr_torrent_id_t> torrents_allowing_dht() const override;
-
-        [[nodiscard]] tr_sha1_digest_t torrent_info_hash(tr_torrent_id_t id) const override;
-
-        [[nodiscard]] std::string_view config_dir() const override
-        {
-            return session_.config_dir_;
-        }
-
-        [[nodiscard]] bool may_write_config_dir() const override
-        {
-            return session_.mayWriteConfigDir();
-        }
-
-        [[nodiscard]] tr::TimerMaker& timer_maker() override
-        {
-            return session_.timerMaker();
-        }
-
-        void add_pex(tr_sha1_digest_t const& info_hash, std::span<tr_pex const> pex) override;
-
-    private:
-        tr_session& session_;
-    };
-
-    class PortForwardingMediator final : public tr_port_forwarding::Mediator
-    {
-    public:
-        explicit PortForwardingMediator(tr_session& session) noexcept
-            : session_{ session }
-        {
-        }
-
-        [[nodiscard]] tr_address incoming_peer_address() const override
-        {
-            return session_.bind_address(TR_AF_INET);
-        }
-
-        [[nodiscard]] tr_port advertised_peer_port() const override
-        {
-            return session_.advertisedPeerPort();
-        }
-
-        [[nodiscard]] tr_port local_peer_port() const override
-        {
-            return session_.localPeerPort();
-        }
-
-        [[nodiscard]] tr::TimerMaker& timer_maker() override
-        {
-            return session_.timerMaker();
-        }
-
-        void on_port_forwarded(tr_port public_port) override
-        {
-            if (session_.advertised_peer_port_ != public_port) {
-                session_.advertised_peer_port_ = public_port;
-                session_.onAdvertisedPeerPortChanged();
-            }
-        }
-
-    private:
-        tr_session& session_;
-    };
+    class PortForwardingMediator;
 
     class QueueMediator final : public tr_torrent_queue::Mediator
     {
@@ -273,115 +185,11 @@ private:
         tr_session* const session_;
     };
 
-    class LpdMediator final : public tr_lpd::Mediator
-    {
-    public:
-        explicit LpdMediator(tr_session& session) noexcept
-            : session_{ session }
-        {
-        }
+    class LpdMediator;
 
-        [[nodiscard]] tr_address bind_address(tr_address_type type) const override
-        {
-            return session_.bind_address(type);
-        }
+    class IPCacheMediator;
 
-        [[nodiscard]] tr_port port() const override
-        {
-            return session_.advertisedPeerPort();
-        }
-
-        [[nodiscard]] bool allowsLPD() const override
-        {
-            return session_.allowsLPD();
-        }
-
-        [[nodiscard]] tr::TimerMaker& timerMaker() override
-        {
-            return session_.timerMaker();
-        }
-
-        [[nodiscard]] std::vector<TorrentInfo> torrents() const override;
-
-        bool onPeerFound(std::string_view info_hash_str, tr_address address, tr_port port) override;
-
-        void setNextAnnounceTime(std::string_view info_hash_str, time_t announce_after) override;
-
-    private:
-        tr_session& session_;
-    };
-
-    class IPCacheMediator final : public tr_ip_cache::Mediator
-    {
-    public:
-        explicit IPCacheMediator(tr_session& session) noexcept
-            : session_{ session }
-        {
-        }
-
-        void fetch(tr_web::FetchOptions&& options) override
-        {
-            session_.fetch(std::move(options));
-        }
-
-        void source_addr_changed(tr_address_type const /*type*/) override
-        {
-            if (auto const& web = session_.web_; web) {
-                web->network_changed();
-            }
-        }
-
-        [[nodiscard]] std::string_view settings_bind_addr(tr_address_type type) override
-        {
-            switch (type) {
-            case TR_AF_INET:
-                return session_.settings_.bind_address_ipv4;
-            case TR_AF_INET6:
-                return session_.settings_.bind_address_ipv6;
-            default:
-                TR_ASSERT_MSG(false, "Invalid type");
-                return {};
-            }
-        }
-
-        [[nodiscard]] std::span<std::string const> settings_ip_endpoint(tr_address_type type) noexcept override
-        {
-            switch (type) {
-            case TR_AF_INET:
-                return session_.settings_.ip_endpoint_ipv4;
-            case TR_AF_INET6:
-                return session_.settings_.ip_endpoint_ipv6;
-            default:
-                TR_ASSERT_MSG(false, "Invalid type");
-                return {};
-            }
-        }
-
-        [[nodiscard]] tr::TimerMaker& timer_maker() override
-        {
-            return session_.timerMaker();
-        }
-
-    private:
-        tr_session& session_;
-    };
-
-    class BlocklistMediator final : public tr::blocklist::Updater::Mediator
-    {
-    public:
-        explicit BlocklistMediator(tr_session& session) noexcept;
-        void fetch(tr_web::FetchOptions&& options) override;
-        void run_in_session_thread(std::function<void()> func) override;
-        [[nodiscard]] time_t mtime() const override;
-        [[nodiscard]] std::string blocklist_url() const override;
-        [[nodiscard]] std::optional<size_t> set_blocklist_content(std::string_view content, std::string& error) override;
-        [[nodiscard]] bool enabled() const noexcept override;
-        [[nodiscard]] bool updates_enabled() const noexcept override;
-        [[nodiscard]] tr::TimerMaker& timer_maker() noexcept override;
-
-    private:
-        tr_session& session_;
-    };
+    class BlocklistMediator;
 
     // UDP connectivity used for the DHT and µTP
     class tr_udp_core
@@ -395,22 +203,23 @@ private:
         tr_udp_core& operator=(tr_udp_core const&) = delete;
         tr_udp_core& operator=(tr_udp_core&&) = delete;
 
-        // `dont_fragment` sends this one datagram with the don't-fragment bit set.
-        void sendto(void const* buf, size_t buflen, struct sockaddr const* to, socklen_t tolen, bool dont_fragment = false)
-            const;
+        // `dont_fragment` sets or clears the don't-fragment bit of this one datagram.
+        void sendto(
+            void const* buf,
+            size_t buflen,
+            struct sockaddr const* to,
+            socklen_t tolen,
+            tr_dont_fragment dont_fragment = tr_dont_fragment::SocketDefault) const;
 
-        // Like sendto(), but may hold the datagram to send it together with others in one
-        // system call: at the next flush(), or in the next pass of the event loop at the latest.
-        // A `dont_fragment` datagram is sent at once.
+        // Like sendto(), but may hold the datagram until the current event callback returns, to send
+        // it together with others in one system call.
+        // A datagram whose `dont_fragment` is not SocketDefault is sent at once.
         void sendto_soon(
             void const* buf,
             size_t buflen,
             struct sockaddr const* to,
             socklen_t tolen,
-            bool dont_fragment = false);
-
-        // Sends every datagram sendto_soon() holds.
-        void flush();
+            tr_dont_fragment dont_fragment = tr_dont_fragment::SocketDefault);
 
         [[nodiscard]] constexpr auto socket4() const noexcept
         {
@@ -439,6 +248,9 @@ private:
     private:
         class SendQueue;
 
+        // Sends every datagram sendto_soon() holds.
+        void flush();
+
         tr_port const udp_port_;
         tr_session& session_;
         tr_socket_t udp4_socket_ = TR_BAD_SOCKET;
@@ -451,9 +263,8 @@ private:
         tr::evhelpers::event_unique_ptr udp6_event_;
         std::unique_ptr<SendQueue> send_queue4_;
         std::unique_ptr<SendQueue> send_queue6_;
-        std::unique_ptr<tr::Timer> flush_timer_;
+        tr::evhelpers::event_unique_ptr flush_event_;
         int receive_buffer_ = 0;
-        bool is_flush_scheduled_ = false;
     };
 
 public:
@@ -574,10 +385,7 @@ public:
         return torrents_loaded_time_;
     }
 
-    void setTorrentsLoadedTime() noexcept
-    {
-        torrents_loaded_time_ = tr_time();
-    }
+    void setTorrentsLoadedTime() noexcept;
 
     [[nodiscard]] constexpr auto const& downloadDir() const noexcept
     {
@@ -918,6 +726,12 @@ public:
         n_started_torrents_.fetch_sub(1U, std::memory_order_relaxed);
     }
 
+    // Counts the queued torrents: with none, the queue timer has nothing to do.
+    void set_torrent_queued(bool const queued) noexcept
+    {
+        n_queued_torrents_ += queued ? 1 : -1;
+    }
+
     void add_verify_job() noexcept
     {
         n_verify_jobs_.fetch_add(1U, std::memory_order_relaxed);
@@ -1005,10 +819,7 @@ public:
     }
 
     // Callable from any thread.
-    [[nodiscard]] bool isClosing() const noexcept
-    {
-        return close_phase_ != tr_close_phase::None;
-    }
+    [[nodiscard]] bool isClosing() const noexcept;
 
     // See tr_sessionGetDiskActivity(). Callable from any thread.
     [[nodiscard]] tr_disk_activity disk_activity() const;
@@ -1125,67 +936,31 @@ public:
         return TR_RPC_OK;
     }
 
-    [[nodiscard]] auto get_anti_brute_force_limit() const
-    {
-        return rpc_server_->get_anti_brute_force_limit();
-    }
+    [[nodiscard]] size_t get_anti_brute_force_limit() const;
+    void set_anti_brute_force_limit(size_t limit);
 
-    void set_anti_brute_force_limit(size_t const limit)
-    {
-        rpc_server_->set_anti_brute_force_limit(limit);
-    }
+    [[nodiscard]] bool is_anti_brute_force_enabled() const;
+    void set_anti_brute_force_enabled(bool enabled);
 
-    [[nodiscard]] auto is_anti_brute_force_enabled() const
-    {
-        return rpc_server_->is_anti_brute_force_enabled();
-    }
-
-    void set_anti_brute_force_enabled(bool const enabled)
-    {
-        rpc_server_->set_anti_brute_force_enabled(enabled);
-    }
-
-    [[nodiscard]] constexpr auto get_max_request_body_size() const noexcept
-    {
-        return rpc_server_->get_max_request_body_size();
-    }
-
-    void set_max_request_body_size(size_t const max_request_body_size)
-    {
-        rpc_server_->set_max_request_body_size(max_request_body_size);
-    }
+    [[nodiscard]] size_t get_max_request_body_size() const noexcept;
+    void set_max_request_body_size(size_t max_request_body_size);
 
     [[nodiscard]] size_t count_queue_free_slots(tr_direction dir) const noexcept;
 
-    [[nodiscard]] bool has_ip_protocol(tr_address_type type) const noexcept
-    {
-        TR_ASSERT(tr_address::is_valid(type));
-        return ip_cache_->has_ip_protocol(type);
-    }
+    [[nodiscard]] bool has_ip_protocol(tr_address_type type) const noexcept;
 
     [[nodiscard]] tr_address bind_address(tr_address_type type) const noexcept;
 
-    [[nodiscard]] std::optional<tr_address> global_address(tr_address_type type) const noexcept
-    {
-        TR_ASSERT(tr_address::is_valid(type));
-        return ip_cache_->global_addr(type);
-    }
+    [[nodiscard]] std::optional<tr_address> global_address(tr_address_type type) const noexcept;
 
-    bool set_global_address(tr_address const& addr) noexcept
-    {
-        return ip_cache_->set_global_addr(addr);
-    }
+    bool set_global_address(tr_address const& addr) noexcept;
 
-    [[nodiscard]] std::optional<tr_address> source_address(tr_address_type type) const noexcept
-    {
-        TR_ASSERT(tr_address::is_valid(type));
-        return ip_cache_->source_addr(type);
-    }
+    [[nodiscard]] std::optional<tr_address> source_address(tr_address_type type) const noexcept;
 
-    [[nodiscard]] bool has_source_address(tr_address_type type) const noexcept
+    // For per-packet checks: a caller that includes ip-cache.h can inline them.
+    [[nodiscard]] tr_ip_cache const& ip_cache() const noexcept
     {
-        TR_ASSERT(tr_address::is_valid(type));
-        return ip_cache_->has_source_addr(type);
+        return *ip_cache_;
     }
 
     [[nodiscard]] auto speed_limit(tr_direction const dir) const noexcept
@@ -1254,13 +1029,15 @@ public:
 
     void addTorrent(tr_torrent* tor);
 
-    // NOLINTNEXTLINE(readability-make-member-function-const)
-    void maybe_add_dht_node(tr_address const& addr, tr_port port)
+    void schedule_idle_work(tr_torrent_id_t const tor_id)
     {
-        if (dht_) {
-            dht_->maybe_add_node(addr, port);
-        }
+        auto const lock = unique_lock();
+        idle_work_torrents_.push_back(tor_id);
     }
+
+    void do_idle_work();
+
+    void maybe_add_dht_node(tr_address const& addr, tr_port port);
 
     [[nodiscard]] constexpr auto unused_cache_size_mbytes() const
     {
@@ -1484,7 +1261,7 @@ private:
     tr_port advertised_peer_port_;
 
     // how far a close has got, for isClosing() and disk_activity()
-    std::atomic<tr_close_phase> close_phase_ = tr_close_phase::None;
+    std::atomic<tr_close_phase> close_phase_;
     std::atomic<size_t> close_stops_sent_ = 0U;
     std::atomic<size_t> close_stops_answered_ = 0U;
     std::atomic<std::chrono::steady_clock::time_point> close_tracker_deadline_;
@@ -1534,8 +1311,8 @@ private:
     bool bandwidth_groups_dirty_ = false;
 
     // depends-on: timer_maker_, settings_, local_peer_port_
-    PortForwardingMediator port_forwarding_mediator_{ *this };
-    std::unique_ptr<tr_port_forwarding> port_forwarding_ = tr_port_forwarding::create(port_forwarding_mediator_);
+    std::unique_ptr<PortForwardingMediator> const port_forwarding_mediator_;
+    std::unique_ptr<tr_port_forwarding> port_forwarding_;
 
     // depends-on: session_thread_, top_bandwidth_
     AltSpeedMediator alt_speed_mediator_{ *this };
@@ -1562,40 +1339,40 @@ public:
 
 private:
     // depends-on: settings_, session_thread_, timer_maker_, web_
-    IPCacheMediator ip_cache_mediator_{ *this };
-    std::shared_ptr<tr_ip_cache> ip_cache_ = tr_ip_cache::create(ip_cache_mediator_);
+    std::unique_ptr<IPCacheMediator> const ip_cache_mediator_;
+    std::shared_ptr<tr_ip_cache> ip_cache_;
 
     // depends-on: settings_, session_thread_, torrents_, global_ip_cache (via tr_session::bind_address())
     WebMediator web_mediator_{ this };
     std::unique_ptr<tr_web> web_ = tr_web::create(this->web_mediator_);
 
     // depends-on: settings_, session_thread_, timer_maker_, blocklists_, web_, config_dir_
-    BlocklistMediator blocklist_mediator_{ *this };
+    std::unique_ptr<BlocklistMediator> const blocklist_mediator_;
 
     // depends-on: blocklist_mediator_
-    std::unique_ptr<tr::blocklist::Updater> blocklist_updater_ = std::make_unique<tr::blocklist::Updater>(blocklist_mediator_);
+    std::unique_ptr<tr::blocklist::Updater> blocklist_updater_;
 
     // depends-on: timer_maker_, blocklists_, top_bandwidth_, utp_context, torrents_, web_
-    std::unique_ptr<struct tr_peerMgr, void (*)(struct tr_peerMgr const*)> peer_mgr_;
+    std::unique_ptr<tr_peerMgr, void (*)(tr_peerMgr const*)> peer_mgr_;
 
     // depends-on: peer_mgr_, advertised_peer_port_, torrents_
-    LpdMediator lpd_mediator_{ *this };
+    std::unique_ptr<LpdMediator> const lpd_mediator_;
 
     // depends-on: lpd_mediator_
     std::unique_ptr<tr_lpd> lpd_;
 
     // depends-on: udp_core_
-    AnnouncerUdpMediator announcer_udp_mediator_{ *this };
+    std::unique_ptr<AnnouncerUdpMediator> const announcer_udp_mediator_;
 
     // depends-on: timer_maker_, torrents_, peer_mgr_
-    DhtMediator dht_mediator_{ *this };
+    std::unique_ptr<DhtMediator> const dht_mediator_;
 
 public:
     // depends-on: announcer_udp_mediator_
-    std::unique_ptr<tr_announcer_udp> announcer_udp_ = tr_announcer_udp::create(announcer_udp_mediator_);
+    std::unique_ptr<tr_announcer_udp> announcer_udp_;
 
     // depends-on: settings_, torrents_, web_, announcer_udp_
-    std::unique_ptr<tr_announcer> announcer_ = tr_announcer::create(this, *announcer_udp_);
+    std::unique_ptr<tr_announcer> announcer_;
 
     // depends-on: public_peer_port_, udp_core_, dht_mediator_
     std::unique_ptr<tr_dht> dht_;
@@ -1614,6 +1391,7 @@ private:
     // busy_window_ mirrors the queue-stalled settings and is refreshed
     // once per second in on_now_timer().
     std::atomic<size_t> n_started_torrents_;
+    std::atomic<int> n_queued_torrents_;
     std::atomic<size_t> n_verify_jobs_;
     std::atomic<time_t> date_active_{ 0 };
     std::atomic<time_t> busy_window_{ 0 };
@@ -1623,6 +1401,9 @@ private:
     // The torrents whose requesters wait for a refill, sorted. A refill
     // visits only these, so it costs the same however many torrents seed.
     std::vector<tr_torrent_id_t> deferred_request_torrents_;
+
+    // The torrents that need do_idle_work() on the next pulse. One may be listed twice.
+    std::vector<tr_torrent_id_t> idle_work_torrents_;
 
     // The budget while disk_write_budget_mib is zero.
     uint64_t const automatic_write_budget_;

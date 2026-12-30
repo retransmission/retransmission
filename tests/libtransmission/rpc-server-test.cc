@@ -43,7 +43,7 @@
 #include <libtransmission/web-utils.h>
 #include <libtransmission/web.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using namespace std::literals;
 

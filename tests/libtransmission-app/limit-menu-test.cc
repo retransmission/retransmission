@@ -19,6 +19,7 @@
 #include "libtransmission-app/option-ranges.h"
 
 #include "test-fixtures.h"
+#include "test-prefs.h"
 
 using tr::app::LimitMenu;
 using tr::Values::Speed;

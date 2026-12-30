@@ -21,7 +21,7 @@
 #include <libtransmission/tr-lpd.h>
 #include <libtransmission/types.h> // tr_torrent_activity
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using namespace std::literals;
 

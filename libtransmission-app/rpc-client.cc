@@ -22,6 +22,7 @@
 #include <libtransmission/rpcimpl.h> // JsonRpc::Version, tr_rpc_request_exec_async
 #include <libtransmission/variant.h>
 #include <libtransmission/version.h> // TR_USER_AGENT
+#include <libtransmission/web.h>
 
 namespace tr::app
 {
@@ -114,7 +115,8 @@ void RpcClient::stop()
 tr_web& RpcClient::web()
 {
     if (!web_) {
-        web_ = tr_web::create(web_mediator_);
+        static auto* const default_mediator = new tr_web::Mediator{};
+        web_ = tr_web::create(*default_mediator);
     }
 
     return *web_;

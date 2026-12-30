@@ -78,7 +78,19 @@ struct tr_error;
 
 [[nodiscard]] std::string_view tr_ip_protocol_to_sv(tr_address_type type);
 [[nodiscard]] int tr_ip_protocol_to_af(tr_address_type type);
-[[nodiscard]] tr_address_type tr_af_to_ip_protocol(int af);
+
+[[nodiscard]] constexpr tr_address_type tr_af_to_ip_protocol(int const af) noexcept
+{
+    switch (af) {
+    case AF_INET:
+        return TR_AF_INET;
+    case AF_INET6:
+        return TR_AF_INET6;
+    default:
+        TR_ASSERT_MSG(false, "invalid address family");
+        return NUM_TR_AF_INET_TYPES;
+    }
+}
 
 struct tr_address {
     [[nodiscard]] static std::optional<tr_address> from_string(std::string_view address_sv);
@@ -516,8 +528,11 @@ struct tr_socket_option {
 
 // How a UDP socket of `family` sends with don't-fragment set, so a datagram larger than the path allows
 // is dropped instead of fragmented; nullopt where the system has no such option. libutp's MTU search
-// needs that from its probes (RFC 8899, Datagram PLPMTUD).
-[[nodiscard]] std::optional<tr_socket_option> tr_net_dont_fragment_option(int family);
+// needs that from its probes (RFC 8899, Datagram PLPMTUD). With `on` false, how it lets every datagram fragment.
+[[nodiscard]] std::optional<tr_socket_option> tr_net_dont_fragment_option(int family, bool on = true);
+
+// The don't-fragment setting of one datagram
+enum class tr_dont_fragment : uint8_t { SocketDefault, On, Off };
 
 /**
  * @brief get a human-representable string representing the network error.

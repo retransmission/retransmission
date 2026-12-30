@@ -17,7 +17,7 @@
 
 #include "../libtransmission/fake-timer.h"
 #include "mock-rpc-server.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 // A Session whose client talks to a MockRpcServer, and a FakeTimerMaker for the
 // object under test. The server answers every request with an empty success,

@@ -26,7 +26,7 @@
 #include <libtransmission/tr-strbuf.h>
 #include <libtransmission/types.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using namespace std::literals;
 
@@ -515,6 +515,22 @@ TEST_F(TorrentMetainfoTest, rejectsDuplicateInfoDictAndResetsOnFailure)
     EXPECT_EQ(EINVAL, error.code());
     EXPECT_TRUE(std::empty(tm.info_hash_string()));
     EXPECT_EQ(0U, tm.info_dict_size());
+}
+
+TEST_F(TorrentMetainfoTest, singleFileDotNameSanitizesOrRejects)
+{
+    auto const pieces = std::string(std::tuple_size_v<tr_sha1_digest_t>, 'h');
+    auto const benc = fmt::format("d4:infod6:lengthi16384e4:name2:..12:piece lengthi16384e6:pieces20:{:s}ee", pieces);
+
+    auto tm = tr_torrent_metainfo{};
+    auto error = tr_error{};
+#ifdef _WIN32
+    EXPECT_FALSE(tm.parse_benc(benc, &error));
+    EXPECT_EQ(EINVAL, error.code());
+#else
+    ASSERT_TRUE(tm.parse_benc(benc, &error)) << error;
+    EXPECT_EQ("_.."sv, tm.file_subpath(0));
+#endif
 }
 
 } // namespace tr::test
