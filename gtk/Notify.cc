@@ -28,8 +28,10 @@
 #include <sigslot/signal.hpp>
 
 #include <map>
+#include <memory>
 #include <unordered_map>
 #include <utility>
+#include <variant> // std::monostate
 #include <vector>
 
 using StringVariantType = Glib::Variant<Glib::ustring>;
@@ -41,17 +43,22 @@ auto constexpr* NotificationsDbusName = "org.freedesktop.Notifications";
 auto constexpr* NotificationsDbusCoreObject = "/org/freedesktop/Notifications";
 auto constexpr* NotificationsDbusCoreInterface = "org.freedesktop.Notifications";
 
+struct SessionWatch {
+    std::shared_ptr<tr::app::Session> token;
+    sigslot::scoped_connection stop_tag;
+};
+
 Glib::RefPtr<Gio::DBus::Proxy> proxy;
 Glib::RefPtr<Gio::Cancellable> cancellable;
 sigc::connection signal_conn;
-std::map<guint32, tr::app::Session*> active_notifications; // the session each one's action runs on
-std::unordered_map<tr::app::Session*, sigslot::scoped_connection> session_stops;
+std::map<guint32, std::weak_ptr<tr::app::Session>> active_notifications; // the session each one's action runs on
+std::unordered_map<tr::app::Session*, SessionWatch> session_stops;
 tr::app::NoticeService service;
 
 void forget_session(tr::app::Session* const core)
 {
-    std::erase_if(active_notifications, [core](auto const& entry) { return entry.second == core; });
     session_stops.erase(core);
+    std::erase_if(active_notifications, [](auto const& entry) { return entry.second.expired(); });
 }
 
 void get_capabilities_callback(Glib::RefPtr<Gio::AsyncResult> const& res)
@@ -94,10 +101,11 @@ void g_signal_callback(
         return;
     }
 
-    if (signal_name == "NotificationClosed") {
+    auto const session = n_it->second.lock();
+    if (signal_name == "NotificationClosed" || !session) {
         active_notifications.erase(n_it);
     } else if (auto const action_key = gtr_variant_child<Glib::ustring>(params, 1U)) {
-        if (auto const path = tr::app::run_notice_action(*n_it->second, action_key->raw()); path) {
+        if (auto const path = tr::app::run_notice_action(*session, action_key->raw()); path) {
             gtr_open_file(*path);
         }
     }
@@ -158,7 +166,7 @@ void gtr_notify_shutdown()
 namespace
 {
 
-void notify_callback(Glib::RefPtr<Gio::AsyncResult> const& res, tr::app::Session* const core)
+void notify_callback(Glib::RefPtr<Gio::AsyncResult> const& res, std::weak_ptr<tr::app::Session> const& session)
 {
     if (!proxy) {
         return; // shut down
@@ -172,12 +180,12 @@ void notify_callback(Glib::RefPtr<Gio::AsyncResult> const& res, tr::app::Session
         return;
     }
 
-    if (!session_stops.contains(core)) {
+    if (session.expired()) {
         return;
     }
 
     if (auto const id = gtr_variant_child<guint32>(result, 0U)) {
-        active_notifications.try_emplace(*id, core);
+        active_notifications.insert_or_assign(*id, session);
     }
 }
 
@@ -245,6 +253,14 @@ void gtr_notify(tr::app::Session& core, tr::app::Notice const& notice)
         return;
     }
 
-    session_stops.try_emplace(&core, core.stopped.connect_scoped([core_ptr = &core] { forget_session(core_ptr); }));
-    proxy->call("Notify", [core_ptr = &core](auto& res) { notify_callback(res, core_ptr); }, cancellable, params);
+    auto [watch_it, inserted] = session_stops.try_emplace(&core);
+    if (inserted) {
+        watch_it->second.token = std::shared_ptr<tr::app::Session>{ std::make_shared<std::monostate const>(), &core };
+        watch_it->second.stop_tag = core.stopped.connect_scoped([core_ptr = &core] { forget_session(core_ptr); });
+    }
+    proxy->call(
+        "Notify",
+        [session = std::weak_ptr{ watch_it->second.token }](auto& res) { notify_callback(res, session); },
+        cancellable,
+        params);
 }
