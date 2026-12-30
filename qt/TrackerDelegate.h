@@ -5,9 +5,12 @@
 
 #pragma once
 
+#include <tuple>
+
 #include <QtCore/QRect>
 #include <QtCore/QString>
 
+#include <QtGui/QFont>
 #include <QtGui/QTextDocument>
 
 #include <QtWidgets/QItemDelegate>
@@ -49,9 +52,9 @@ private:
     [[nodiscard]] static QString getLineText(tr::app::TrackerStatusLine const& line);
 
     bool show_more_ = false;
+
+    // the last text laid out, since a row's `sizeHint()` and `paint()` often need the same layout
     mutable QTextDocument text_document_;
-    mutable QString cached_text_;
-    mutable int cached_width_ = -1;
-    mutable Qt::LayoutDirection cached_direction_ = Qt::LayoutDirectionAuto;
-    mutable bool cached_suppress_colors_ = false;
+    // its text, width, direction, whether it suppresses colors, and its font
+    mutable std::tuple<QString, int, Qt::LayoutDirection, bool, QFont> text_document_key_;
 };

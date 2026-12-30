@@ -6,6 +6,8 @@
 #include "TrackerDelegate.h"
 
 #include <ctime> // time()
+#include <tuple>
+#include <utility>
 
 #include <QtGui/QAbstractTextDocumentLayout>
 #include <QtGui/QGuiApplication>
@@ -47,22 +49,14 @@ TrackerDelegate::Layout TrackerDelegate::layOut(
     auto const icon_rect = QStyle::alignedRect(direction, Qt::AlignLeft | Qt::AlignTop, icon_size, base_rect);
     Utils::narrowRect(base_rect, icon_size.width() + Spacing, 0, direction);
 
-    auto const app_font = QGuiApplication::font();
-    auto const font_changed = text_document_.defaultFont() != app_font;
-    if (font_changed) {
-        text_document_.setDefaultFont(app_font);
-    }
+    auto const font = QGuiApplication::font();
+    if (auto key = std::tuple{ text, base_rect.width(), direction, suppress_colors, font }; key != text_document_key_) {
+        text_document_key_ = std::move(key);
 
-    auto const text_width = base_rect.width();
-    if (font_changed || text != cached_text_ || text_width != cached_width_ || direction != cached_direction_ ||
-        suppress_colors != cached_suppress_colors_) {
-        cached_text_ = text;
-        cached_width_ = text_width;
-        cached_direction_ = direction;
-        cached_suppress_colors_ = suppress_colors;
-
+        text_document_.clear(); // or each setter lays out the old text again
+        text_document_.setDefaultFont(font);
         text_document_.setDocumentMargin(0);
-        text_document_.setTextWidth(text_width);
+        text_document_.setTextWidth(base_rect.width());
 
         auto text_option = QTextOption{};
         text_option.setTextDirection(direction);
