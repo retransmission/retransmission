@@ -352,7 +352,8 @@ size_t tr_peerIo::try_write(size_t max)
         if (std::empty(span)) {
             break;
         }
-        auto const n = socket_->try_write(span, &error);
+        auto const more_queued = n_written + std::size(span) < std::size(buf);
+        auto const n = socket_->try_write(span, more_queued, &error);
         n_written += n;
         if (n < std::size(span)) {
             break;

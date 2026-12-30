@@ -50,9 +50,10 @@ public:
 
     [[nodiscard]] size_t try_read(InBuf& buf, size_t max, tr_error* error);
 
-    [[nodiscard]] size_t try_write(std::span<std::byte const> const buf, tr_error* const error)
+    // `more_queued`: whether more output waits behind `buf`, so that a later write can fill its last packet.
+    [[nodiscard]] size_t try_write(std::span<std::byte const> const buf, bool const more_queued, tr_error* const error)
     {
-        return std::empty(buf) ? size_t{} : try_write_impl(buf, error);
+        return std::empty(buf) ? size_t{} : try_write_impl(buf, more_queued, error);
     }
 
     virtual void set_read_enabled(bool enabled) = 0;
@@ -132,7 +133,7 @@ protected:
 
     [[nodiscard]] virtual size_t try_read_impl(InBuf& buf, size_t n_bytes, tr_error* error) = 0;
     // Precondition: `!buf.empty()`.
-    [[nodiscard]] virtual size_t try_write_impl(std::span<std::byte const> buf, tr_error* error) = 0;
+    [[nodiscard]] virtual size_t try_write_impl(std::span<std::byte const> buf, bool more_queued, tr_error* error) = 0;
 
     void read_cb() const
     {

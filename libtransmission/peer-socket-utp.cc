@@ -304,8 +304,13 @@ protected:
         return n_bytes;
     }
 
-    [[nodiscard]] size_t try_write_impl(std::span<std::byte const> const buf, tr_error* const error) override
+    [[nodiscard]] size_t try_write_impl(std::span<std::byte const> const buf, bool const more_queued, tr_error* const error)
+        override
     {
+        // With nothing queued behind this write, its last packet may not fill up soon.
+        // Send it at once, or a reply ends one round trip late.
+        utp_setsockopt(sock_, UTP_NODELAY, more_queued ? 0 : 1);
+
         set_sockerrno(0);
         // NB: utp_write() does not modify its 2nd arg, but a wart in
         // libutp's public API requires it to be non-const anyway :shrug:

@@ -134,7 +134,10 @@ protected:
         return {};
     }
 
-    [[nodiscard]] constexpr size_t try_write_impl(std::span<std::byte const> /*buf*/, tr_error* /*error*/) noexcept override
+    [[nodiscard]] constexpr size_t try_write_impl(
+        std::span<std::byte const> /*buf*/,
+        bool /*more_queued*/,
+        tr_error* /*error*/) noexcept override
     {
         return {};
     }
