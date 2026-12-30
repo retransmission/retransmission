@@ -19,6 +19,7 @@
 #include "libtransmission/api-compat.h"
 #include "libtransmission/bandwidth.h" // tr_isPriority
 #include "libtransmission/bitfield.h"
+#include "libtransmission/constants.h"
 #include "libtransmission/converters.h"
 #include "libtransmission/error.h"
 #include "libtransmission/file-utils.h"
@@ -590,11 +591,23 @@ void save_progress(tr_variant::Map& map, tr_torrent::ResumeHelper const& helper)
         return {};
     }
 
+    // Fixed 16 KiB block bitfields do not describe smaller v1 pieces.
+    // Reject the whole progress dict before parsing can bypass load_blocks().
+    if (auto const is_post_4_2_0 = map.value_if<bool>(TR_KEY_completion_move_pending).has_value();
+        !is_post_4_2_0 && tor->block_info().block_size() < TrBlockSize) {
+        helper.reject_blocks(_("Mismatched block size"));
+        return Progress;
+    }
+
     /// CHECKED PIECES
 
     auto checked = tr_bitfield{ tor->piece_count() };
-    if (auto const sv = prog->value_if<std::string_view>(TR_KEY_pieces); sv && !raw_to_bitfield(checked, *sv)) {
-        tr_logAddDebugTor(tor, "Couldn't load checked pieces: invalid value for 'pieces'");
+    if (auto const b = prog->find(TR_KEY_pieces); b != std::end(*prog)) {
+        auto const raw = b->second.value_if<std::string_view>();
+        if (!raw || !raw_to_bitfield(checked, *raw)) {
+            helper.reject_blocks(_("Invalid value for 'pieces'"));
+            return Progress;
+        }
     }
 
     auto const mtimes = load_mtimes(*prog, tor);
@@ -603,25 +616,24 @@ void save_progress(tr_variant::Map& map, tr_torrent::ResumeHelper const& helper)
     /// COMPLETION
 
     auto blocks = tr_bitfield{ tor->block_count() };
-    char const* err = nullptr;
     if (auto const b = prog->find(TR_KEY_blocks); b != std::end(*prog)) {
-        if (auto const sv = b->second.value_if<std::string_view>(); sv && !raw_to_bitfield(blocks, *sv)) {
-            err = "Invalid value for 'blocks'";
+        auto const raw = b->second.value_if<std::string_view>();
+        if (!raw || !raw_to_bitfield(blocks, *raw)) {
+            helper.reject_blocks(_("Invalid value for 'blocks'"));
+            return Progress;
         }
-    } else if (auto const raw = prog->value_if<std::string_view>(TR_KEY_bitfield)) {
-        if (!blocks.set_raw(*raw)) {
-            err = "Invalid value for 'bitfield'";
+    } else if (auto const legacy = prog->find(TR_KEY_bitfield); legacy != std::end(*prog)) {
+        auto const raw = legacy->second.value_if<std::string_view>();
+        if (!raw || !blocks.set_raw(*raw)) {
+            helper.reject_blocks(_("Invalid value for 'bitfield'"));
+            return Progress;
         }
     } else {
-        err = "Couldn't find 'blocks' or 'bitfield'";
+        helper.reject_blocks(_("Couldn't find 'blocks' or 'bitfield'"));
+        return Progress;
     }
 
-    if (err != nullptr) {
-        tr_logAddDebugTor(tor, fmt::format("Torrent needs to be verified - {}", err));
-    } else {
-        helper.load_blocks(std::move(blocks));
-    }
-
+    helper.load_blocks(std::move(blocks));
     return Progress;
 }
 
@@ -727,9 +739,12 @@ fields_t load(tr_torrent* const tor, tr_torrent::ResumeHelper& helper, fields_t 
         fields_loaded |= load_filenames(map, tor);
     }
 
-    // Note: load_progress() should come before load_file_priorities()
-    // so that we can skip loading priorities iff the torrent is a
-    // seed or a partial seed.
+    // Note:
+    // - load_progress() should come before load_file_priorities()
+    //   so that we can skip loading priorities iff the torrent is a
+    //   seed or a partial seed.
+    // - load_progress() should come after load_field(Run, ...) as it
+    //   might pause the torrent.
     if ((fields_to_load & Progress) != 0) {
         fields_loaded |= load_progress(map, tor, helper);
     }
@@ -789,9 +804,7 @@ void save(tr_torrent* const tor, tr_torrent::ResumeHelper const& helper, std::un
         map.try_emplace(TR_KEY_incomplete_dir, tr_variant::unmanaged_string(tor->incomplete_dir().sv()));
     }
 
-    if (tor->completion_move_pending()) {
-        map.try_emplace(TR_KEY_completion_move_pending, true);
-    }
+    map.try_emplace(TR_KEY_completion_move_pending, tor->completion_move_pending());
 
     map.try_emplace(TR_KEY_downloaded, tor->bytes_downloaded_.ever());
     map.try_emplace(TR_KEY_uploaded, tor->bytes_uploaded_.ever());

@@ -22,6 +22,7 @@
 
 #include <libtransmission/file.h>
 #include <libtransmission/quark.h>
+#include <libtransmission/resume.h>
 #include <libtransmission/session.h>
 #include <libtransmission/torrent-builder.h>
 #include <libtransmission/torrent.h>
@@ -37,6 +38,7 @@ namespace tr::test
 namespace
 {
 auto constexpr PieceSize = uint32_t{ 32768U };
+auto constexpr SmallPieceSize = uint32_t{ 8192U };
 auto constexpr Sha1Len = size_t{ 20U };
 
 [[nodiscard]] std::string bencStr(std::string_view const sv)
@@ -51,7 +53,7 @@ auto constexpr Sha1Len = size_t{ 20U };
 
 // A torrent named "root" whose files are "root/f0", "root/f1", ... with the
 // given sizes. Nothing here hashes the payload, so the piece hashes are filler.
-[[nodiscard]] std::string makeTorrentBenc(std::vector<uint64_t> const& file_sizes)
+[[nodiscard]] std::string makeTorrentBenc(std::vector<uint64_t> const& file_sizes, uint32_t const piece_size = PieceSize)
 {
     auto files = std::string{};
     auto total_size = uint64_t{};
@@ -60,13 +62,13 @@ auto constexpr Sha1Len = size_t{ 20U };
         total_size += file_sizes[i];
     }
 
-    auto const n_pieces = (total_size + PieceSize - 1U) / PieceSize;
+    auto const n_pieces = (total_size + piece_size - 1U) / piece_size;
     auto const pieces = std::string(n_pieces * Sha1Len, 'A');
 
     return fmt::format(
         "d4:infod5:filesl{:s}e4:name4:root12:piece lengthi{:d}e6:pieces{:s}ee",
         files,
-        PieceSize,
+        piece_size,
         bencStr(pieces));
 }
 
@@ -175,10 +177,13 @@ protected:
     [[nodiscard]] tr_torrent* torrentInit(
         tr_torrent_builder& builder,
         std::vector<uint64_t> const& file_sizes,
-        tr_variant::Map&& resume) const
+        tr_variant::Map&& resume,
+        uint32_t const piece_size = PieceSize) const
     {
-        auto const benc = makeTorrentBenc(file_sizes);
-        builder.set_paused(true);
+        auto const benc = makeTorrentBenc(file_sizes, piece_size);
+        if (!resume.contains(TR_KEY_paused)) {
+            builder.set_paused(true);
+        }
         EXPECT_TRUE(builder.set_metainfo(benc));
 
         // Model an existing torrent with resume data. Save the metainfo first
@@ -199,6 +204,17 @@ protected:
     void waitForLoadToSettle(tr_torrent const* const tor)
     {
         EXPECT_TRUE(waitForInSessionThread([this, tor] { return !session_->local_data.admin_op_pending(tor->id()); }, 5000));
+    }
+
+    void expectLegacyProgressRejected(tr_torrent const* const tor, std::string_view const reason = "Mismatched block size"sv)
+    {
+        waitForLoadToSettle(tor);
+        EXPECT_FALSE(tor->is_running());
+        EXPECT_EQ(TR_STATUS_STOPPED, tor->activity());
+        EXPECT_TRUE(tor->error().is_local_error());
+        auto const expected = fmt::format("Could not load progress from resume file! Please verify local data: {}", reason);
+        EXPECT_EQ(expected, tor->error().errmsg());
+        EXPECT_EQ(0U, tor->has_total());
     }
 
     static void expectSubpaths(tr_torrent const* tor, std::vector<std::string> const& expected)
@@ -316,6 +332,323 @@ TEST_F(ResumeTest, ignoresAPendingCompletionMoveUntilTheTorrentIsDone)
     expectContents(tr_pathbuf{ incomplete, "/root/f0"sv }, "00000"sv);
 
     tr_torrentRemove(tor, false);
+}
+
+TEST_F(ResumeTest, oldSmallPieceProgressDoesNotStart)
+{
+    auto resume = checkedProgress(mtimeList({ 0, 0 }));
+    resume.try_emplace(TR_KEY_paused, false);
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { SmallPieceSize, SmallPieceSize }, std::move(resume), SmallPieceSize);
+    ASSERT_NE(nullptr, tor);
+    expectLegacyProgressRejected(tor);
+}
+
+TEST_F(ResumeTest, oldPausedSmallPieceProgressGetsVerificationError)
+{
+    auto resume = checkedProgress(mtimeList({ 0, 0 }));
+    resume.try_emplace(TR_KEY_paused, true);
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { SmallPieceSize, SmallPieceSize }, std::move(resume), SmallPieceSize);
+    ASSERT_NE(nullptr, tor);
+    expectLegacyProgressRejected(tor);
+}
+
+TEST_F(ResumeTest, oldSmallPieceLegacyBitfieldDoesNotStart)
+{
+    auto resume = checkedProgress(mtimeList({ 0, 0 }));
+    auto* const progress = resume.find_if<tr_variant::Map>(TR_KEY_progress);
+    ASSERT_NE(nullptr, progress);
+    progress->erase(TR_KEY_blocks);
+    static auto constexpr Raw = std::to_array<std::byte>({ std::byte{ 0xc0 } });
+    progress->try_emplace(TR_KEY_bitfield, tr_variant::make_raw(Raw));
+    resume.try_emplace(TR_KEY_paused, false);
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { SmallPieceSize, SmallPieceSize }, std::move(resume), SmallPieceSize);
+    ASSERT_NE(nullptr, tor);
+    expectLegacyProgressRejected(tor);
+}
+
+TEST_F(ResumeTest, oldSmallPieceInvalidBlocksDoesNotStart)
+{
+    static auto constexpr Oversized = std::to_array<std::byte>({ std::byte{ 0xff }, std::byte{ 0xff }, std::byte{ 0xff } });
+    auto resume = checkedProgress(mtimeList({ 0, 0 }));
+    auto* const progress = resume.find_if<tr_variant::Map>(TR_KEY_progress);
+    ASSERT_NE(nullptr, progress);
+    progress->insert_or_assign(TR_KEY_blocks, tr_variant::make_raw(Oversized));
+    resume.try_emplace(TR_KEY_paused, false);
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { SmallPieceSize, SmallPieceSize }, std::move(resume), SmallPieceSize);
+    ASSERT_NE(nullptr, tor);
+    expectLegacyProgressRejected(tor);
+}
+
+TEST_F(ResumeTest, oldSmallPieceMissingBlocksDoesNotStart)
+{
+    auto resume = checkedProgress(mtimeList({ 0, 0 }));
+    auto* const progress = resume.find_if<tr_variant::Map>(TR_KEY_progress);
+    ASSERT_NE(nullptr, progress);
+    progress->erase(TR_KEY_blocks);
+    resume.try_emplace(TR_KEY_paused, false);
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { SmallPieceSize, SmallPieceSize }, std::move(resume), SmallPieceSize);
+    ASSERT_NE(nullptr, tor);
+    expectLegacyProgressRejected(tor);
+}
+
+TEST_F(ResumeTest, oldSmallPieceProgressDoesNotStartWhenBuilderRequestsStart)
+{
+    auto resume = checkedProgress(mtimeList({ 0, 0 }));
+    resume.try_emplace(TR_KEY_paused, true);
+    auto builder = tr_torrent_builder{ session_ };
+    builder.set_paused(false);
+    auto* const tor = torrentInit(builder, { SmallPieceSize, SmallPieceSize }, std::move(resume), SmallPieceSize);
+    ASSERT_NE(nullptr, tor);
+    expectLegacyProgressRejected(tor);
+}
+
+TEST_F(ResumeTest, invalidBlocksPauseTorrent)
+{
+    static auto constexpr Oversized = std::to_array<std::byte>({ std::byte{ 0xff }, std::byte{ 0xff }, std::byte{ 0xff } });
+    auto resume = checkedProgress(mtimeList({ 0, 0 }));
+    auto* const progress = resume.find_if<tr_variant::Map>(TR_KEY_progress);
+    ASSERT_NE(nullptr, progress);
+    progress->insert_or_assign(TR_KEY_blocks, tr_variant::make_raw(Oversized));
+    resume.try_emplace(TR_KEY_paused, false);
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { PieceSize, PieceSize }, std::move(resume));
+    ASSERT_NE(nullptr, tor);
+    expectLegacyProgressRejected(tor, "Invalid value for 'blocks'");
+}
+
+TEST_F(ResumeTest, invalidLegacyBitfieldPausesTorrent)
+{
+    static auto constexpr Oversized = std::to_array<std::byte>({ std::byte{ 0xff }, std::byte{ 0xff }, std::byte{ 0xff } });
+    auto resume = checkedProgress(mtimeList({ 0, 0 }));
+    auto* const progress = resume.find_if<tr_variant::Map>(TR_KEY_progress);
+    ASSERT_NE(nullptr, progress);
+    progress->erase(TR_KEY_blocks);
+    progress->try_emplace(TR_KEY_bitfield, tr_variant::make_raw(Oversized));
+    resume.try_emplace(TR_KEY_paused, false);
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { PieceSize, PieceSize }, std::move(resume));
+    ASSERT_NE(nullptr, tor);
+    expectLegacyProgressRejected(tor, "Invalid value for 'bitfield'");
+}
+
+TEST_F(ResumeTest, missingBlocksPauseTorrent)
+{
+    auto resume = checkedProgress(mtimeList({ 0, 0 }));
+    auto* const progress = resume.find_if<tr_variant::Map>(TR_KEY_progress);
+    ASSERT_NE(nullptr, progress);
+    progress->erase(TR_KEY_blocks);
+    resume.try_emplace(TR_KEY_paused, false);
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { PieceSize, PieceSize }, std::move(resume));
+    ASSERT_NE(nullptr, tor);
+    expectLegacyProgressRejected(tor, "Couldn't find 'blocks' or 'bitfield'");
+}
+
+TEST_F(ResumeTest, wrongTypeBlocksPauseTorrent)
+{
+    auto resume = checkedProgress(mtimeList({ 0, 0 }));
+    auto* const progress = resume.find_if<tr_variant::Map>(TR_KEY_progress);
+    ASSERT_NE(nullptr, progress);
+    progress->insert_or_assign(TR_KEY_blocks, true);
+    resume.try_emplace(TR_KEY_paused, false);
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { PieceSize, PieceSize }, std::move(resume));
+    ASSERT_NE(nullptr, tor);
+    expectLegacyProgressRejected(tor, "Invalid value for 'blocks'");
+}
+
+TEST_F(ResumeTest, wrongTypeLegacyBitfieldPausesTorrent)
+{
+    auto resume = checkedProgress(mtimeList({ 0, 0 }));
+    auto* const progress = resume.find_if<tr_variant::Map>(TR_KEY_progress);
+    ASSERT_NE(nullptr, progress);
+    progress->erase(TR_KEY_blocks);
+    progress->try_emplace(TR_KEY_bitfield, true);
+    resume.try_emplace(TR_KEY_paused, false);
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { PieceSize, PieceSize }, std::move(resume));
+    ASSERT_NE(nullptr, tor);
+    expectLegacyProgressRejected(tor, "Invalid value for 'bitfield'");
+}
+
+TEST_F(ResumeTest, currentSmallPieceInvalidBlocksPauseTorrent)
+{
+    static auto constexpr Oversized = std::to_array<std::byte>({ std::byte{ 0xff }, std::byte{ 0xff }, std::byte{ 0xff } });
+    auto resume = checkedProgress(mtimeList({ 0, 0 }));
+    auto* const progress = resume.find_if<tr_variant::Map>(TR_KEY_progress);
+    ASSERT_NE(nullptr, progress);
+    progress->insert_or_assign(TR_KEY_blocks, tr_variant::make_raw(Oversized));
+    resume.try_emplace(TR_KEY_completion_move_pending, false);
+    resume.try_emplace(TR_KEY_paused, false);
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { SmallPieceSize, SmallPieceSize }, std::move(resume), SmallPieceSize);
+    ASSERT_NE(nullptr, tor);
+    expectLegacyProgressRejected(tor, "Invalid value for 'blocks'");
+}
+
+TEST_F(ResumeTest, invalidCheckedPiecesPauseTorrent)
+{
+    static auto constexpr Oversized = std::to_array<std::byte>({ std::byte{ 0xff }, std::byte{ 0xff }, std::byte{ 0xff } });
+    auto resume = checkedProgress(mtimeList({ 0, 0 }));
+    auto* const progress = resume.find_if<tr_variant::Map>(TR_KEY_progress);
+    ASSERT_NE(nullptr, progress);
+    progress->insert_or_assign(TR_KEY_pieces, tr_variant::make_raw(Oversized));
+    resume.try_emplace(TR_KEY_paused, false);
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { PieceSize, PieceSize }, std::move(resume));
+    ASSERT_NE(nullptr, tor);
+    expectLegacyProgressRejected(tor, "Invalid value for 'pieces'");
+}
+
+TEST_F(ResumeTest, wrongTypeCheckedPiecesPauseTorrent)
+{
+    auto resume = checkedProgress(mtimeList({ 0, 0 }));
+    auto* const progress = resume.find_if<tr_variant::Map>(TR_KEY_progress);
+    ASSERT_NE(nullptr, progress);
+    progress->insert_or_assign(TR_KEY_pieces, true);
+    resume.try_emplace(TR_KEY_paused, false);
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { PieceSize, PieceSize }, std::move(resume));
+    ASSERT_NE(nullptr, tor);
+    expectLegacyProgressRejected(tor, "Invalid value for 'pieces'");
+}
+
+TEST_F(ResumeTest, missingCheckedPiecesLoadsAndStarts)
+{
+    auto const mtimes = createFiles({ PieceSize, PieceSize });
+    auto resume = checkedProgress(mtimeList(mtimes));
+    auto* const progress = resume.find_if<tr_variant::Map>(TR_KEY_progress);
+    ASSERT_NE(nullptr, progress);
+    progress->erase(TR_KEY_pieces);
+    resume.try_emplace(TR_KEY_paused, false);
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { PieceSize, PieceSize }, std::move(resume));
+    ASSERT_NE(nullptr, tor);
+    ASSERT_TRUE(waitForStart(tor));
+    EXPECT_FALSE(tor->error().is_local_error());
+    EXPECT_EQ(2U * PieceSize, tor->has_total());
+}
+
+TEST_F(ResumeTest, currentSmallPieceProgressLoadsAndStarts)
+{
+    auto const mtimes = createFiles({ SmallPieceSize, SmallPieceSize });
+    auto resume = checkedProgress(mtimeList(mtimes));
+    resume.try_emplace(TR_KEY_completion_move_pending, false);
+    resume.try_emplace(TR_KEY_paused, false);
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { SmallPieceSize, SmallPieceSize }, std::move(resume), SmallPieceSize);
+    ASSERT_NE(nullptr, tor);
+    ASSERT_TRUE(waitForStart(tor));
+    EXPECT_FALSE(tor->error().is_local_error());
+    EXPECT_EQ(2U * SmallPieceSize, tor->has_total());
+}
+
+TEST_F(ResumeTest, oldNormalPieceProgressLoadsAndStarts)
+{
+    auto const mtimes = createFiles({ PieceSize, PieceSize });
+    auto resume = checkedProgress(mtimeList(mtimes));
+    resume.try_emplace(TR_KEY_paused, false);
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { PieceSize, PieceSize }, std::move(resume));
+    ASSERT_NE(nullptr, tor);
+    ASSERT_TRUE(waitForStart(tor));
+    EXPECT_FALSE(tor->error().is_local_error());
+    EXPECT_EQ(2U * PieceSize, tor->has_total());
+}
+
+TEST_F(ResumeTest, smallPieceResumeWithoutProgressStartsFresh)
+{
+    auto resume = tr_variant::Map{ 1U };
+    resume.try_emplace(TR_KEY_paused, false);
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { SmallPieceSize, SmallPieceSize }, std::move(resume), SmallPieceSize);
+    ASSERT_NE(nullptr, tor);
+    ASSERT_TRUE(waitForStart(tor));
+    EXPECT_FALSE(tor->error().is_local_error());
+    EXPECT_EQ(0U, tor->has_total());
+}
+
+TEST_F(ResumeTest, rejectedSmallPieceProgressCanBeVerifiedAndStarted)
+{
+    auto resume = checkedProgress(mtimeList({ 0, 0 }));
+    resume.try_emplace(TR_KEY_paused, false);
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { SmallPieceSize, SmallPieceSize }, std::move(resume), SmallPieceSize);
+    ASSERT_NE(nullptr, tor);
+    expectLegacyProgressRejected(tor);
+
+    ASSERT_TRUE(blockingTorrentVerify(tor));
+    EXPECT_EQ(TR_STATUS_STOPPED, tor->activity());
+
+    tr_torrentStart(tor);
+    ASSERT_TRUE(waitForStart(tor));
+    EXPECT_FALSE(tor->error().is_local_error());
+}
+
+TEST_F(ResumeTest, saveAlwaysWritesTheCurrentBlockLayoutMarker)
+{
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { PieceSize }, {});
+    ASSERT_NE(nullptr, tor);
+    tr_torrentSetPeerLimit(tor, 50U);
+    blockingRunInSessionThread([tor] { tor->save_resume_file(); });
+
+    auto const resume = tr_variant_serde::benc().parse_file(tor->resume_file());
+    ASSERT_TRUE(resume);
+    auto const* const map = resume->get_if<tr_variant::Map>();
+    ASSERT_NE(nullptr, map);
+    auto const marker = map->value_if<bool>(TR_KEY_completion_move_pending);
+    ASSERT_TRUE(marker.has_value());
+    EXPECT_FALSE(*marker);
+}
+
+TEST_F(ResumeTest, oldSmallPieceProgressStopsRunningTorrent)
+{
+    auto const mtimes = createFiles({ SmallPieceSize, SmallPieceSize });
+    auto resume = checkedProgress(mtimeList(mtimes));
+    resume.try_emplace(TR_KEY_completion_move_pending, false);
+    resume.try_emplace(TR_KEY_paused, false);
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { SmallPieceSize, SmallPieceSize }, std::move(resume), SmallPieceSize);
+    ASSERT_NE(nullptr, tor);
+    ASSERT_TRUE(waitForStart(tor));
+    ASSERT_EQ(2U * SmallPieceSize, tor->has_total());
+
+    auto old_resume = checkedProgress(mtimeList(mtimes));
+    old_resume.try_emplace(TR_KEY_paused, false);
+    auto serde = tr_variant_serde::benc();
+    ASSERT_TRUE(serde.to_file(tr_variant{ std::move(old_resume) }, tor->resume_file())) << serde.error_;
+
+    blockingRunInSessionThread([tor] {
+        auto helper = tr_torrent::ResumeHelper{ *tor };
+        tr_resume::load(tor, helper, tr_resume::All);
+    });
+
+    EXPECT_TRUE(waitForInSessionThread([tor] { return !tor->is_running(); }, 5000));
+    EXPECT_TRUE(tor->error().is_local_error());
+    auto const expected = "Could not load progress from resume file! Please verify local data: Mismatched block size"sv;
+    EXPECT_EQ(expected, tor->error().errmsg());
+    EXPECT_EQ(0U, tor->has_total());
 }
 
 // ThreadSanitizer checks here that the periodic save locks what it reads.
