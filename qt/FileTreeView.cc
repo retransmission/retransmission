@@ -5,7 +5,6 @@
 
 #include "FileTreeView.h"
 
-#include <algorithm>
 #include <cassert>
 #include <iterator>
 #include <optional>
@@ -137,18 +136,6 @@ QItemSelectionModel::SelectionFlags FileTreeView::selectionCommand(QModelIndex c
 // each column fits its widest text, and the name column gets what's left
 void FileTreeView::initColumns()
 {
-    // applies the fonts that the platform or a style sheet sets for these widgets
-    ensurePolished();
-    header()->ensurePolished();
-
-    auto const fit = [this](int const column, QStringList const& samples) {
-        auto width = Utils::measureHeaderItem(header(), FileTreeModel::columnTitle(column));
-        for (auto const& sample : samples) {
-            width = std::max(width, Utils::measureViewItem(this, sample));
-        }
-        setColumnWidth(column, width);
-    };
-
     auto sizes = QStringList{};
     for (
         auto const units : { Storage::Units::Bytes,
@@ -168,10 +155,10 @@ void FileTreeView::initColumns()
         priorities << FileTreeModel::priorityString(priority);
     }
 
-    fit(FileTreeModel::COL_SIZE, sizes);
-    fit(FileTreeModel::COL_PROGRESS, { QStringLiteral("  100%  ") });
-    fit(FileTreeModel::COL_WANTED, {});
-    fit(FileTreeModel::COL_PRIORITY, priorities);
+    Utils::fitColumn(this, FileTreeModel::COL_SIZE, sizes);
+    Utils::fitColumn(this, FileTreeModel::COL_PROGRESS, { QStringLiteral("  100%  ") });
+    Utils::fitColumn(this, FileTreeModel::COL_WANTED, {});
+    Utils::fitColumn(this, FileTreeModel::COL_PRIORITY, priorities);
 
     header()->setStretchLastSection(false);
     header()->setSectionResizeMode(FileTreeModel::COL_NAME, QHeaderView::Stretch);

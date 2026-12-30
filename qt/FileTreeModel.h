@@ -65,9 +65,9 @@ public:
 
     [[nodiscard]] static QString priorityString(std::optional<tr_priority_t> priority);
 
+private:
     [[nodiscard]] static QString columnTitle(int column);
 
-private:
     [[nodiscard]] constexpr tr::app::FileTree const& tree() const noexcept
     {
         return files_->tree();

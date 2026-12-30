@@ -18,7 +18,6 @@
 #include <QtGui/QFont>
 #include <QtGui/QTextCursor>
 
-#include <QtWidgets/QAbstractItemView>
 #include <QtWidgets/QGridLayout>
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
@@ -27,6 +26,7 @@
 #include <QtWidgets/QSpinBox>
 #include <QtWidgets/QStackedWidget>
 #include <QtWidgets/QStyle>
+#include <QtWidgets/QTreeView>
 
 #include <libtransmission/announce-list.h>
 #include <libtransmission/macros.h>
@@ -40,6 +40,30 @@ namespace
 [[nodiscard]] bool isSlashChar(QChar const& c)
 {
     return c == QLatin1Char('/') || c == QLatin1Char('\\');
+}
+
+[[nodiscard]] int measureViewItem(QTreeView const* const view, QString const& text)
+{
+    QStyleOptionViewItem option;
+    option.initFrom(view);
+    option.features = QStyleOptionViewItem::HasDisplay;
+    option.text = text;
+    option.textElideMode = Qt::ElideNone;
+    option.font = view->font();
+
+    return view->style()
+        ->sizeFromContents(QStyle::CT_ItemViewItem, &option, QSize{ QWIDGETSIZE_MAX, QWIDGETSIZE_MAX }, view)
+        .width();
+}
+
+[[nodiscard]] int measureHeaderItem(QHeaderView const* const view, QString const& text)
+{
+    QStyleOptionHeader option;
+    option.initFrom(view);
+    option.text = text;
+    option.sortIndicator = view->isSortIndicatorShown() ? QStyleOptionHeader::SortDown : QStyleOptionHeader::None;
+
+    return view->style()->sizeFromContents(QStyle::CT_HeaderSection, &option, QSize{}, view).width();
 }
 
 } // namespace
@@ -97,28 +121,16 @@ QString Utils::removeTrailingDirSeparator(QString const& path)
     return path.left(i);
 }
 
-int Utils::measureViewItem(QAbstractItemView const* view, QString const& text)
+void Utils::fitColumn(QTreeView* const view, int const column, QStringList const& samples)
 {
-    QStyleOptionViewItem option;
-    option.initFrom(view);
-    option.features = QStyleOptionViewItem::HasDisplay;
-    option.text = text;
-    option.textElideMode = Qt::ElideNone;
-    option.font = view->font();
+    // applies the fonts that the platform or a style sheet sets for the view and its header
+    view->ensurePolished();
 
-    return view->style()
-        ->sizeFromContents(QStyle::CT_ItemViewItem, &option, QSize{ QWIDGETSIZE_MAX, QWIDGETSIZE_MAX }, view)
-        .width();
-}
-
-int Utils::measureHeaderItem(QHeaderView const* view, QString const& text)
-{
-    QStyleOptionHeader option;
-    option.initFrom(view);
-    option.text = text;
-    option.sortIndicator = view->isSortIndicatorShown() ? QStyleOptionHeader::SortDown : QStyleOptionHeader::None;
-
-    return view->style()->sizeFromContents(QStyle::CT_HeaderSection, &option, QSize{}, view).width();
+    auto width = measureHeaderItem(view->header(), view->model()->headerData(column, Qt::Horizontal).toString());
+    for (auto const& sample : samples) {
+        width = std::max(width, measureViewItem(view, sample));
+    }
+    view->setColumnWidth(column, width);
 }
 
 QColor Utils::getFadedColor(QColor const& color)

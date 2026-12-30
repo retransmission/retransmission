@@ -14,20 +14,20 @@
 #include <QtCore/QCoreApplication> // Q_DECLARE_TR_FUNCTIONS
 #include <QtCore/QPointer>
 #include <QtCore/QString>
+#include <QtCore/QStringList>
 #include <QtCore/Qt>
 
 #include <libtransmission-app/option-ranges.h>
 
-class QAbstractItemView;
 class QColor;
 class QFont;
 class QGridLayout;
-class QHeaderView;
 class QLabel;
 class QPlainTextEdit;
 class QRect;
 class QSpinBox;
 class QStackedWidget;
+class QTreeView;
 class QWidget;
 
 // NOLINTNEXTLINE(readability-identifier-naming): libtransmission struct
@@ -62,8 +62,8 @@ public:
 
     static void narrowRect(QRect& rect, int dx1, int dx2, Qt::LayoutDirection direction);
 
-    [[nodiscard]] static int measureViewItem(QAbstractItemView const* view, QString const& text);
-    [[nodiscard]] static int measureHeaderItem(QHeaderView const* view, QString const& text);
+    // Makes `column` just wide enough for its title and each of `samples`.
+    static void fitColumn(QTreeView* view, int column, QStringList const& samples);
 
     [[nodiscard]] static QColor getFadedColor(QColor const& color);
 

@@ -5,7 +5,6 @@
 
 #include "DetailsDialog.h"
 
-#include <algorithm>
 #include <array>
 #include <cassert>
 #include <ctime>
@@ -33,7 +32,6 @@
 
 #include <QtWidgets/QDialog>
 #include <QtWidgets/QDialogButtonBox>
-#include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QPlainTextEdit>
@@ -172,14 +170,6 @@ int constexpr DebounceIntervalMSec = 100;
 [[nodiscard]] constexpr int col(PeerColumn const column) noexcept
 {
     return static_cast<int>(column);
-}
-
-[[nodiscard]] int measureViewItem(QTreeWidget const* view, int column, QString const& text)
-{
-    auto const item_width = Utils::measureViewItem(view, text);
-    auto const header_width = Utils::measureHeaderItem(view->header(), view->headerItem()->text(column));
-
-    return std::max(item_width, header_width);
 }
 
 // selects nothing while the torrents differ, and sends nothing
@@ -1037,7 +1027,7 @@ void DetailsDialog::initPeersTab()
     ui_.peersView->sortByColumn(col(tr::app::DefaultPeerSortColumn), Qt::AscendingOrder);
 
     auto const set_width = [this](PeerColumn const column, QString const& sample) {
-        ui_.peersView->setColumnWidth(col(column), measureViewItem(ui_.peersView, col(column), sample));
+        Utils::fitColumn(ui_.peersView, col(column), { sample });
     };
 
     ui_.peersView->setColumnWidth(col(PeerColumn::Encrypted), 20);
