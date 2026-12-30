@@ -575,9 +575,7 @@ std::unique_ptr<MainWindow> MainWindow::create(
     TorrentListModel& model,
     Prefs& prefs)
 {
-    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("MainWindow.ui"));
-    return std::unique_ptr<MainWindow>(
-        gtr_get_widget_derived<MainWindow>(builder, "MainWindow", app, actions, core, model, prefs));
+    return gtr_create_window<MainWindow>("MainWindow", app, actions, core, model, prefs);
 }
 
 MainWindow::MainWindow(

@@ -306,6 +306,14 @@ T* gtr_get_widget_derived(Glib::RefPtr<Gtk::Builder> const& builder, Glib::ustri
 #endif
 }
 
+// the window `name` from the .ui file of the same name
+template<typename T, typename... ArgTs>
+[[nodiscard]] std::unique_ptr<T> gtr_create_window(std::string const& name, ArgTs&&... args)
+{
+    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path(name + ".ui"));
+    return std::unique_ptr<T>{ gtr_get_widget_derived<T>(builder, name, std::forward<ArgTs>(args)...) };
+}
+
 template<typename F>
 void gtr_window_on_close(Gtk::Window& widget, F&& callback)
 {

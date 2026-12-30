@@ -946,8 +946,7 @@ NetworkPage::NetworkPage(
 
 std::unique_ptr<PrefsDialog> PrefsDialog::create(Gtk::Window& parent, tr::app::Session& core, tr::app::Prefs& prefs)
 {
-    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("PrefsDialog.ui"));
-    return std::unique_ptr<PrefsDialog>(gtr_get_widget_derived<PrefsDialog>(builder, "PrefsDialog", parent, core, prefs));
+    return gtr_create_window<PrefsDialog>("PrefsDialog", parent, core, prefs);
 }
 
 PrefsDialog::PrefsDialog(

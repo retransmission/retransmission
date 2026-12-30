@@ -211,9 +211,7 @@ std::unique_ptr<OptionsDialog> OptionsDialog::create(
     tr::app::AddData add,
     tr::app::AddOptions const& preset)
 {
-    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("OptionsDialog.ui"));
-    return std::unique_ptr<OptionsDialog>(
-        gtr_get_widget_derived<OptionsDialog>(builder, "OptionsDialog", parent, core, std::move(add), preset));
+    return gtr_create_window<OptionsDialog>("OptionsDialog", parent, core, std::move(add), preset);
 }
 
 OptionsDialog::Impl::Impl(

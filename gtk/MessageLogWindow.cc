@@ -547,9 +547,7 @@ bool MessageLogWindow::Impl::onRefresh()
 
 std::unique_ptr<MessageLogWindow> MessageLogWindow::create(Gtk::Window& parent, tr::app::Prefs& prefs)
 {
-    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("MessageLogWindow.ui"));
-    return std::unique_ptr<MessageLogWindow>(
-        gtr_get_widget_derived<MessageLogWindow>(builder, "MessageLogWindow", parent, prefs));
+    return gtr_create_window<MessageLogWindow>("MessageLogWindow", parent, prefs);
 }
 
 MessageLogWindow::MessageLogWindow(

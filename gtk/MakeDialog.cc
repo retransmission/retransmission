@@ -225,9 +225,7 @@ MakeProgressDialog::MakeProgressDialog(
 
 std::unique_ptr<MakeProgressDialog> MakeProgressDialog::create(TorrentCreator& creator, tr::app::Session& core)
 {
-    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("MakeProgressDialog.ui"));
-    return std::unique_ptr<MakeProgressDialog>(
-        gtr_get_widget_derived<MakeProgressDialog>(builder, "MakeProgressDialog", creator, core));
+    return gtr_create_window<MakeProgressDialog>("MakeProgressDialog", creator, core);
 }
 
 void MakeDialog::Impl::onResponse(int const response)
@@ -352,8 +350,7 @@ MakeDialog::~MakeDialog() = default;
 
 std::unique_ptr<MakeDialog> MakeDialog::create(Gtk::Window& parent, tr::app::Session& core, tr::app::Prefs& prefs)
 {
-    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("MakeDialog.ui"));
-    return std::unique_ptr<MakeDialog>(gtr_get_widget_derived<MakeDialog>(builder, "MakeDialog", parent, core, prefs));
+    return gtr_create_window<MakeDialog>("MakeDialog", parent, core, prefs);
 }
 
 MakeDialog::Impl::Impl(

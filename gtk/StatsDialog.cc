@@ -145,8 +145,7 @@ StatsDialog::~StatsDialog() = default;
 
 std::unique_ptr<StatsDialog> StatsDialog::create(Gtk::Window& parent, tr::app::Session& core)
 {
-    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("StatsDialog.ui"));
-    return std::unique_ptr<StatsDialog>(gtr_get_widget_derived<StatsDialog>(builder, "StatsDialog", parent, core));
+    return gtr_create_window<StatsDialog>("StatsDialog", parent, core);
 }
 
 StatsDialog::Impl::Impl(StatsDialog& dialog, Glib::RefPtr<Gtk::Builder> const& builder, tr::app::Session& core)

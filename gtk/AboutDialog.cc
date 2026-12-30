@@ -91,6 +91,5 @@ void AboutDialog::update_title() const
 
 std::unique_ptr<AboutDialog> AboutDialog::create(Gtk::Window& parent, tr::app::Session& core)
 {
-    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("AboutDialog.ui"));
-    return std::unique_ptr<AboutDialog>{ gtr_get_widget_derived<AboutDialog>(builder, "AboutDialog", parent, core) };
+    return gtr_create_window<AboutDialog>("AboutDialog", parent, core);
 }

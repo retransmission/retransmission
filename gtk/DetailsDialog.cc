@@ -1477,9 +1477,7 @@ void TrackersDialog::open(
     TrackerTextForm::Mode const mode,
     std::span<tr::app::Torrent const* const> const torrents)
 {
-    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("EditTrackersDialog.ui"));
-    auto d = std::shared_ptr<TrackersDialog>(
-        gtr_get_widget_derived<TrackersDialog>(builder, "EditTrackersDialog", parent, core, mode, torrents));
+    auto d = std::shared_ptr{ gtr_create_window<TrackersDialog>("EditTrackersDialog", parent, core, mode, torrents) };
     gtr_window_on_close(*d, [d] mutable { d.reset(); });
     d->show();
     if (mode == TrackerTextForm::Mode::Add) {
@@ -1660,9 +1658,7 @@ std::unique_ptr<DetailsDialog> DetailsDialog::create(
     TorrentListModel& model,
     tr::app::Prefs& prefs)
 {
-    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("DetailsDialog.ui"));
-    return std::unique_ptr<DetailsDialog>(
-        gtr_get_widget_derived<DetailsDialog>(builder, "DetailsDialog", parent, core, model, prefs));
+    return gtr_create_window<DetailsDialog>("DetailsDialog", parent, core, model, prefs);
 }
 
 DetailsDialog::DetailsDialog(
