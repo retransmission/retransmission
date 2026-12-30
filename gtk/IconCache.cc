@@ -30,7 +30,7 @@
 
 #include <glibmm/object.h>
 
-#include <sigc++/connection.h>
+#include <sigc++/functors/mem_fun.h>
 #else
 #include <giomm/emblem.h>
 #include <giomm/emblemedicon.h>
@@ -123,16 +123,6 @@ class TorrentIcon
     , public Gdk::Paintable
 {
 public:
-    ~TorrentIcon() override
-    {
-        theme_changed_tag_.disconnect();
-    }
-
-    TorrentIcon(TorrentIcon&&) = delete;
-    TorrentIcon(TorrentIcon const&) = delete;
-    TorrentIcon& operator=(TorrentIcon&&) = delete;
-    TorrentIcon& operator=(TorrentIcon const&) = delete;
-
     [[nodiscard]] static Glib::RefPtr<TorrentIcon> create(
         Glib::RefPtr<Gio::Icon> mime_icon,
         Glib::RefPtr<Gio::Icon> folder_icon,
@@ -151,20 +141,19 @@ protected:
         , emblem_icon_{ std::move(emblem_icon) }
     {
         if (auto const display = Gdk::Display::get_default()) {
-            theme_changed_tag_ = Gtk::IconTheme::get_for_display(display)->signal_changed().connect(
-                [this] { invalidate_contents(); });
+            Gtk::IconTheme::get_for_display(display)->signal_changed().connect(
+                sigc::mem_fun(*this, &TorrentIcon::invalidate_contents));
         }
     }
 
     void snapshot_vfunc(Glib::RefPtr<Gdk::Snapshot> const& snapshot, double const width, double const height) override
     {
+        // looked up here, not in the constructor, so that the icons follow both
+        // the size being asked for and any icon theme change
         auto const display = Gdk::Display::get_default();
         if (!display) {
             return;
         }
-
-        // looked up here, not in the constructor, so that the icons follow both
-        // the size being asked for and any icon theme change
         auto const theme = Gtk::IconTheme::get_for_display(display);
         auto const hi_dpi_scale = display_scale_factor(display);
         auto const gtk_snapshot = Glib::wrap_gtk_snapshot(GTK_SNAPSHOT(snapshot->gobj()), true);
@@ -195,7 +184,6 @@ private:
     Glib::RefPtr<Gio::Icon> mime_icon_;
     Glib::RefPtr<Gio::Icon> folder_icon_;
     Glib::RefPtr<Gio::Icon> emblem_icon_;
-    sigc::connection theme_changed_tag_;
 };
 
 [[nodiscard]] Glib::RefPtr<TorrentIconType> make_torrent_icon(

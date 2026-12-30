@@ -22,33 +22,15 @@ template<typename ItemT>
 FilterListModel<ItemT>::FilterListModel(Glib::RefPtr<ModelType> const& model, Glib::RefPtr<FilterType> const& filter)
     : Gtk::TreeModelFilter(model)
     , filter_(filter)
-    , matches_all_(filter_->matches_all())
 {
     static auto const& self_col = ItemT::get_columns().self;
 
     auto const filter_func = [this](const_iterator const& iter) {
-        if (matches_all_) {
-            return true;
-        }
-
-        auto const* const self = iter->get_value(self_col);
-        g_return_val_if_fail(self != nullptr, false);
-
-        return filter_->match(*self);
+        return filter_->matches_all() || filter_->match(*iter->get_value(self_col));
     };
 
     set_visible_func(filter_func);
-
-    signal_changed_tag_ = filter_->signal_changed().connect([this](auto /*changes*/) {
-        matches_all_ = filter_->matches_all();
-        refilter();
-    });
-}
-
-template<typename ItemT>
-FilterListModel<ItemT>::~FilterListModel()
-{
-    signal_changed_tag_.disconnect();
+    filter_->signal_changed().connect(sigc::hide(sigc::mem_fun(*this, &FilterListModel::refilter)));
 }
 
 template<typename ItemT>
