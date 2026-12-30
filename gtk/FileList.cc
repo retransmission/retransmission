@@ -186,7 +186,6 @@ private:
     [[nodiscard]] std::vector<FileTree::Id> selected_rows() const;
 
     bool onViewButtonPressed(guint button, TrGdkModifierType state, double view_x, double view_y);
-    bool onViewPathToggled(Gtk::TreeViewColumn* col, Gtk::TreeModel::Path const& path);
     void onRowActivated(Gtk::TreeModel::Path const& path, Gtk::TreeViewColumn* col);
     void cell_edited_callback(Glib::ustring const& newname);
 
@@ -355,28 +354,6 @@ void FileList::Impl::onRowActivated(Gtk::TreeModel::Path const& path, Gtk::TreeV
     }
 }
 
-bool FileList::Impl::onViewPathToggled(Gtk::TreeViewColumn* col, Gtk::TreeModel::Path const& path)
-{
-    if (col == nullptr || path.empty() || !is_choice_column(*col) || files_ == nullptr) {
-        return false;
-    }
-
-    auto const iter = store_->get_iter(path);
-    if (!iter) {
-        return false;
-    }
-
-    auto const row = iter->get_value(file_cols.id);
-
-    if (col->get_sort_column_id() == file_cols.priority.index()) {
-        files_->priority_click(row, selected_rows());
-    } else {
-        files_->wanted_click(row, selected_rows());
-    }
-
-    return true;
-}
-
 bool FileList::Impl::onViewButtonPressed(
     guint const button,
     TrGdkModifierType const state,
@@ -393,7 +370,7 @@ bool FileList::Impl::onViewButtonPressed(
     int cell_x = 0;
     int cell_y = 0;
     if (!view_->get_path_at_pos(static_cast<int>(view_x), static_cast<int>(view_y), path, col, cell_x, cell_y) ||
-        col == nullptr || !is_choice_column(*col)) {
+        !is_choice_column(*col) || files_ == nullptr) {
         return false;
     }
 
@@ -402,7 +379,14 @@ bool FileList::Impl::onViewButtonPressed(
         view_->set_cursor(path, *col, false);
     }
 
-    return onViewPathToggled(col, path);
+    auto const row = store_->get_iter(path)->get_value(file_cols.id);
+    if (col->get_sort_column_id() == file_cols.priority.index()) {
+        files_->priority_click(row, selected_rows());
+    } else {
+        files_->wanted_click(row, selected_rows());
+    }
+
+    return true;
 }
 
 // `Application` reports a failure

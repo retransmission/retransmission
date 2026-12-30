@@ -71,6 +71,7 @@ void gtr_run_on_ui_thread(std::function<void()> func);
     uint64_t piece_count,
     std::optional<uint32_t> piece_size);
 
+// nullopt for no time, i.e. 0, and for one out of range
 [[nodiscard]] std::optional<Glib::ustring> gtr_format_local_time(int64_t timestamp, char const* format);
 
 // Use this, not tr::interop::activation_token(): GTK 4 moves the token out of
@@ -256,6 +257,16 @@ void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const
 void gtr_label_set_text(Gtk::Label& lb, Glib::ustring const& text);
 
 [[nodiscard]] std::string gtr_get_full_resource_path(std::string const& rel_path);
+
+// Fills in the {speed_units} field of the label of `widget`, which names the units of the speed beside it.
+template<typename T>
+void gtr_label_set_speed_units(T& widget)
+{
+    widget.set_label(
+        fmt::format(
+            fmt::runtime(widget.get_label().raw()),
+            fmt::arg("speed_units", tr::Values::Speed::units().display_name(tr::Values::Speed::Units::KByps))));
+}
 
 // Fills in the {appname} field of an already-translated string, such as one from a .ui file.
 [[nodiscard]] Glib::ustring gtr_with_app_name(Glib::ustring const& text);

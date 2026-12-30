@@ -15,9 +15,11 @@
 #include <glibmm/i18n.h>
 
 #include <fmt/format.h>
+#include <fmt/ranges.h> // fmt::join()
 #include <sigslot/signal.hpp>
 
 #include <memory>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -96,15 +98,6 @@ void gtr_confirm_remove(
         return;
     }
 
-    auto secondary_text = std::string{};
-    for (auto const note : prompt->notes) {
-        if (!secondary_text.empty()) {
-            secondary_text += '\n';
-        }
-
-        secondary_text += note_text(note);
-    }
-
     auto d = std::make_shared<Gtk::MessageDialog>(
         parent,
         question_text(*prompt),
@@ -113,7 +106,7 @@ void gtr_confirm_remove(
         TR_GTK_BUTTONS_TYPE(NONE),
         true /*modal*/);
 
-    d->set_secondary_text(secondary_text);
+    d->set_secondary_text(fmt::format("{}", fmt::join(prompt->notes | std::views::transform(&note_text), "\n")));
 
     d->add_button(_("_Cancel"), TR_GTK_RESPONSE_TYPE(CANCEL));
     d->add_button(delete_files ? _("_Delete") : _("_Remove"), TR_GTK_RESPONSE_TYPE(ACCEPT));

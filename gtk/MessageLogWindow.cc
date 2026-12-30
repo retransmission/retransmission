@@ -224,25 +224,14 @@ void MessageLogWindow::Impl::on_level_combo_changed()
     }
 }
 
-namespace
-{
-using std::chrono::system_clock;
-
-/* similar to asctime, but is utf8-clean */
-[[nodiscard]] Glib::ustring gtr_asctime(system_clock::time_point const t)
-{
-    return gtr_format_local_time(system_clock::to_time_t(t), "%a %b %e %T %Y").value_or(Glib::ustring{});
-}
-
-} // namespace
-
 void MessageLogWindow::Impl::doSave(Glib::RefPtr<Gio::File> const& file)
 {
     auto content = std::make_shared<std::string>();
 
     for (auto const& row : store_->children()) {
         auto const* const node = row.get_value(message_log_cols.tr_msg);
-        auto const date = gtr_asctime(node->when);
+        auto const date = gtr_format_local_time(std::chrono::system_clock::to_time_t(node->when), "%a %b %e %T %Y")
+                              .value_or(Glib::ustring{});
 
         auto const iter = std::ranges::find_if(LevelNames, [key = node->level](auto const& item) { return item.first == key; });
         auto const level_str = iter != std::ranges::end(LevelNames) ?

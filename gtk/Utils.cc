@@ -182,6 +182,10 @@ Glib::ustring gtr_format_torrent_size(
 
 std::optional<Glib::ustring> gtr_format_local_time(int64_t const timestamp, char const* const format)
 {
+    if (timestamp <= 0) {
+        return {};
+    }
+
     if (auto const dt = Glib::DateTime::create_now_local(timestamp); dt.gobj() != nullptr) {
         if (auto formatted = dt.format(format); !formatted.empty()) {
             return formatted;

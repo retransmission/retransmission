@@ -65,10 +65,6 @@ TorrentListModel::TorrentListModel(tr::app::Session& session, tr::app::Prefs con
 
 TorrentListModel::~TorrentListModel()
 {
-    for (auto& tag : torrent_list_tags_) {
-        tag.disconnect();
-    }
-
     // A view may still hold a `Torrent`, so detach each one while `session_.torrents()` is still alive.
     for (guint i = 0U, n = raw_model_->get_n_items(); i < n; ++i) {
         if (auto const torrent = raw_model_->get_item(i)) {

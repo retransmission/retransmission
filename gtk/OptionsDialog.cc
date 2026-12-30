@@ -49,11 +49,6 @@ namespace
 
 auto constexpr* ShowOptionsDialogChoice = "show_options_dialog";
 
-[[nodiscard]] bool is_widget_or_descendant(Gtk::Widget const* const widget, Gtk::Widget* const ancestor)
-{
-    return widget != nullptr && ancestor != nullptr && (widget == ancestor || widget->is_ancestor(*ancestor));
-}
-
 } // namespace
 
 class OptionsDialog::Impl : public sigc::trackable
@@ -149,12 +144,15 @@ void OptionsDialog::Impl::on_focus_widget_changed()
         return;
     }
 
-    // Commit typed text when focus moves to another control in the dialog, not on Open/Cancel
-    // (where mouse-down would resize or error before the click lands) or when the dialog unfocuses.
+    // Typed text commits as focus moves to another control, but not to Open, which commits it itself,
+    // nor to Cancel, which drops it.
     auto const* const focus = dialog_.get_focus();
-    if (focus == nullptr || is_widget_or_descendant(focus, source_chooser_) ||
-        is_widget_or_descendant(focus, dialog_.get_widget_for_response(TR_GTK_RESPONSE_TYPE(ACCEPT))) ||
-        is_widget_or_descendant(focus, dialog_.get_widget_for_response(TR_GTK_RESPONSE_TYPE(CANCEL)))) {
+    auto const is_focus_in = [focus](Gtk::Widget* const widget) {
+        return focus != nullptr && widget != nullptr && (focus == widget || focus->is_ancestor(*widget));
+    };
+    if (focus == nullptr || is_focus_in(source_chooser_) ||
+        is_focus_in(dialog_.get_widget_for_response(TR_GTK_RESPONSE_TYPE(ACCEPT))) ||
+        is_focus_in(dialog_.get_widget_for_response(TR_GTK_RESPONSE_TYPE(CANCEL)))) {
         return;
     }
 

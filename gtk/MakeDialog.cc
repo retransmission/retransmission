@@ -386,8 +386,6 @@ MakeDialog::Impl::Impl(
     file_radio_->signal_toggled().connect([this] { onSourceToggled(file_radio_, file_chooser_); });
     file_chooser_->signal_selection_changed().connect([this] { onChooserChosen(file_chooser_); });
 
-    pieces_lb_->set_text(_("No source selected"));
-
     piece_size_scale_->set_adjustment(
         Gtk::Adjustment::create(
             TorrentCreator::MinPieceSizeExponent,
@@ -396,8 +394,8 @@ MakeDialog::Impl::Impl(
             1.0,
             1.0));
     piece_size_scale_->set_round_digits(0);
-    piece_size_scale_->set_visible(false);
     piece_size_scale_->signal_value_changed().connect([this] { onPieceSizeUpdated(); });
+    updatePiecesLabel();
 
     gtr_widget_on_drop(dialog_, [this](auto const& files) {
         return !files.empty() && set_dropped_source_path(files.front()->get_path());

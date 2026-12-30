@@ -52,17 +52,6 @@ auto constexpr AppName = TR_GTK_EXECUTABLE_NAME;
     return entry;
 }
 
-[[nodiscard]] std::vector<std::string> arguments_of(int const argc, char** const argv)
-{
-    auto args = std::vector<std::string>{};
-    args.reserve(argc > 1 ? argc - 1 : 0);
-
-    for (int i = 1; i < argc; ++i) {
-        args.emplace_back(*std::next(argv, i));
-    }
-
-    return args;
-}
 } // namespace
 
 int main(int argc, char** argv)
@@ -145,7 +134,7 @@ int main(int argc, char** argv)
 
     if (auto const exit_code = startup_coordinator->delegate(
             intent,
-            [argc, argv] { return tr::interop::encode_metainfo_args(arguments_of(argc, argv)); },
+            [argc, argv] { return tr::interop::encode_metainfo_args({ std::next(argv), std::next(argv, argc) }); },
             activation_token);
         exit_code) {
         return *exit_code;

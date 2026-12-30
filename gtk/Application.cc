@@ -65,15 +65,16 @@
 #include <sigc++/trackable.h>
 
 #include <fmt/format.h>
+#include <fmt/ranges.h> // fmt::join()
 #include <sigslot/signal.hpp>
 
 #include <algorithm>
 #include <array>
 #include <csignal>
-#include <functional> // std::invoke
 #include <iterator> // std::end()
 #include <memory>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -157,7 +158,6 @@ private:
     void show_session_dialog();
     // opens the connection dialog, which says that no local session can start
     void show_config_dir_busy();
-    void show_about_dialog();
 
     // paints what `window_refresh_` names
     void refresh_window(tr::app::WindowParts parts);
@@ -206,7 +206,6 @@ private:
     void show_error(Glib::ustring const& primary, Glib::ustring const& secondary, Gtk::Window* parent = nullptr) const;
     void on_prefs_changed(tr_quark key);
 
-    void copy_magnet_link_to_clipboard(tr_torrent_id_t id) const;
     // runs `action` if the selection enables it
     void run_torrent_action(TorrentAction action);
 
@@ -228,21 +227,8 @@ private:
     std::unique_ptr<TorrentListModel> model_; // mirrors core_'s torrents
 
     // Declared after core_, which they observe.
+    std::vector<sigslot::scoped_connection> core_tags_;
     sigslot::scoped_connection closing_progress_tag_;
-    sigslot::scoped_connection shut_down_finished_tag_;
-    sigslot::scoped_connection close_requested_tag_;
-    sigslot::scoped_connection credentials_rejected_tag_;
-    sigslot::scoped_connection contended_tag_;
-    sigslot::scoped_connection add_prompt_tag_;
-    sigslot::scoped_connection add_report_tag_;
-    sigslot::scoped_connection prefs_tag_;
-    sigslot::scoped_connection location_failed_tag_;
-    sigslot::scoped_connection rename_failed_tag_;
-    sigslot::scoped_connection stats_reset_failed_tag_;
-    sigslot::scoped_connection session_set_failed_tag_;
-    sigslot::scoped_connection torrent_edit_failed_tag_;
-    sigslot::scoped_connection add_fetch_tag_;
-    sigslot::scoped_connection type_changed_tag_;
 
     // why a logout should wait, while the session closes
     guint logout_inhibit_cookie_ = 0U;
@@ -455,10 +441,10 @@ void Application::Impl::on_startup()
 
     core_ = std::make_unique<tr::app::Session>(config_dir_, prefs_, toolkit_);
     model_ = std::make_unique<TorrentListModel>(*core_, prefs_);
-    shut_down_finished_tag_ = core_->shut_down_finished.connect_scoped([this] {
+    core_tags_.push_back(core_->shut_down_finished.connect_scoped([this] {
         // `core_` is mid-emit, so close the windows from a later turn of the loop
         Glib::signal_idle().connect(sigc::mem_fun(*this, &Impl::on_shut_down_finished));
-    });
+    }));
 
     auto const launched = core_->launch(start_paused_);
 
@@ -482,9 +468,9 @@ void Application::Impl::on_startup()
     app_.hold();
     app_setup();
 
-    close_requested_tag_ = core_->close_requested.connect_scoped([] { gtr_action_activate("quit"); });
-    credentials_rejected_tag_ = core_->credentials_rejected.connect_scoped([] { gtr_action_activate("change-session"); });
-    contended_tag_ = core_->config_dir_contended.connect_scoped([this] { show_config_dir_busy(); });
+    core_tags_.push_back(core_->close_requested.connect_scoped([] { gtr_action_activate("quit"); }));
+    core_tags_.push_back(core_->credentials_rejected.connect_scoped([] { gtr_action_activate("change-session"); }));
+    core_tags_.push_back(core_->config_dir_contended.connect_scoped([this] { show_config_dir_busy(); }));
 
     if (core_->is_config_dir_contended()) {
         show_config_dir_busy();
@@ -586,26 +572,26 @@ bool Application::configDirIsContended() const noexcept
 void Application::Impl::app_setup()
 {
     /* set up core handlers */
-    add_prompt_tag_ = core_->torrent_add_prompt.connect_scoped(&Impl::on_add_prompt, this);
-    add_report_tag_ = core_->torrent_add_report.connect_scoped(&Impl::on_add_report, this);
-    location_failed_tag_ = core_->torrent_location_failed.connect_scoped(&Impl::on_location_failed, this);
-    rename_failed_tag_ = core_->torrent_rename_failed.connect_scoped(&Impl::on_rename_failed, this);
-    stats_reset_failed_tag_ = core_->session_stats_reset_failed.connect_scoped(&Impl::on_stats_reset_failed, this);
-    session_set_failed_tag_ = core_->session_set_failed.connect_scoped(&Impl::on_session_set_failed, this);
-    torrent_edit_failed_tag_ = core_->torrent_edit_failed.connect_scoped(&Impl::on_torrent_edit_failed, this);
-    add_fetch_tag_ = core_->add_fetch_changed.connect_scoped([this] {
+    core_tags_.push_back(core_->torrent_add_prompt.connect_scoped(&Impl::on_add_prompt, this));
+    core_tags_.push_back(core_->torrent_add_report.connect_scoped(&Impl::on_add_report, this));
+    core_tags_.push_back(core_->torrent_location_failed.connect_scoped(&Impl::on_location_failed, this));
+    core_tags_.push_back(core_->torrent_rename_failed.connect_scoped(&Impl::on_rename_failed, this));
+    core_tags_.push_back(core_->session_stats_reset_failed.connect_scoped(&Impl::on_stats_reset_failed, this));
+    core_tags_.push_back(core_->session_set_failed.connect_scoped(&Impl::on_session_set_failed, this));
+    core_tags_.push_back(core_->torrent_edit_failed.connect_scoped(&Impl::on_torrent_edit_failed, this));
+    core_tags_.push_back(core_->add_fetch_changed.connect_scoped([this] {
         if (wind_ != nullptr) {
             wind_->set_busy(core_->add_fetch_pending());
         }
-    });
-    prefs_tag_ = prefs_.observe_changes([this](tr_quark const key) { on_prefs_changed(key); });
-    type_changed_tag_ = core_->type_changed.connect_scoped([this] {
+    }));
+    core_tags_.push_back(prefs_.observe_changes([this](tr_quark const key) { on_prefs_changed(key); }));
+    core_tags_.push_back(core_->type_changed.connect_scoped([this] {
         if (msgwin_ != nullptr && !core_->has_message_log()) {
             gtr_window_close_now(*msgwin_); // e.g. while the connection dialog holds a modal grab
         }
 
         gtr_action_set_sensitive("toggle-message-log", core_->has_message_log());
-    });
+    }));
     gtr_action_set_sensitive("toggle-message-log", core_->has_message_log());
     window_refresh_ = std::make_unique<tr::app::WindowRefresh>(*core_, prefs_, toolkit_.timer_maker(), [this] {
         return wind_->get_selected_torrent_ids();
@@ -773,7 +759,6 @@ void Application::Impl::on_app_exit()
         // Tell the desktop why a logout should wait, while the window still exists to name.
         inhibit_logout(message);
 
-        // Cancel any torrent creation worker and close native file choosers right away.
         close_open_dialog();
         make_dialogs_.clear();
 
@@ -842,19 +827,9 @@ void Application::Impl::on_add_report(tr::app::Session::AddReport const& report)
 {
     // one dialog per list, with a bullet per entry once there are several
     auto const list = [](auto const& entries, auto const& entry_text) {
-        auto const leader = std::size(entries) > 1U ? std::string{ "∙ " } : std::string{};
-
-        auto text = std::string{};
-        for (auto const& entry : entries) {
-            if (!std::empty(text)) {
-                text += '\n';
-            }
-
-            text += leader;
-            text += std::invoke(entry_text, entry);
-        }
-
-        return text;
+        auto const leader = std::size(entries) > 1U ? "∙ "s : ""s;
+        auto const texts = entries | std::views::transform(entry_text);
+        return fmt::format("{}{}", leader, fmt::join(texts, '\n' + leader));
     };
 
     if (auto const& failed = report.failed; !std::empty(failed)) {
@@ -954,11 +929,6 @@ void Application::Impl::on_prefs_changed(tr_quark const key)
     }
 }
 
-void Application::Impl::show_about_dialog()
-{
-    gtr_window_present_single(about_dialog_, [this] { return AboutDialog::create(*wind_, *core_); });
-}
-
 void Application::Impl::run_torrent_action(TorrentAction const action)
 {
     auto const run_in_client = [this, action](std::vector<tr_torrent_id_t> const& ids) {
@@ -993,7 +963,9 @@ void Application::Impl::run_torrent_action(TorrentAction const action)
             break;
 
         case TorrentAction::CopyMagnetLink:
-            copy_magnet_link_to_clipboard(ids.front());
+            core_->fetch_magnet_link(ids.front(), [](std::string_view const link) {
+                gtr_write_clipboard_text(Glib::ustring{ std::string{ link } });
+            });
             break;
 
         case TorrentAction::SelectAll:
@@ -1006,13 +978,6 @@ void Application::Impl::run_torrent_action(TorrentAction const action)
     };
 
     tr::app::run_torrent_action(*core_, action, wind_->get_selected_torrent_ids(), run_in_client);
-}
-
-void Application::Impl::copy_magnet_link_to_clipboard(tr_torrent_id_t const id) const
-{
-    core_->fetch_magnet_link(id, [](std::string_view const link) {
-        gtr_write_clipboard_text(Glib::ustring{ std::string{ link } });
-    });
 }
 
 void gtr_actions_handler(Glib::ustring const& action_name, gpointer user_data)
@@ -1051,8 +1016,7 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
     } else if (auto const torrent_action = to_torrent_action(action_name)) {
         run_torrent_action(*torrent_action);
     } else if (action_name == "new-torrent") {
-        auto& dialog = make_dialogs_.emplace_back(MakeDialog::create(*wind_, *core_, prefs_));
-        auto* const raw = dialog.get();
+        auto* const raw = make_dialogs_.emplace_back(MakeDialog::create(*wind_, *core_, prefs_)).get();
         gtr_window_on_close(*raw, [this, raw] {
             std::erase_if(make_dialogs_, [raw](auto const& entry) { return entry.get() == raw; });
         });
@@ -1077,7 +1041,7 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
             msgwin_->close();
         }
     } else if (action_name == "show-about-dialog") {
-        show_about_dialog();
+        gtr_window_present_single(about_dialog_, [this] { return AboutDialog::create(*wind_, *core_); });
     } else if (action_name == "help") {
         gtr_open_uri(tr::app::help_url());
     } else if (action_name == "toggle-main-window") {

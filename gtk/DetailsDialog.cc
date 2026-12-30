@@ -82,7 +82,6 @@
 #include <sstream>
 #include <string>
 #include <string_view>
-#include <type_traits> // std::is_floating_point_v
 #include <utility> // std::pair
 #include <variant>
 
@@ -269,8 +268,8 @@ private:
 
     void info_page_init(Glib::RefPtr<Gtk::Builder> const& builder);
     void peer_page_init(Glib::RefPtr<Gtk::Builder> const& builder);
-    void tracker_page_init(Glib::RefPtr<Gtk::Builder> const& builder);
-    void options_page_init(Glib::RefPtr<Gtk::Builder> const& builder);
+    void tracker_page_init();
+    void options_page_init();
 
     void on_details_window_size_allocated();
 
@@ -477,10 +476,8 @@ void DetailsDialog::Impl::refreshOptions(std::vector<tr::app::Torrent const*> co
     max_peers_spin_.show(opts->peer_limit);
 }
 
-void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& /*builder*/)
+void DetailsDialog::Impl::options_page_init()
 {
-    auto const speed_units_kbyps_str = Speed::units().display_name(Speed::Units::KByps);
-
     // a click on a mixed check sets it for every torrent
     auto const bind_check = [this](Gtk::CheckButton* const check, tr_quark const key) {
         return check->signal_toggled().connect([this, check, key] {
@@ -491,12 +488,10 @@ void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& /*
 
     honor_limits_check_tag_ = bind_check(honor_limits_check_, TR_KEY_honors_session_limits);
 
-    down_limited_check_->set_label(
-        fmt::format(fmt::runtime(down_limited_check_->get_label().raw()), fmt::arg("speed_units", speed_units_kbyps_str)));
+    gtr_label_set_speed_units(*down_limited_check_);
     down_limited_check_tag_ = bind_check(down_limited_check_, TR_KEY_download_limited);
 
-    up_limited_check_->set_label(
-        fmt::format(fmt::runtime(up_limited_check_->get_label().raw()), fmt::arg("speed_units", speed_units_kbyps_str)));
+    gtr_label_set_speed_units(*up_limited_check_);
     up_limited_check_tag_ = bind_check(up_limited_check_, TR_KEY_upload_limited);
 
     gtr_priority_combo_init(*bandwidth_combo_);
@@ -515,7 +510,6 @@ void DetailsDialog::Impl::options_page_init(Glib::RefPtr<Gtk::Builder> const& /*
         details_.set_torrents(TR_KEY_seed_ratio_mode, mode);
         ratio_spin_.widget().set_visible(mode == TR_RATIOLIMIT_SINGLE);
     });
-    ratio_spin_.widget().set_width_chars(7);
 
     gtr_combo_box_set_enum(
         *idle_combo_,
@@ -540,11 +534,6 @@ void gtr_text_buffer_set_text(Glib::RefPtr<Gtk::TextBuffer> const& b, Glib::ustr
     if (b->get_text() != str) {
         b->set_text(str);
     }
-}
-
-[[nodiscard]] std::optional<Glib::ustring> format_local_time(time_t const t, char const* const format)
-{
-    return t > 0 ? gtr_format_local_time(static_cast<int64_t>(t), format) : std::nullopt;
 }
 
 [[nodiscard]] Glib::ustring errorString(tr::app::TorrentInfo::Error const& error)
@@ -588,15 +577,10 @@ void gtr_text_buffer_set_text(Glib::RefPtr<Gtk::TextBuffer> const& b, Glib::ustr
     return {};
 }
 
-[[nodiscard]] Glib::ustring sizeString(tr::app::TorrentInfo::Size const& size)
-{
-    return gtr_format_torrent_size(size.total, size.file_count, size.piece_count, size.piece_size);
-}
-
 [[nodiscard]] Glib::ustring originString(tr::app::TorrentInfo::Origin const& origin)
 {
     auto const has_creator = !std::empty(origin.creator);
-    auto const date = format_local_time(origin.date, "%x");
+    auto const date = gtr_format_local_time(origin.date, "%x");
 
     if (has_creator && date) {
         return fmt::format(
@@ -676,7 +660,7 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
             *info->is_private ? _("Private to this tracker -- DHT and PEX disabled") : _("Public torrent"));
     }
 
-    gtr_label_set_text(*added_lb_, info->added ? format_local_time(*info->added, "%c").value_or(_("N/A")) : mixed);
+    gtr_label_set_text(*added_lb_, info->added ? gtr_format_local_time(*info->added, "%c").value_or(_("N/A")) : mixed);
     gtr_label_set_text(*origin_lb_, info->origin ? originString(*info->origin) : mixed);
     gtr_text_buffer_set_text(comment_buffer_, info->comment ? Glib::ustring{ std::string{ *info->comment } } : mixed);
     gtr_label_set_text(*destination_lb_, info->location ? Glib::ustring{ std::string{ *info->location } } : mixed);
@@ -698,7 +682,14 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
         gtr_label_set_text(*eta_lb_, *eta ? Glib::ustring{ tr_format_time_left(**eta) } : unknown);
     }
 
-    gtr_label_set_text(*size_lb_, info->size ? sizeString(*info->size) : unknown);
+    gtr_label_set_text(
+        *size_lb_,
+        info->size ? gtr_format_torrent_size(
+                         info->size->total,
+                         info->size->file_count,
+                         info->size->piece_count,
+                         info->size->piece_size) :
+                     unknown);
     gtr_label_set_text(*have_lb_, info->have ? haveString(*info->have) : unknown);
 
     if (info->discarded.is_zero()) {
@@ -1520,7 +1511,7 @@ void DetailsDialog::Impl::on_trackers_removed(std::optional<tr::app::RequestErro
     }
 }
 
-void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*builder*/)
+void DetailsDialog::Impl::tracker_page_init()
 {
     int const pad = (GuiPad + GuiPadBig) / 2;
 
@@ -1724,8 +1715,8 @@ DetailsDialog::Impl::Impl(
 
     info_page_init(builder);
     peer_page_init(builder);
-    tracker_page_init(builder);
-    options_page_init(builder);
+    tracker_page_init();
+    options_page_init();
 
     details_changed_tag_ = details_.changed.connect_scoped(&Impl::refresh, this);
     details_ids_tag_ = details_.ids_changed.connect_scoped(&Impl::reset, this);

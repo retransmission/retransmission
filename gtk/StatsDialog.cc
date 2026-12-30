@@ -62,16 +62,6 @@ private:
 namespace
 {
 
-void setLabel(Gtk::Label* l, Glib::ustring const& str)
-{
-    gtr_label_set_text(*l, str);
-}
-
-void setLabelFromRatio(Gtk::Label* l, tr::Values::Ratio const& ratio)
-{
-    setLabel(l, ratio.to_string());
-}
-
 [[nodiscard]] auto startedTimesText(uint64_t const n)
 {
     return fmt::format(
@@ -84,17 +74,17 @@ void setLabelFromRatio(Gtk::Label* l, tr::Values::Ratio const& ratio)
 void StatsDialog::Impl::updateStats()
 {
     auto const& stats = core_.stats();
-    setLabel(one_up_lb_, tr_strlsize(stats.uploadedBytes));
-    setLabel(one_down_lb_, tr_strlsize(stats.downloadedBytes));
-    setLabel(one_time_lb_, tr_format_time(stats.secondsActive));
-    setLabelFromRatio(one_ratio_lb_, stats.ratio);
+    gtr_label_set_text(*one_up_lb_, tr_strlsize(stats.uploadedBytes));
+    gtr_label_set_text(*one_down_lb_, tr_strlsize(stats.downloadedBytes));
+    gtr_label_set_text(*one_time_lb_, tr_format_time(stats.secondsActive));
+    gtr_label_set_text(*one_ratio_lb_, stats.ratio.to_string());
 
     auto const& total = core_.cumulative_stats();
-    setLabel(all_sessions_lb_, startedTimesText(total.sessionCount));
-    setLabel(all_up_lb_, tr_strlsize(total.uploadedBytes));
-    setLabel(all_down_lb_, tr_strlsize(total.downloadedBytes));
-    setLabel(all_time_lb_, tr_format_time(total.secondsActive));
-    setLabelFromRatio(all_ratio_lb_, total.ratio);
+    gtr_label_set_text(*all_sessions_lb_, startedTimesText(total.sessionCount));
+    gtr_label_set_text(*all_up_lb_, tr_strlsize(total.uploadedBytes));
+    gtr_label_set_text(*all_down_lb_, tr_strlsize(total.downloadedBytes));
+    gtr_label_set_text(*all_time_lb_, tr_format_time(total.secondsActive));
+    gtr_label_set_text(*all_ratio_lb_, total.ratio.to_string());
 }
 
 void StatsDialog::Impl::dialogResponse(int response)

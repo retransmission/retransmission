@@ -196,12 +196,10 @@ MainWindow::Impl::~Impl()
     items_changed_tag_.disconnect();
     if (popup_menu_ != nullptr) {
         gtr_popover_unparent(*popup_menu_);
-        popup_menu_ = nullptr;
     }
 #else
     if (popup_menu_ != nullptr && popup_menu_->get_attach_widget() != nullptr) {
         popup_menu_->detach();
-        popup_menu_ = nullptr;
     }
 #endif
 }
@@ -432,11 +430,7 @@ Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createLimitMenu(
     auto const full_action_name = fmt::format("{}.{}", OptionsMenuActionGroupName, action_name);
     auto const action = actions->add_action_radio_integer(
         action_name,
-        [this, actions_ptr = actions.get(), action_name, limit_menu](int const value) {
-            auto const limited = value != 0;
-            actions_ptr->change_action_state(action_name, VariantInt::create(limited ? 1 : 0));
-            limit_menu.set_limited(prefs_, limited);
-        },
+        [this, limit_menu](int const value) { limit_menu.set_limited(prefs_, value != 0); }, // refresh_limit_menus() shows it
         0);
 
     auto const on_off_section = Gio::Menu::create();

@@ -42,6 +42,9 @@
 #include <glibmm/markup.h>
 #include <glibmm/ustring.h>
 
+#include <sigc++/adaptors/track_obj.h>
+#include <sigc++config.h>
+
 #include <fmt/format.h>
 #include <sigslot/signal.hpp>
 
@@ -91,6 +94,17 @@ void PrefsDialog::Impl::response_cb(int response)
 
 namespace
 {
+
+template<typename FnT, typename... ObjTs>
+[[nodiscard]] auto track_slot(FnT&& fn, ObjTs&... objs)
+{
+#if SIGCXX_MAJOR_VERSION > 3 || (SIGCXX_MAJOR_VERSION == 3 && SIGCXX_MINOR_VERSION >= 4) || \
+    (SIGCXX_MAJOR_VERSION == 2 && SIGCXX_MINOR_VERSION >= 12)
+    return sigc::track_object(std::forward<FnT>(fn), objs...);
+#else
+    return sigc::track_obj(std::forward<FnT>(fn), objs...);
+#endif
+}
 
 class PageBase : public Gtk::Box
 {
@@ -183,12 +197,6 @@ public:
     [[nodiscard]] tr::app::PrefsFormBinder& binder() noexcept
     {
         return binder_;
-    }
-
-    template<typename T, typename... ArgTs>
-    static void localize_label(T& widget, ArgTs&&... args)
-    {
-        widget.set_label(fmt::format(fmt::runtime(widget.get_label().raw()), std::forward<ArgTs>(args)...));
     }
 
 private:
@@ -408,15 +416,14 @@ void bind_desktop_page(PageBase& page, Glib::RefPtr<Gtk::Builder> const& builder
     check->set_label(gtr_with_app_name(check->get_label()));
     page.bind_check_button(builder, "start_minimized_check", TR_KEY_start_minimized);
 
-    auto const update_desktop_frame = [&page, desktop_frame](tr::app::ControlState const& /*state*/) {
-        auto const& form = page.form();
-        desktop_frame->set_visible(
-            form.is_supported(TR_KEY_inhibit_desktop_hibernation) || form.is_supported(TR_KEY_show_notification_area_icon) ||
-            form.is_supported(TR_KEY_start_minimized));
-    };
-    page.binder().follow_state(TR_KEY_inhibit_desktop_hibernation, update_desktop_frame);
-    page.binder().follow_state(TR_KEY_show_notification_area_icon, update_desktop_frame);
-    page.binder().follow_state(TR_KEY_start_minimized, update_desktop_frame);
+    // the other two need a tray icon, which this build has or lacks for good
+    page.binder().follow_state(
+        TR_KEY_inhibit_desktop_hibernation,
+        [&page, desktop_frame](tr::app::ControlState const& /*state*/) {
+            auto const& form = page.form();
+            desktop_frame->set_visible(
+                form.is_supported(TR_KEY_inhibit_desktop_hibernation) || form.is_supported(TR_KEY_show_notification_area_icon));
+        });
 
     page.bind_check_button(builder, "notify_on_torrent_add_check", TR_KEY_torrent_added_notification_enabled);
     page.bind_check_button(builder, "notify_on_torrent_finish_check", TR_KEY_torrent_complete_notification_enabled);
@@ -484,25 +491,16 @@ void PrivacyPage::onBlocklistInfo()
         }
     }
 
-    if (info.updated == Updated::Unknown) {
-        date_label_->set_visible(false);
-        return;
-    }
-
+    auto date_text = Glib::ustring{};
     if (info.updated == Updated::Never) {
-        date_label_->set_visible(true);
-        gtr_label_set_text(*date_label_, _("Blocklist has never been updated"));
-        return;
+        date_text = _("Blocklist has never been updated");
+    } else if (info.updated == Updated::At) {
+        if (auto const date = gtr_format_local_time(info.updated_at.time_since_epoch().count(), "%c")) {
+            date_text = fmt::format(fmt::runtime(_("Blocklist last updated {date}")), fmt::arg("date", *date));
+        }
     }
-
-    if (auto const formatted = gtr_format_local_time(info.updated_at.time_since_epoch().count(), "%c")) {
-        date_label_->set_visible(true);
-        gtr_label_set_text(
-            *date_label_,
-            fmt::format(fmt::runtime(_("Blocklist last updated {date}")), fmt::arg("date", *formatted)));
-    } else {
-        date_label_->set_visible(false);
-    }
+    date_label_->set_visible(!date_text.empty());
+    gtr_label_set_text(*date_label_, date_text);
 }
 
 PrivacyPage::~PrivacyPage()
@@ -623,11 +621,9 @@ public:
     RemotePage(RemotePage const&) = delete;
     RemotePage& operator=(RemotePage&&) = delete;
     RemotePage& operator=(RemotePage const&) = delete;
-    ~RemotePage() override;
+    ~RemotePage() override = default;
 
 private:
-    static void on_remove_button_disposed(gpointer data, GObject* where_the_object_was) noexcept;
-
     // every row's address, including a new row's empty one
     [[nodiscard]] std::vector<std::string> whitelist_entries() const;
     [[nodiscard]] std::string whitelist_text() const;
@@ -647,27 +643,10 @@ private:
 
     Glib::RefPtr<Gtk::ListStore> store_ = Gtk::ListStore::create(whitelist_cols);
 
-    sigc::connection selection_changed_tag_;
-    sigc::connection editing_canceled_tag_;
     sigslot::scoped_connection web_client_tag_;
 };
 
 RemotePage::WhitelistModelColumns const RemotePage::whitelist_cols;
-
-RemotePage::~RemotePage()
-{
-    selection_changed_tag_.disconnect();
-    editing_canceled_tag_.disconnect();
-    if (remove_button_ != nullptr) {
-        g_object_weak_unref(G_OBJECT(remove_button_->gobj()), &RemotePage::on_remove_button_disposed, this);
-        remove_button_ = nullptr;
-    }
-}
-
-void RemotePage::on_remove_button_disposed(void* const data, GObject* /*where_the_object_was*/) noexcept
-{
-    static_cast<RemotePage*>(data)->remove_button_ = nullptr;
-}
 
 Glib::RefPtr<Gtk::ListStore> RemotePage::whitelist_tree_model_new(std::string const& whitelist)
 {
@@ -746,10 +725,6 @@ void RemotePage::onRemoveWhitelistClicked()
 // the list's own rule, within the whitelist's: an address is selected, and another would remain
 void RemotePage::refresh_remove_button()
 {
-    if (remove_button_ == nullptr) {
-        return;
-    }
-
     auto const sel = view_->get_selection();
     auto const have_addr = sel && static_cast<bool>(sel->get_selected());
     auto const n_rules = store_->children().size();
@@ -771,9 +746,6 @@ RemotePage::RemotePage(
     , open_button_(gtr_get_widget<Gtk::Button>(builder, "open_web_client_button"))
     , remove_button_(gtr_get_widget<Gtk::Button>(builder, "remove_from_rpc_whistlist_button"))
 {
-    // The button sits before the tree view in the grid, so GTK 4 can finalize it while the view cancels editing.
-    g_object_weak_ref(G_OBJECT(remove_button_->gobj()), &RemotePage::on_remove_button_disposed, this);
-
     auto* const add_button = gtr_get_widget<Gtk::Button>(builder, "add_to_rpc_whitelist_button");
 
     bind_check_button(builder, "enable_rpc_check", TR_KEY_rpc_enabled);
@@ -797,11 +769,16 @@ RemotePage::RemotePage(
     refresh_web_client_button();
 
     setup_item_view_button_event_handling(*view_);
-    selection_changed_tag_ = view_->get_selection()->signal_changed().connect([this] { refresh_remove_button(); });
+    view_->get_selection()->signal_changed().connect(
+        track_slot([this] { refresh_remove_button(); }, *this, *view_, *remove_button_));
 
     auto* r = Gtk::make_managed<Gtk::CellRendererText>();
-    r->signal_edited().connect(sigc::mem_fun(*this, &RemotePage::onAddressEdited));
-    editing_canceled_tag_ = r->signal_editing_canceled().connect([this] { drop_empty_rows(); });
+    r->signal_edited().connect(track_slot(
+        [this](Glib::ustring const& path, Glib::ustring const& address) { onAddressEdited(path, address); },
+        *this,
+        *view_,
+        *remove_button_));
+    r->signal_editing_canceled().connect(track_slot([this] { drop_empty_rows(); }, *this, *view_, *remove_button_));
     r->property_editable() = true;
     auto* c = Gtk::make_managed<Gtk::TreeViewColumn>("", *r);
     c->add_attribute(r->property_text(), whitelist_cols.address);
@@ -824,26 +801,16 @@ RemotePage::RemotePage(
 
 void bind_speed_page(PageBase& page, Glib::RefPtr<Gtk::Builder> const& builder)
 {
-    auto const speed_units_kbyps_str = Speed::units().display_name(Speed::Units::KByps);
-
-    PageBase::localize_label(
-        *page.bind_check_button(builder, "upload_limit_check", TR_KEY_speed_limit_up_enabled),
-        fmt::arg("speed_units", speed_units_kbyps_str));
+    gtr_label_set_speed_units(*page.bind_check_button(builder, "upload_limit_check", TR_KEY_speed_limit_up_enabled));
     page.bind_spin_button<uint32_t>(builder, "upload_limit_spin", TR_KEY_speed_limit_up);
 
-    PageBase::localize_label(
-        *page.bind_check_button(builder, "download_limit_check", TR_KEY_speed_limit_down_enabled),
-        fmt::arg("speed_units", speed_units_kbyps_str));
+    gtr_label_set_speed_units(*page.bind_check_button(builder, "download_limit_check", TR_KEY_speed_limit_down_enabled));
     page.bind_spin_button<uint32_t>(builder, "download_limit_spin", TR_KEY_speed_limit_down);
 
-    PageBase::localize_label(
-        *gtr_get_widget<Gtk::Label>(builder, "alt_upload_limit_label"),
-        fmt::arg("speed_units", speed_units_kbyps_str));
+    gtr_label_set_speed_units(*gtr_get_widget<Gtk::Label>(builder, "alt_upload_limit_label"));
     page.bind_spin_button<uint32_t>(builder, "alt_upload_limit_spin", TR_KEY_alt_speed_up);
 
-    PageBase::localize_label(
-        *gtr_get_widget<Gtk::Label>(builder, "alt_download_limit_label"),
-        fmt::arg("speed_units", speed_units_kbyps_str));
+    gtr_label_set_speed_units(*gtr_get_widget<Gtk::Label>(builder, "alt_download_limit_label"));
     page.bind_spin_button<uint32_t>(builder, "alt_download_limit_spin", TR_KEY_alt_speed_down);
 
     page.bind_check_button(builder, "alt_schedule_time_check", TR_KEY_alt_speed_time_enabled);
