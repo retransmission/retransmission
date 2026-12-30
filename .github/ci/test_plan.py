@@ -13,8 +13,43 @@ class PlanTest(unittest.TestCase):
         self.assertTrue(all(jobs.values()))
         self.assertEqual(toolkits(jobs, "linux"), ["core", "daemon", "gtk3", "gtk4", "qt5", "qt6", "utils"])
         self.assertEqual(toolkits(jobs, "windows"), ["core", "daemon", "qt6", "utils"])
-        for path in (".github/ci/plan.py", ".github/workflows/actions.yml", ".github/actions/a/action.yml", "release/a"):
-            self.assertEqual(plan([path]), jobs)
+        self.assertEqual([cell["arch"] for cell in jobs["windows"] if cell.get("publish")], ["x86", "x64", "arm64"])
+        self.assertEqual(len(jobs["windows"]), 4)
+        self.assertEqual(len(jobs["rhel"]), 3)
+        for path in (
+            ".github/ci/plan.py", ".github/workflows/actions.yml", ".github/actions/a/action.yml",
+            "release/a", "CMakeLists.txt", "qt/CMakeLists.txt", "cmake/a", "tests/a.cmake",
+            "third-party/libutp", ".gitmodules",
+        ):
+            with self.subTest(path=path):
+                self.assertEqual(plan([path]), jobs)
+
+    def test_regular_pr(self):
+        jobs = plan(["daemon/main.cc"])
+        self.assertFalse(jobs["full"])
+        self.assertEqual([(cell["arch"], cell["ipo"]) for cell in jobs["windows"]], [("x64", "ON")])
+        self.assertEqual([(cell["docker-image"], cell["version"]) for cell in jobs["rhel"]], [("almalinux", 9)])
+        self.assertTrue(jobs["build-headless"] and jobs["build-mac-arm"])
+        self.assertFalse(jobs["test-s390x"] or jobs["test-core"] or jobs["test-core-or-qt"])
+
+    def test_windows_architectures(self):
+        for path in ("daemon/daemon-win32.cc", "dist/inno/setup.iss", "libtransmission/session.cc"):
+            jobs = plan([path])
+            self.assertFalse(jobs["full"])
+            self.assertEqual([cell["arch"] for cell in jobs["windows"]], ["x86", "x64", "arm64"])
+
+    def test_platform_tests(self):
+        for path in ("libtransmission/session.cc", "tests/libtransmission/test.cc", "tests/assets/a"):
+            jobs = plan([path])
+            self.assertTrue(jobs["test-s390x"] and jobs["test-core"] and jobs["test-core-or-qt"])
+        jobs = plan(["utils/show.cc"])
+        self.assertFalse(jobs["test-s390x"])
+        self.assertTrue(jobs["test-core"] and jobs["test-core-or-qt"])
+
+    def test_mac_pr(self):
+        jobs = plan(["macosx/App/AppController.mm"])
+        self.assertTrue(jobs["make-mac"] and jobs["build-mac-arm"] and jobs["make-source-tarball"])
+        self.assertFalse(jobs["full"] or jobs["windows"] or jobs["rhel"])
 
     def test_docs(self):
         self.assertFalse(any(plan(["docs/README.md"]).values()))
@@ -33,8 +68,9 @@ class PlanTest(unittest.TestCase):
                     self.assertTrue(jobs[f"make-{client}"] and jobs["test-desktop"])
                     self.assertTrue(jobs["build-desktop"] and jobs["make-source-tarball"])
                     self.assertFalse(jobs["build-headless"] or jobs["test-core"])
-                    self.assertEqual(jobs["build-windows"], client == "qt")
+                    self.assertEqual(bool(jobs["windows"]), client == "qt")
                     self.assertEqual(jobs["test-core-or-qt"], client == "qt")
+                    self.assertFalse(jobs["test-s390x"])
                     self.assertEqual(toolkits(jobs, "linux"), versions)
                     self.assertEqual(toolkits(jobs, "windows"), ["qt6"] if client == "qt" else [])
 

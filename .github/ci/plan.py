@@ -43,22 +43,50 @@ def tidy_cells(areas, windows=False):
             yield cell
 
 
+def windows_cells(full, multiarch):
+    # Only the reference x64 build uses IPO. Keep flags identical across
+    # profiles so PRs can reuse main's compiler cache.
+    if multiarch:
+        yield {"arch": "x86", "ipo": "OFF", "runner": "windows-2022", "publish": True}
+    yield {"arch": "x64", "ipo": "ON", "runner": "windows-2022", "publish": True}
+    if full:
+        yield {"arch": "x64", "ipo": "OFF", "runner": "windows-2025-vs2026"}
+    if multiarch:
+        yield {"arch": "arm64", "ipo": "OFF", "runner": "windows-11-arm", "publish": True}
+
+
+def rhel_cells(full):
+    if full:
+        for image in ("fedora", "almalinux"):
+            yield {"docker-image": image, "version": "latest", "compiler": "gcc", "gtk": "gtk4"}
+    # AlmaLinux 9 provides GTK 3 and GCC 11, below our GCC 12 minimum.
+    yield {
+        "docker-image": "almalinux", "version": 9, "compiler": "clang", "gtk": "gtk3",
+        "eol": "2027-05-31",  # https://wiki.almalinux.org/release-notes/
+    }
+
+
 def plan(paths, full=False):
     paths = set(paths)
     touched = paths | {str(parent) for path in paths for parent in Path(path).parents}
-    full = full or not touched.isdisjoint({
+    build_inputs = {
         "release", ".github/actions", ".github/ci", ".github/workflows/actions.yml",
-    })
+        "cmake", "third-party", ".gitmodules",
+    }
+    full = full or not touched.isdisjoint(build_inputs) or any(
+        Path(path).name == "CMakeLists.txt" or path.endswith((".cmake", ".cmake.in"))
+        for path in paths
+    )
 
     def changed(*names):
         return full or not touched.isdisjoint(names)
 
-    base = changed("CMakeLists.txt", "cmake", "third-party", "libtransmission")
+    base = changed("libtransmission")
     core = base or changed("libtransmission-app")
     mac = base or changed("Transmission.xcodeproj", "macosx")
 
     # Client tests need the corresponding client enabled in the same build.
-    shared_gui = changed("tests/CMakeLists.txt", "tests/desktop-file-test.cmake", "tests/interop")
+    shared_gui = changed("tests/interop")
     gtk = core or shared_gui or changed("gtk", "tests/gtk")
     qt = core or shared_gui or changed("qt", "tests/qt")
     tests = core or changed("utils") or any(
@@ -67,9 +95,14 @@ def plan(paths, full=False):
     )
     headless = tests or changed("cli", "daemon")
     desktop = headless or gtk or qt
-    style = changed("CMakeLists.txt", "cmake", "Transmission.xcodeproj", "libtransmission",
+    style = changed("Transmission.xcodeproj", "libtransmission",
                     "libtransmission-app", "cli", "daemon", "gtk", "macosx", "qt", "utils",
                     "tests", "web")
+
+    # s390x runs the core tests under big-endian emulation without clients or utils.
+    core_tests = core or changed("tests/libtransmission", "tests/libtransmission-app", "tests/assets")
+    multiarch = core or changed("dist/inno") or any("win32" in Path(path).name for path in paths)
+    windows = headless or qt or changed("dist")
 
     # Only translation units in the selected area are passed to clang-tidy.
     tidy_all = full or any(path.endswith("/.clang-tidy") for path in paths)
@@ -84,7 +117,7 @@ def plan(paths, full=False):
         "make-gtk": gtk,
         "make-mac": mac,
         "make-qt": qt,
-        "make-source-tarball": style or changed("third-party"),
+        "make-source-tarball": style,
         "make-utils": tests,
         "test-core": tests,
         "test-desktop": tests or gtk or qt,
@@ -93,8 +126,10 @@ def plan(paths, full=False):
         "test-translations": changed("po", "qt"),
         "build-headless": headless,
         "build-desktop": desktop,
-        "build-windows": headless or qt or changed("dist"),
-        "build-mac-intel": headless or mac,
+        "full": full,
+        "windows": list(windows_cells(full, multiarch)) if windows else [],
+        "rhel": list(rhel_cells(full)) if desktop else [],
+        "test-s390x": core_tests,
         "build-mac-arm": desktop or mac,
         "tidy-linux": list(tidy_cells(areas)),
         "tidy-windows": list(tidy_cells(areas, windows=True)),
@@ -102,7 +137,7 @@ def plan(paths, full=False):
 
 
 if __name__ == "__main__":
-    full = os.environ["GITHUB_EVENT_NAME"] == "push"
+    full = os.environ["GITHUB_EVENT_NAME"] == "push" or os.getenv("FULL_CI") == "true"
     paths = []
     if not full:
         # The first parent of GitHub's PR merge commit is the tested base.

@@ -4,11 +4,13 @@ on:
     branches:
       - 'main'
   pull_request:
+    types: [opened, synchronize, reopened, labeled]
     branches:
       - 'main'
 
 concurrency:
-  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
+  # Unrelated labels must not cancel an active PR build.
+  group: ${{ github.workflow }}-${{ github.event.action == 'labeled' && github.event.label.name != 'ci:full' && github.run_id || github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -35,6 +37,7 @@ env:
   GTEST_OUTPUT: xml:./
 jobs:
   what-to-make:
+    if: github.event.action != 'labeled' || github.event.label.name == 'ci:full'
     runs-on: ubuntu-slim
     outputs:
       make-core: ${{ steps.plan.outputs.make-core }}
@@ -54,8 +57,10 @@ jobs:
       test-translations: ${{ steps.plan.outputs.test-translations }}
       build-headless: ${{ steps.plan.outputs.build-headless }}
       build-desktop: ${{ steps.plan.outputs.build-desktop }}
-      build-windows: ${{ steps.plan.outputs.build-windows }}
-      build-mac-intel: ${{ steps.plan.outputs.build-mac-intel }}
+      full: ${{ steps.plan.outputs.full }}
+      windows: ${{ steps.plan.outputs.windows }}
+      rhel: ${{ steps.plan.outputs.rhel }}
+      test-s390x: ${{ steps.plan.outputs.test-s390x }}
       build-mac-arm: ${{ steps.plan.outputs.build-mac-arm }}
       tidy-linux: ${{ steps.plan.outputs.tidy-linux }}
       tidy-windows: ${{ steps.plan.outputs.tidy-windows }}
@@ -67,6 +72,8 @@ jobs:
           persist-credentials: false
       - run: python3 -m unittest discover -s .github/ci
       - id: plan
+        env:
+          FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
         run: python3 .github/ci/plan.py
 
   code-style:
@@ -756,7 +763,7 @@ jobs:
 
   macos-cmake-intel-git-15:
     needs: [what-to-make]
-    if: needs.what-to-make.outputs.build-mac-intel == 'true'
+    if: needs.what-to-make.outputs.full == 'true'
     # The last and only macOS Intel runner GitHub Actions supports.
     # Xref https://github.com/actions/runner-images/issues/13046
     # Homebrew has no Intel bottles (Tier 3 since 2026-09), so installing
@@ -935,31 +942,11 @@ jobs:
 
   windows:
     needs: [ what-to-make ]
-    if: needs.what-to-make.outputs.build-windows == 'true'
+    if: needs.what-to-make.outputs.windows != '[]'
     strategy:
       fail-fast: false
       matrix:
-        # IPO only on the x64 reference cell: it carries the LTO coverage
-        # and the release-shaped artifacts. The other cells build without
-        # it -- no /LTCG time on throwaway binaries, and since the flag is
-        # the same on push and PR, main's ccache snapshots warm PR builds.
-        include:
-          - arch: x86
-            ipo: 'OFF'
-            runner: windows-2022
-            publish: true
-          - arch: x64
-            ipo: 'ON'
-            runner: windows-2022
-            publish: true
-          # Coverage-only (newer toolchain, extra warnings). Not published.
-          - arch: x64
-            ipo: 'OFF'
-            runner: windows-2025-vs2026
-          - arch: arm64
-            ipo: 'OFF'
-            runner: windows-11-arm
-            publish: true
+        include: ${{ fromJSON(needs.what-to-make.outputs.windows) }}
     runs-on: ${{ matrix.runner }}
     permissions:
       contents: read
@@ -1307,7 +1294,7 @@ jobs:
 
   s390x:
     needs: [ make-source-tarball, what-to-make ]
-    if: ${{ needs.what-to-make.outputs.test-core == 'true' }}
+    if: needs.what-to-make.outputs.test-s390x == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1464,7 +1451,7 @@ jobs:
 
   rhel-family:
     needs: [ make-source-tarball, what-to-make ]
-    if: needs.what-to-make.outputs.build-desktop == 'true'
+    if: needs.what-to-make.outputs.rhel != '[]'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1473,21 +1460,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        include:
-          - docker-image: fedora
-            version: latest
-            compiler: gcc
-            gtk: gtk4
-          - docker-image: almalinux
-            version: latest
-            compiler: gcc
-            gtk: gtk4
-          # Drop this matrix entry when AlmaLinux 9 reaches
-          - docker-image: almalinux
-            version: 9
-            compiler: clang # AlmaLinux 9 needs clang instead of GCC, since its GCC 11 is older than our GCC 12 minimum
-            gtk: gtk3 # AlmaLinux 9 only has gtk3
-            eol: 2027-05-31 # https://wiki.almalinux.org/release-notes/
+        include: ${{ fromJSON(needs.what-to-make.outputs.rhel) }}
     container:
       image: ${{matrix.docker-image}}:${{ matrix.version }} # zizmor: ignore[unpinned-images] tracks each distro's current image on purpose
     steps:
@@ -2002,7 +1975,7 @@ jobs:
 
   openbsd:
     needs: [ make-source-tarball, what-to-make ]
-    if: needs.what-to-make.outputs.build-headless == 'true'
+    if: needs.what-to-make.outputs.full == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Show Configuration
@@ -2080,7 +2053,7 @@ jobs:
 
   netbsd:
     needs: [ make-source-tarball, what-to-make ]
-    if: needs.what-to-make.outputs.build-headless == 'true'
+    if: needs.what-to-make.outputs.full == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Show Configuration
