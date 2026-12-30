@@ -7,6 +7,7 @@
 #include <cerrno> // ENOBUFS
 #include <cstddef> // size_t
 #include <memory>
+#include <span>
 #include <utility> // std::cmp_greater
 #include <vector>
 
@@ -302,18 +303,12 @@ protected:
         return n_bytes;
     }
 
-    size_t try_write_impl(OutBuf& buf, size_t n_bytes, tr_error* error) override
+    [[nodiscard]] size_t try_write_impl(std::span<std::byte const> const buf, tr_error* const error) override
     {
-        n_bytes = std::min(n_bytes, std::size(buf));
-        if (n_bytes == 0U) {
-            return {};
-        }
-
         set_sockerrno(0);
         // NB: utp_write() does not modify its 2nd arg, but a wart in
         // libutp's public API requires it to be non-const anyway :shrug:
-        if (auto const n_written = utp_write(sock_, const_cast<std::byte*>(std::data(buf)), n_bytes); n_written >= 0) {
-            buf.drain(n_written);
+        if (auto const n_written = utp_write(sock_, const_cast<std::byte*>(std::data(buf)), std::size(buf)); n_written >= 0) {
             return static_cast<size_t>(n_written);
         }
 

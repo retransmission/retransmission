@@ -8,7 +8,9 @@
 #include <algorithm> // for std::copy_n
 #include <array>
 #include <cstddef> // size_t
+#include <limits>
 #include <memory> // std::unique_ptr
+#include <new> // std::bad_alloc
 #include <ratio>
 #include <span>
 #include <string>
@@ -31,7 +33,31 @@ namespace detail
 {
 template<typename T>
 concept object_representation = std::same_as<T, char> || std::same_as<T, unsigned char> || std::same_as<T, std::byte>;
+
+template<typename GrowthFactor>
+[[nodiscard]] size_t grown_capacity(size_t const capacity, size_t const size, size_t const extra)
+{
+    static_assert(GrowthFactor::den > 0 && GrowthFactor::num > GrowthFactor::den);
+    static_assert(std::in_range<size_t>(GrowthFactor::num));
+
+    static auto constexpr MaxSize = std::numeric_limits<size_t>::max();
+    if (extra > MaxSize - size) {
+        throw std::bad_alloc{};
+    }
+
+    auto const min_capacity = size + extra;
+    static auto constexpr Num = static_cast<size_t>(GrowthFactor::num);
+    static auto constexpr Den = static_cast<size_t>(GrowthFactor::den);
+    auto grown = min_capacity;
+    if (capacity <= MaxSize / Num) {
+        grown = (capacity * Num) / Den;
+    } else if (capacity / Den <= MaxSize / Num) {
+        grown = (capacity / Den) * Num;
+    }
+    auto const floor_capacity = capacity < MaxSize ? capacity + 1U : MaxSize;
+    return std::max({ min_capacity, grown, floor_capacity });
 }
+} // namespace detail
 
 template<typename value_type>
 class BufferReader
@@ -251,8 +277,7 @@ public:
                 std::copy(data(), data() + size, buf_);
             } else // too little free space, so grow
             {
-                auto const grown = capacity_ * static_cast<size_t>(GrowthFactor::num) / static_cast<size_t>(GrowthFactor::den);
-                auto const capacity = std::max(size + n_bytes, grown);
+                auto const capacity = detail::grown_capacity<GrowthFactor>(capacity_, size, n_bytes);
                 // NOLINTNEXTLINE(modernize-avoid-c-arrays)
                 auto heap = std::make_unique_for_overwrite<value_type[]>(capacity);
                 std::copy(data(), data() + size, heap.get());
@@ -281,6 +306,132 @@ private:
     size_t capacity_ = N;
     size_t begin_pos_ = {};
     size_t end_pos_ = {};
+};
+
+// A circular buffer that wraps writes around to the front instead of moving unread data.
+// It grows only when the total free space is smaller than a write.
+// Unread bytes sit in at most two contiguous spans; `peek()` returns them in order.
+template<size_t N, typename value_type = std::byte, typename GrowthFactor = std::ratio<3, 2>>
+class RingBuffer final
+{
+    static_assert(detail::object_representation<value_type>);
+
+public:
+    using Span = std::span<value_type const>;
+
+    // Not `= default`: `RingBuffer{}` would then zero the whole inline array.
+    // NOLINTNEXTLINE(modernize-use-equals-default)
+    RingBuffer() noexcept
+    {
+    }
+    ~RingBuffer() = default;
+    RingBuffer(RingBuffer&&) = delete;
+    RingBuffer(RingBuffer const&) = delete;
+    RingBuffer& operator=(RingBuffer&&) = delete;
+    RingBuffer& operator=(RingBuffer const&) = delete;
+
+    [[nodiscard]] size_t size() const noexcept
+    {
+        return size_;
+    }
+
+    [[nodiscard]] bool empty() const noexcept
+    {
+        return size_ == 0U;
+    }
+
+    [[nodiscard]] size_t capacity() const noexcept
+    {
+        return capacity_;
+    }
+
+    // Returns up to two contiguous spans of unread bytes in order; the second is empty if unwrapped.
+    [[nodiscard]] std::array<Span, 2> peek(size_t const max = std::numeric_limits<size_t>::max()) const noexcept
+    {
+        auto const n = std::min(max, size_);
+        if (n == 0U) {
+            return {};
+        }
+
+        auto const first_len = std::min(n, capacity_ - begin_);
+        auto const second_len = n - first_len;
+        return { Span{ buf_ + begin_, first_len }, second_len > 0U ? Span{ buf_, second_len } : Span{} };
+    }
+
+    void drain(size_t const n_bytes) noexcept
+    {
+        auto const n = std::min(n_bytes, size_);
+        size_ -= n;
+        if (size_ == 0U) {
+            begin_ = 0U;
+        } else if (auto const tail = capacity_ - begin_; n < tail) {
+            begin_ += n;
+        } else {
+            begin_ = n - tail;
+        }
+    }
+
+    void clear() noexcept
+    {
+        begin_ = 0U;
+        size_ = 0U;
+    }
+
+    // Reserves `n_bytes` of uninitialized space (in one or two spans) and invokes `fill(span)`
+    // for each span in order. Every byte in every span must be written.
+    template<typename Fn>
+    void write(size_t const n_bytes, Fn fill)
+    {
+        if (n_bytes == 0U) {
+            return;
+        }
+
+        if (n_bytes > capacity_ - size_) {
+            grow(n_bytes);
+        }
+
+        auto const tail = capacity_ - begin_;
+        auto const write_pos = size_ < tail ? begin_ + size_ : size_ - tail;
+        auto const first_len = std::min(n_bytes, capacity_ - write_pos);
+        fill(std::span{ buf_ + write_pos, first_len });
+        if (auto const second_len = n_bytes - first_len; second_len > 0U) {
+            fill(std::span{ buf_, second_len });
+        }
+        size_ += n_bytes;
+    }
+
+    void add(std::span<value_type const> const bytes)
+    {
+        auto const* src = std::data(bytes);
+        write(std::size(bytes), [&src](std::span<value_type> const dst) noexcept {
+            std::copy_n(src, std::size(dst), std::data(dst));
+            src += std::size(dst);
+        });
+    }
+
+private:
+    void grow(size_t const n_bytes)
+    {
+        auto const capacity = detail::grown_capacity<GrowthFactor>(capacity_, size_, n_bytes);
+        // NOLINTNEXTLINE(modernize-avoid-c-arrays)
+        auto heap = std::make_unique_for_overwrite<value_type[]>(capacity);
+        auto* dst = heap.get();
+        for (auto const span : peek()) {
+            dst = std::copy(std::begin(span), std::end(span), dst);
+        }
+        heap_ = std::move(heap);
+        buf_ = heap_.get();
+        capacity_ = capacity;
+        begin_ = 0U;
+    }
+
+    // Not cleared: writers overwrite whatever they reserve.
+    std::array<value_type, N> inline_;
+    std::unique_ptr<value_type[]> heap_; // NOLINT(modernize-avoid-c-arrays)
+    value_type* buf_ = inline_.data(); // `heap_` once it is allocated
+    size_t capacity_ = N;
+    size_t begin_ = {};
+    size_t size_ = {};
 };
 
 } // namespace tr

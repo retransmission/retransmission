@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -94,7 +95,8 @@ protected:
         return waitForInSessionThread(
             [this, &outbuf] {
                 auto error = tr_error{};
-                auto const n_written = peer_socket_->try_write(outbuf, outbuf.size(), &error);
+                auto const n_written = peer_socket_->try_write(std::span{ outbuf }, &error);
+                outbuf.drain(n_written);
                 EXPECT_TRUE(!error || error.is_transient()) << error;
                 return n_written > 0 && outbuf.empty();
             },
@@ -141,7 +143,7 @@ TEST_F(PeerSocketTcpTest, pendingConnectionPreservesBuffersAndReportsFailure)
         auto outbuf = tr_peer_socket::PeerBuffer{ "outgoing"sv };
         auto inbuf = tr_peer_socket::PeerBuffer{ "buffered input"sv };
         auto error = tr_error{};
-        EXPECT_EQ(0U, peer_socket_->try_write(outbuf, 100, &error));
+        EXPECT_EQ(0U, peer_socket_->try_write(std::span{ outbuf }, &error));
         EXPECT_EQ(EWOULDBLOCK, error.code());
         EXPECT_TRUE(error.is_transient());
         EXPECT_EQ("outgoing"sv, outbuf.to_string_view());
@@ -152,7 +154,7 @@ TEST_F(PeerSocketTcpTest, pendingConnectionPreservesBuffersAndReportsFailure)
         EXPECT_TRUE(error.is_transient());
         EXPECT_EQ("buffered input"sv, inbuf.to_string_view());
 
-        EXPECT_EQ(0U, peer_socket_->try_write(outbuf, 100, nullptr));
+        EXPECT_EQ(0U, peer_socket_->try_write(std::span{ outbuf }, nullptr));
         EXPECT_EQ(0U, peer_socket_->try_read(inbuf, 100, nullptr));
         EXPECT_EQ("outgoing"sv, outbuf.to_string_view());
         EXPECT_EQ("buffered input"sv, inbuf.to_string_view());
@@ -213,10 +215,8 @@ TEST_F(PeerSocketTcpTest, completesWithoutPayloadPollingAndAcceptedSocketIsReady
         EXPECT_FALSE(error) << error;
         EXPECT_EQ(Outgoing, inbuf.to_string_view());
 
-        auto reply = tr_peer_socket::PeerBuffer{ Incoming };
-        EXPECT_EQ(Incoming.size(), accepted->try_write(reply, reply.size(), &error));
+        EXPECT_EQ(Incoming.size(), accepted->try_write(std::as_bytes(std::span{ Incoming }), &error));
         EXPECT_FALSE(error) << error;
-        EXPECT_TRUE(reply.empty());
     });
 
     auto inbuf = tr_peer_socket::PeerBuffer{};
