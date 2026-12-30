@@ -134,10 +134,10 @@ extern NSString* const kTorrentDidChangeGroupNotification;
 @property(nonatomic, readonly) NSString* lastKnownDataLocation;
 - (NSString*)fileLocation:(FileListNode*)node;
 
-- (void)renameTorrent:(NSString*)newName completionHandler:(void (^)(BOOL didRename))completionHandler;
+- (void)renameTorrent:(NSString*)newName completionHandler:(void (^)(NSError* error))completionHandler;
 - (void)renameFileNode:(FileListNode*)node
               withName:(NSString*)newName
-     completionHandler:(void (^)(BOOL didRename))completionHandler;
+     completionHandler:(void (^)(NSError* error))completionHandler;
 
 @property(nonatomic, readonly) time_t eta;
 @property(nonatomic, readonly) tr::Values::Percent progress;
