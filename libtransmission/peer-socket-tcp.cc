@@ -451,7 +451,8 @@ protected:
         return {};
     }
 
-    [[nodiscard]] size_t try_write_impl(std::span<std::byte const> const buf, tr_error* const error) override
+    [[nodiscard]] size_t try_write_impl(std::span<std::byte const> const buf, bool const /*more_queued*/, tr_error* const error)
+        override
     {
         if (connect_error_ != 0) {
             if (error != nullptr) {

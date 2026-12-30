@@ -86,6 +86,7 @@ public:
     size_t budget = SIZE_MAX;
     int budget_error = EWOULDBLOCK;
     std::string output;
+    std::vector<std::pair<size_t /*n_bytes*/, bool /*more_queued*/>> writes;
 
 protected:
     [[nodiscard]] size_t try_read_impl(InBuf& /*buf*/, size_t /*max*/, tr_error* const error) override
@@ -96,8 +97,11 @@ protected:
         return {};
     }
 
-    [[nodiscard]] size_t try_write_impl(std::span<std::byte const> const buf, tr_error* const error) override
+    [[nodiscard]] size_t try_write_impl(std::span<std::byte const> const buf, bool const more_queued, tr_error* const error)
+        override
     {
+        writes.emplace_back(std::size(buf), more_queued);
+
         auto const n = std::min(std::size(buf), budget);
         if (n == 0U) {
             if (error != nullptr) {
@@ -244,6 +248,26 @@ TEST_F(PeerIoTest, oneFlushWritesFromBothWrappedPieces)
         EXPECT_EQ(1000U, peer_io_->flush(tr_direction::Up, SIZE_MAX));
         EXPECT_FALSE(socket->is_write_enabled());
         EXPECT_EQ(stream, socket->output);
+    });
+}
+
+// A socket holds a last packet that is not full while more output is queued to fill it.
+TEST_F(PeerIoTest, writesSayWhetherMoreIsQueued)
+{
+    using Writes = decltype(BudgetSocket::writes);
+
+    blockingRunInSessionThread([this] {
+        auto const [socket, stream] = startWithWrappedOutput();
+
+        // cut short, as by a speed limit
+        socket->writes.clear();
+        EXPECT_EQ(400U, peer_io_->flush(tr_direction::Up, 400U));
+        EXPECT_EQ((Writes{ { 400U, true } }), socket->writes);
+
+        // the rest, in two pieces
+        socket->writes.clear();
+        EXPECT_EQ(7600U, peer_io_->flush(tr_direction::Up, SIZE_MAX));
+        EXPECT_EQ((Writes{ { 6000U, true }, { 1600U, false } }), socket->writes);
     });
 }
 

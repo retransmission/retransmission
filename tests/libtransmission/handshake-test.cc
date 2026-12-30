@@ -136,7 +136,8 @@ protected:
         return n;
     }
 
-    [[nodiscard]] size_t try_write_impl(std::span<std::byte const> const buf, tr_error* /*error*/) override
+    [[nodiscard]] size_t try_write_impl(std::span<std::byte const> const buf, bool const /*more_queued*/, tr_error* /*error*/)
+        override
     {
         output.append(reinterpret_cast<char const*>(std::data(buf)), std::size(buf));
         return std::size(buf);
