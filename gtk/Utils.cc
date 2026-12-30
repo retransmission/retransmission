@@ -59,15 +59,15 @@
 #include <fmt/format.h>
 
 #include <algorithm>
-#include <cmath> // std::isfinite(), std::lround(), std::pow(), std::round()
+#include <cmath> // std::isfinite(), std::pow(), std::round()
 #include <functional>
 #include <iterator>
-#include <limits>
 #include <memory>
 #include <optional>
 #include <ranges>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <type_traits>
 #include <unordered_set>
 #include <utility>
@@ -369,42 +369,6 @@ namespace
     return child;
 }
 
-// NOTE: Estimated position (`get_position_from_allocation` vfunc is private)
-// It drifts when rows differ in height, so nullopt doesn't mean that there is no row here: see `find_row()`.
-[[nodiscard]] std::optional<guint> get_position_from_allocation(Gtk::ListView& view, double const view_x, double const view_y)
-{
-    auto* const child = find_row(view, view_x, view_y);
-    if (child == nullptr) {
-        return {};
-    }
-
-    auto const model = view.get_model();
-    auto const max_pos = model ? g_list_model_get_n_items(G_LIST_MODEL(model->gobj())) : std::numeric_limits<guint>::max();
-    if (max_pos == 0U) {
-        return {};
-    }
-
-    auto const vadjustment = view.get_vadjustment();
-    auto const height = child->get_allocated_height();
-    double top_x = 0;
-    double top_y = 0;
-    if (!vadjustment || height <= 0 || !child->translate_coordinates(view, 0, 0, top_x, top_y)) {
-        return {};
-    }
-
-    auto const estimated = (top_y + vadjustment->get_value()) / height;
-    if (!std::isfinite(estimated) || estimated < -0.5 || estimated >= static_cast<double>(max_pos)) {
-        return {};
-    }
-
-    auto const pos = static_cast<guint>(std::lround(estimated));
-    if (pos >= max_pos) {
-        return {};
-    }
-
-    return pos;
-}
-
 } // namespace
 
 bool on_item_view_button_pressed(
@@ -415,11 +379,10 @@ bool on_item_view_button_pressed(
     std::function<void(double, double)> const& callback)
 {
     if (context_menu_requested) {
-        if (auto const position = get_position_from_allocation(view, event_x, event_y); position.has_value()) {
-            if (auto const selection_model = view.get_model();
-                selection_model && !selection_model->is_selected(position.value())) {
-                selection_model->select_item(position.value(), true);
-            }
+        if (auto* const row = find_row(view, event_x, event_y);
+            row != nullptr && (row->get_state_flags() & Gtk::StateFlags::SELECTED) == Gtk::StateFlags{}) {
+            // neither toggles nor extends the selection
+            row->activate_action("listitem.select", Glib::Variant<std::tuple<bool, bool>>::create({ false, false }));
         }
 
         if (callback) {
