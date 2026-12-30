@@ -438,7 +438,9 @@ void DetailsDialog::resetUI()
     pending_parts_ = {};
 
     comment_text_.reset();
-    dropSpinTyping(); // it was for the torrents shown before
+    // The typed text was for the torrents shown before. Drop it before the refresh, which disables the Options tab
+    // when no torrent is shown: that takes focus from a spin box, which would then read the text and keep it.
+    dropSpinTyping();
 
     refreshUI(tr::app::AllDetailsParts);
 }
@@ -551,17 +553,8 @@ void DetailsDialog::dropSpinTyping()
 
 void DetailsDialog::refreshOptions(std::vector<Torrent const*> const& torrents)
 {
-    // With no torrent shown, e.g. after the session stops, an edit would go to none. Each spin box first
-    // drops text typed for the torrents shown before: disabling the tab takes focus from the spin box,
-    // which would then read that text and keep showing it, though no torrent gets it.
-    if (std::empty(torrents)) {
-        if (ui_.optionsTab->isEnabled()) {
-            dropSpinTyping();
-            ui_.optionsTab->setEnabled(false);
-        }
-        return;
-    }
-    ui_.optionsTab->setEnabled(true);
+    // with no torrent shown, e.g. after the session stops, an edit would go to none
+    ui_.optionsTab->setEnabled(!std::empty(torrents));
 
     if (auto const opts = details_.options()) {
         setCheck(ui_.sessionLimitCheck, opts->honors_session_limits);
