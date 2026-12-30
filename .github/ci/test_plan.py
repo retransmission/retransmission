@@ -18,7 +18,7 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(len(jobs["rhel"]), 3)
         for path in (
             ".github/ci/plan.py", ".github/workflows/actions.yml", ".github/actions/a/action.yml",
-            "release/a", "CMakeLists.txt", "qt/CMakeLists.txt", "cmake/a", "tests/a.cmake",
+            "release/a", "CMakeLists.txt", "cmake/a", "tests/a.cmake",
             "third-party/libutp", ".gitmodules",
         ):
             with self.subTest(path=path):
@@ -89,3 +89,34 @@ class PlanTest(unittest.TestCase):
         jobs = plan(["qt/.clang-tidy"])
         for platform in ("linux", "windows"):
             self.assertEqual(toolkits(jobs, platform), toolkits(plan([], full=True), platform))
+
+    def test_application_library(self):
+        jobs = plan(["libtransmission-app/torrent.cc"])
+        self.assertTrue(jobs["make-gtk"] and jobs["make-qt"] and jobs["test-core"])
+        for flag in ("make-android", "make-cli", "make-daemon", "make-utils", "make-mac", "test-tsan"):
+            self.assertFalse(jobs[flag], flag)
+
+    def test_local_cmake(self):
+        for client in ("gtk", "qt"):
+            jobs = plan([f"{client}/CMakeLists.txt"])
+            self.assertTrue(jobs[f"make-{client}"] and jobs["test-desktop"])
+            self.assertFalse(jobs["full"] or jobs["make-android"] or jobs["build-headless"])
+            self.assertEqual(bool(jobs["windows"]), client == "qt")
+
+    def test_translation_only(self):
+        for path in ("qt/translations/transmission_it.ts", "po/it.po"):
+            self.assertEqual([key for key, value in plan([path]).items() if value], ["test-translations"])
+        jobs = plan(["po/it.po", "qt/main.cc"])
+        self.assertTrue(jobs["test-translations"] and jobs["make-qt"])
+
+    def test_test_dependencies(self):
+        jobs = plan(["tests/libtransmission/assets/a.torrent"])
+        self.assertTrue(jobs["make-gtk"] and jobs["test-tsan"])
+        self.assertFalse(jobs["make-utils"])
+        jobs = plan(["tests/utils/remote-test.cc"])
+        self.assertTrue(jobs["make-utils"] and jobs["test-desktop"])
+        self.assertFalse(jobs["test-tsan"] or jobs["test-s390x"])
+
+    def test_web(self):
+        self.assertFalse(any(plan(["web/src/main.js"]).values()))
+        self.assertTrue(plan(["web/public_html/app.js"])["make-source-tarball"])

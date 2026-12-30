@@ -60,6 +60,7 @@ jobs:
       full: ${{ steps.plan.outputs.full }}
       windows: ${{ steps.plan.outputs.windows }}
       rhel: ${{ steps.plan.outputs.rhel }}
+      test-tsan: ${{ steps.plan.outputs.test-tsan }}
       test-s390x: ${{ steps.plan.outputs.test-s390x }}
       build-mac-arm: ${{ steps.plan.outputs.build-mac-arm }}
       tidy-linux: ${{ steps.plan.outputs.tidy-linux }}
@@ -68,7 +69,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 2
-          sparse-checkout: .github/ci
+          sparse-checkout: |
+            .github/ci
+            .github/workflows
           persist-credentials: false
       - run: python3 -m unittest discover -s .github/ci
       - id: plan
@@ -228,7 +231,7 @@ jobs:
       # deletes superseded cache entries
       actions: write
     needs: [ what-to-make ]
-    if: ${{ needs.what-to-make.outputs.test-core == 'true' }}
+    if: ${{ needs.what-to-make.outputs.test-tsan == 'true' }}
     steps:
       - name: Show Configuration
         env:
@@ -1877,7 +1880,7 @@ jobs:
 
   crypto:
     needs: [ make-source-tarball, what-to-make ]
-    if: ${{ needs.what-to-make.outputs.make-core == 'true' && needs.what-to-make.outputs.test-core == 'true' }}
+    if: needs.what-to-make.outputs.make-core == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
