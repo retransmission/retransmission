@@ -169,11 +169,8 @@ private:
     template<typename T>
     [[nodiscard]] std::optional<T> call(std::string_view const method, std::optional<std::string_view> const arg) const
     {
-        if (arg && !tr_strv_is_valid_utf8(*arg)) {
-            return {};
-        }
-
-        auto const params = arg ? gtr_variant_tuple(to_ustring(*arg)) : Glib::VariantContainerBase{};
+        auto const params = arg ? gtr_variant_tuple(Glib::ustring{ tr_strv_to_utf8_string(*arg) }) :
+                                  Glib::VariantContainerBase{};
         return first_value_or_throw<T>(
             connection_,
             to_ustring(record_.path),
