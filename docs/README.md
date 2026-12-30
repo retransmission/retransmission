@@ -30,6 +30,7 @@ Much of this documentation is out-of-date or could be improved. Pull requests ar
  * [Extending Retransmission using scripts](./Scripts.md)
  * [Blocklists](./Blocklists.md)
  * [How to build Retransmission](Building-Transmission.md)
+ * [How to sign releases](Signing-Releases.md)
  * [RPC protocol specification](rpc-spec.md)
  * [Retransmission's Peer ID and User-Agent headers](Peer-ID-and-User-Agent.md)
  * [Peer status text explained](Peer-Status-Text.md)

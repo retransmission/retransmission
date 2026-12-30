@@ -1,6 +1,7 @@
 name: Sign Windows
 
 # Builds the Windows installers and gets them signed by SignPath. Run it by hand.
+# docs/Signing-Releases.md explains how to use it and how to set it up.
 #
 # SignPath can't sign the files inside an installer, so this makes two signing
 # requests: first our programs and the uninstaller, then the installers.
