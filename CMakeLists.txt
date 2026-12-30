@@ -129,8 +129,8 @@ foreach(NAME IN ITEMS TR_PROJ_APPNAME TR_PROJ_APPNAME_TITLECASE TR_PROJ_DOMAIN_T
     tr_read_header_define(${PROJECT_SOURCE_DIR}/libtransmission/macros.h ${NAME} ${NAME})
 endforeach()
 
-# The reverse-DNS app ID, built as macros.h builds TR_PROJ_APPNAME_RDNS.
-# The macOS bundle ID and the GTK app ID both use it.
+# Build the GTK app ID the same way as TR_PROJ_APPNAME_RDNS in macros.h.
+# Xcode sets PRODUCT_BUNDLE_IDENTIFIER separately in macosx/Configs/.
 set(TR_PROJ_APPNAME_RDNS ${TR_PROJ_DOMAIN_TLD}.${TR_PROJ_DOMAIN_SLD}.${TR_PROJ_APPNAME})
 
 # The app's installed data, such as the web client and the Qt client's translations.
