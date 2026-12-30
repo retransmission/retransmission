@@ -41,13 +41,10 @@ private:
         QFont base_font;
         QFont name_font;
         QFont small_font;
-        QFont compact_status_font;
         int name_height = 0;
         int small_height = 0;
-        int full_icon_size = 0;
-        int compact_icon_size = 0;
-        int full_height = 0;
-        int compact_height = 0;
+        int icon_size = 0;
+        int row_height = 0;
     };
 
     [[nodiscard]] Metrics const& metrics(QFont const& base_font) const;
@@ -68,5 +65,5 @@ private:
 
     QIcon const warning_emblem_ = icons::icon(icons::Type::TorrentErrorEmblem);
     bool compact_ = false;
-    mutable std::optional<Metrics> metrics_;
+    mutable std::optional<Metrics> metrics_; // for `compact_`
 };
