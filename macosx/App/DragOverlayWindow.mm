@@ -106,7 +106,7 @@
     } else {
         name = [NSString localizedStringWithFormat:NSLocalizedString(@"%lu Torrent Files", "Drag overlay -> torrents"), count];
         secondString = [secondString stringByAppendingString:@" total"];
-        icon = [NSImage imageNamed:@"TransmissionDocument.icns"];
+        icon = [NSImage imageNamed:@"RetransmissionDocument.icns"];
     }
 
     [self.contentView setOverlay:icon mainLine:name subLine:secondString];

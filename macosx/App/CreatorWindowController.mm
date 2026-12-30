@@ -308,7 +308,7 @@ static NSMutableSet* creatorWindowControllerSet;
     // ==========================================
     // Section: Location and bottom panel
     // ==========================================
-    NSImageView* docIconView = [NSImageView imageViewWithImage:[NSImage imageNamed:@"TransmissionDocument"]];
+    NSImageView* docIconView = [NSImageView imageViewWithImage:[NSImage imageNamed:@"RetransmissionDocument"]];
 
     NSTextField* locationField = [NSTextField labelWithString:@""];
     locationField.font = [NSFont systemFontOfSize:11];

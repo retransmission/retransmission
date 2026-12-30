@@ -8,7 +8,7 @@
 	<array>
 		<dict>
 			<key>CFBundleTypeIconFile</key>
-			<string>TransmissionDocument</string>
+			<string>RetransmissionDocument</string>
 			<key>CFBundleTypeName</key>
 			<string>BitTorrent Document</string>
 			<key>CFBundleTypeRole</key>
@@ -85,7 +85,7 @@
 			<key>UTTypeDescription</key>
 			<string>BitTorrent Document</string>
 			<key>UTTypeIconFile</key>
-			<string>TransmissionDocument</string>
+			<string>RetransmissionDocument</string>
 			<key>UTTypeIdentifier</key>
 			<string>org.bittorrent.torrent</string>
 			<key>UTTypeReferenceURL</key>
