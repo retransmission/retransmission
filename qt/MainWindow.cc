@@ -180,6 +180,7 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
     // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
     ui_.listView->setStyle(new ListViewProxyStyle{ this });
     ui_.listView->setItemDelegate(torrent_delegate_);
+    ui_.listView->setUniformItemSizes(true); // the delegate gives every row one height
     ui_.listView->setAttribute(Qt::WA_MacShowFocusRect, false);
 
     // each view toggle and the pref it sets
