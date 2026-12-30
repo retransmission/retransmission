@@ -661,6 +661,13 @@ EnumComboModelColumns const enum_combo_cols;
 
 } // namespace
 
+Gtk::TreeModel::iterator gtr_get_row(Glib::RefPtr<Gtk::ListStore> const& store, size_t const row)
+{
+    // O(log n), where stepping an iterator to the row is O(n)
+    auto children = store->children();
+    return row < children.size() ? store->get_iter(Gtk::TreeModel::Path(1U, static_cast<int>(row))) : children.end();
+}
+
 void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value)
 {
     auto const& column = enum_combo_cols.value;

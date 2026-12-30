@@ -13,11 +13,14 @@
 #include <gtkmm/combobox.h>
 #include <gtkmm/dialog.h>
 #include <gtkmm/label.h>
+#include <gtkmm/liststore.h>
 #include <gtkmm/nativedialog.h>
 #include <gtkmm/popover.h>
 #include <gtkmm/spinbutton.h>
 #include <gtkmm/textbuffer.h>
 #include <gtkmm/textview.h>
+#include <gtkmm/treemodel.h>
+#include <gtkmm/treemodelcolumn.h>
 #include <gtkmm/treeview.h>
 #include <gtkmm/widget.h>
 #include <gtkmm/window.h>
@@ -178,6 +181,18 @@ void gtr_window_set_size(Gtk::Window& window, int width, int height);
 void gtr_window_get_size(Gtk::Window const& window, int& width, int& height);
 // calls back after a resize, a maximize or a restore
 void gtr_window_on_size_changed(Gtk::Window& window, sigc::slot<void()> const& callback);
+
+// `store`'s row number `row`, or `end()` if there is none
+[[nodiscard]] Gtk::TreeModel::iterator gtr_get_row(Glib::RefPtr<Gtk::ListStore> const& store, size_t row);
+
+// sets a cell only to a new value: any set redraws the row
+template<typename T>
+void gtr_set_cell(auto&& row, Gtk::TreeModelColumn<T> const& column, std::type_identity_t<T> const& value)
+{
+    if (row.get_value(column) != value) {
+        row.set_value(column, value);
+    }
+}
 
 void gtr_priority_combo_init(Gtk::ComboBox& combo);
 

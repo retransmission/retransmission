@@ -138,7 +138,7 @@ private:
     Gtk::ComboBox* show_mode_ = nullptr;
     Gtk::ComboBox* tracker_ = nullptr;
     Gtk::Entry* entry_ = nullptr;
-    Glib::RefPtr<TorrentFilter> filter_;
+    Glib::RefPtr<TorrentFilter> const filter_;
     Glib::RefPtr<FilterListModel<Torrent>> filter_model_;
 
     GlibTimerMaker timer_maker_;
@@ -180,15 +180,7 @@ TrackerFilterModelColumns const tracker_filter_cols;
 
 Gtk::TreeModel::iterator FilterBar::Impl::site_iter(size_t const row) const
 {
-    auto const index = static_cast<size_t>(FilterCounts::tracker_row(row));
-    auto children = tracker_model_->children();
-    if (index >= children.size()) {
-        return children.end();
-    }
-
-    auto path = Gtk::TreeModel::Path{};
-    path.push_back(static_cast<int>(index));
-    return tracker_model_->get_iter(path);
+    return gtr_get_row(tracker_model_, static_cast<size_t>(FilterCounts::tracker_row(row)));
 }
 
 void FilterBar::Impl::insert_site(size_t const row)
@@ -336,23 +328,18 @@ bool FilterBar::Impl::show_mode_is_it_a_separator(Gtk::TreeModel::const_iterator
 
 void FilterBar::Impl::refresh_mode_counts()
 {
-    // a row that changes is redrawn, so leave the others alone
-    // gtkmm 3 iterates const rows with const setters
-    auto const set_count = [](auto&& row, Gtk::TreeModelColumn<int> const& column, int const count) {
-        if (row.get_value(column) != count) {
-            row.set_value(column, count);
-        }
-    };
-
     auto const& counts = counts_.mode_counts();
 
     for (auto& row : show_mode_model_->children()) {
         if (auto const mode = row.get_value(show_mode_filter_cols.show_mode); mode != ShowModeSeparator) {
-            set_count(row, show_mode_filter_cols.count, counts.at(static_cast<size_t>(mode)));
+            gtr_set_cell(row, show_mode_filter_cols.count, counts.at(static_cast<size_t>(mode)));
         }
     }
 
-    set_count(*tracker_model_->children().begin(), tracker_filter_cols.count, counts[static_cast<size_t>(ShowMode::ShowAll)]);
+    gtr_set_cell(
+        *tracker_model_->children().begin(),
+        tracker_filter_cols.count,
+        counts[static_cast<size_t>(ShowMode::ShowAll)]);
 }
 
 Glib::RefPtr<Gtk::ListStore> FilterBar::Impl::show_mode_filter_model_new()
