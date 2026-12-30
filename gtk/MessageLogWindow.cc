@@ -34,6 +34,9 @@
 #include <glibmm/ustring.h>
 #include <glibmm/variant.h>
 
+#include <sigc++/functors/mem_fun.h>
+#include <sigc++/trackable.h>
+
 #include <fmt/format.h>
 
 #include <algorithm>
@@ -72,7 +75,7 @@ MessageLogColumnsModel const message_log_cols;
 
 } // namespace
 
-class MessageLogWindow::Impl
+class MessageLogWindow::Impl : public sigc::trackable
 {
 public:
     Impl(MessageLogWindow& window, Glib::RefPtr<Gtk::Builder> const& builder, tr::app::Prefs& prefs);
@@ -95,12 +98,14 @@ private:
     void onClearRequest();
     void onPauseToggled(Gio::SimpleAction& action);
 
+    void on_view_mapped();
+    void snapshot_pinned_to_new();
     void scroll_to_bottom();
     void apply_level(tr_log_level level);
     void on_level_combo_changed();
     [[nodiscard]] static tr_log_level level_combo_init(Gtk::ComboBox& level_combo, tr_log_level pref_level);
 
-    [[nodiscard]] bool is_pinned_to_new() const;
+    [[nodiscard]] bool update_pinned_to_new();
     [[nodiscard]] bool isRowVisible(Gtk::TreeModel::const_iterator const& iter) const;
 
 private:
@@ -113,6 +118,7 @@ private:
     Glib::RefPtr<Gtk::TreeModelFilter> filter_;
     tr_log_level maxLevel_ = TR_LOG_INFO;
     bool isPaused_ = false;
+    bool pinned_to_new_ = true;
     sigc::connection refresh_tag_;
 
     // its response handler calls into this Impl, so ~Impl destroys it unanswered
@@ -140,22 +146,41 @@ namespace
 
 } // namespace
 
-/* is the user looking at the latest messages? */
-bool MessageLogWindow::Impl::is_pinned_to_new() const
+void MessageLogWindow::Impl::on_view_mapped()
+{
+    if (pinned_to_new_) {
+        scroll_to_bottom();
+    }
+}
+
+void MessageLogWindow::Impl::snapshot_pinned_to_new()
 {
     auto const row_count = filter_->children().size();
     if (row_count == 0U) {
-        return true;
+        pinned_to_new_ = true;
+        return;
     }
 
     Gtk::TreeModel::Path first_visible;
     Gtk::TreeModel::Path last_visible;
-    return view_->get_visible_range(first_visible, last_visible) &&
-        std::cmp_equal(last_visible.front() + 1, row_count);
+    if (view_->get_visible_range(first_visible, last_visible)) {
+        pinned_to_new_ = std::cmp_equal(last_visible.front() + 1, row_count);
+    }
+}
+
+/* is the user looking at the latest messages? */
+bool MessageLogWindow::Impl::update_pinned_to_new()
+{
+    if (view_->get_mapped()) {
+        snapshot_pinned_to_new();
+    }
+
+    return pinned_to_new_;
 }
 
 void MessageLogWindow::Impl::scroll_to_bottom()
 {
+    pinned_to_new_ = true;
     if (auto const row_count = filter_->children().size(); row_count != 0U) {
         view_->scroll_to_row(Gtk::TreeModel::Path(1U, static_cast<int>(row_count) - 1), 1);
     }
@@ -189,7 +214,7 @@ void MessageLogWindow::Impl::apply_level(tr_log_level const level)
 
 void MessageLogWindow::Impl::on_level_combo_changed()
 {
-    bool const pinned_to_new = is_pinned_to_new();
+    bool const pinned_to_new = update_pinned_to_new();
 
     apply_level(static_cast<tr_log_level>(gtr_combo_box_get_active_enum(*level_combo_)));
     filter_->refilter();
@@ -293,6 +318,7 @@ void MessageLogWindow::Impl::onClearRequest()
     reset_store();
     log_messages().clear();
     rebuild_store();
+    pinned_to_new_ = true;
 }
 
 void MessageLogWindow::Impl::onPauseToggled(Gio::SimpleAction& action)
@@ -381,6 +407,7 @@ bool MessageLogWindow::Impl::isRowVisible(Gtk::TreeModel::const_iterator const& 
 
 MessageLogWindow::Impl::~Impl()
 {
+    notify_callbacks();
     refresh_tag_.disconnect();
 
     if (save_dialog_) {
@@ -495,7 +522,7 @@ bool MessageLogWindow::Impl::onRefresh()
         return true;
     }
 
-    bool const pinned_to_new = is_pinned_to_new();
+    bool const pinned_to_new = update_pinned_to_new();
 
     // the first row in view; get_visible_range() can give the one above when a row starts right at the top
     auto top = Gtk::TreeRowReference{};
@@ -561,7 +588,7 @@ MessageLogWindow::Impl::Impl(MessageLogWindow& window, Glib::RefPtr<Gtk::Builder
     action_group->add_action(pause_action);
 
     apply_level(level_combo_init(*level_combo_, maxLevel_));
-    level_combo_->signal_changed().connect([this] { on_level_combo_changed(); });
+    level_combo_->signal_changed().connect(sigc::mem_fun(*this, &Impl::on_level_combo_changed));
 
     window_.insert_action_group("win", action_group);
 
@@ -571,6 +598,8 @@ MessageLogWindow::Impl::Impl(MessageLogWindow& window, Glib::RefPtr<Gtk::Builder
     appendTimeColumn(*view_);
     appendTextColumn(*view_, _("Name"), message_log_cols.name, 200);
     appendTextColumn(*view_, _("Message"), message_log_cols.message, 500);
+    view_->signal_map().connect(sigc::mem_fun(*this, &Impl::on_view_mapped));
+    view_->signal_unmap().connect(sigc::mem_fun(*this, &Impl::snapshot_pinned_to_new));
 
     scroll_to_bottom();
 }
