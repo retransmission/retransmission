@@ -1,0 +1,34 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  SignPath's artifact configuration "programs": what goes into the installers.
+  There is one folder for each architecture: x86, x64, and arm64.
+
+  SignPath doesn't read this file. Paste changes into the project's settings there.
+-->
+<artifact-configuration xmlns="http://signpath.io/artifact-configuration/v1">
+  <parameters>
+    <parameter name="version" required="true" />
+  </parameters>
+  <zip-file>
+    <pe-file-set product-name="Retransmission" product-version="${version}">
+      <include path="programs-*/retransmission-create.exe" min-matches="3" max-matches="3" />
+      <include path="programs-*/retransmission-daemon.exe" min-matches="3" max-matches="3" />
+      <include path="programs-*/retransmission-edit.exe" min-matches="3" max-matches="3" />
+      <include path="programs-*/retransmission-qt.exe" min-matches="3" max-matches="3" />
+      <include path="programs-*/retransmission-remote.exe" min-matches="3" max-matches="3" />
+      <include path="programs-*/retransmission-show.exe" min-matches="3" max-matches="3" />
+      <for-each>
+        <authenticode-sign />
+      </for-each>
+    </pe-file-set>
+
+    <!--
+      Inno Setup pads the name to 60 characters and the version to 50.
+      SignPath can't check a padded version, because it trims parameters.
+    -->
+    <pe-file path="programs-*/uninst-*.exe" min-matches="3" max-matches="3"
+      product-name="Retransmission                                              ">
+      <authenticode-sign />
+    </pe-file>
+  </zip-file>
+</artifact-configuration>
