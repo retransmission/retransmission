@@ -117,7 +117,7 @@ protected:
             ++endpoint.n_received;
             utp_process_udp(
                 endpoint.ctx,
-                reinterpret_cast<byte const*>(std::data(packet)),
+                reinterpret_cast<uint8_t const*>(std::data(packet)),
                 std::size(packet),
                 reinterpret_cast<sockaddr const*>(&from),
                 fromlen);
@@ -200,7 +200,7 @@ protected:
     std::optional<size_t> path_mtu_;
 
 private:
-    static uint64 onSendto(utp_callback_arguments* const args)
+    static uint64_t onSendto(utp_callback_arguments* const args)
     {
         auto* const self = static_cast<Endpoint*>(utp_context_get_userdata(args->context));
         self->largest_sent = std::max(self->largest_sent, args->len);
@@ -223,23 +223,23 @@ private:
         return 0;
     }
 
-    static uint64 onGetUdpMtu(utp_callback_arguments* const args)
+    static uint64_t onGetUdpMtu(utp_callback_arguments* const args)
     {
         auto const* const self = static_cast<Endpoint*>(utp_context_get_userdata(args->context));
         return tr_utp_udp_mtu(AF_INET, *self->test->path_mtu_);
     }
 
-    static uint64 onGetMilliseconds(utp_callback_arguments* const args)
+    static uint64_t onGetMilliseconds(utp_callback_arguments* const args)
     {
         return static_cast<Endpoint*>(utp_context_get_userdata(args->context))->test->now_msec_;
     }
 
-    static uint64 onGetMicroseconds(utp_callback_arguments* const args)
+    static uint64_t onGetMicroseconds(utp_callback_arguments* const args)
     {
         return onGetMilliseconds(args) * 1000U;
     }
 
-    static uint64 onAccept(utp_callback_arguments* const args)
+    static uint64_t onAccept(utp_callback_arguments* const args)
     {
         auto const* const self = static_cast<Endpoint*>(utp_context_get_userdata(args->context));
         auto* const test = self->test;

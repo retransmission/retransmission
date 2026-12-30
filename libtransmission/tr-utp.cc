@@ -142,7 +142,7 @@ void utp_on_accept(tr_session* const session, UTPSocket* const utp_sock)
     }
 }
 
-[[nodiscard]] uint64 utp_get_udp_mtu(tr_session const* const session, utp_callback_arguments* const args)
+[[nodiscard]] uint64_t utp_get_udp_mtu(tr_session const* const session, utp_callback_arguments* const args)
 {
     // Ask the socket for its address: bind_address() can have changed since it was bound.
     auto const is_ipv6 = args->address->sa_family == AF_INET6;
@@ -162,7 +162,7 @@ void utp_on_accept(tr_session* const session, UTPSocket* const utp_sock)
     return utp_route_udp_mtu(args);
 }
 
-uint64 utp_callback(utp_callback_arguments* args)
+uint64_t utp_callback(utp_callback_arguments* args)
 {
     auto* const session = static_cast<tr_session*>(utp_context_get_userdata(args->context));
 
