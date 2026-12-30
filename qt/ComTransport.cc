@@ -36,7 +36,7 @@ QAXFACTORY_BEGIN("{1e405fc2-1a3a-468b-8bd6-bfbb58770390}", "{792d1aac-53cc-4dc9-
 QAXCLASS(InteropObject)
 QAXFACTORY_END() // NOLINT
 
-// These are ActiveQt internals; declaring here as I don't like their WinMain much...
+// ActiveQt internals that its own WinMain(), which this program doesn't use, would set up
 extern bool qAxOutProcServer; // NOLINT
 extern wchar_t qAxModuleFilename[MAX_PATH]; // NOLINT
 extern QString qAxInit(); // NOLINT
@@ -44,28 +44,6 @@ extern QAxFactory* qAxFactory(); // NOLINT
 
 namespace
 {
-
-class ComTransport final : public tr::interop::Transport
-{
-public:
-    // initializes COM and ActiveQt's out-of-process machinery, so build it before QApplication
-    explicit ComTransport(std::string_view config_dir);
-
-    ComTransport(ComTransport&&) = delete;
-    ComTransport(ComTransport const&) = delete;
-    ComTransport& operator=(ComTransport&&) = delete;
-    ComTransport& operator=(ComTransport const&) = delete;
-
-    ~ComTransport() override;
-
-    void publish(tr::interop::Instance& self) override;
-
-    [[nodiscard]] std::unique_ptr<tr::interop::Instance> find_other_instance() override;
-
-private:
-    class Impl;
-    std::unique_ptr<Impl> const impl_;
-};
 
 [[nodiscard]] HRESULT initializeActiveQt()
 {
@@ -168,7 +146,6 @@ public:
 private:
     // dynamicCall() reports every failure as an invalid QVariant, so a wedged client looks dead;
     // server_reachable() tells them apart
-    // dynamicCall() names a method with its parameter types, e.g. "ConfigDir()"
     [[nodiscard]] QVariant call(std::string_view const method, std::optional<std::string_view> const arg)
     {
         if (!arg) {
@@ -220,23 +197,22 @@ private:
     std::unique_ptr<QAxObject> client_;
 };
 
-} // namespace
-
-class ComTransport::Impl
+class ComTransport final : public tr::interop::Transport
 {
 public:
-    explicit Impl(std::string_view const config_dir)
+    // initializes COM and ActiveQt's out-of-process machinery, so build it before QApplication
+    explicit ComTransport(std::string_view const config_dir)
         : moniker_item_{ Utils::qstringFromUtf8(tr::interop::com_config_moniker_item(config_dir)) }
         , co_initialize_result_{ initializeActiveQt() }
     {
     }
 
-    Impl(Impl&&) = delete;
-    Impl(Impl const&) = delete;
-    Impl& operator=(Impl&&) = delete;
-    Impl& operator=(Impl const&) = delete;
+    ComTransport(ComTransport&&) = delete;
+    ComTransport(ComTransport const&) = delete;
+    ComTransport& operator=(ComTransport&&) = delete;
+    ComTransport& operator=(ComTransport const&) = delete;
 
-    ~Impl()
+    ~ComTransport() override
     {
         // Cleared first: COM can still hand out a factory-built InteropObject
         // until every revocation below has landed.
@@ -259,7 +235,7 @@ public:
         }
     }
 
-    void publish(tr::interop::Instance& self)
+    void publish(tr::interop::Instance& self) override
     {
         if (FAILED(co_initialize_result_)) {
             return;
@@ -279,7 +255,6 @@ public:
 
         // Two clients can publish for one config dir: a remote session's client holds no dir lock.
         // Which registration a later lookup reaches is undefined, not first or last.
-        // D-Bus differs: its record is a file, and the last writer holds it.
         if (auto* moniker = createConfigMoniker(moniker_item_); moniker != nullptr) {
             if (SUCCEEDED(::GetRunningObjectTable(0, &table_)) && table_ != nullptr &&
                 FAILED(table_->Register(ROTFLAGS_REGISTRATIONKEEPSALIVE, wrapper_, moniker, &config_cookie_))) {
@@ -304,7 +279,8 @@ public:
         }
     }
 
-    [[nodiscard]] std::unique_ptr<tr::interop::Instance> find_other_instance() const
+    // never this process: publish() registers after this launch gives up delegating
+    [[nodiscard]] std::unique_ptr<tr::interop::Instance> find_other_instance() override
     {
         if (FAILED(co_initialize_result_)) {
             return {};
@@ -324,23 +300,7 @@ private:
     HRESULT const co_initialize_result_;
 };
 
-ComTransport::ComTransport(std::string_view const config_dir)
-    : impl_{ std::make_unique<Impl>(config_dir) }
-{
-}
-
-ComTransport::~ComTransport() = default;
-
-void ComTransport::publish(tr::interop::Instance& self)
-{
-    impl_->publish(self);
-}
-
-std::unique_ptr<tr::interop::Instance> ComTransport::find_other_instance()
-{
-    // never this process: publish() registers after this launch gives up delegating
-    return impl_->find_other_instance();
-}
+} // namespace
 
 namespace tr::interop
 {

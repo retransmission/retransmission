@@ -25,20 +25,6 @@
 
 using tr::app::FileTree;
 
-namespace
-{
-
-[[nodiscard]] Qt::CheckState checkState(std::optional<bool> const wanted) noexcept
-{
-    if (!wanted) {
-        return Qt::PartiallyChecked;
-    }
-
-    return *wanted ? Qt::Checked : Qt::Unchecked;
-}
-
-} // namespace
-
 FileTreeModel::FileTreeModel(tr::app::FileTreeController& files, QObject* const parent)
     : QAbstractItemModel{ parent }
     , files_{ &files }
@@ -132,7 +118,7 @@ QVariant FileTreeModel::data(QModelIndex const& index, int role) const
             break;
 
         case COL_WANTED:
-            return role == Qt::DisplayRole ? checkState(node.wanted) : FileTree::wanted_rank(node.wanted);
+            return role == Qt::DisplayRole ? Utils::checkState(node.wanted) : FileTree::wanted_rank(node.wanted);
 
         case COL_PRIORITY:
             return role == Qt::DisplayRole ? QVariant{ priorityString(node.priority) } :
@@ -288,7 +274,18 @@ void FileTreeModel::onDestroyed()
 
 void FileTreeModel::emitRowsChanged(std::span<Id const> const ids, int const first_column, int const last_column)
 {
-    for (auto const id : ids) {
-        emit dataChanged(indexOf(id, first_column), indexOf(id, last_column));
+    for (auto it = std::begin(ids), end = std::end(ids); it != end;) {
+        auto const first = indexOf(*it, first_column);
+        auto last = indexOf(*it, last_column);
+
+        for (++it; it != end; ++it) {
+            auto const next = indexOf(*it, last_column);
+            if (next.row() != last.row() + 1 || next.parent() != last.parent()) {
+                break;
+            }
+            last = next;
+        }
+
+        emit dataChanged(first, last);
     }
 }

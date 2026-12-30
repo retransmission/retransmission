@@ -1225,8 +1225,8 @@
     </message>
     <message>
         <location line="+480"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torrent-tiedostot (*.torrent);;Kaikki tiedostot (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Torrent-tiedostot (*.torrent);;Kaikki tiedostot (*)</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1544,8 +1544,8 @@ Jos haluat lisätä toisen ensisijaisen verkko-osoitteen, lisää se tyhjän riv
     </message>
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torrent-tiedostot (*.torrent);;Kaikki tiedostot (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Torrent-tiedostot (*.torrent);;Kaikki tiedostot (*)</translation>
     </message>
     <message>
         <location line="+24"/>

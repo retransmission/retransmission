@@ -58,7 +58,9 @@ class MainWindowTest : public QObject
 private slots:
     void presentsAWindowHiddenInTheTray();
     void presentsAWindowThatIsAlreadyShowing();
+    void presentingAMinimizedWindowKeepsItMaximized();
     void opensOnScreenWhenNoTrayShowsTheIcon();
+    void opensOnAScreenThatIsThere();
     void closingQuitsWhenNoTrayShowsTheIcon();
     void placesTheActivationTokenWhereTheWaylandBackendLooks();
     void namesTheDaemonItIsConnectedTo();
@@ -67,6 +69,7 @@ private slots:
     void theDetailsDialogEmptiesWhenTheSessionStops();
     void theTrayIconSaysWhatTheCloseIsWaitingFor();
     void aDroppedFileThatIsGoneIsReported();
+    void aDraggedTextIsCopiedRatherThanMoved();
 
 private:
     // Built per test so neither one inherits the other's window state.
@@ -115,6 +118,34 @@ void MainWindowTest::presentsAWindowThatIsAlreadyShowing()
     client->window.presentWindow();
     QVERIFY(client->window.isVisible());
     QVERIFY(!client->window.isMinimized());
+}
+
+void MainWindowTest::presentingAMinimizedWindowKeepsItMaximized()
+{
+    auto client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    client->window.setWindowState(Qt::WindowMaximized | Qt::WindowMinimized);
+
+    client->window.presentWindow();
+    QVERIFY(!client->window.isMinimized());
+    QVERIFY(client->window.isMaximized());
+}
+
+// e.g. after the monitor that it was on is unplugged
+void MainWindowTest::opensOnAScreenThatIsThere()
+{
+    auto dir = QTemporaryDir{};
+    QVERIFY(dir.isValid());
+    auto prefs = tr::app::Prefs{ dir.path().toStdString() };
+    prefs.set(TR_KEY_main_window_x, 100000);
+    prefs.set(TR_KEY_main_window_width, 500);
+    auto toolkit = QtToolkit{};
+    auto session = tr::app::Session{ dir.path().toStdString(), prefs, toolkit };
+    auto model = TorrentModel{ session.torrents() };
+
+    auto const window = MainWindow{ session, prefs, model, /*minimized=*/false };
+    QVERIFY(QGuiApplication::screenAt(window.geometry().center()) != nullptr);
+    QCOMPARE(window.width(), 500);
 }
 
 // A window hidden behind a tray icon that no tray shows could never come back.
@@ -368,6 +399,22 @@ void MainWindowTest::aDroppedFileThatIsGoneIsReported()
 
     QTRY_COMPARE(std::size(failed), size_t{ 1U });
     QCOMPARE(QString::fromStdString(failed.front()), path);
+}
+
+void MainWindowTest::aDraggedTextIsCopiedRatherThanMoved()
+{
+    auto client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+
+    auto mime = QMimeData{};
+    mime.setText(QStringLiteral("https://example.com/download?id=1"));
+    // Shift proposes a move, as a text editor does without it
+    auto event = QDragEnterEvent{ QPoint{ 1, 1 }, Qt::CopyAction | Qt::MoveAction, &mime, Qt::LeftButton, Qt::ShiftModifier };
+    QCOMPARE(event.proposedAction(), Qt::MoveAction);
+
+    QApplication::sendEvent(&client->window, &event);
+    QVERIFY(event.isAccepted());
+    QCOMPARE(event.dropAction(), Qt::CopyAction);
 }
 
 } // namespace

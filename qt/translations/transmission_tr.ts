@@ -1217,8 +1217,8 @@
     </message>
     <message>
         <location line="+480"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torrent Dosyaları (*.torrent);;Tüm Dosyalar (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Torrent Dosyaları (*.torrent);;Tüm Dosyalar (*)</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1531,8 +1531,8 @@ Başka ana URL eklemek için, onu boş bir satırdan sonra ekleyin.</translation
     </message>
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torrent Dosyaları (*.torrent);;Tüm Dosyalar (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Torrent Dosyaları (*.torrent);;Tüm Dosyalar (*)</translation>
     </message>
     <message>
         <location line="+24"/>

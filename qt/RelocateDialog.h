@@ -7,9 +7,10 @@
 
 #include <sigslot/signal.hpp>
 
+#include <QtWidgets/QDialog>
+
 #include <libtransmission-app/torrent-list.h>
 
-#include "BaseDialog.h"
 #include "ui_RelocateDialog.h"
 
 namespace tr::app
@@ -17,25 +18,21 @@ namespace tr::app
 class Session;
 } // namespace tr::app
 
-class RelocateDialog : public BaseDialog
+class RelocateDialog : public QDialog
 {
     Q_OBJECT
 
 public:
     RelocateDialog(tr::app::Session& session, tr::app::TorrentList::Ids ids, QWidget* parent = nullptr);
 
-private slots:
-    void onSetLocation();
-
 private:
-    void setLocationWidget(bool is_local);
-    void updateLocality();
-    [[nodiscard]] QString newLocation() const;
+    void onSetLocation();
 
     tr::app::Session& session_;
     tr::app::TorrentList::Ids const ids_;
 
     Ui::RelocateDialog ui_ = {};
+    LocationEdit location_;
     sigslot::scoped_connection type_changed_connection_;
     sigslot::scoped_connection stopped_connection_;
     sigslot::scoped_connection renumbered_connection_;

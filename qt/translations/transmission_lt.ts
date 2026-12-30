@@ -1225,8 +1225,8 @@
     </message>
     <message>
         <location line="+480"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torentų failai (*.torrent);;Visi failai (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Torentų failai (*.torrent);;Visi failai (*)</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1549,8 +1549,8 @@ Papildomą pirminį URL adresą galite įvesti, palikę prieš jį tuščią eil
     </message>
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torentų failai (*.torrent);;Visi failai (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Torentų failai (*.torrent);;Visi failai (*)</translation>
     </message>
     <message>
         <location line="+24"/>

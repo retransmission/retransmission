@@ -29,8 +29,7 @@ FreeSpaceLabel::FreeSpaceLabel(QWidget* const parent)
 
 void FreeSpaceLabel::setSession(tr::app::Session& session)
 {
-    auto timer_maker = QtTimerMaker{};
-    free_space_ = std::make_unique<tr::app::FreeSpace>(session, timer_maker);
+    free_space_ = std::make_unique<tr::app::FreeSpace>(session, QtTimerMaker::instance());
     changed_connection_ = free_space_->changed.connect_scoped(&FreeSpaceLabel::refresh, this);
     refresh();
 }

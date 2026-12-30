@@ -14,6 +14,8 @@
 #include <QtCore/QString>
 #include <QtCore/QTimer>
 
+#include <QtWidgets/QDialog>
+
 #include <libtransmission-app/keyed-rows.h>
 #include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/rpc-client.h> // RequestError
@@ -24,7 +26,6 @@
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/tracker-edits.h>
 
-#include "BaseDialog.h"
 #include "Timer.h"
 #include "TrackerModel.h"
 #include "ui_DetailsDialog.h"
@@ -38,7 +39,7 @@ class Prefs;
 
 class TrackerDelegate;
 
-class DetailsDialog : public BaseDialog
+class DetailsDialog : public QDialog
 {
     Q_OBJECT
 
@@ -51,11 +52,6 @@ public:
     ~DetailsDialog() override;
 
     void setIds(tr::app::TorrentList::Ids ids);
-
-    QSize sizeHint() const override
-    {
-        return QSize{ 440, 460 };
-    }
 
 protected:
     void resizeEvent(QResizeEvent* event) override;
@@ -97,24 +93,17 @@ private:
     [[nodiscard]] static QString originString(tr::app::TorrentInfo::Origin const& origin);
     [[nodiscard]] static QString lastActivityString(tr::app::TorrentInfo::LastActivity const& last_activity);
 
-private slots:
     void refreshPref(tr_quark key);
-
     void commitLabels();
-
     void onAddTrackerClicked();
     void onEditTrackersClicked();
     void onRemoveTrackerClicked();
-
     void refreshSeedLimitSpins();
-    void onIdleLimitChanged();
 
-private:
     tr::app::Session& session_;
     tr::app::Prefs& prefs_;
 
-    QtTimerMaker timer_maker_;
-    tr::app::TorrentDetails details_{ session_, timer_maker_ };
+    tr::app::TorrentDetails details_{ session_, QtTimerMaker::instance() };
 
     Ui::DetailsDialog ui_ = {};
 

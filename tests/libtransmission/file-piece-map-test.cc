@@ -217,6 +217,37 @@ TEST_F(FilePieceMapTest, pieceSpan)
     EXPECT_EQ(block_info_.piece_count(), fpm.piece_span_for_file(std::size(FileSizes) - 1U).end);
 }
 
+TEST_F(FilePieceMapTest, byteSpan)
+{
+    auto const cases = std::to_array<std::vector<uint64_t>>({
+        { 7U }, // single file
+        { 3U, PieceSize, 5U }, // multiple files, none empty
+        { 0U, 0U, 3U, 0U, 0U, 5U, 0U, 0U }, // 0-byte files at the start, middle, and end
+    });
+
+    for (auto const& file_sizes : cases) {
+        auto const total_size = std::accumulate(std::begin(file_sizes), std::end(file_sizes), uint64_t{ 0 });
+        auto const fpm = tr_file_piece_map{ tr_block_info{ total_size, PieceSize }, file_sizes };
+        ASSERT_EQ(std::size(file_sizes), fpm.file_count());
+
+        uint64_t offset = 0U;
+        for (tr_file_index_t file = 0U; file < fpm.file_count(); ++file) {
+            auto const span = fpm.byte_span_for_file(file);
+            EXPECT_EQ(offset, span.begin) << "file=" << file;
+            offset += file_sizes[file];
+            EXPECT_EQ(offset, span.end) << "file=" << file;
+
+            // the first and last bytes of a nonempty file map back to it
+            if (span.size() != 0U) {
+                EXPECT_EQ(file, fpm.file_offset(span.begin).index);
+                EXPECT_EQ(0U, fpm.file_offset(span.begin).offset);
+                EXPECT_EQ(file, fpm.file_offset(span.end - 1U).index);
+                EXPECT_EQ(span.size() - 1U, fpm.file_offset(span.end - 1U).offset);
+            }
+        }
+    }
+}
+
 TEST_F(FilePieceMapTest, priorities)
 {
     auto const fpm = tr_file_piece_map{ block_info_, FileSizes };

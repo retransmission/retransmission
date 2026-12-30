@@ -5,11 +5,14 @@
 
 #include <array>
 #include <memory>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <vector>
 
 #include <fmt/format.h>
+
+#include <QtCore/QString>
 
 #include "libtransmission/macros.h"
 #include "libtransmission/tr-getopt.h"
@@ -25,7 +28,6 @@
 #include <libtransmission-app/startup-coordinator.h>
 
 #include "Application.h"
-#include "Utils.h"
 
 using namespace std::string_view_literals;
 
@@ -117,18 +119,6 @@ namespace
            "  " MY_NAME " [options...] [[--] torrent files...] [--- Qt options...]";
 }
 
-[[nodiscard]] std::vector<std::string> argumentsOf(QStringList const& filenames)
-{
-    auto args = std::vector<std::string>{};
-    args.reserve(std::size(filenames));
-
-    for (auto const& filename : filenames) {
-        args.push_back(filename.toStdString());
-    }
-
-    return args;
-}
-
 [[nodiscard]] std::string describeProblem(tr::app::SessionSource::Problem const problem, tr::app::SessionSource const& source)
 {
     using Problem = tr::app::SessionSource::Problem;
@@ -156,12 +146,13 @@ int tr_main(int argc, char** argv)
     tr::app::init();
 
     bool minimized = false;
-    QString host;
-    QString port;
-    QString username;
-    QString password;
-    QString config_dir;
-    QStringList filenames;
+    // these keep their bytes: a file name needn't be valid UTF-8
+    auto host = std::optional<std::string>{};
+    auto port = std::optional<std::string>{};
+    auto username = std::optional<std::string>{};
+    auto password = std::optional<std::string>{};
+    auto config_dir = std::string{};
+    auto filenames = std::vector<std::string>{};
 
     int opt = 0;
     char const* arg = nullptr;
@@ -172,23 +163,23 @@ int tr_main(int argc, char** argv)
         (opt = tr_getopt(getUsage(), argc, static_cast<char const* const*>(argv), std::data(Opts), &arg)) != TR_OPT_DONE) {
         switch (opt) {
         case 'g':
-            config_dir = QString::fromUtf8(arg);
+            config_dir = arg;
             break;
 
         case 'p':
-            port = QString::fromUtf8(arg);
+            port = arg;
             break;
 
         case 'r':
-            host = QString::fromUtf8(arg);
+            host = arg;
             break;
 
         case 'u':
-            username = QString::fromUtf8(arg);
+            username = arg;
             break;
 
         case 'w':
-            password = QString::fromUtf8(arg);
+            password = arg;
             break;
 
         case 'm':
@@ -210,7 +201,7 @@ int tr_main(int argc, char** argv)
             } else if (arg == QtArgsSeparator) {
                 qt_args_start_idx = tr_optind;
             } else {
-                filenames.append(QString::fromUtf8(arg));
+                filenames.emplace_back(arg);
             }
 
             break;
@@ -224,52 +215,49 @@ int tr_main(int argc, char** argv)
                 break;
             }
 
-            filenames.push_back(QString::fromUtf8(argv[i]));
+            filenames.emplace_back(argv[i]);
         }
     }
 
     // before asking for a running client: clients on different config dirs are separate instances
-    auto const config_dir_str = tr::interop::launch_config_dir(config_dir.toStdString());
-    config_dir = Utils::qstringFromUtf8(config_dir_str);
+    config_dir = tr::interop::launch_config_dir(config_dir);
     auto startup_coordinator = std::make_unique<tr::interop::StartupCoordinator>(
-        config_dir_str,
-        tr::interop::make_transport(config_dir_str));
-    // -r/-p/-u/-w name a session on another host, not this config dir's instance,
-    // and are read into prefs further down, past where a handed-over launch returns.
-    // `minimized` doesn't count: it's moot once another instance takes the launch.
-    auto const standalone = !host.isNull() || !port.isNull() || !username.isNull() || !password.isNull();
+        config_dir,
+        tr::interop::make_transport(config_dir));
+    // -r/-p/-u/-w name a session on another host, not this config dir's instance
+    auto const standalone = host || port || username || password;
 
-    auto const intent = tr::interop::intent_of(standalone, !filenames.isEmpty());
+    auto const intent = tr::interop::intent_of(standalone, !std::empty(filenames));
 
     if (auto const exit_code = startup_coordinator->delegate(
             intent,
-            [&filenames] { return tr::interop::encode_metainfo_args(argumentsOf(filenames)); },
+            [&filenames] { return tr::interop::encode_metainfo_args(filenames); },
             tr::interop::activation_token());
         exit_code) {
         return *exit_code;
     }
 
-    auto prefs = tr::app::Prefs{ config_dir.toStdString() };
+    auto prefs = tr::app::Prefs{ config_dir };
 
     if (standalone) {
         auto source = tr::app::SessionSource::from_prefs(prefs);
         source.remote = true;
 
-        if (!host.isNull()) {
-            source.host = host.toStdString();
+        if (host) {
+            source.host = *host;
         }
 
-        if (!port.isNull()) {
-            source.port = port.toInt(); // 0, a bad port, if it isn't a number
+        if (port) {
+            source.port = QString::fromStdString(*port).toInt(); // 0, a bad port, if it isn't a number
         }
 
-        if (!username.isNull()) {
-            source.username = username.toStdString();
+        if (username) {
+            source.username = *username;
             source.requires_authentication = true;
         }
 
-        if (!password.isNull()) {
-            source.password = password.toStdString();
+        if (password) {
+            source.password = *password;
             source.requires_authentication = true;
         }
 
@@ -290,7 +278,7 @@ int tr_main(int argc, char** argv)
 
     auto qt_argc = static_cast<int>(std::size(qt_argv));
     auto app = Application{
-        prefs, std::move(startup_coordinator), minimized, config_dir, filenames, qt_argc, std::data(qt_argv)
+        prefs, std::move(startup_coordinator), minimized, standalone, config_dir, filenames, qt_argc, std::data(qt_argv)
     };
 
     auto const ret = QApplication::exec();
@@ -299,7 +287,7 @@ int tr_main(int argc, char** argv)
 
     // The connection dialog said why no session ran; a launch from a terminal hears it too.
     if (app.configDirIsContended()) {
-        return tr::interop::report_config_dir_busy(config_dir_str);
+        return tr::interop::report_config_dir_busy(config_dir);
     }
 
     return ret;

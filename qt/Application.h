@@ -10,17 +10,18 @@
 #include <optional>
 #include <set>
 #endif
+#include <span>
+#include <string>
+#include <string_view>
 
 #include <sigslot/signal.hpp>
 
 #include <QtCore/QTranslator>
-#include <QtCore/QVariant>
 
 #include <QtGui/QPixmap>
 
 #include <QtWidgets/QApplication>
 
-#include <libtransmission-app/add-data.h>
 #include <libtransmission-app/favicon-cache.h>
 #include <libtransmission-app/notices.h>
 
@@ -46,12 +47,14 @@ class Application : public QApplication
     Q_OBJECT
 
 public:
+    // `source_given`: the command line named the session, so a first run needn't ask for one
     Application(
         tr::app::Prefs& prefs,
         std::unique_ptr<tr::interop::StartupCoordinator> startup_coordinator,
         bool minimized,
-        QString const& config_dir,
-        QStringList const& filenames,
+        bool source_given,
+        std::string const& config_dir,
+        std::span<std::string const> filenames,
         int& argc,
         char** argv);
     Application(Application&&) = delete;
@@ -60,9 +63,6 @@ public:
     Application& operator=(Application const&) = delete;
     ~Application() override;
 
-    void raise() const;
-    void addTorrent(tr::app::AddData add) const;
-
     // true when the last start found the config dir held by another process, so no session runs
     [[nodiscard]] bool configDirIsContended() const noexcept;
 
@@ -70,9 +70,16 @@ public:
     // then returns when the session has finished closing, which can take many seconds.
     void shutdown();
 
-    [[nodiscard]] tr::app::FaviconCache<QPixmap>& favicon_cache() const noexcept
+    [[nodiscard]] static tr::app::FaviconCache<QPixmap>* favicons() noexcept
     {
-        return *favicon_cache_;
+        auto const* const app = qobject_cast<Application const*>(instance());
+        return app != nullptr ? app->favicon_cache_.get() : nullptr;
+    }
+
+    [[nodiscard]] static QPixmap findFavicon(std::string_view const sitename)
+    {
+        auto* const cache = favicons();
+        return cache != nullptr ? cache->find(sitename) : QPixmap{};
     }
 
 private slots:
@@ -83,7 +90,6 @@ private slots:
 
 private:
     void beginShutdown();
-    void saveGeometry() const;
     void loadTranslations();
     void showNotice(tr::app::Notice const& notice);
 #ifdef QT_DBUS_LIB
@@ -117,5 +123,3 @@ private:
     sigslot::scoped_connection add_fetch_connection_;
     sigslot::scoped_connection closing_progress_connection_;
 };
-
-#define trApp (dynamic_cast<Application*>(Application::instance()))

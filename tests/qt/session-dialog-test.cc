@@ -6,11 +6,16 @@
 #include <QApplication>
 #include <QCheckBox>
 #include <QDialogButtonBox>
+#include <QLabel>
 #include <QLineEdit>
+#include <QMessageBox>
 #include <QPushButton>
 #include <QRadioButton>
 #include <QTemporaryDir>
 #include <QTest>
+#include <QTextDocument> // Qt::mightBeRichText()
+#include <QTextDocumentFragment>
+#include <QWidget>
 
 #include <libtransmission/quark.h>
 
@@ -18,6 +23,7 @@
 #include <libtransmission-app/session.h>
 #include "SessionDialog.h"
 #include "Toolkit.h"
+#include "Utils.h"
 
 #include "qt-test-fixtures.h"
 
@@ -36,6 +42,7 @@ private slots:
 
     void okNeedsAHostForARemoteSession();
     void acceptingSwitchesToTheSourceItShows();
+    void anErrorBoxShowsMarkupAsText();
 };
 
 void SessionDialogTest::okNeedsAHostForARemoteSession()
@@ -85,6 +92,21 @@ void SessionDialogTest::acceptingSwitchesToTheSourceItShows()
     QVERIFY(prefs.get<bool>(TR_KEY_remote_session_enabled));
     QVERIFY(prefs.get<bool>(TR_KEY_remote_session_https));
     QCOMPARE(session.remote_url(), std::string{ "https://127.0.0.1:9091/transmission/rpc" });
+}
+
+void SessionDialogTest::anErrorBoxShowsMarkupAsText()
+{
+    auto parent = QWidget{};
+    auto const message = QStringLiteral("no <a href=\"https://example.com\">such</a> thing & more");
+    Utils::showError(&parent, message, message);
+
+    auto const& box = child<QMessageBox>(parent);
+    for (auto const* const name : { "qt_msgbox_label", "qt_msgbox_informativelabel" }) {
+        auto const& label = child<QLabel>(box, QString::fromLatin1(name));
+        auto const is_rich = label.textFormat() == Qt::RichText ||
+            (label.textFormat() == Qt::AutoText && Qt::mightBeRichText(label.text()));
+        QCOMPARE(is_rich ? QTextDocumentFragment::fromHtml(label.text()).toPlainText() : label.text(), message);
+    }
 }
 
 } // namespace

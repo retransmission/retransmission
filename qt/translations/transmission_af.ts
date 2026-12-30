@@ -1225,8 +1225,8 @@
     </message>
     <message>
         <location line="+480"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torrentlêers (*.torrent);;Alle Lêers (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Torrentlêers (*.torrent);;Alle Lêers (*)</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1544,8 +1544,8 @@ Voeg nog ’n primêre URL na ’n skoon lyn toe.</translation>
     </message>
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torrentlêers (*.torrent);;Alle Lêers (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Torrentlêers (*.torrent);;Alle Lêers (*)</translation>
     </message>
     <message>
         <location line="+24"/>

@@ -4,9 +4,12 @@
 // License text can be found in the licenses/ folder.
 
 #include <cstdint>
+#include <limits>
 
 #include <libtransmission/bitfield.h>
 #include <libtransmission/block-info.h>
+#include <libtransmission/constants.h>
+#include <libtransmission/types.h>
 
 #include "test-fixtures.h"
 
@@ -331,4 +334,26 @@ TEST_F(BlockInfoTest, sizeOfPieces)
     auto peer_pieces = tr_bitfield{ 8U };
     peer_pieces.set(0U);
     EXPECT_EQ(0U, no_metadata.size_of_pieces(peer_pieces));
+}
+
+TEST_F(BlockInfoTest, maxTotalSize)
+{
+    auto constexpr MaxIndex = std::numeric_limits<tr_block_index_t>::max();
+
+    // pieces bigger than a block: the block count is the limit
+    auto constexpr PieceSize = uint32_t{ 1U } << 31; // 2 GiB
+    auto constexpr MaxTotalSize = tr_block_info::max_total_size(PieceSize);
+    auto const info = tr_block_info{ MaxTotalSize, PieceSize };
+    EXPECT_EQ(MaxTotalSize, info.total_size());
+    EXPECT_EQ(MaxIndex, info.block_count());
+    EXPECT_EQ(32768U, info.piece_count());
+    EXPECT_EQ(TrBlockSize, info.block_size(MaxIndex - 1U));
+    EXPECT_EQ(PieceSize - TrBlockSize, info.piece_size(info.piece_count() - 1U));
+    EXPECT_EQ(MaxIndex, info.block_span_for_piece(info.piece_count() - 1U).end);
+
+    // pieces smaller than a block: the piece count is the limit
+    auto constexpr SmallPieceSize = uint32_t{ 1000U };
+    auto const small_info = tr_block_info{ tr_block_info::max_total_size(SmallPieceSize), SmallPieceSize };
+    EXPECT_EQ(MaxIndex, small_info.piece_count());
+    EXPECT_EQ(SmallPieceSize, small_info.piece_size(MaxIndex - 1U));
 }

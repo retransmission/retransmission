@@ -9,7 +9,8 @@
 
 #include <QtCore/QPointer>
 
-#include "BaseDialog.h"
+#include <QtWidgets/QDialog>
+
 #include "ui_StatsDialog.h"
 
 class QMessageBox;
@@ -19,7 +20,7 @@ namespace tr::app
 class Session;
 } // namespace tr::app
 
-class StatsDialog : public BaseDialog
+class StatsDialog : public QDialog
 {
     Q_OBJECT
 

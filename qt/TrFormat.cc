@@ -11,7 +11,6 @@
 #include <set>
 #include <string>
 #include <type_traits>
-#include <vector>
 
 #include <QtCore/QByteArray>
 #include <QtCore/QDebug>
@@ -102,11 +101,11 @@ struct Field {
     return !std::empty(str) && is_start(str.front()) && std::all_of(std::begin(str) + 1, std::end(str), is_rest);
 }
 
-// nullopt for a brace that isn't escaped or a named field; translations need no positional fields
-[[nodiscard]] std::optional<std::vector<Field>> parseFields(std::string_view const text)
+// false for a brace that isn't escaped or a named field, or when `pred` rejects a field;
+// translations need no positional fields
+template<typename Pred>
+[[nodiscard]] constexpr bool allFields(std::string_view const text, Pred const& pred)
 {
-    auto fields = std::vector<Field>{};
-
     for (size_t pos = 0; pos < std::size(text); ++pos) {
         auto const ch = text[pos];
         if (ch != '{' && ch != '}') {
@@ -120,38 +119,32 @@ struct Field {
 
         auto const end = text.find_first_of("{}", pos + 1);
         if (ch == '}' || end == std::string_view::npos || text[end] != '}') {
-            return {};
+            return false;
         }
 
         auto const body = text.substr(pos + 1, end - pos - 1);
         auto const colon = body.find(':');
         auto const field = Field{ .name = body.substr(0, colon),
                                   .spec = colon == std::string_view::npos ? std::string_view{} : body.substr(colon + 1) };
-        if (!isIdentifier(field.name)) {
-            return {};
+        if (!isIdentifier(field.name) || !pred(field)) {
+            return false;
         }
 
-        fields.push_back(field);
         pos = end;
     }
 
-    return fields;
+    return true;
 }
 
 // Whether {fmt} can format `text` with these arguments without reporting an error.
 // Every field must name an argument, and its spec must be empty,
-// "L" for a number, or a spec that `source_fields` uses for that name.
+// "L" for a number, or a spec that `source` uses for that name.
 [[nodiscard]] bool fits(
     std::string_view const text,
-    std::span<Field const> const source_fields,
+    std::string_view const source,
     std::span<format_detail::ArgInfo const> const arg_infos)
 {
-    auto const fields = parseFields(text);
-    if (!fields) {
-        return false;
-    }
-
-    return std::ranges::all_of(*fields, [&](Field const& field) {
+    return allFields(text, [&](Field const& field) {
         auto const arg = std::ranges::find_if(arg_infos, [&field](auto const& info) { return info.name == field.name; });
         if (arg == std::end(arg_infos)) {
             return false;
@@ -161,9 +154,14 @@ struct Field {
             return true;
         }
 
-        return std::ranges::any_of(source_fields, [&field](Field const& source_field) {
-            return source_field.name == field.name && source_field.spec == field.spec;
-        });
+        auto in_source = false;
+        return allFields(
+                   source,
+                   [&](Field const& source_field) {
+                       in_source = in_source || (source_field.name == field.name && source_field.spec == field.spec);
+                       return true;
+                   }) &&
+            in_source;
     });
 }
 
@@ -202,7 +200,7 @@ void warnBadTranslation(QString const& translation, char const* source)
 
 std::pair<QString, QString> splitAtField(QString const& translation, char const* const source, std::string_view const name)
 {
-    // Unescapes "{{" and "}}", which parseFields() has checked come in pairs.
+    // Unescapes "{{" and "}}", which allFields() has checked come in pairs.
     auto const unescape = [](std::string_view const text) {
         auto str = std::string{};
         for (size_t pos = 0; pos < std::size(text); ++pos) {
@@ -213,13 +211,20 @@ std::pair<QString, QString> splitAtField(QString const& translation, char const*
     };
 
     auto const split = [&](std::string_view const text) -> std::optional<std::pair<QString, QString>> {
-        auto const fields = parseFields(text);
-        if (!fields || std::size(*fields) != 1U || fields->front().name != name) {
+        auto only_field = std::optional<Field>{};
+        auto const ok = allFields(text, [&](Field const& field) {
+            if (only_field || field.name != name) {
+                return false;
+            }
+            only_field = field;
+            return true;
+        });
+        if (!ok || !only_field) {
             return {};
         }
 
         // The field's name is a view into `text`, so it marks where the field starts and ends.
-        auto const field_begin = static_cast<size_t>(fields->front().name.data() - text.data()) - 1U;
+        auto const field_begin = static_cast<size_t>(only_field->name.data() - text.data()) - 1U;
         auto const field_end = text.find('}', field_begin) + 1U;
         return std::pair{ unescape(text.substr(0, field_begin)), unescape(text.substr(field_end)) };
     };
@@ -239,19 +244,18 @@ QString format_detail::formatTranslation(
     std::span<ArgInfo const> const arg_infos,
     fmt::format_args const args)
 {
-    auto const source_fields = parseFields(source).value_or(std::vector<Field>{});
     auto const format = [&](std::string_view const text) {
         return QString::fromStdString(fmt::vformat(fmtLocale(), text, args));
     };
 
-    if (auto const utf8 = translation.toUtf8(); fits(toStringView(utf8), source_fields, arg_infos)) {
+    if (auto const utf8 = translation.toUtf8(); fits(toStringView(utf8), source, arg_infos)) {
         return format(toStringView(utf8));
     }
 
     warnBadTranslation(translation, source);
 
     // A source that doesn't fit is a bug in the calling code. Show it unformatted.
-    return fits(source, source_fields, arg_infos) ? format(source) : QString::fromUtf8(source);
+    return fits(source, source, arg_infos) ? format(source) : QString::fromUtf8(source);
 }
 
 } // namespace trqt

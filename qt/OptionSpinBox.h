@@ -7,7 +7,7 @@
 
 #include <algorithm> // std::clamp()
 #include <optional>
-#include <type_traits> // std::is_floating_point_v, std::remove_cvref_t
+#include <type_traits>
 #include <utility> // std::declval(), std::move()
 
 #include <QtCore/QObject>
@@ -20,8 +20,8 @@
 
 #include <libtransmission-app/option-field.h>
 
-// While the torrents differ, it is blank as Qt's `clear()` leaves it: the units stay,
-// and its arrows step from the first torrent's value.
+// A spin box for an option of one or more torrents. While they differ, it is blank as Qt's `clear()`
+// leaves it: the units stay, and its arrows step from the first torrent's value.
 template<typename Base>
 class OptionSpinBoxBase : public Base
 {
@@ -45,7 +45,7 @@ public:
         mixed_description_ = std::move(description);
     }
 
-    // Shows `number`, unless the spin box already shows it: a refresh leaves the user's typing alone.
+    // Shows `number`, or leaves the user's typing alone if the field shows it already.
     // Emits `valueChanged()` if the value changes, but sends nothing.
     void setNumber(tr::app::OptionNumber<Value> const& number)
     {
@@ -71,16 +71,14 @@ public:
     }
 
 private:
-    // `value` as the spin box holds it: within range, and rounded to its decimals.
-    // The field holds the same, so leaving the spin box untouched commits no change.
-    [[nodiscard]] Value held(Value const value) const
+    // `value` as the spin box holds it, rounded to its decimals and within its range,
+    // so that leaving the spin box untouched commits no change
+    [[nodiscard]] Value held(Value value) const
     {
-        auto const in_range = std::clamp(value, this->minimum(), this->maximum());
         if constexpr (std::is_floating_point_v<Value>) {
-            return QString::number(in_range, 'f', this->decimals()).toDouble();
-        } else {
-            return in_range;
+            value = QString::number(value, 'f', this->decimals()).toDouble();
         }
+        return std::clamp(value, this->minimum(), this->maximum());
     }
 
     void redraw(bool const blank)

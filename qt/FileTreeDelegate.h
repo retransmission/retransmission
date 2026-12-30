@@ -9,8 +9,6 @@
 
 class FileTreeDelegate : public QItemDelegate
 {
-    Q_OBJECT
-
 public:
     explicit FileTreeDelegate(QObject* parent = nullptr)
         : QItemDelegate{ parent }

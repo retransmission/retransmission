@@ -1217,8 +1217,8 @@
     </message>
     <message>
         <location line="+480"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>种子文件 (*.torrent);;全部文件 (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>种子文件 (*.torrent);;全部文件 (*)</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1531,8 +1531,8 @@ To add another primary URL, add it after a blank line.</source>
     </message>
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torrent 文件 (*.torrent);;全部文件 (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Torrent 文件 (*.torrent);;全部文件 (*)</translation>
     </message>
     <message>
         <location line="+24"/>
