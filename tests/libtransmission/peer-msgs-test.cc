@@ -564,7 +564,10 @@ protected:
         ASSERT_TRUE(waitForInSessionThread([this] { return !msgs_->client_is_choked(); }, 5000));
 
         exhaustDownloadQuota();
-        blockingRunInSessionThread([this] { io_->set_bandwidth(&tor_->bandwidth()); });
+        blockingRunInSessionThread([this] {
+            tor_->bandwidth().set_active(true); // as the peer manager would, had it made this peer
+            io_->set_bandwidth(&tor_->bandwidth());
+        });
     }
 
     void requestPiece0()
