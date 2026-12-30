@@ -976,18 +976,12 @@ void MainWindow::requestAdd(tr::app::AddData add)
 void MainWindow::addTorrentFromClipboard()
 {
     auto const text = QGuiApplication::clipboard()->text().trimmed();
-    if (text.isEmpty() || clipboard_processed_keys_.contains(text)) {
+    if (clipboard_processed_keys_.contains(text)) { // saves reading a .torrent file again
         return;
     }
 
-    auto const is_torrent_path = text.endsWith(QStringLiteral(".torrent"), Qt::CaseInsensitive);
-    auto const could_be_magnet = text.startsWith(QStringLiteral("magnet:"), Qt::CaseInsensitive) || text.size() == 32 ||
-        text.size() == 40 || text.size() == 64;
-    if (!is_torrent_path && !could_be_magnet) {
-        return;
-    }
-
-    if (auto const utf8 = text.toStdString(); is_torrent_path || tr_magnet_metainfo{}.parseMagnet(utf8)) {
+    if (auto const utf8 = text.toStdString();
+        text.endsWith(QStringLiteral(".torrent"), Qt::CaseInsensitive) || tr_magnet_metainfo{}.parseMagnet(utf8)) {
         for (auto& add : tr::app::AddData::from_text(utf8)) {
             if (auto const key = QString::fromStdString(add.source); !clipboard_processed_keys_.contains(key)) {
                 clipboard_processed_keys_.append(key);
