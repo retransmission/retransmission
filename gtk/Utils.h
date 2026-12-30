@@ -96,7 +96,7 @@ template<typename T>
         return {};
     }
 
-    return Glib::VariantBase::cast_dynamic<Glib::Variant<T>>(child).get();
+    return Glib::Variant<T>{ child.gobj(), true }.get();
 }
 
 // Clamps a count to `ngettext()`'s `unsigned long` range so large counts don't wrap into a wrong plural form.

@@ -54,10 +54,10 @@ void forget_session(tr::app::Session* const core)
     session_stops.erase(core);
 }
 
-void get_capabilities_callback(Glib::RefPtr<Gio::AsyncResult> const& res, Glib::RefPtr<Gio::Cancellable> const& op_cancellable)
+void get_capabilities_callback(Glib::RefPtr<Gio::AsyncResult> const& res)
 {
-    if (!proxy || op_cancellable->is_cancelled() || op_cancellable != cancellable) {
-        return;
+    if (!proxy) {
+        return; // shut down
     }
 
     auto result = Glib::VariantContainerBase();
@@ -103,37 +103,32 @@ void g_signal_callback(
     }
 }
 
-void dbus_proxy_ready_callback(Glib::RefPtr<Gio::AsyncResult> const& res, Glib::RefPtr<Gio::Cancellable> const& op_cancellable)
+void dbus_proxy_ready_callback(Glib::RefPtr<Gio::AsyncResult> const& res)
 {
-    Glib::RefPtr<Gio::DBus::Proxy> created;
+    if (!cancellable) {
+        return; // shut down
+    }
+
     try {
-        created = Gio::DBus::Proxy::create_for_bus_finish(res);
+        proxy = Gio::DBus::Proxy::create_for_bus_finish(res);
     } catch (Glib::Error const& e) {
-        if (!op_cancellable->is_cancelled()) {
-            gtr_warning(
-                fmt::format(
-                    "Couldn't create proxy for '{bus}': {error} ({error_code})",
-                    fmt::arg("bus", NotificationsDbusName),
-                    fmt::arg("error", TR_GLIB_EXCEPTION_WHAT(e)),
-                    fmt::arg("error_code", e.code())));
-        }
+        gtr_warning(
+            fmt::format(
+                "Couldn't create proxy for '{bus}': {error} ({error_code})",
+                fmt::arg("bus", NotificationsDbusName),
+                fmt::arg("error", TR_GLIB_EXCEPTION_WHAT(e)),
+                fmt::arg("error_code", e.code())));
         return;
     }
 
-    if (op_cancellable->is_cancelled() || op_cancellable != cancellable) {
-        return;
-    }
-
-    proxy = std::move(created);
     signal_conn = proxy->signal_signal().connect(&g_signal_callback);
-    proxy->call("GetCapabilities", [op = cancellable](auto& cap_res) { get_capabilities_callback(cap_res, op); }, cancellable);
+    proxy->call("GetCapabilities", &get_capabilities_callback, cancellable);
 }
 
 } // namespace
 
 void gtr_notify_init()
 {
-    gtr_notify_shutdown();
     cancellable = Gio::Cancellable::create();
 
     Gio::DBus::Proxy::create_for_bus(
@@ -141,7 +136,7 @@ void gtr_notify_init()
         NotificationsDbusName,
         NotificationsDbusCoreObject,
         NotificationsDbusCoreInterface,
-        [op = cancellable](auto& res) { dbus_proxy_ready_callback(res, op); },
+        &dbus_proxy_ready_callback,
         cancellable,
         {},
         TR_GIO_DBUS_PROXY_FLAGS(DO_NOT_LOAD_PROPERTIES));
@@ -163,13 +158,10 @@ void gtr_notify_shutdown()
 namespace
 {
 
-void notify_callback(
-    Glib::RefPtr<Gio::AsyncResult> const& res,
-    Glib::RefPtr<Gio::Cancellable> const& op_cancellable,
-    tr::app::Session* const core)
+void notify_callback(Glib::RefPtr<Gio::AsyncResult> const& res, tr::app::Session* const core)
 {
-    if (!proxy || op_cancellable->is_cancelled() || op_cancellable != cancellable) {
-        return;
+    if (!proxy) {
+        return; // shut down
     }
 
     auto result = Glib::VariantContainerBase();
@@ -212,7 +204,7 @@ void gtr_notify(tr::app::Session& core, tr::app::Notice const& notice)
     using tr::app::Notice;
 
     // no notification service, or not yet; dbus_proxy_ready_callback() reports a failure
-    if (proxy == nullptr || !cancellable) {
+    if (!proxy) {
         return;
     }
 
@@ -254,9 +246,5 @@ void gtr_notify(tr::app::Session& core, tr::app::Notice const& notice)
     }
 
     session_stops.try_emplace(&core, core.stopped.connect_scoped([core_ptr = &core] { forget_session(core_ptr); }));
-    proxy->call(
-        "Notify",
-        [op = cancellable, core_ptr = &core](auto& res) { notify_callback(res, op, core_ptr); },
-        cancellable,
-        params);
+    proxy->call("Notify", [core_ptr = &core](auto& res) { notify_callback(res, core_ptr); }, cancellable, params);
 }

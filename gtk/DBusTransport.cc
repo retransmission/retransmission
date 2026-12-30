@@ -11,6 +11,7 @@
 #include <libtransmission-app/interop.h>
 
 #include <libtransmission/log.h>
+#include <libtransmission/string-utils.h>
 
 #include <giomm/dbusconnection.h>
 #include <giomm/dbuserrorutils.h>
@@ -25,12 +26,9 @@
 #include <optional>
 #include <string>
 #include <string_view>
+#include <tuple> // std::ignore
 #include <utility>
 #include <vector>
-
-#include <gio/gio.h>
-
-#include <glib.h> // g_utf8_validate()
 
 namespace
 {
@@ -66,7 +64,6 @@ private:
     Glib::RefPtr<Gio::DBus::Connection> connection_;
     std::unique_ptr<Gio::DBus::InterfaceVTable> vtable_;
     guint registration_id_ = 0U;
-    bool owns_service_name_ = false;
 };
 
 // NOLINTBEGIN(bugprone-throwing-static-initialization,cert-err58-cpp)
@@ -84,11 +81,6 @@ auto const bus_driver_path = Glib::ustring{ "/org/freedesktop/DBus" };
     } catch (Glib::Error const&) {
         return {};
     }
-}
-
-[[nodiscard]] bool is_valid_utf8(std::string_view const sv) noexcept
-{
-    return g_utf8_validate(std::data(sv), static_cast<gssize>(std::size(sv)), nullptr) != FALSE;
 }
 
 [[nodiscard]] Glib::ustring to_ustring(std::string_view const sv)
@@ -177,7 +169,7 @@ private:
     template<typename T>
     [[nodiscard]] std::optional<T> call(std::string_view const method, std::optional<std::string_view> const arg) const
     {
-        if (arg && !is_valid_utf8(*arg)) {
+        if (arg && !tr_strv_is_valid_utf8(*arg)) {
             return {};
         }
 
@@ -234,31 +226,11 @@ DBusTransport::~DBusTransport()
     // while we destroy the transport.
     published_ = nullptr;
 
-    // Release the well-known name before unregistering the object so no caller resolves
-    // the name to an exported path that is already gone.
-    if (connection_ && owns_service_name_) {
-        auto* arg = g_variant_new_string(service_name.c_str());
-        if (auto* const reply = g_dbus_connection_call_sync(
-                connection_->gobj(),
-                bus_driver_name.c_str(),
-                bus_driver_path.c_str(),
-                bus_driver_name.c_str(),
-                "ReleaseName",
-                g_variant_new_tuple(&arg, 1),
-                nullptr,
-                G_DBUS_CALL_FLAGS_NONE,
-                -1,
-                nullptr,
-                nullptr);
-            reply != nullptr) {
-            g_variant_unref(reply);
-        }
-        owns_service_name_ = false;
-    }
-
-    if (connection_ && registration_id_ != 0U) {
+    if (connection_) {
+        // Release the well-known name first, so no caller resolves it to an exported path that is already gone.
+        // The bus ignores this if another client owns the name.
+        std::ignore = bus_driver_call<guint32>(connection_, "ReleaseName", service_name);
         connection_->unregister_object(registration_id_);
-        registration_id_ = 0U;
     }
 }
 
@@ -282,16 +254,14 @@ void DBusTransport::on_method_call(
     if (method == tr::interop::MethodPresentWindow) {
         reply_bool(published_ != nullptr && published_->present_window({}) == tr::interop::Reply::Yes);
     } else if (method == tr::interop::MethodPresentWindowWithToken) {
-        auto token = Glib::Variant<Glib::ustring>{};
-        parameters.get_child(token, 0U);
-        reply_bool(published_ != nullptr && published_->present_window(token.get().raw()) == tr::interop::Reply::Yes);
+        auto const token = gtr_variant_child<Glib::ustring>(parameters, 0U);
+        reply_bool(token && published_ != nullptr && published_->present_window(token->raw()) == tr::interop::Reply::Yes);
     } else if (method == tr::interop::MethodAddMetainfo) {
-        auto metainfo = Glib::Variant<Glib::ustring>{};
-        parameters.get_child(metainfo, 0U);
-        reply_bool(published_ != nullptr && published_->add_metainfo(metainfo.get().raw()) == tr::interop::Reply::Yes);
+        auto const metainfo = gtr_variant_child<Glib::ustring>(parameters, 0U);
+        reply_bool(metainfo && published_ != nullptr && published_->add_metainfo(metainfo->raw()) == tr::interop::Reply::Yes);
     } else if (method == tr::interop::MethodConfigDir) {
         auto const dir = published_ != nullptr ? published_->config_dir() : std::string{};
-        if (!is_valid_utf8(dir)) {
+        if (!tr_strv_is_valid_utf8(dir)) {
             invocation->return_dbus_error("org.freedesktop.DBus.Error.InvalidArgs", "config directory is not valid UTF-8");
             return;
         }
@@ -329,10 +299,7 @@ void DBusTransport::publish(tr::interop::Instance& self)
             connection_ = connection;
             return true;
         },
-        [this, &connection] {
-            owns_service_name_ = request_name(connection, service_name);
-            return owns_service_name_;
-        });
+        [&connection] { return request_name(connection, service_name); });
 }
 
 std::unique_ptr<tr::interop::Instance> DBusTransport::find_other_instance()
