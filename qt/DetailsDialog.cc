@@ -289,13 +289,12 @@ public:
         setEncrypted(peer.is_encrypted, encrypted_icon);
         setText(col(PeerColumn::Address), Utils::qstringFromUtf8(peer.address));
         setToolTip(col(PeerColumn::Flags), peerFlagsTooltip(peer.flags));
-        refreshCells(nullptr);
+        refreshCells();
     }
 
     // `item` has this row's key
     void refresh(PeerListItem item, QIcon const& encrypted_icon)
     {
-        // replaced first, as changing a cell can re-sort the rows by their items
         auto const old = std::exchange(item_, std::move(item));
 
         if (auto const is_encrypted = item_.peer().is_encrypted; is_encrypted != old.peer().is_encrypted) {
@@ -306,7 +305,7 @@ public:
             setToolTip(col(PeerColumn::Flags), peerFlagsTooltip(flags));
         }
 
-        refreshCells(&old);
+        refreshCells();
     }
 
     bool operator<(QTreeWidgetItem const& other) const override
@@ -327,10 +326,9 @@ private:
         setToolTip(col(PeerColumn::Encrypted), encrypted ? DetailsDialog::tr("Encrypted connection") : QString{});
     }
 
-    void refreshCells(PeerListItem const* const old)
+    void refreshCells()
     {
         auto const cells = item_.cells();
-        auto const old_cells = old != nullptr ? std::optional{ old->cells() } : std::nullopt;
         auto const speed_text = [](std::optional<Speed> const& speed) {
             return speed ? QString::fromStdString(speed->to_string()) : QString{};
         };
@@ -338,28 +336,14 @@ private:
             return count ? QString::number(*count) : QString{};
         };
 
-        if (!old_cells || cells.upload_speed != old_cells->upload_speed) {
-            setText(col(PeerColumn::UploadSpeed), speed_text(cells.upload_speed));
-        }
-        if (!old_cells || cells.upload_requests != old_cells->upload_requests) {
-            setText(col(PeerColumn::UploadRequests), count_text(cells.upload_requests));
-        }
-        if (!old_cells || cells.download_speed != old_cells->download_speed) {
-            setText(col(PeerColumn::DownloadSpeed), speed_text(cells.download_speed));
-        }
-        if (!old_cells || cells.download_requests != old_cells->download_requests) {
-            setText(col(PeerColumn::DownloadRequests), count_text(cells.download_requests));
-        }
-        if (!old_cells || cells.progress != old_cells->progress) {
-            setText(col(PeerColumn::Progress), cells.progress ? Formatter::percentToString(*cells.progress) : QString{});
-        }
-        if (old == nullptr || item_.peer().flags != old->peer().flags) {
-            setText(col(PeerColumn::Flags), Utils::qstringFromUtf8(item_.peer().flags));
-        }
+        setText(col(PeerColumn::UploadSpeed), speed_text(cells.upload_speed));
+        setText(col(PeerColumn::UploadRequests), count_text(cells.upload_requests));
+        setText(col(PeerColumn::DownloadSpeed), speed_text(cells.download_speed));
+        setText(col(PeerColumn::DownloadRequests), count_text(cells.download_requests));
+        setText(col(PeerColumn::Progress), cells.progress ? Formatter::percentToString(*cells.progress) : QString{});
+        setText(col(PeerColumn::Flags), Utils::qstringFromUtf8(item_.peer().flags));
         // a guess from the peer id until the peer's extended handshake names it
-        if (old == nullptr || item_.peer().client_name != old->peer().client_name) {
-            setText(col(PeerColumn::Client), Utils::qstringFromUtf8(item_.peer().client_name.sv()));
-        }
+        setText(col(PeerColumn::Client), Utils::qstringFromUtf8(item_.peer().client_name.sv()));
     }
 };
 
