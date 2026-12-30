@@ -7,6 +7,7 @@
 
 #include <algorithm>
 
+#include <QtGui/QFont>
 #include <QtGui/QPainter>
 #include <QtGui/QStaticText>
 
@@ -25,7 +26,7 @@ QIcon::Mode StyleHelper::getIconMode(QStyle::State const& state)
     return QIcon::Normal;
 }
 
-void StyleHelper::drawProgressBar(QPainter& painter, QStyleOptionProgressBar const& option)
+void StyleHelper::drawProgressBar(QPainter& painter, QStyleOptionProgressBar const& option, QFont const& font)
 {
     painter.save();
 
@@ -36,46 +37,25 @@ void StyleHelper::drawProgressBar(QPainter& painter, QStyleOptionProgressBar con
 
     rect.adjust(1, 1, 0, 0);
 
-    auto const max_pos = std::max(option.maximum - option.minimum, 1);
-    auto const pos = std::min(std::max(option.progress - option.minimum, 0), max_pos);
-    auto const bar_width = pos * rect.width() / max_pos;
-    auto const is_inverted = option.invertedAppearance != (option.direction == Qt::RightToLeft);
-
-    if (pos < max_pos) {
-        auto back_rect = rect;
-        if (pos > 0) {
-            back_rect.setWidth(back_rect.width() - bar_width);
-            if (!is_inverted) {
-                back_rect.moveRight(rect.right());
-            }
-        }
-
-        painter.fillRect(back_rect, option.palette.brush(QPalette::Window));
-    }
-
-    if (pos > 0) {
-        auto bar_rect = rect;
-        if (pos < max_pos) {
-            bar_rect.setWidth(bar_width);
-            if (is_inverted) {
-                bar_rect.moveRight(rect.right());
-            }
-        }
-
-        painter.fillRect(bar_rect, option.palette.brush(QPalette::Highlight));
-    }
+    auto const bar_width = rect.width() * std::clamp(option.progress, 0, option.maximum) / option.maximum;
+    auto const fill = [&painter, &option, &rect](QRect const& part, QPalette::ColorRole const role) {
+        painter.fillRect(QStyle::visualRect(option.direction, rect, part), option.palette.brush(role));
+    };
+    fill(rect.adjusted(bar_width, 0, 0, 0), QPalette::Window);
+    fill({ rect.topLeft(), QSize{ bar_width, rect.height() } }, QPalette::Highlight);
 
     if (option.textVisible) {
         rect.adjust(1, 0, -1, 0);
 
         auto text = QStaticText(option.text);
         text.setTextFormat(Qt::PlainText);
-        text.prepare({}, painter.font());
+        text.prepare({}, font);
         auto const text_pos = QStyle::alignedRect(option.direction, option.textAlignment, text.size().toSize(), rect).topLeft();
 
         auto const text_color = option.palette.color(QPalette::WindowText);
         auto const shadow_color = text_color.value() <= 128 ? QColor(255, 255, 255, 160) : QColor(0, 0, 0, 160);
 
+        painter.setFont(font);
         painter.setPen(shadow_color);
         for (int i = -1; i <= 1; ++i) {
             for (int j = -1; j <= 1; ++j) {

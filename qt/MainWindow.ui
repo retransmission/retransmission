@@ -41,9 +41,6 @@
       <property name="verticalScrollMode">
        <enum>QAbstractItemView::ScrollPerPixel</enum>
       </property>
-      <property name="uniformItemSizes">
-       <bool>false</bool>
-      </property>
      </widget>
     </item>
     <item>
@@ -331,9 +328,6 @@
    <property name="text">
     <string>&amp;New…</string>
    </property>
-   <property name="toolTip">
-    <string>Create a new torrent</string>
-   </property>
    <property name="shortcut">
     <string notr="true">Ctrl+N</string>
    </property>
@@ -345,16 +339,10 @@
    <property name="toolTip">
     <string>Torrent properties</string>
    </property>
-   <property name="shortcut">
-    <string notr="true">Alt+Enter</string>
-   </property>
   </action>
   <action name="action_OpenFolder">
    <property name="text">
     <string>Open Fold&amp;er</string>
-   </property>
-   <property name="toolTip">
-    <string>Open the torrent's folder</string>
    </property>
    <property name="shortcut">
     <string notr="true">Ctrl+E</string>
@@ -378,9 +366,6 @@
    <property name="text">
     <string>Ask Tracker for &amp;More Peers</string>
    </property>
-   <property name="toolTip">
-    <string>Ask tracker for more peers</string>
-   </property>
   </action>
   <action name="action_Pause">
    <property name="text">
@@ -399,9 +384,6 @@
   <action name="action_Verify">
    <property name="text">
     <string>&amp;Verify Local Data</string>
-   </property>
-   <property name="toolTip">
-    <string>Verify local data</string>
    </property>
    <property name="shortcut">
     <string notr="true">Ctrl+V</string>
@@ -424,9 +406,6 @@
   <action name="action_Delete">
    <property name="text">
     <string>&amp;Delete Files and Remove</string>
-   </property>
-   <property name="toolTip">
-    <string>Remove torrent and delete its files</string>
    </property>
    <property name="shortcut">
     <string notr="true">Shift+Del</string>
@@ -483,12 +462,6 @@
    </property>
    <property name="text">
     <string>&amp;Compact View</string>
-   </property>
-   <property name="iconText">
-    <string>Compact View</string>
-   </property>
-   <property name="toolTip">
-    <string>Compact View</string>
    </property>
    <property name="shortcut">
     <string notr="true">Alt+C</string>
@@ -583,9 +556,6 @@
    </property>
   </action>
   <action name="action_Statistics">
-   <property name="checkable">
-    <bool>false</bool>
-   </property>
    <property name="text">
     <string>&amp;Statistics</string>
    </property>
@@ -658,9 +628,6 @@
    <property name="text">
     <string>&amp;Change Session…</string>
    </property>
-   <property name="toolTip">
-    <string extracomment="Start a local session or connect to a running session">Choose Session</string>
-   </property>
   </action>
   <action name="action_SetLocation">
    <property name="text">
@@ -689,14 +656,8 @@
    <property name="text">
     <string>Start &amp;Now</string>
    </property>
-   <property name="toolTip">
-    <string>Bypass the queue and start now</string>
-   </property>
    <property name="shortcut">
     <string notr="true">Ctrl+Shift+S</string>
-   </property>
-   <property name="priority">
-    <enum>QAction::LowPriority</enum>
    </property>
   </action>
   <action name="action_QueueMoveTop">

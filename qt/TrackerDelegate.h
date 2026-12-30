@@ -5,9 +5,15 @@
 
 #pragma once
 
-#include <QtWidgets/QItemDelegate>
+#include <tuple>
 
-class QStyle;
+#include <QtCore/QRect>
+#include <QtCore/QString>
+
+#include <QtGui/QFont>
+#include <QtGui/QTextDocument>
+
+#include <QtWidgets/QItemDelegate>
 
 namespace tr::app
 {
@@ -30,14 +36,25 @@ public:
     [[nodiscard]] QSize sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const override;
     void paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const override;
 
-protected:
-    [[nodiscard]] QString getText(tr::app::TrackerStat const& tracker) const;
-
-    [[nodiscard]] QSize sizeHint(QStyleOptionViewItem const& option, tr::app::TrackerStat const& tracker) const;
-    void drawTracker(QPainter* painter, QStyleOptionViewItem const& option, tr::app::TrackerStat const& tracker) const;
-
 private:
+    struct Layout {
+        QRect icon_rect;
+        QRect text_rect;
+    };
+
+    [[nodiscard]] Layout layOut(
+        QString const& text,
+        bool suppress_colors,
+        Qt::LayoutDirection direction,
+        QPoint const& top_left,
+        int width) const;
+    [[nodiscard]] QString getText(tr::app::TrackerStat const& tracker) const;
     [[nodiscard]] static QString getLineText(tr::app::TrackerStatusLine const& line);
 
     bool show_more_ = false;
+
+    // the last text laid out, since a row's `sizeHint()` and `paint()` often need the same layout
+    mutable QTextDocument text_document_;
+    // its text, width, direction, whether it suppresses colors, and its font
+    mutable std::tuple<QString, int, Qt::LayoutDirection, bool, QFont> text_document_key_;
 };

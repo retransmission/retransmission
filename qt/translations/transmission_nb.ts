@@ -1217,8 +1217,8 @@
     </message>
     <message>
         <location line="+480"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torrentfiler (*.torrent);;Alle filer (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Torrentfiler (*.torrent);;Alle filer (*)</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1536,8 +1536,8 @@ For å legge til en annen primær URL, legg den til etter en tom linje.</transla
     </message>
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Torrentfiler (*.torrent);;Alle filer (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Torrentfiler (*.torrent);;Alle filer (*)</translation>
     </message>
     <message>
         <location line="+24"/>

@@ -18,10 +18,12 @@
 #include <QComboBox>
 #include <QDialogButtonBox>
 #include <QDir>
+#include <QFile>
 #include <QLineEdit>
 #include <QMenu>
 #include <QPointer>
 #include <QPushButton>
+#include <QSize>
 #include <QStackedWidget>
 #include <QString>
 #include <QStringList>
@@ -36,6 +38,7 @@
 #include <libtransmission-app/add-data.h>
 #include <libtransmission-app/torrent-list.h>
 
+#include "FileTreeView.h"
 #include "FreeSpaceLabel.h"
 #include "OptionsDialog.h"
 #include "PathButton.h"
@@ -106,7 +109,7 @@ class OptionsDialogTest
 
     [[nodiscard]] static std::vector<QString> sampleRecents()
     {
-        return { QStringLiteral("/data/movies"), QStringLiteral("/data/music"), QStringLiteral("/data/books") };
+        return { QStringLiteral("/data/movies"), QStringLiteral("/data/R&B"), QStringLiteral("/data/books") };
     }
 
 private slots:
@@ -144,6 +147,12 @@ private slots:
             QCOMPARE(combo.itemText(static_cast<int>(i)), recents.at(i));
         }
         QCOMPARE(combo.currentText(), DownloadDir);
+
+        // a typed folder stays as typed, even if it differs from a recent one only by case
+        auto const typed = recents.front().toUpper();
+        combo.setEditText(typed);
+        QTest::keyClick(combo.lineEdit(), Qt::Key_Return);
+        QCOMPARE(combo.currentText(), typed);
     }
 
     // A server without the recent-paths feature reports an empty list; the combo
@@ -261,6 +270,7 @@ private slots:
         auto const& button = child<PathButton>(*dialog, QStringLiteral("destinationButton"));
         QVERIFY(child<QStackedWidget>(*dialog, QStringLiteral("destinationStack")).currentWidget() == &button);
         QCOMPARE(button.path(), QDir::toNativeSeparators(client.download_dir));
+        QCOMPARE(button.accessibleName(), QStringLiteral("downloads"));
 
         auto* const menu = button.menu();
         QVERIFY(menu != nullptr);
@@ -272,6 +282,7 @@ private slots:
         for (auto i = 0U; i < recents.size(); ++i) {
             QCOMPARE(actions.at(static_cast<int>(i))->toolTip(), QDir::toNativeSeparators(recents.at(i)));
         }
+        QCOMPARE(actions.at(1)->text(), QDir::toNativeSeparators(QStringLiteral("/data/R&&B"))); // "&&" shows as "&"
         QVERIFY(actions.at(static_cast<int>(recents.size()))->isSeparator());
     }
 
@@ -362,6 +373,79 @@ private slots:
         emit edit.editingFinished();
         QVERIFY(open->isEnabled());
         QVERIFY(!trash.isEnabled());
+    }
+
+    // the file list appears once a source is named
+    void the_dialog_can_grow_once_it_lists_files()
+    {
+        auto server = OldDaemon{};
+        auto client = TestClient{ sandboxDir(), &server };
+
+        auto const path = QDir{ sandboxDir() }.filePath(QStringLiteral("one-byte.torrent"));
+        auto file = QFile{ path };
+        QVERIFY(file.open(QIODevice::WriteOnly));
+        file.write("d4:infod6:lengthi1e4:name3:foo12:piece lengthi16384e6:pieces20:01234567890123456789ee");
+        file.close();
+
+        auto const dialog = promptToAdd(client.session, {}, tr::app::AddData{});
+        QVERIFY(dialog != nullptr);
+        if (dialog == nullptr) {
+            return;
+        }
+        QVERIFY(drainFreeSpace(*dialog));
+        dialog->show();
+        QTRY_VERIFY(dialog->maximumHeight() < QWIDGETSIZE_MAX);
+
+        auto& edit = child<QLineEdit>(*dialog, QStringLiteral("sourceEdit"));
+        edit.setText(path);
+        emit edit.editingFinished();
+
+        QTRY_VERIFY(child<FileTreeView>(*dialog, QStringLiteral("filesView")).isVisible());
+        QCOMPARE(dialog->maximumSize(), QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX));
+    }
+
+    void cancelling_forgets_the_typed_source_data()
+    {
+        QTest::addColumn<bool>("with_mouse");
+        QTest::newRow("Escape") << false;
+        QTest::newRow("a click on Cancel") << true;
+    }
+
+    void cancelling_forgets_the_typed_source()
+    {
+        QFETCH(bool const, with_mouse);
+
+        auto server = OldDaemon{};
+        auto client = TestClient{ sandboxDir(), &server };
+
+        auto report_count = 0;
+        auto const tag = client.session.torrent_add_report.connect_scoped([&report_count](auto const&) { ++report_count; });
+
+        auto dialog = promptToAdd(client.session, {}, tr::app::AddData{});
+        QVERIFY(dialog != nullptr);
+        if (dialog == nullptr) {
+            return;
+        }
+        QVERIFY(drainFreeSpace(*dialog));
+
+        auto& edit = child<QLineEdit>(*dialog, QStringLiteral("sourceEdit"));
+        auto* const cancel = child<QDialogButtonBox>(*dialog, QStringLiteral("dialogButtons")).button(QDialogButtonBox::Cancel);
+        auto const watched = QPointer<OptionsDialog>{ dialog.release() }; // closing deletes the dialog
+        watched->show();
+        watched->activateWindow();
+        edit.setFocus();
+        QTRY_VERIFY(edit.hasFocus());
+        QTest::keyClicks(&edit, QStringLiteral("not a torrent"));
+
+        if (with_mouse) {
+            QTest::mouseClick(cancel, Qt::LeftButton);
+        } else {
+            QTest::keyClick(&edit, Qt::Key_Escape);
+        }
+
+        QTRY_VERIFY(watched.isNull());
+        QTest::qWait(1); // a report waits for the UI loop's next turn
+        QCOMPARE(report_count, 0);
     }
 
     // The destination is a folder of this session, so a switch to another session closes the dialog.

@@ -1221,8 +1221,8 @@
     </message>
     <message>
         <location line="+480"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Ficheiros torrent (*.torrent);;Todos os ficheiros (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Ficheiros torrent (*.torrent);;Todos os ficheiros (*)</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1540,8 +1540,8 @@ Para adicionar outra hiperligação primária, adicione-a após a linha em branc
     </message>
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Ficheiros torrent (*.torrent);;Todos os ficheiros (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Ficheiros torrent (*.torrent);;Todos os ficheiros (*)</translation>
     </message>
     <message>
         <location line="+24"/>

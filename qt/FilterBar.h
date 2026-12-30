@@ -11,17 +11,11 @@
 
 #include <sigslot/signal.hpp>
 
-#include <QtGui/QStandardItemModel>
-
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QWidget>
 
 #include <libtransmission-app/filter-counts.h>
 #include <libtransmission-app/prefs.h>
-
-#include "Timer.h"
-
-class QLabel;
 
 class FilterBarComboBox;
 
@@ -37,12 +31,11 @@ class FilterBar : public QWidget
 public:
     FilterBar(tr::app::Prefs& prefs, tr::app::TorrentList& torrents, QWidget* parent = nullptr);
 
-public slots:
     void clear();
 
 private:
-    [[nodiscard]] FilterBarComboBox* createTrackerCombo(QStandardItemModel* model);
-    [[nodiscard]] FilterBarComboBox* createActivityCombo(QStandardItemModel* model);
+    [[nodiscard]] FilterBarComboBox* createTrackerCombo();
+    [[nodiscard]] FilterBarComboBox* createActivityCombo();
 
     // these mirror `counts_` in the combo boxes and the line edit
     void refreshModeCounts();
@@ -54,15 +47,10 @@ private:
     void selectMode();
     void refreshText();
 
-    QtTimerMaker timer_maker_;
     tr::app::FilterCounts counts_;
 
-    QStandardItemModel* const activity_model_ = new QStandardItemModel{ this };
-    QStandardItemModel* const tracker_model_ = new QStandardItemModel{ this };
-
-    QLabel* const count_label_ = {};
-    FilterBarComboBox* const activity_combo_ = createActivityCombo(activity_model_);
-    FilterBarComboBox* const tracker_combo_ = createTrackerCombo(tracker_model_);
+    FilterBarComboBox* const activity_combo_ = createActivityCombo();
+    FilterBarComboBox* const tracker_combo_ = createTrackerCombo();
     QLineEdit* const line_edit_ = new QLineEdit{ this };
 
     std::array<sigslot::scoped_connection, 7U> counts_connections_;

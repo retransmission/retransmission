@@ -24,16 +24,19 @@
 #include <libtransmission/variant.h>
 
 #include <libtransmission-app/app.h>
+#include <libtransmission-app/display-modes.h>
 #include <libtransmission-app/torrent-list.h>
 #include <libtransmission-app/torrent.h>
 
 #include <libtransmission-app/prefs.h>
 #include "TorrentFilter.h"
 #include "TorrentModel.h"
-#include "UserMetaType.h"
 #include "qt-test-fixtures.h"
 
 using namespace std::literals;
+
+using tr::app::ShowMode;
+using tr::app::SortMode;
 
 using Coverage = tr::app::TorrentList::Coverage;
 

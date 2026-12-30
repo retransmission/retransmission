@@ -5,23 +5,19 @@
 
 #include "PrefsDialog.h"
 
-#include <cassert>
 #include <cstdint> // int64_t
 #include <optional>
 
-#include <QtCore/QCoreApplication>
-#include <QtCore/QDateTime>
 #include <QtCore/QLocale>
 #include <QtCore/QTime>
 #include <QtCore/QUrl>
 
 #include <QtGui/QDesktopServices>
 
+#include <QtWidgets/QApplication>
 #include <QtWidgets/QCheckBox>
 #include <QtWidgets/QComboBox>
-#include <QtWidgets/QDialogButtonBox>
 #include <QtWidgets/QDoubleSpinBox>
-#include <QtWidgets/QHBoxLayout>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QMessageBox>
@@ -39,15 +35,13 @@
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/session.h>
 
-#include "ColumnResizer.h"
+#include "Formatter.h"
 #include "FreeSpaceLabel.h"
 #include "SessionErrors.h"
-#include "Speed.h"
+#include "Timer.h"
 #include "TrFormat.h"
 #include "Utils.h"
 #include "VariantHelpers.h"
-
-using namespace tr;
 
 namespace
 {
@@ -214,8 +208,7 @@ void PrefsDialog::updateWebClientButton()
 
 void PrefsDialog::initSpeedTab()
 {
-    auto const suffix = QStringLiteral(" %1").arg(Speed::displayName(Speed::Units::KByps));
-
+    auto const suffix = Formatter::speedSuffix();
     ui_.uploadSpeedLimitSpin->setSuffix(suffix);
     ui_.downloadSpeedLimitSpin->setSuffix(suffix);
     ui_.altUploadSpeedLimitSpin->setSuffix(suffix);
@@ -243,10 +236,7 @@ void PrefsDialog::initSpeedTab()
     initFormCombo<int>(days_combo, TR_KEY_alt_speed_time_day);
     bindFormEnabled({ ui_.altSpeedLimitDaysLabel }, TR_KEY_alt_speed_time_day);
 
-    auto* cr = new ColumnResizer{ this };
-    cr->addLayout(ui_.speedLimitsSectionLayout);
-    cr->addLayout(ui_.altSpeedLimitsSectionLayout);
-    cr->update();
+    Utils::alignFirstColumns({ ui_.speedLimitsSectionLayout, ui_.altSpeedLimitsSectionLayout });
 }
 
 void PrefsDialog::initDesktopTab()
@@ -335,10 +325,7 @@ void PrefsDialog::initNetworkTab()
     initFormWidget(ui_.enableLpdCheck, TR_KEY_lpd_enabled);
     initFormWidget(ui_.defaultTrackersPlainTextEdit, TR_KEY_default_trackers);
 
-    auto* cr = new ColumnResizer{ this };
-    cr->addLayout(ui_.incomingPeersSectionLayout);
-    cr->addLayout(ui_.peerLimitsSectionLayout);
-    cr->update();
+    Utils::alignFirstColumns({ ui_.incomingPeersSectionLayout, ui_.peerLimitsSectionLayout });
 
     connect(ui_.testPeerPortButton, &QAbstractButton::clicked, this, [this] { form_.test_port(); });
     bindFormEnabled({ ui_.testPeerPortButton }, TR_KEY_peer_port);
@@ -377,7 +364,7 @@ void PrefsDialog::onBlocklistUpdated(int64_t const rule_count) const
     if (blocklist_box_ != nullptr) {
         blocklist_box_->setText(TR_FORMAT_N(
             "<b>Update succeeded!</b><p>Blocklist now has {count:L} rule(s).</p>",
-            static_cast<int>(rule_count),
+            rule_count,
             fmt::arg("count", rule_count)));
     }
 }
@@ -388,13 +375,7 @@ void PrefsDialog::onBlocklistUpdateFailed(std::optional<tr::app::RequestError> c
         return;
     }
 
-    // Keep markup out of the translatable strings (assemble it here) and match the
-    // macOS client's wording. The detail line says why the request failed, when
-    // anything does, or is a generic fallback otherwise.
-    //
-    // SECURITY: `error`'s message originates from the session -- a remote daemon can be hostile --
-    // and this dialog renders RichText, so toHtmlEscaped() is load-bearing: it stops a
-    // malicious daemon from injecting markup here. Don't drop it.
+    // SECURITY: `error` can hold a hostile daemon's text, and this box renders rich text, so escape it.
     auto const why = error ? SessionErrors::errorText(*error) : QString{};
     auto const detail = why.isEmpty() ? tr("Couldn't update blocklist") : why.toHtmlEscaped();
     blocklist_box_->setText(QStringLiteral("<b>%1</b><p>%2</p>").arg(tr("Download of the blocklist failed."), detail));
@@ -415,10 +396,7 @@ void PrefsDialog::initPrivacyTab()
     connect(ui_.blocklistEdit, &QLineEdit::textChanged, this, &PrefsDialog::updateBlocklistButton);
     binder_.follow_state(TR_KEY_blocklist_url, [this](tr::app::ControlState const& /*state*/) { updateBlocklistButton(); });
 
-    auto* cr = new ColumnResizer{ this };
-    cr->addLayout(ui_.encryptionSectionLayout);
-    cr->addLayout(ui_.blocklistSectionLayout);
-    cr->update();
+    Utils::alignFirstColumns({ ui_.encryptionSectionLayout, ui_.blocklistSectionLayout });
 
     connect(ui_.updateBlocklistButton, &QAbstractButton::clicked, this, &PrefsDialog::onUpdateBlocklistClicked);
     blocklist_updated_connection_ = session_.blocklist_updated.connect_scoped(&PrefsDialog::onBlocklistUpdated, this);
@@ -448,20 +426,16 @@ void PrefsDialog::initSeedingTab()
     initFormWidget(ui_.doneSeedingScriptButton, TR_KEY_script_torrent_done_seeding_filename);
     initFormWidget(ui_.doneSeedingScriptEdit, TR_KEY_script_torrent_done_seeding_filename);
 
-    auto const update_idle_limit_format = [this] {
-        //: Spin box format, "Stop seeding if idle for: [ 5 minutes ]"
-        auto const* const units_format = QT_TRANSLATE_N_NOOP("PrefsDialog", "{minutes:L} minute(s)");
-        Utils::updateSpinBoxFormat(ui_.idleLimitSpin, "PrefsDialog", units_format, "minutes");
-    };
-    connect(ui_.idleLimitSpin, qOverload<int>(&QSpinBox::valueChanged), this, update_idle_limit_format);
-    update_idle_limit_format();
+    //: Spin box format, "Stop seeding if idle for: [ 5 minutes ]"
+    Utils::bindSpinBoxFormat(
+        ui_.idleLimitSpin,
+        "PrefsDialog",
+        QT_TRANSLATE_N_NOOP("PrefsDialog", "{minutes:L} minute(s)"),
+        "minutes");
 }
 
 void PrefsDialog::initDownloadingTab()
 {
-    ui_.watchDirButton->setMode(PathButton::DirectoryMode);
-    ui_.downloadDirButton->setMode(PathButton::DirectoryMode);
-    ui_.incompleteDirButton->setMode(PathButton::DirectoryMode);
     ui_.doneDownloadingScriptButton->setMode(PathButton::FileMode);
 
     ui_.watchDirButton->setTitle(tr("Select Watch Directory"));
@@ -495,44 +469,37 @@ void PrefsDialog::initDownloadingTab()
     initFormWidget(ui_.doneDownloadingScriptEdit, TR_KEY_script_torrent_done_filename);
     initFormWidget(ui_.downloadDoneVerifyCheck, TR_KEY_torrent_complete_verify_enabled);
 
-    auto* cr = new ColumnResizer{ this };
-    cr->addLayout(ui_.addingSectionLayout);
-    cr->addLayout(ui_.downloadQueueSectionLayout);
-    cr->addLayout(ui_.incompleteSectionLayout);
-    cr->update();
+    Utils::alignFirstColumns({ ui_.addingSectionLayout, ui_.downloadQueueSectionLayout, ui_.incompleteSectionLayout });
 
-    auto const update_queue_stalled_format = [this] {
-        //: Spin box format, "Download is inactive if data sharing stopped: [ 5 minutes ago ]"
-        auto const* const units_format = QT_TRANSLATE_N_NOOP("PrefsDialog", "{minutes_ago:L} minute(s) ago");
-        Utils::updateSpinBoxFormat(ui_.queueStalledMinutesSpin, "PrefsDialog", units_format, "minutes_ago");
-    };
-    connect(ui_.queueStalledMinutesSpin, qOverload<int>(&QSpinBox::valueChanged), this, update_queue_stalled_format);
-    update_queue_stalled_format();
+    //: Spin box format, "Download is inactive if data sharing stopped: [ 5 minutes ago ]"
+    Utils::bindSpinBoxFormat(
+        ui_.queueStalledMinutesSpin,
+        "PrefsDialog",
+        QT_TRANSLATE_N_NOOP("PrefsDialog", "{minutes_ago:L} minute(s) ago"),
+        "minutes_ago");
 }
 
 void PrefsDialog::updateLocality()
 {
     // Path pickers browse this machine, so a remote session's paths get text fields.
     // The watch dir is this client's own, so it keeps its picker.
+    auto const is_local = session_.is_local_filesystem();
     auto const show_editor =
-        [is_local = session_.is_local_filesystem()](QStackedWidget* const stack, QWidget* const button, QWidget* const edit) {
-            stack->setCurrentWidget(is_local ? button : edit);
-            stack->setFixedHeight(stack->currentWidget()->sizeHint().height());
+        [is_local](QStackedWidget* const stack, QWidget* const button, QWidget* const edit, QLabel* const buddy = nullptr) {
+            Utils::showStackPage(stack, is_local ? button : edit, buddy);
         };
-    show_editor(ui_.downloadDirStack, ui_.downloadDirButton, ui_.downloadDirEdit);
+    show_editor(ui_.downloadDirStack, ui_.downloadDirButton, ui_.downloadDirEdit, ui_.downloadDirLabel);
     show_editor(ui_.incompleteDirStack, ui_.incompleteDirButton, ui_.incompleteDirEdit);
     show_editor(ui_.doneDownloadingScriptStack, ui_.doneDownloadingScriptButton, ui_.doneDownloadingScriptEdit);
     show_editor(ui_.doneSeedingScriptStack, ui_.doneSeedingScriptButton, ui_.doneSeedingScriptEdit);
-    ui_.downloadDirLabel->setBuddy(ui_.downloadDirStack->currentWidget());
 }
 
 // ---
 
 PrefsDialog::PrefsDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* const parent)
-    : BaseDialog{ parent }
+    : QDialog{ parent }
     , session_{ session }
-    , prefs_{ prefs }
-    , form_{ prefs_, session_, timer_maker_, QSystemTrayIcon::isSystemTrayAvailable() }
+    , form_{ prefs, session_, QtTimerMaker::instance(), QSystemTrayIcon::isSystemTrayAvailable() }
 {
     ui_.setupUi(this);
     setWindowTitle(Utils::withAppName(windowTitle()));
@@ -570,15 +537,14 @@ void PrefsDialog::updateBlocklistLabel()
     ui_.blocklistStatusLabel->setVisible(rule_count.has_value());
     if (rule_count) {
         ui_.blocklistStatusLabel->setText(
-            TR_FORMAT_N("Blocklist contains {count:L} rule(s)", static_cast<int>(*rule_count), fmt::arg("count", *rule_count)));
+            TR_FORMAT_N("Blocklist contains {count:L} rule(s)", *rule_count, fmt::arg("count", *rule_count)));
     }
 
     ui_.blocklistDateLabel->setVisible(info.updated != Updated::Unknown);
     if (info.updated == Updated::Never) {
         ui_.blocklistDateLabel->setText(tr("Blocklist has never been updated"));
     } else if (info.updated == Updated::At) {
-        auto const date = QDateTime::fromSecsSinceEpoch(info.updated_at.time_since_epoch().count());
-        ui_.blocklistDateLabel->setText(
-            TR_FORMAT("Blocklist last updated {date}", fmt::arg("date", date.toString(Qt::TextDate))));
+        auto const date = Formatter::dateTimeToString(info.updated_at.time_since_epoch().count()).value_or(QString{});
+        ui_.blocklistDateLabel->setText(TR_FORMAT("Blocklist last updated {date}", fmt::arg("date", date)));
     }
 }

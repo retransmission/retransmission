@@ -23,7 +23,7 @@ public:
 
     [[nodiscard]] QtTimerMaker& timer_maker() noexcept override
     {
-        return timer_maker_;
+        return QtTimerMaker::instance();
     }
 
     [[nodiscard]] std::unique_ptr<tr::app::DirMonitor> monitor_dir(std::string_view dirname, std::function<void()> on_change)
@@ -33,5 +33,4 @@ public:
 
 private:
     QObject context_; // drops the functions queued on it
-    QtTimerMaker timer_maker_;
 };

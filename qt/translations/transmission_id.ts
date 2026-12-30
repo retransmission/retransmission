@@ -1217,8 +1217,8 @@
     </message>
     <message>
         <location line="+480"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Berkas Torrent (*.torrent);;Semua Berkas (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Berkas Torrent (*.torrent);;Semua Berkas (*)</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1531,8 +1531,8 @@ Untuk menambahkan URL utama, tambahkan setelah baris kosong.</translation>
     </message>
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>Berkas Torrent (*.torrent);;Semua Berkas (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>Berkas Torrent (*.torrent);;Semua Berkas (*)</translation>
     </message>
     <message>
         <location line="+24"/>

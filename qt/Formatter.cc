@@ -6,21 +6,37 @@
 #include "Formatter.h"
 
 #include <cstdint>
+#include <limits>
+#include <optional>
+#include <utility>
+
+#include <QtCore/QDateTime>
+#include <QtCore/QLocale>
 
 #include <libtransmission/values.h>
 
 #include <libtransmission-app/duration.h>
 
 #include "TrFormat.h"
+#include "Utils.h"
 
 using namespace tr::Values;
 
-QString Formatter::memoryToString(int64_t const bytes)
+// A local date and time, or nullopt for 0 or a time that QDateTime cannot hold.
+// Qt 5's `fromSecsSinceEpoch()` multiplies by 1000 unchecked, so huge times are rejected first.
+std::optional<QString> Formatter::dateTimeToString(int64_t const seconds_since_epoch)
 {
-    if (bytes < 0) {
-        return tr("Unknown");
+    if (seconds_since_epoch > 0 && std::cmp_less_equal(seconds_since_epoch, std::numeric_limits<qint64>::max() / 1000)) {
+        if (auto const dt = QDateTime::fromSecsSinceEpoch(seconds_since_epoch); dt.isValid()) {
+            return QLocale{}.toString(dt, QLocale::ShortFormat);
+        }
     }
 
+    return {};
+}
+
+QString Formatter::memoryToString(uint64_t const bytes)
+{
     if (bytes == 0) {
         return tr("None");
     }
@@ -33,22 +49,19 @@ QString Formatter::percentToString(Percent const percent)
     return TR_FORMAT("{percent}%", fmt::arg("percent", percent.to_whole_string()));
 }
 
-QString Formatter::storageToString(uint64_t const bytes)
+QString Formatter::speedSuffix()
 {
-    if (bytes == 0) {
-        return tr("None");
-    }
-
-    return QString::fromStdString(Storage{ bytes, Storage::Units::Bytes }.to_string());
+    return QLatin1Char(' ') + Utils::qstringFromUtf8(Speed::units().display_name(Speed::Units::KByps));
 }
 
-QString Formatter::storageToString(int64_t const bytes)
+QString Formatter::storageToString(Storage const& size)
 {
-    if (bytes < 0) {
-        return tr("Unknown");
-    }
+    return size.is_zero() ? tr("None") : QString::fromStdString(size.to_string());
+}
 
-    return storageToString(static_cast<uint64_t>(bytes));
+QString Formatter::storageToString(uint64_t const bytes)
+{
+    return storageToString(Storage{ bytes, Storage::Units::Bytes });
 }
 
 QString Formatter::timeToString(int64_t const seconds)

@@ -10,10 +10,11 @@
 #include <QtCore/QString>
 #include <QtCore/QTimer>
 
+#include <QtWidgets/QDialog>
+
 #include <libtransmission-app/add-data.h>
 #include <libtransmission-app/add-prompt.h>
 
-#include "BaseDialog.h"
 #include "ui_OptionsDialog.h"
 
 namespace tr::app
@@ -21,7 +22,7 @@ namespace tr::app
 class Session;
 } // namespace tr::app
 
-class OptionsDialog : public BaseDialog
+class OptionsDialog : public QDialog
 {
     Q_OBJECT
 
@@ -33,26 +34,20 @@ public:
         tr::app::AddOptions const& preset,
         QWidget* parent = nullptr);
 
-private slots:
-    void onAccepted();
-
-    void onDestinationChanged();
+    void reject() override;
 
 private:
+    void onAccepted();
+    void onDestinationChanged();
     void reload();
     void updateAcceptButton();
-    void setDestinationWidget(bool is_local);
-    void updateRecentPaths();
-    void updateWidgetsLocality();
-
-    // the folder to add to, as the shown widget has it
-    [[nodiscard]] QString destination() const;
     void clearSource();
 
     QTimer edit_timer_;
     tr::app::Session& session_;
     tr::app::AddPrompt prompt_;
     Ui::OptionsDialog ui_ = {};
+    LocationEdit location_;
 
     sigslot::scoped_connection type_changed_connection_;
     sigslot::scoped_connection recent_paths_connection_;

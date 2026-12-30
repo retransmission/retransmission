@@ -6,7 +6,6 @@
 #include "IconToolButton.h"
 
 #include <QtWidgets/QStyle>
-#include <QtWidgets/QStyleOption>
 #include <QtWidgets/QStyleOptionToolButton>
 #include <QtWidgets/QStylePainter>
 

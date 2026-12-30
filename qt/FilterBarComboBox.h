@@ -13,7 +13,7 @@ class FilterBarComboBox : public QComboBox
 
 public:
     // NOLINTNEXTLINE(performance-enum-size)
-    enum { CountRole = Qt::UserRole + 1, CountStringRole, UserRole };
+    enum { CountStringRole = Qt::UserRole + 1 };
 
     explicit FilterBarComboBox(QWidget* parent = nullptr);
 
@@ -24,5 +24,9 @@ protected:
     void paintEvent(QPaintEvent* e) override;
 
 private:
+    class Delegate;
+
+    // between the icon, the text and the count
+    [[nodiscard]] int hSpacing() const;
     [[nodiscard]] QSize calculateSize(QSize const& text_size, QSize const& count_size) const;
 };

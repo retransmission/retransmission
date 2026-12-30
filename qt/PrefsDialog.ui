@@ -41,9 +41,6 @@
             <property name="text">
              <string>&amp;Upload:</string>
             </property>
-            <property name="checked">
-             <bool>true</bool>
-            </property>
            </widget>
           </item>
           <item row="0" column="1">
@@ -53,9 +50,6 @@
            <widget class="QCheckBox" name="downloadSpeedLimitCheck">
             <property name="text">
              <string>&amp;Download:</string>
-            </property>
-            <property name="checked">
-             <bool>true</bool>
             </property>
            </widget>
           </item>
@@ -119,9 +113,6 @@
            <widget class="QCheckBox" name="altSpeedLimitScheduleCheck">
             <property name="text">
              <string>&amp;Scheduled times:</string>
-            </property>
-            <property name="checked">
-             <bool>true</bool>
             </property>
            </widget>
           </item>
@@ -206,9 +197,6 @@
             <property name="text">
              <string>Automatically add torrent files &amp;from:</string>
             </property>
-            <property name="checked">
-             <bool>true</bool>
-            </property>
            </widget>
           </item>
           <item row="0" column="1">
@@ -266,9 +254,6 @@
           </item>
           <item row="6" column="0" colspan="2">
            <widget class="FreeSpaceLabel" name="downloadDirFreeSpaceLabel">
-            <property name="text">
-             <string notr="true">...</string>
-            </property>
             <property name="alignment">
              <set>Qt::AlignRight|Qt::AlignTrailing|Qt::AlignVCenter</set>
             </property>
@@ -308,9 +293,6 @@
           </item>
           <item row="1" column="1">
            <widget class="QSpinBox" name="queueStalledMinutesSpin">
-            <property name="suffix">
-             <string notr="true"> minute(s) ago</string>
-            </property>
            </widget>
           </item>
          </layout>
@@ -334,9 +316,6 @@
             <property name="text">
              <string>Keep &amp;incomplete files in:</string>
             </property>
-            <property name="checked">
-             <bool>true</bool>
-            </property>
            </widget>
           </item>
           <item row="1" column="1">
@@ -355,9 +334,6 @@
            <widget class="QCheckBox" name="doneDownloadingScriptCheck">
             <property name="text">
              <string>Call scrip&amp;t when download completes:</string>
-            </property>
-            <property name="checked">
-             <bool>true</bool>
             </property>
            </widget>
           </item>
@@ -414,9 +390,6 @@
             <property name="text">
              <string>Stop seeding at &amp;ratio:</string>
             </property>
-            <property name="checked">
-             <bool>true</bool>
-            </property>
            </widget>
           </item>
           <item row="0" column="1">
@@ -427,25 +400,16 @@
             <property name="text">
              <string>Stop seedi&amp;ng if idle for:</string>
             </property>
-            <property name="checked">
-             <bool>true</bool>
-            </property>
            </widget>
           </item>
           <item row="1" column="1">
            <widget class="QSpinBox" name="idleLimitSpin">
-            <property name="suffix">
-             <string notr="true"> minute(s)</string>
-            </property>
            </widget>
           </item>
           <item row="2" column="0">
            <widget class="QCheckBox" name="doneSeedingScriptCheck">
             <property name="text">
              <string>Call scrip&amp;t when done seeding:</string>
-            </property>
-            <property name="checked">
-             <bool>true</bool>
             </property>
            </widget>
           </item>
@@ -517,9 +481,6 @@
             <property name="text">
              <string>Enable &amp;blocklist:</string>
             </property>
-            <property name="checked">
-             <bool>true</bool>
-            </property>
            </widget>
           </item>
           <item row="0" column="1" colspan="2">
@@ -531,9 +492,6 @@
              <font>
               <italic>true</italic>
              </font>
-            </property>
-            <property name="text">
-             <string notr="true"/>
             </property>
             <property name="textFormat">
              <enum>Qt::PlainText</enum>
@@ -563,9 +521,6 @@
              <font>
               <italic>true</italic>
              </font>
-            </property>
-            <property name="text">
-             <string notr="true"/>
             </property>
             <property name="textFormat">
              <enum>Qt::PlainText</enum>
@@ -625,11 +580,7 @@
            </widget>
           </item>
           <item row="1" column="1" colspan="2">
-           <widget class="QLabel" name="peerPortStatusLabel">
-            <property name="text">
-             <string notr="true">...</string>
-            </property>
-           </widget>
+           <widget class="QLabel" name="peerPortStatusLabel"/>
           </item>
           <item row="2" column="0" colspan="3">
            <widget class="QCheckBox" name="randomPeerPortCheck">
@@ -752,9 +703,6 @@ To add a new primary URL, add it after a blank line.</string>
             <property name="lineWrapMode">
              <enum>QPlainTextEdit::NoWrap</enum>
             </property>
-            <property name="plainText">
-             <string notr="true"/>
-            </property>
            </widget>
           </item>
          </layout>
@@ -871,9 +819,6 @@ To add a new primary URL, add it after a blank line.</string>
             <property name="text">
              <string>Allow &amp;remote access</string>
             </property>
-            <property name="checked">
-             <bool>true</bool>
-            </property>
            </widget>
           </item>
           <item row="0" column="2">
@@ -903,9 +848,6 @@ To add a new primary URL, add it after a blank line.</string>
            <widget class="QCheckBox" name="requireRpcAuthCheck">
             <property name="text">
              <string>Use &amp;authentication</string>
-            </property>
-            <property name="checked">
-             <bool>true</bool>
             </property>
            </widget>
           </item>
@@ -943,9 +885,6 @@ To add a new primary URL, add it after a blank line.</string>
            <widget class="QCheckBox" name="enableRpcWhitelistCheck">
             <property name="text">
              <string>Only allow these IP a&amp;ddresses:</string>
-            </property>
-            <property name="checked">
-             <bool>true</bool>
             </property>
            </widget>
           </item>

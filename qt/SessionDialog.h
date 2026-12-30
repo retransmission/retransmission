@@ -5,11 +5,10 @@
 
 #pragma once
 
-#include <QtGui/QWidgetList>
+#include <QtWidgets/QDialog>
 
 #include <libtransmission-app/session-source.h>
 
-#include "BaseDialog.h"
 #include "ui_SessionDialog.h"
 
 namespace tr::app
@@ -18,7 +17,7 @@ class Prefs;
 class Session;
 } // namespace tr::app
 
-class SessionDialog : public BaseDialog
+class SessionDialog : public QDialog
 {
     Q_OBJECT
 
@@ -28,19 +27,13 @@ public:
     // Says that a local session can't start while another program uses its config dir.
     void showConfigDirBusy();
 
-public slots:
     void accept() override;
 
-private slots:
-    void resensitize() const;
-
 private:
+    void resensitize() const;
     [[nodiscard]] tr::app::SessionSource source() const;
 
     tr::app::Session& session_;
 
     Ui::SessionDialog ui_ = {};
-
-    QWidgetList remote_widgets_;
-    QWidgetList auth_widgets_;
 };

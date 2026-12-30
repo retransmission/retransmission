@@ -12,21 +12,21 @@
 
 #include <QtCore/QPointer>
 
+#include <QtWidgets/QDialog>
+
 #include <libtransmission/types.h>
 
 #include <libtransmission-app/prefs-form.h>
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/session.h>
 
-#include "BaseDialog.h"
-#include "Timer.h"
 #include "ui_PrefsDialog.h"
 
 class QLocale;
 class QMessageBox;
 class QString;
 
-class PrefsDialog : public BaseDialog
+class PrefsDialog : public QDialog
 {
     Q_OBJECT
 
@@ -76,9 +76,6 @@ private:
     void initRemoteTab();
 
     tr::app::Session& session_;
-    tr::app::Prefs& prefs_;
-
-    QtTimerMaker timer_maker_;
     tr::app::PrefsForm form_;
     tr::app::PrefsFormBinder binder_{ form_ };
 

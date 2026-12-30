@@ -66,6 +66,12 @@ bool QtTimer::is_repeating() const noexcept
     return !timer_.isSingleShot();
 }
 
+QtTimerMaker& QtTimerMaker::instance() noexcept
+{
+    static auto maker = QtTimerMaker{};
+    return maker;
+}
+
 std::unique_ptr<tr::Timer> QtTimerMaker::create()
 {
     return std::make_unique<QtTimer>();

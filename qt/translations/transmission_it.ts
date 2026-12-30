@@ -1221,8 +1221,8 @@
     </message>
     <message>
         <location line="+480"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>File torrent (*.torrent);;Tutti i file (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>File torrent (*.torrent);;Tutti i file (*)</translation>
     </message>
     <message>
         <location line="+6"/>
@@ -1542,8 +1542,8 @@ una riga vuota.</translation>
     </message>
     <message>
         <location filename="../OptionsDialog.cc" line="-40"/>
-        <source>Torrent Files (*.torrent);;All Files (*.*)</source>
-        <translation>File torrent (*.torrent);;Tutti i file (*.*)</translation>
+        <source>Torrent Files (*.torrent);;All Files (*)</source>
+        <translation>File torrent (*.torrent);;Tutti i file (*)</translation>
     </message>
     <message>
         <location line="+24"/>
