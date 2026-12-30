@@ -22,7 +22,7 @@
 
 using namespace tr::Values;
 
-// `t` as a local date and time, or nullopt for 0 or a time that QDateTime cannot hold.
+// A local date and time, or nullopt for 0 or a time that QDateTime cannot hold.
 // Qt 5's `fromSecsSinceEpoch()` multiplies by 1000 unchecked, so huge times are rejected first.
 std::optional<QString> Formatter::dateTimeToString(int64_t const seconds_since_epoch)
 {

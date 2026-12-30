@@ -79,7 +79,6 @@ QIcon IconCache::guessMimeIcon(QString const& filename) const
 
 #ifdef _WIN32
     addAssociatedFileIcon(ext, SHGFI_SMALLICON, icon);
-    addAssociatedFileIcon(ext, 0, icon);
     addAssociatedFileIcon(ext, SHGFI_LARGEICON, icon);
 #else
     // not `filename`, since a name like "CMakeLists.txt" has a type of its own

@@ -72,13 +72,12 @@ TorrentView::TorrentView(QWidget* parent)
 
 void TorrentView::setHeaderText(QString const& text)
 {
-    bool const header_visible = !text.isEmpty();
-    if (text == header_widget_->text() && header_visible == !header_widget_->isHidden()) {
+    if (text == header_widget_->text()) {
         return;
     }
 
     header_widget_->setText(text);
-    header_widget_->setVisible(header_visible);
+    header_widget_->setVisible(!text.isEmpty());
     updateGeometries();
 }
 
