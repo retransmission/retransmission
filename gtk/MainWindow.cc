@@ -163,6 +163,7 @@ private:
 
     // refresh_limit_menus() runs these to label and check the limit menus' items
     std::vector<std::function<void()>> limit_menu_refreshers_;
+    Glib::RefPtr<Gio::SimpleAction> stats_mode_action_;
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     Glib::RefPtr<Gtk::ListItemFactory> item_factory_compact_;
@@ -191,6 +192,7 @@ private:
 
 MainWindow::Impl::~Impl()
 {
+    notify_callbacks();
     selection_changed_tag_.disconnect();
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     items_changed_tag_.disconnect();
@@ -382,6 +384,12 @@ void MainWindow::Impl::prefsChanged(tr_quark const key)
         refresh_limit_menus();
         break;
 
+    case TR_KEY_statusbar_stats:
+        if (stats_mode_action_) {
+            stats_mode_action_->change_state(static_cast<gint32>(prefs_.get<StatsMode>(key)));
+        }
+        break;
+
     default:
         break;
     }
@@ -535,12 +543,9 @@ Glib::RefPtr<Gio::MenuModel> MainWindow::Impl::createStatsMenu()
     auto const action_name = "stats-mode"s;
     auto const current_value = prefs_.get<StatsMode>(Key);
     auto actions = Gio::SimpleActionGroup::create();
-    actions->add_action_radio_integer(
+    stats_mode_action_ = actions->add_action_radio_integer(
         action_name,
-        [this, action_name, actions_ptr = actions.get(), to_var](gint32 const ival) {
-            actions_ptr->change_action_state(action_name, to_var(ival));
-            prefs_.set(Key, static_cast<StatsMode>(ival));
-        },
+        [this](gint32 const ival) { prefs_.set(Key, static_cast<StatsMode>(ival)); },
         static_cast<StatsType>(current_value));
 
     auto const full_action_name = fmt::format("{}.{}", StatsMenuActionGroupName, action_name);
