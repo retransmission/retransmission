@@ -344,7 +344,7 @@ std::vector<std::pair<tr_session*, Transfer*>> utp_transfers;
     return std::ranges::find(utp_transfers, session, &std::pair<tr_session*, Transfer*>::first)->second;
 }
 
-uint64 onUtpAccept(utp_callback_arguments* const args)
+uint64_t onUtpAccept(utp_callback_arguments* const args)
 {
     auto* const session = static_cast<tr_session*>(utp_context_get_userdata(args->context));
     auto* const transfer = utpTransfer(session);
@@ -368,12 +368,12 @@ uint64 onUtpAccept(utp_callback_arguments* const args)
 // libutp's built-in clock keeps unguarded process-wide state. A daemon has one µTP context,
 // but this benchmark runs two on two threads, which would race on that state and skew the
 // delay samples that LEDBAT congestion control reacts to.
-uint64 utpMilliseconds(utp_callback_arguments* /*args*/)
+uint64_t utpMilliseconds(utp_callback_arguments* /*args*/)
 {
     return std::chrono::duration_cast<std::chrono::milliseconds>(Clock::now().time_since_epoch()).count();
 }
 
-uint64 utpMicroseconds(utp_callback_arguments* /*args*/)
+uint64_t utpMicroseconds(utp_callback_arguments* /*args*/)
 {
     return std::chrono::duration_cast<std::chrono::microseconds>(Clock::now().time_since_epoch()).count();
 }
