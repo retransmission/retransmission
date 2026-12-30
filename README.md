@@ -25,7 +25,7 @@ Different distributions may choose to package any or all of these tools in one o
 
 ## Building
 
-Retransmission has an Xcode project file (Transmission.xcodeproj) for building in Xcode.
+Retransmission has an Xcode project file (Retransmission.xcodeproj) for building in Xcode.
 
 For a more detailed description, and dependencies, visit [How to Build Retransmission](docs/Building-Transmission.md) in docs
 

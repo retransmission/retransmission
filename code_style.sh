@@ -103,7 +103,7 @@ fi
 
 # check important compatibility constraints in Xcode project
 xcode_proj_object_version='77'
-xcode_proj_path='Transmission.xcodeproj/project.pbxproj'
+xcode_proj_path='Retransmission.xcodeproj/project.pbxproj'
 if ! grep -q "objectVersion = ${xcode_proj_object_version};" "${xcode_proj_path}"; then
   echo "project.pbxproj needs 'objectVersion = ${xcode_proj_object_version};' for compatibility with Xcode 12"
   exitcode=1

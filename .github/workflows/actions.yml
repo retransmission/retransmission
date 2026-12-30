@@ -90,8 +90,8 @@ jobs:
           get_changes android    CMakeLists.txt cmake third-party libtransmission android
           get_changes cli        CMakeLists.txt cmake third-party libtransmission cli
           get_changes daemon     CMakeLists.txt cmake third-party libtransmission daemon
-          get_changes any-code   CMakeLists.txt cmake Transmission.xcodeproj libtransmission libtransmission-app cli daemon gtk macosx qt utils tests web third-party
-          get_changes our-code   CMakeLists.txt cmake Transmission.xcodeproj libtransmission libtransmission-app cli daemon gtk macosx qt utils tests web
+          get_changes any-code   CMakeLists.txt cmake Retransmission.xcodeproj libtransmission libtransmission-app cli daemon gtk macosx qt utils tests web third-party
+          get_changes our-code   CMakeLists.txt cmake Retransmission.xcodeproj libtransmission libtransmission-app cli daemon gtk macosx qt utils tests web
           get_changes tidy-config .clang-tidy daemon/.clang-tidy libtransmission/.clang-tidy libtransmission-app/.clang-tidy gtk/.clang-tidy qt/.clang-tidy tests/libtransmission/.clang-tidy tests/libtransmission-app/.clang-tidy tests/gtk/.clang-tidy tests/qt/.clang-tidy tests/utils/.clang-tidy utils/.clang-tidy
           # Each tidy cell only checks the directories its regex covers, so it
           # keys off just those sources -- not the wider build deps (a
@@ -104,7 +104,7 @@ jobs:
           get_changes dist       dist release
           get_changes docs       docs
           get_changes gtk        CMakeLists.txt cmake third-party libtransmission libtransmission-app gtk
-          get_changes mac        CMakeLists.txt cmake Transmission.xcodeproj third-party libtransmission macosx
+          get_changes mac        CMakeLists.txt cmake Retransmission.xcodeproj third-party libtransmission macosx
           get_changes qt         CMakeLists.txt cmake third-party libtransmission libtransmission-app qt
           get_changes tests      CMakeLists.txt cmake third-party libtransmission libtransmission-app utils tests
           get_changes translations po qt
@@ -830,7 +830,7 @@ jobs:
           persist-credentials: false
       - name: Build with the minimum supported Xcode
         run: |
-          xcodebuild -project Transmission.xcodeproj -scheme Transmission \
+          xcodebuild -project Retransmission.xcodeproj -scheme Retransmission \
             -derivedDataPath build -configuration Debug ONLY_ACTIVE_ARCH=YES -quiet build
           test -s build/Build/Products/Debug/Retransmission.app/Contents/Resources/AppIcon.icns
 
@@ -861,7 +861,7 @@ jobs:
         run: |
           set -o pipefail
           build_xcode() {
-            xcodebuild -project src/Transmission.xcodeproj -scheme Transmission \
+            xcodebuild -project src/Retransmission.xcodeproj -scheme Retransmission \
               -derivedDataPath pfx -configuration "$1" ONLY_ACTIVE_ARCH="$2" build \
               2>&1 | tee "$RUNNER_TEMP/xcode.log" | xcbeautify --renderer github-actions || {
               local status=$?
@@ -873,7 +873,7 @@ jobs:
           build_xcode Release+Asserts NO
           app=pfx/Build/Products/Release+Asserts/Retransmission.app/Contents
           binary="$app/MacOS/Retransmission"
-          core=(pfx/Build/Intermediates.noindex/Transmission.build/Release+Asserts/Core/*/libtransmission-xcode.a)
+          core=(pfx/Build/Intermediates.noindex/Retransmission.build/Release+Asserts/Core/*/libtransmission-xcode.a)
           before=$(stat -f %m "${core[@]}")
           build_xcode Debug YES
           build_xcode Release+Asserts NO
@@ -897,8 +897,8 @@ jobs:
           trap 'mv "$RUNNER_TEMP/XcodeCore.cmake" "$definitions"' EXIT
           printf '\ntarget_compile_definitions(${TR_NAME} INTERFACE TR_CLIENT_TEST=1)\n' >> "$definitions"
           build_xcode Debug YES
-          grep -Fx '#define TR_CLIENT_TEST 1' pfx/Build/Intermediates.noindex/Transmission.build/Debug/Core/*/CoreConfig.h
-          for target in Transmission QuickLookExtension; do
+          grep -Fx '#define TR_CLIENT_TEST 1' pfx/Build/Intermediates.noindex/Retransmission.build/Debug/Core/*/CoreConfig.h
+          for target in Retransmission QuickLookExtension; do
             grep '^CompileC ' "$RUNNER_TEMP/xcode.log" | grep -F "in target '$target'" > /dev/null
           done
           mv "$RUNNER_TEMP/XcodeCore.cmake" "$definitions"

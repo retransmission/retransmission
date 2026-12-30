@@ -26,10 +26,10 @@ Install both tools before opening the project.
 brew install cmake ninja
 ```
 
-Open `Transmission.xcodeproj` and run the Transmission scheme, or build from the command line.
+Open `Retransmission.xcodeproj` and run the Retransmission scheme, or build from the command line.
 
 ```bash
-xcodebuild -project Transmission.xcodeproj -scheme Transmission -configuration Debug -derivedDataPath build
+xcodebuild -project Retransmission.xcodeproj -scheme Retransmission -configuration Debug -derivedDataPath build
 open build/Build/Products/Debug/Retransmission.app
 ```
 
