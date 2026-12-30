@@ -358,8 +358,6 @@ void TorrentCellRenderer::Impl::render_compact(
         name_area.set_x(stat_area.get_x() + stat_area.get_width() + GuiPad);
     }
 
-    icon_renderer_->property_gicon() = icon;
-    icon_renderer_->property_stock_size() = CompactIconSize;
     icon_renderer_->property_sensitive() = sensitive;
     icon_renderer_->render(context, widget, icon_area, icon_area, flags);
 
@@ -393,50 +391,12 @@ void TorrentCellRenderer::Impl::render_full(
     int xpad = 0;
     int ypad = 0;
     Gtk::Requisition min_size;
-    Gtk::Requisition size;
+    Gtk::Requisition icon_size;
 
     auto const& torrent = *property_torrent_.get_value();
     auto const look = tr::app::row_look(torrent.get_shared());
     bool const sensitive = !look.dimmed;
-
-    set_error_color(*text_renderer_, look, widget, flags);
-
-    auto const icon = torrent.get_icon();
-    auto const name = torrent.get_name();
-    auto const progress_color = get_progress_bar_color(look.tone, widget);
-    auto const gstr_prog = torrent.get_long_progress_text();
-    auto const gstr_stat = torrent.get_long_status_text();
     renderer_.get_padding(xpad, ypad);
-
-    /* get the idealized cell dimensions */
-    Gdk::Rectangle icon_area;
-    icon_renderer_->property_gicon() = icon;
-    icon_renderer_->property_stock_size() = FullIconSize;
-    icon_renderer_->get_preferred_size(widget, min_size, size);
-    icon_area.set_width(size.width);
-    icon_area.set_height(size.height);
-
-    Gdk::Rectangle name_area;
-    text_renderer_->property_text() = name;
-    text_renderer_->property_weight() = TR_PANGO_WEIGHT(BOLD);
-    text_renderer_->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(NONE);
-    text_renderer_->property_scale() = 1.0;
-    text_renderer_->get_preferred_size(widget, min_size, size);
-    name_area.set_height(size.height);
-
-    Gdk::Rectangle prog_area;
-    text_renderer_->property_text() = gstr_prog;
-    text_renderer_->property_weight() = TR_PANGO_WEIGHT(NORMAL);
-    text_renderer_->property_scale() = SmallScale;
-    text_renderer_->get_preferred_size(widget, min_size, size);
-    prog_area.set_height(size.height);
-
-    Gdk::Rectangle stat_area;
-    text_renderer_->property_text() = gstr_stat;
-    text_renderer_->get_preferred_size(widget, min_size, size);
-    stat_area.set_height(size.height);
-
-    Gdk::Rectangle prct_area;
 
     auto fill_area = background_area;
     fill_area.set_x(fill_area.get_x() + xpad);
@@ -444,64 +404,61 @@ void TorrentCellRenderer::Impl::render_full(
     fill_area.set_width(std::max(0, fill_area.get_width() - (xpad * 2)));
     fill_area.set_height(std::max(0, fill_area.get_height() - (ypad * 2)));
 
-    icon_area.set_y(fill_area.get_y() + ((fill_area.get_height() - icon_area.get_height()) / 2));
-
-    name_area.set_y(fill_area.get_y());
-    name_area.set_width(std::max(0, fill_area.get_width() - GuiPad - icon_area.get_width()));
-
-    if ((renderer_.get_state(widget, flags) & Gtk::STATE_FLAG_DIR_RTL) == Gtk::StateFlags{}) {
-        icon_area.set_x(fill_area.get_x());
-        name_area.set_x(fill_area.get_x() + fill_area.get_width() - name_area.get_width());
-    } else {
-        icon_area.set_x(fill_area.get_x() + fill_area.get_width() - icon_area.get_width());
-        name_area.set_x(fill_area.get_x());
-    }
-
-    prog_area.set_x(name_area.get_x());
-    prog_area.set_y(name_area.get_y() + name_area.get_height());
-    prog_area.set_width(name_area.get_width());
-
-    prct_area.set_x(prog_area.get_x());
-    prct_area.set_y(prog_area.get_y() + prog_area.get_height() + GuiPadSmall);
-    prct_area.set_width(prog_area.get_width());
-    prct_area.set_height(BarHeight);
-
-    stat_area.set_x(prct_area.get_x());
-    stat_area.set_y(prct_area.get_y() + prct_area.get_height() + GuiPadSmall);
-    stat_area.set_width(prct_area.get_width());
-
-    icon_renderer_->property_gicon() = icon;
+    icon_renderer_->property_gicon() = torrent.get_icon();
     icon_renderer_->property_stock_size() = FullIconSize;
     icon_renderer_->property_sensitive() = sensitive;
-    icon_renderer_->render(context, widget, icon_area, icon_area, flags);
+    icon_renderer_->get_preferred_size(widget, min_size, icon_size);
 
-    if (name_area.get_width() > 0) {
-        text_renderer_->property_text() = name;
-        text_renderer_->property_scale() = 1.0;
-        text_renderer_->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(END);
-        text_renderer_->property_weight() = TR_PANGO_WEIGHT(BOLD);
-        text_renderer_->property_sensitive() = sensitive;
-        text_renderer_->render(context, widget, name_area, name_area, flags);
-
-        text_renderer_->property_text() = gstr_prog;
-        text_renderer_->property_scale() = SmallScale;
-        text_renderer_->property_weight() = TR_PANGO_WEIGHT(NORMAL);
-        text_renderer_->render(context, widget, prog_area, prog_area, flags);
+    // the texts and the bar are in one column, beside the icon
+    auto const column_width = std::max(0, fill_area.get_width() - GuiPad - icon_size.width);
+    auto icon_x = fill_area.get_x();
+    auto column_x = fill_area.get_x();
+    if ((renderer_.get_state(widget, flags) & Gtk::STATE_FLAG_DIR_RTL) == Gtk::StateFlags{}) {
+        column_x += fill_area.get_width() - column_width;
+    } else {
+        icon_x += fill_area.get_width() - icon_size.width;
     }
 
+    auto const icon_y = fill_area.get_y() + ((fill_area.get_height() - icon_size.height) / 2);
+    auto const icon_area = Gdk::Rectangle{ icon_x, icon_y, icon_size.width, icon_size.height };
+    icon_renderer_->render(context, widget, icon_area, icon_area, flags);
+
+    if (column_width == 0) {
+        return;
+    }
+
+    auto y = fill_area.get_y();
+    auto const render_text = [&](Glib::ustring const& text, Pango::Weight const weight, double const scale) {
+        auto min_height = 0;
+        auto height = 0;
+        text_renderer_->property_text() = text;
+        text_renderer_->property_weight() = weight;
+        text_renderer_->property_scale() = scale;
+        text_renderer_->get_preferred_height_for_width(widget, column_width, min_height, height);
+        auto const area = Gdk::Rectangle{ column_x, y, column_width, height };
+        text_renderer_->render(context, widget, area, area, flags);
+        y += height;
+    };
+
+    set_error_color(*text_renderer_, look, widget, flags);
+    text_renderer_->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(END);
+    text_renderer_->property_sensitive() = sensitive;
+    render_text(torrent.get_name(), TR_PANGO_WEIGHT(BOLD), 1.0);
+    render_text(torrent.get_long_progress_text(), TR_PANGO_WEIGHT(NORMAL), SmallScale);
+
+    y += GuiPadSmall;
     progress_renderer_->property_value() = static_cast<int>(look.bar.to_whole());
     progress_renderer_->property_text() = Glib::ustring();
     progress_renderer_->property_sensitive() = sensitive;
-    render_progress_bar(context, widget, prct_area, flags, progress_color);
+    render_progress_bar(
+        context,
+        widget,
+        Gdk::Rectangle{ column_x, y, column_width, BarHeight },
+        flags,
+        get_progress_bar_color(look.tone, widget));
+    y += BarHeight + GuiPadSmall;
 
-    if (stat_area.get_width() > 0) {
-        text_renderer_->property_text() = gstr_stat;
-        text_renderer_->property_scale() = SmallScale;
-        text_renderer_->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(END);
-        text_renderer_->property_weight() = TR_PANGO_WEIGHT(NORMAL);
-        text_renderer_->property_sensitive() = sensitive;
-        text_renderer_->render(context, widget, stat_area, stat_area, flags);
-    }
+    render_text(torrent.get_long_status_text(), TR_PANGO_WEIGHT(NORMAL), SmallScale);
 }
 
 void TorrentCellRenderer::render_vfunc(
