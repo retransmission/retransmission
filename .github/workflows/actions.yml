@@ -37,80 +37,37 @@ jobs:
   what-to-make:
     runs-on: ubuntu-slim
     outputs:
-      make-core: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.core-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' }}
-      make-android: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.android-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' }}
-      make-cli: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.cli-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' }}
-      make-daemon: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.daemon-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' }}
-      make-dist: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.dist-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' }}
-      make-docs: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.docs-changed == '1' }}
-      make-gtk: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.gtk-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' }}
-      make-mac: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.mac-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' }}
-      make-qt: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.qt-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' }}
-      make-source-tarball: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.any-code-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' }}
-      make-tests: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.tests-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' }}
-      make-utils: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.utils-changed == '1' || steps.check-diffs.outputs.tests-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' }}
-      test-style: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.our-code-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' }}
-      test-translations: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.translations-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' }}
-      tidy-core: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.tidy-core-src-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' || steps.check-diffs.outputs.tidy-config-changed == '1' }}
-      tidy-daemon: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.tidy-daemon-src-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' || steps.check-diffs.outputs.tidy-config-changed == '1' }}
-      tidy-gtk: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.tidy-gtk-src-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' || steps.check-diffs.outputs.tidy-config-changed == '1' }}
-      tidy-qt: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.tidy-qt-src-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' || steps.check-diffs.outputs.tidy-config-changed == '1' }}
-      tidy-utils: ${{ steps.check-main-push.outputs.is-main-push == '1' || steps.check-diffs.outputs.tidy-utils-src-changed == '1' || steps.check-diffs.outputs.ci-actions-changed == '1' || steps.check-diffs.outputs.tidy-config-changed == '1' }}
+      make-core: ${{ steps.plan.outputs.make-core }}
+      make-android: ${{ steps.plan.outputs.make-android }}
+      make-cli: ${{ steps.plan.outputs.make-cli }}
+      make-daemon: ${{ steps.plan.outputs.make-daemon }}
+      make-dist: ${{ steps.plan.outputs.make-dist }}
+      make-gtk: ${{ steps.plan.outputs.make-gtk }}
+      make-mac: ${{ steps.plan.outputs.make-mac }}
+      make-qt: ${{ steps.plan.outputs.make-qt }}
+      make-source-tarball: ${{ steps.plan.outputs.make-source-tarball }}
+      make-utils: ${{ steps.plan.outputs.make-utils }}
+      test-core: ${{ steps.plan.outputs.test-core }}
+      test-desktop: ${{ steps.plan.outputs.test-desktop }}
+      test-core-or-qt: ${{ steps.plan.outputs.test-core-or-qt }}
+      test-style: ${{ steps.plan.outputs.test-style }}
+      test-translations: ${{ steps.plan.outputs.test-translations }}
+      build-headless: ${{ steps.plan.outputs.build-headless }}
+      build-desktop: ${{ steps.plan.outputs.build-desktop }}
+      build-windows: ${{ steps.plan.outputs.build-windows }}
+      build-mac-intel: ${{ steps.plan.outputs.build-mac-intel }}
+      build-mac-arm: ${{ steps.plan.outputs.build-mac-arm }}
+      tidy-linux: ${{ steps.plan.outputs.tidy-linux }}
+      tidy-windows: ${{ steps.plan.outputs.tidy-windows }}
     steps:
-      - name: Check Push to Main Branch
-        id: check-main-push
-        run: |
-          set -x
-          if [ "$GITHUB_EVENT_NAME" = 'push' ] && [ "$GITHUB_REF_NAME" = 'main' ]; then
-            echo is-main-push=1 >> "$GITHUB_OUTPUT"
-          else
-            echo is-main-push=0 >> "$GITHUB_OUTPUT"
-          fi
-      - name: Get Source
-        id: get-source
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-          filter: blob:none
-          path: src
+          fetch-depth: 2
+          sparse-checkout: .github/ci
           persist-credentials: false
-      - name: Check for diffs
-        id: check-diffs
-        run: |
-          set +e
-          cd src
-          MERGE_BASE=`git merge-base origin/main HEAD`
-          function get_changes() { # name, paths...
-            local name="$1"
-            shift
-            git diff --exit-code --name-only --no-renames "$MERGE_BASE" -- "$@"
-            echo "$name-changed=$?" >> "$GITHUB_OUTPUT"
-          }
-          get_changes core       CMakeLists.txt cmake third-party libtransmission libtransmission-app
-          get_changes android    CMakeLists.txt cmake third-party libtransmission android
-          get_changes cli        CMakeLists.txt cmake third-party libtransmission cli
-          get_changes daemon     CMakeLists.txt cmake third-party libtransmission daemon
-          get_changes any-code   CMakeLists.txt cmake Retransmission.xcodeproj libtransmission libtransmission-app cli daemon gtk macosx qt utils tests web third-party
-          get_changes our-code   CMakeLists.txt cmake Retransmission.xcodeproj libtransmission libtransmission-app cli daemon gtk macosx qt utils tests web
-          get_changes tidy-config .clang-tidy daemon/.clang-tidy libtransmission/.clang-tidy libtransmission-app/.clang-tidy gtk/.clang-tidy qt/.clang-tidy tests/libtransmission/.clang-tidy tests/libtransmission-app/.clang-tidy tests/gtk/.clang-tidy tests/qt/.clang-tidy tests/utils/.clang-tidy utils/.clang-tidy
-          # Each tidy cell only checks the directories its regex covers, so it
-          # keys off just those sources -- not the wider build deps (a
-          # libtransmission-only change has no gtk/qt files to re-check).
-          get_changes tidy-core-src libtransmission libtransmission-app tests/libtransmission tests/libtransmission-app
-          get_changes tidy-daemon-src daemon
-          get_changes tidy-gtk-src  gtk tests/gtk
-          get_changes tidy-qt-src   qt tests/qt
-          get_changes tidy-utils-src  utils tests/utils
-          get_changes dist       dist release
-          get_changes docs       docs
-          get_changes gtk        CMakeLists.txt cmake third-party libtransmission libtransmission-app gtk
-          get_changes mac        CMakeLists.txt cmake Retransmission.xcodeproj third-party libtransmission macosx
-          get_changes qt         CMakeLists.txt cmake third-party libtransmission libtransmission-app qt
-          get_changes tests      CMakeLists.txt cmake third-party libtransmission libtransmission-app utils tests
-          get_changes translations po qt
-          get_changes utils      CMakeLists.txt cmake third-party libtransmission utils
-          get_changes ci-actions .github/workflows/actions.yml .github/actions release
-          cat "$GITHUB_OUTPUT"
+      - run: python3 -m unittest discover -s .github/ci
+      - id: plan
+        run: python3 .github/ci/plan.py
 
   code-style:
     runs-on: ubuntu-26.04
@@ -188,7 +145,7 @@ jobs:
       # deletes superseded cache entries
       actions: write
     needs: [ what-to-make ]
-    if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
+    if: ${{ needs.what-to-make.outputs.test-core-or-qt == 'true' }}
     steps:
       - name: Show Configuration
         env:
@@ -264,7 +221,7 @@ jobs:
       # deletes superseded cache entries
       actions: write
     needs: [ what-to-make ]
-    if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
+    if: ${{ needs.what-to-make.outputs.test-core == 'true' }}
     steps:
       - name: Show Configuration
         env:
@@ -353,7 +310,7 @@ jobs:
       # deletes superseded cache entries
       actions: write
     needs: [ what-to-make ]
-    if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
+    if: ${{ needs.what-to-make.outputs.test-core == 'true' }}
     steps:
       - name: Show Configuration
         env:
@@ -419,7 +376,7 @@ jobs:
       # deletes superseded cache entries
       actions: write
     needs: [ what-to-make ]
-    if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
+    if: ${{ needs.what-to-make.outputs.test-core-or-qt == 'true' }}
     steps:
       - name: Show Configuration
         env:
@@ -518,86 +475,13 @@ jobs:
         uses: $/.github/actions/finalize-ccache
 
   clang-tidy-linux:
-    runs-on: ${{ matrix.runner }}
+    runs-on: ubuntu-26.04
     needs: what-to-make
-    if: |
-      needs.what-to-make.outputs.tidy-core == 'true' ||
-      needs.what-to-make.outputs.tidy-daemon == 'true' ||
-      needs.what-to-make.outputs.tidy-gtk == 'true' ||
-      needs.what-to-make.outputs.tidy-qt == 'true' ||
-      needs.what-to-make.outputs.tidy-utils == 'true'
-    # One cell per toolkit version. Each cell generates code (Qt moc/uic) so
-    # clang-tidy can parse every TU, but never compiles the whole target;
-    # ctcache caches per-TU results across runs. The matrix.enabled flag (wired
-    # to the what-to-make tidy-* outputs) skips cells whose area did not change.
+    if: needs.what-to-make.outputs.tidy-linux != '[]'
     strategy:
       fail-fast: false
       matrix:
-        toolkit: [core, daemon, gtk3, gtk4, qt5, qt6, utils]
-        include:
-          - toolkit: core
-            enable-daemon: false
-            enable-gtk: false
-            enable-qt: false
-            enable-tests: true
-            enable-utils: false
-            enabled: ${{ needs.what-to-make.outputs.tidy-core }}
-            regex: '(?:tests/)?libtransmission(?:-app)?/.*'
-            runner: ubuntu-26.04
-          - toolkit: daemon
-            enable-daemon: true
-            enable-gtk: false
-            enable-qt: false
-            enable-tests: false
-            enable-utils: false
-            enabled: ${{ needs.what-to-make.outputs.tidy-daemon }}
-            regex: 'daemon/.*'
-            runner: ubuntu-26.04
-          - toolkit: gtk3
-            enable-daemon: false
-            enable-gtk: gtk3
-            enable-qt: false
-            enable-tests: true
-            enable-utils: false
-            enabled: ${{ needs.what-to-make.outputs.tidy-gtk }}
-            regex: '(?:tests/)?gtk/.*'
-            runner: ubuntu-26.04
-          - toolkit: gtk4
-            enable-daemon: false
-            enable-gtk: gtk4
-            enable-qt: false
-            enable-tests: true
-            enable-utils: false
-            enabled: ${{ needs.what-to-make.outputs.tidy-gtk }}
-            regex: '(?:tests/)?gtk/.*'
-            runner: ubuntu-26.04 # 24.04 doesn't have GTKMM4_MINIMUM
-          - toolkit: qt5
-            enable-daemon: false
-            enable-gtk: false
-            enable-qt: qt5
-            enable-tests: true
-            enable-utils: false
-            enabled: ${{ needs.what-to-make.outputs.tidy-qt }}
-            regex: '(qt|tests/qt)/.*'
-            runner: ubuntu-26.04
-          - toolkit: qt6
-            enable-daemon: false
-            enable-gtk: false
-            enable-qt: qt6
-            enable-tests: true
-            enable-utils: false
-            enabled: ${{ needs.what-to-make.outputs.tidy-qt }}
-            regex: '(qt|tests/qt)/.*'
-            runner: ubuntu-26.04
-          - toolkit: utils
-            enable-daemon: false
-            enable-gtk: false
-            enable-qt: false
-            enable-tests: true
-            enable-utils: true
-            enabled: ${{ needs.what-to-make.outputs.tidy-utils }}
-            regex: '(?:tests/)?utils/.*'
-            runner: ubuntu-26.04
+        include: ${{ fromJSON(needs.what-to-make.outputs.tidy-linux) }}
     steps:
       - name: Show Configuration
         env:
@@ -608,13 +492,11 @@ jobs:
           echo "$RUNNER_JSON"
           cat /etc/os-release
       - name: Get Source
-        if: matrix.enabled == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
           persist-credentials: false
       - name: Get Dependencies
-        if: matrix.enabled == 'true'
         uses: $/.github/actions/install-deps
         with:
           compiler: clang
@@ -623,7 +505,6 @@ jobs:
           enable-gtk: ${{ matrix.enable-gtk }}
           enable-qt: ${{ matrix.enable-qt }}
       - name: Configure
-        if: matrix.enabled == 'true'
         env:
           # Fix LONG_VERSION_STRING so preprocessed sources stay cacheable across commits.
           JENKINS_URL: 'https://jenkins.invalid/'
@@ -651,7 +532,6 @@ jobs:
             -DUSE_SYSTEM_SIMDUTF=OFF `# TODO: YES in 26.04` \
             -DUSE_SYSTEM_SMALL=OFF `# Not packaged in Ubuntu`
       - name: Generate sources
-        if: matrix.enabled == 'true'
         run: |
           # clang-tidy parses each changed TU fully, so its headers must exist
           # even though we never build the main targets. Build the Qt *_autogen
@@ -665,7 +545,6 @@ jobs:
             cmake --build obj --target "${targets[@]}"
           fi
       - name: Run clang-tidy
-        if: matrix.enabled == 'true'
         uses: $/.github/actions/clang-tidy-cached
         with:
           regex: ${{ matrix.regex }}
@@ -675,47 +554,11 @@ jobs:
   clang-tidy-windows:
     runs-on: windows-2025
     needs: what-to-make
-    if: |
-      needs.what-to-make.outputs.tidy-core == 'true' ||
-      needs.what-to-make.outputs.tidy-daemon == 'true' ||
-      needs.what-to-make.outputs.tidy-qt == 'true' ||
-      needs.what-to-make.outputs.tidy-utils == 'true'
-    # MSVC + Qt6 coverage. qt5 on Windows is intentionally omitted for now: it
-    # would require building Qt5 from source on the runners (see
-    # prepare-deps-win32 / release/windows). Linux covers qt5.
+    if: needs.what-to-make.outputs.tidy-windows != '[]'
     strategy:
       fail-fast: false
       matrix:
-        toolkit: [core, daemon, qt6, utils]
-        include:
-          - toolkit: core
-            deps: CoreDeps
-            enable-daemon: 'OFF'
-            enable-qt: 'OFF'
-            enable-utils: 'OFF'
-            enabled: ${{ needs.what-to-make.outputs.tidy-core }}
-            regex: '(?:tests/)?libtransmission(?:-app)?/.*'
-          - toolkit: daemon
-            deps: CoreDeps
-            enable-daemon: 'ON'
-            enable-qt: 'OFF'
-            enable-utils: 'OFF'
-            enabled: ${{ needs.what-to-make.outputs.tidy-daemon }}
-            regex: 'daemon/.*'
-          - toolkit: qt6
-            deps: Deps
-            enable-daemon: 'OFF'
-            enable-qt: 'ON'
-            enable-utils: 'OFF'
-            enabled: ${{ needs.what-to-make.outputs.tidy-qt }}
-            regex: '(qt|tests/qt)/.*'
-          - toolkit: utils
-            deps: CoreDeps
-            enable-daemon: 'OFF'
-            enable-qt: 'OFF'
-            enable-utils: 'ON'
-            enabled: ${{ needs.what-to-make.outputs.tidy-utils }}
-            regex: '(?:tests/)?utils/.*'
+        include: ${{ fromJSON(needs.what-to-make.outputs.tidy-windows) }}
     steps:
       - name: Show Configuration
         env:
@@ -725,24 +568,20 @@ jobs:
           echo $env:MATRIX_JSON
           echo $env:RUNNER_JSON
       - name: Get Source
-        if: matrix.enabled == 'true'
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           submodules: recursive
           persist-credentials: false
       - name: Prepare Build Deps
-        if: matrix.enabled == 'true'
         uses: $/.github/actions/prepare-deps-win32
         with:
           arch: x64
           type: ${{ matrix.deps }}
       - name: Setup Visual Studio Environment
-        if: matrix.enabled == 'true'
         uses: $/.github/actions/setup-vs-env-win32
         with:
           arch: x64
       - name: Get clang-tidy
-        if: matrix.enabled == 'true'
         run: |
           pipx install clang-tidy~=${{ env.CLANG_TIDY_VERSION }}.0
 
@@ -757,13 +596,11 @@ jobs:
           Get-Item -LiteralPath "$ActualPath" -ErrorAction Stop
           (Split-Path -Parent "$ActualPath") >> $env:GITHUB_PATH
       - name: Show clang-tidy
-        if: matrix.enabled == 'true'
         # vcvarsall.bat sets up its environment only for cmd, so ask there.
         # `where` lists every clang-tidy on PATH; the first one is what runs.
         shell: pwsh
         run: cmd /c "`"$env:VCVARSALL`" $env:VC_ARCH >nul && where clang-tidy.exe"
       - name: Configure
-        if: matrix.enabled == 'true'
         env:
           # Fix LONG_VERSION_STRING so preprocessed sources stay cacheable across commits.
           JENKINS_URL: 'https://jenkins.invalid/'
@@ -785,7 +622,6 @@ jobs:
           )
           cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake $($CmakeArgs -join ' ')"
       - name: Generate sources
-        if: matrix.enabled == 'true'
         run: |
           # Like the Linux job, but USE_SYSTEM_DEFAULT=OFF bundles every lib, so
           # build the Qt *_autogen headers plus all `_*` ExternalProject targets
@@ -801,7 +637,6 @@ jobs:
             cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake --build obj --target $($targets -join ' ')"
           }
       - name: Run clang-tidy
-        if: matrix.enabled == 'true'
         uses: $/.github/actions/clang-tidy-cached
         with:
           regex: ${{ matrix.regex }}
@@ -921,10 +756,7 @@ jobs:
 
   macos-cmake-intel-git-15:
     needs: [what-to-make]
-    if: ${{ needs.what-to-make.outputs.make-cli == 'true' ||
-            needs.what-to-make.outputs.make-daemon == 'true' ||
-            needs.what-to-make.outputs.make-tests == 'true' ||
-            needs.what-to-make.outputs.make-utils == 'true' }}
+    if: needs.what-to-make.outputs.build-mac-intel == 'true'
     # The last and only macOS Intel runner GitHub Actions supports.
     # Xref https://github.com/actions/runner-images/issues/13046
     # Homebrew has no Intel bottles (Tier 3 since 2026-09), so installing
@@ -968,7 +800,7 @@ jobs:
             -DENABLE_GTK=OFF \
             -DENABLE_IPO=OFF `# AppleClang LTO is covered by macos-cmake-arm64-tar-26` \
             -DENABLE_QT=OFF \
-            -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_TESTS=${{ (needs.what-to-make.outputs.test-core == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_UTILS=${{ (needs.what-to-make.outputs.make-utils == 'true') && 'ON' || 'OFF' }} \
             -DREBUILD_WEB=OFF \
             -DENABLE_WERROR=ON \
@@ -977,7 +809,7 @@ jobs:
       - name: Make
         run: cmake --build obj --config Release
       - name: Test
-        if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
+        if: ${{ needs.what-to-make.outputs.test-core == 'true' }}
         env:
           TMPDIR: /private/tmp
         uses: $/.github/actions/run-tests
@@ -1002,7 +834,7 @@ jobs:
       actions: write
     container:
       image: alpine:latest # zizmor: ignore[unpinned-images] tracks Alpine's current release on purpose
-    if: ${{ needs.what-to-make.outputs.make-cli == 'true' || needs.what-to-make.outputs.make-daemon == 'true' || needs.what-to-make.outputs.make-gtk == 'true' || needs.what-to-make.outputs.make-qt == 'true' || needs.what-to-make.outputs.make-tests == 'true' || needs.what-to-make.outputs.make-utils == 'true' }}
+    if: needs.what-to-make.outputs.build-desktop == 'true'
     steps:
       - name: Show Configuration
         env:
@@ -1071,7 +903,7 @@ jobs:
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_IPO=OFF `# GCC LTO is covered by debian:stable` \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
-            -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_TESTS=${{ (needs.what-to-make.outputs.test-desktop == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_UTILS=${{ (needs.what-to-make.outputs.make-utils == 'true') && 'ON' || 'OFF' }} \
             -DREBUILD_WEB=OFF \
             -DENABLE_WERROR=ON \
@@ -1084,7 +916,7 @@ jobs:
       - name: Make
         run: cmake --build obj --config Release
       - name: Test
-        if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
+        if: ${{ needs.what-to-make.outputs.test-desktop == 'true' }}
         uses: $/.github/actions/run-tests
         with:
           build-dir: obj
@@ -1103,7 +935,7 @@ jobs:
 
   windows:
     needs: [ what-to-make ]
-    if: ${{ needs.what-to-make.outputs.make-cli == 'true' || needs.what-to-make.outputs.make-daemon == 'true' || needs.what-to-make.outputs.make-dist == 'true' || needs.what-to-make.outputs.make-qt == 'true' || needs.what-to-make.outputs.make-tests == 'true' || needs.what-to-make.outputs.make-utils == 'true' }}
+    if: needs.what-to-make.outputs.build-windows == 'true'
     strategy:
       fail-fast: false
       matrix:
@@ -1175,7 +1007,7 @@ jobs:
             '-DENABLE_GTK=OFF'
             "-DENABLE_IPO=${{ matrix.ipo }}"
             "-DENABLE_QT=${{ (needs.what-to-make.outputs.make-dist == 'true' || needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }}"
-            "-DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }}"
+            "-DENABLE_TESTS=${{ (needs.what-to-make.outputs.test-core-or-qt == 'true') && 'ON' || 'OFF' }}"
             '-DENABLE_UTILS=ON'
             '-DREBUILD_WEB=OFF'
             '-DENABLE_WERROR=ON'
@@ -1187,7 +1019,7 @@ jobs:
         run: |
           cmd /c "`"$Env:VCVARSALL`" $Env:VC_ARCH >nul && cmake --build obj --config Release"
       - name: Test
-        if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
+        if: ${{ needs.what-to-make.outputs.test-core-or-qt == 'true' }}
         uses: $/.github/actions/run-tests
         with:
           build-dir: obj
@@ -1276,12 +1108,7 @@ jobs:
     # macos-cmake-intel-git-15 covers Intel, also with bundled dependencies;
     # sanitizer-tests-macos-26 covers Homebrew's system dependencies.
     needs: [make-source-tarball, what-to-make]
-    if: ${{ needs.what-to-make.outputs.make-cli == 'true' ||
-            needs.what-to-make.outputs.make-daemon == 'true' ||
-            needs.what-to-make.outputs.make-gtk == 'true' ||
-            needs.what-to-make.outputs.make-qt == 'true' ||
-            needs.what-to-make.outputs.make-tests == 'true' ||
-            needs.what-to-make.outputs.make-utils == 'true' }}
+    if: needs.what-to-make.outputs.build-mac-arm == 'true'
     runs-on: macos-26
     permissions:
       contents: read
@@ -1341,7 +1168,7 @@ jobs:
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_IPO=ON `# reference cell for AppleClang LTO coverage` \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }}  \
-            -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_TESTS=${{ (needs.what-to-make.outputs.test-desktop == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_UTILS=${{ (needs.what-to-make.outputs.make-utils == 'true') && 'ON' || 'OFF' }} \
             -DREBUILD_WEB=OFF \
             -DENABLE_WERROR=ON \
@@ -1350,7 +1177,7 @@ jobs:
       - name: Make
         run: cmake --build obj --config Release
       - name: Test
-        if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
+        if: ${{ needs.what-to-make.outputs.test-desktop == 'true' }}
         env:
           TMPDIR: /private/tmp
         uses: $/.github/actions/run-tests
@@ -1368,7 +1195,7 @@ jobs:
 
   debian:
     needs: [ make-source-tarball, what-to-make ]
-    if: ${{ needs.what-to-make.outputs.make-cli == 'true' || needs.what-to-make.outputs.make-daemon == 'true' || needs.what-to-make.outputs.make-gtk == 'true' || needs.what-to-make.outputs.make-qt == 'true' || needs.what-to-make.outputs.make-tests == 'true' || needs.what-to-make.outputs.make-utils == 'true' }}
+    if: needs.what-to-make.outputs.build-desktop == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1445,7 +1272,7 @@ jobs:
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_IPO=${{ matrix.ipo }} \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
-            -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_TESTS=${{ (needs.what-to-make.outputs.test-desktop == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_UTILS=${{ (needs.what-to-make.outputs.make-utils == 'true') && 'ON' || 'OFF' }} \
             -DREBUILD_WEB=OFF \
             -DENABLE_WERROR=ON \
@@ -1461,7 +1288,7 @@ jobs:
       - name: Build
         run: cmake --build obj --config Release
       - name: Test
-        if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
+        if: ${{ needs.what-to-make.outputs.test-desktop == 'true' }}
         uses: $/.github/actions/run-tests
         with:
           build-dir: obj
@@ -1480,7 +1307,7 @@ jobs:
 
   s390x:
     needs: [ make-source-tarball, what-to-make ]
-    if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
+    if: ${{ needs.what-to-make.outputs.test-core == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1637,7 +1464,7 @@ jobs:
 
   rhel-family:
     needs: [ make-source-tarball, what-to-make ]
-    if: ${{ needs.what-to-make.outputs.make-cli == 'true' || needs.what-to-make.outputs.make-daemon == 'true' || needs.what-to-make.outputs.make-gtk == 'true' || needs.what-to-make.outputs.make-qt == 'true' || needs.what-to-make.outputs.make-tests == 'true' || needs.what-to-make.outputs.make-utils == 'true' }}
+    if: needs.what-to-make.outputs.build-desktop == 'true'
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -1724,7 +1551,7 @@ jobs:
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_IPO=OFF `# LTO is covered by debian:stable (GCC) and ubuntu-24-04-arm64 (Clang)` \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
-            -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_TESTS=${{ (needs.what-to-make.outputs.test-desktop == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_UTILS=${{ (needs.what-to-make.outputs.make-utils == 'true') && 'ON' || 'OFF' }} \
             -DREBUILD_WEB=OFF \
             -DENABLE_WERROR=OFF \
@@ -1739,7 +1566,7 @@ jobs:
       - name: Build
         run: cmake --build obj --config Release
       - name: Test
-        if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
+        if: ${{ needs.what-to-make.outputs.test-desktop == 'true' }}
         uses: $/.github/actions/run-tests
         with:
           build-dir: obj
@@ -1829,7 +1656,7 @@ jobs:
       - name: Make
         run: cmake --build obj --config Release
       - name: Test
-        if: ${{ needs.what-to-make.outputs.make-tests == 'true' }}
+        if: ${{ needs.what-to-make.outputs.test-core == 'true' }}
         uses: $/.github/actions/run-tests
         with:
           build-dir: obj
@@ -1912,13 +1739,7 @@ jobs:
 
   ubuntu-26-04-arm64:
     needs: [ make-source-tarball, what-to-make ]
-    if: |
-      needs.what-to-make.outputs.make-cli == 'true' ||
-      needs.what-to-make.outputs.make-daemon == 'true' ||
-      needs.what-to-make.outputs.make-gtk == 'true' ||
-      needs.what-to-make.outputs.make-qt == 'true' ||
-      needs.what-to-make.outputs.make-tests == 'true' ||
-      needs.what-to-make.outputs.make-utils == 'true'
+    if: needs.what-to-make.outputs.build-desktop == 'true'
     runs-on: ubuntu-26.04-arm
     permissions:
       contents: read
@@ -1974,7 +1795,7 @@ jobs:
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_IPO=ON `# reference cell for Clang LTO coverage` \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
-            -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
+            -DENABLE_TESTS=${{ (needs.what-to-make.outputs.test-desktop == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_UTILS=${{ (needs.what-to-make.outputs.make-utils == 'true') && 'ON' || 'OFF' }} \
             -DREBUILD_WEB=OFF \
             -DENABLE_WERROR=ON \
@@ -1987,7 +1808,7 @@ jobs:
       - name: Build
         run: cmake --build obj --config Release
       - name: Test
-        if: needs.what-to-make.outputs.make-tests == 'true'
+        if: needs.what-to-make.outputs.test-desktop == 'true'
         uses: $/.github/actions/run-tests
         with:
           build-dir: obj
@@ -2003,11 +1824,7 @@ jobs:
 
   freebsd:
     needs: [ make-source-tarball, what-to-make ]
-    if: |
-      needs.what-to-make.outputs.make-cli == 'true' ||
-      needs.what-to-make.outputs.make-daemon == 'true' ||
-      needs.what-to-make.outputs.make-tests == 'true' ||
-      needs.what-to-make.outputs.make-utils == 'true'
+    if: needs.what-to-make.outputs.build-headless == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Show Configuration
@@ -2065,7 +1882,7 @@ jobs:
               -DENABLE_GTK=OFF `# GUI clients are covered on non-emulated runners` \
               -DENABLE_IPO=OFF `# LTO is too slow for a portability smoke test` \
               -DENABLE_QT=OFF `# GUI clients are covered on non-emulated runners` \
-              -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
+              -DENABLE_TESTS=${{ (needs.what-to-make.outputs.test-core == 'true') && 'ON' || 'OFF' }} \
               -DENABLE_UTILS=${{ (needs.what-to-make.outputs.make-utils == 'true') && 'ON' || 'OFF' }} \
               -DREBUILD_WEB=OFF \
               -DENABLE_WERROR=ON \
@@ -2075,7 +1892,7 @@ jobs:
               -DUSE_SYSTEM_SMALL=OFF `# Not packaged in FreeBSD` \
               -DWITH_CRYPTO=openssl
             cmake --build obj --config Release
-            if [ '${{ needs.what-to-make.outputs.make-tests }}' = 'true' ]; then
+            if [ '${{ needs.what-to-make.outputs.test-core }}' = 'true' ]; then
               ctest --test-dir obj -j `getconf NPROCESSORS_ONLN` --build-config Release --output-on-failure
             fi
             cmake --install obj --config Release --strip
@@ -2087,7 +1904,7 @@ jobs:
 
   crypto:
     needs: [ make-source-tarball, what-to-make ]
-    if: ${{ needs.what-to-make.outputs.make-core == 'true' && needs.what-to-make.outputs.make-tests == 'true' }}
+    if: ${{ needs.what-to-make.outputs.make-core == 'true' && needs.what-to-make.outputs.test-core == 'true' }}
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -2185,11 +2002,7 @@ jobs:
 
   openbsd:
     needs: [ make-source-tarball, what-to-make ]
-    if: |
-      needs.what-to-make.outputs.make-cli == 'true' ||
-      needs.what-to-make.outputs.make-daemon == 'true' ||
-      needs.what-to-make.outputs.make-tests == 'true' ||
-      needs.what-to-make.outputs.make-utils == 'true'
+    if: needs.what-to-make.outputs.build-headless == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Show Configuration
@@ -2245,7 +2058,7 @@ jobs:
               -DENABLE_GTK=OFF `# GUI clients are covered on non-emulated runners` \
               -DENABLE_IPO=OFF `# LTO is too slow for a portability smoke test` \
               -DENABLE_QT=OFF `# GUI clients are covered on non-emulated runners` \
-              -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
+              -DENABLE_TESTS=${{ (needs.what-to-make.outputs.test-core == 'true') && 'ON' || 'OFF' }} \
               -DENABLE_UTILS=${{ (needs.what-to-make.outputs.make-utils == 'true') && 'ON' || 'OFF' }} \
               -DREBUILD_WEB=OFF \
               -DENABLE_WERROR=ON \
@@ -2255,7 +2068,7 @@ jobs:
               -DUSE_SYSTEM_SIGSLOT=OFF `# Not packaged in OpenBSD` \
               -DUSE_SYSTEM_SMALL=OFF `# Not packaged in OpenBSD`
             cmake --build obj --config Release
-            if [ '${{ needs.what-to-make.outputs.make-tests }}' = 'true' ]; then
+            if [ '${{ needs.what-to-make.outputs.test-core }}' = 'true' ]; then
               ctest --test-dir obj -j `getconf NPROCESSORS_ONLN` --build-config Release --output-on-failure
             fi
             cmake --install obj --config Release --strip
@@ -2267,11 +2080,7 @@ jobs:
 
   netbsd:
     needs: [ make-source-tarball, what-to-make ]
-    if: |
-      needs.what-to-make.outputs.make-cli == 'true' ||
-      needs.what-to-make.outputs.make-daemon == 'true' ||
-      needs.what-to-make.outputs.make-tests == 'true' ||
-      needs.what-to-make.outputs.make-utils == 'true'
+    if: needs.what-to-make.outputs.build-headless == 'true'
     runs-on: ubuntu-latest
     steps:
       - name: Show Configuration
@@ -2335,7 +2144,7 @@ jobs:
               -DENABLE_GTK=OFF `# GUI clients are covered on non-emulated runners` \
               -DENABLE_IPO=OFF `# LTO is too slow for a portability smoke test` \
               -DENABLE_QT=OFF `# GUI clients are covered on non-emulated runners` \
-              -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
+              -DENABLE_TESTS=${{ (needs.what-to-make.outputs.test-core == 'true') && 'ON' || 'OFF' }} \
               -DENABLE_UTILS=${{ (needs.what-to-make.outputs.make-utils == 'true') && 'ON' || 'OFF' }} \
               -DREBUILD_WEB=OFF \
               -DENABLE_WERROR=ON \
@@ -2347,7 +2156,7 @@ jobs:
               -DUSE_SYSTEM_SIMDUTF=OFF `# Not packaged in NetBSD` \
               -DUSE_SYSTEM_SMALL=OFF `# Not packaged in NetBSD`
             cmake --build obj --config Release
-            if [ '${{ needs.what-to-make.outputs.make-tests }}' = 'true' ]; then
+            if [ '${{ needs.what-to-make.outputs.test-core }}' = 'true' ]; then
               # Web tests here sometimes lose a loopback connection. Curl logs the reason.
               export TR_CURL_VERBOSE=1
               ctest --test-dir obj -j `getconf NPROCESSORS_ONLN` --build-config Release --output-on-failure
