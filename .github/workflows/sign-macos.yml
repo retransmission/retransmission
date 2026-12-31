@@ -52,22 +52,23 @@ jobs:
         with:
           name: unsigned-macos
           path: ${{ runner.temp }}
-      - name: Sign with Developer ID
-        env:
-          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}
-          PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+      - name: Prepare the app and packaging tools
         run: |
           ditto -x -k "$RUNNER_TEMP/unsigned.zip" "$RUNNER_TEMP/product"
-          keychain="$RUNNER_TEMP/signing.keychain-db"
-          pass=$(openssl rand -hex 32)
-          umask 077
-          trap 'security delete-keychain "$keychain"; rm -f "$RUNNER_TEMP/signing.p12"' EXIT
-          security create-keychain -p "$pass" "$keychain"
-          security unlock-keychain -p "$pass" "$keychain"
-          printf '%s' "$CERTIFICATE" | base64 -D > "$RUNNER_TEMP/signing.p12"
-          security import "$RUNNER_TEMP/signing.p12" -k "$keychain" -P "$PASSWORD" -T /usr/bin/codesign
-          security set-key-partition-list -S apple-tool:,apple:,codesign: -s -k "$pass" "$keychain"
-          bash release/sign-macos.sh "$RUNNER_TEMP/product/Retransmission.app" "$keychain"
+          npm ci --prefix release/macos --no-audit --no-fund
+      - name: Sign the app with Developer ID
+        env: &certificate
+          CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+        run: bash release/sign-macos.sh "$RUNNER_TEMP/product/Retransmission.app"
+      - name: Create the disk image
+        run: |
+          release/macos/node_modules/.bin/create-dmg "$RUNNER_TEMP/product/Retransmission.app" "$RUNNER_TEMP" \
+            --no-code-sign --no-version-in-filename
+          mv "$RUNNER_TEMP/Retransmission.dmg" "$RUNNER_TEMP/Retransmission-macos-universal.dmg"
+      - name: Sign the disk image with Developer ID
+        env: *certificate
+        run: bash release/sign-macos.sh "$RUNNER_TEMP/Retransmission-macos-universal.dmg"
       - name: Notarize and staple
         env:
           API_KEY: ${{ secrets.APPLE_API_KEY_P8 }}
@@ -75,17 +76,30 @@ jobs:
           ISSUER: ${{ secrets.APPLE_API_ISSUER_ID }}
         run: |
           cd "$RUNNER_TEMP/product"
-          ditto -c -k --sequesterRsrc --keepParent Retransmission.app ../submission.zip
+          dmg="$RUNNER_TEMP/Retransmission-macos-universal.dmg"
           key="$RUNNER_TEMP/AuthKey.p8"
           trap 'rm -f "$key"' EXIT
           (umask 077 && printf '%s\n' "$API_KEY" > "$key")
           auth=(--key "$key" --key-id "$KEY_ID" --issuer "$ISSUER")
-          xcrun notarytool submit ../submission.zip "${auth[@]}" --wait --output-format json | tee ../result.json
+          xcrun notarytool submit "$dmg" "${auth[@]}" --wait --output-format json | tee ../result.json
           if [[ $(plutil -extract status raw ../result.json) != Accepted ]]; then
             xcrun notarytool log "$(plutil -extract id raw ../result.json)" "${auth[@]}"
             exit 1
           fi
+          # The submission also covers the app we distribute separately in the ZIP.
+          xcrun stapler staple "$dmg"
           xcrun stapler staple Retransmission.app
+      - name: Verify the disk image
+        run: |
+          dmg="$RUNNER_TEMP/Retransmission-macos-universal.dmg"
+          codesign --verify --strict --verbose=2 "$dmg"
+          xcrun stapler validate "$dmg"
+          spctl --assess --type open --context context:primary-signature --verbose=2 "$dmg"
+          mount="$RUNNER_TEMP/mounted"
+          hdiutil attach -readonly -nobrowse -mountpoint "$mount" "$dmg"
+          trap 'hdiutil detach "$mount"' EXIT
+          test "$(readlink "$mount/Applications")" = /Applications
+          codesign --verify --deep --strict --verbose=2 "$mount/Retransmission.app"
       - name: Verify the packaged app
         run: |
           cd "$RUNNER_TEMP/product"
@@ -99,5 +113,7 @@ jobs:
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: signed-macos
-          path: ${{ runner.temp }}/Retransmission-macos-universal.zip
+          path: |
+            ${{ runner.temp }}/Retransmission-macos-universal.dmg
+            ${{ runner.temp }}/Retransmission-macos-universal.zip
           if-no-files-found: error
