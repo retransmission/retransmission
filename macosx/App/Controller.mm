@@ -251,7 +251,6 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic, readonly) TorrentFileActionsController* fFileActions;
 @property(nonatomic, readonly) TorrentRemovalController* fRemovalController;
 @property(nonatomic, readonly) TorrentTableUpdater* fTableUpdater;
-@property(nonatomic, readonly) NSMutableDictionary<NSString*, Torrent*>* fTorrentHashes;
 
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
 @property(nonatomic) MessageWindowController* fMessageController;
@@ -685,7 +684,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         _fTorrents = [[NSMutableArray alloc] init];
         _fTableUpdater = [[TorrentTableUpdater alloc] initWithTableView:self.fTableView defaults:_fDefaults];
-        _fTorrentHashes = [[NSMutableDictionary alloc] init];
 
         _fRemovalController = [[TorrentRemovalController alloc] initWithWindow:_fWindow defaults:_fDefaults torrents:_fTorrents
                                                                   tableUpdater:_fTableUpdater
@@ -820,7 +818,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         NSString* location = tr_strv_to_utf8_nsstring(tr_torrentGetDownloadDir(tor));
         Torrent* torrent = [[Torrent alloc] initWithTorrentStruct:tor location:location lib:self.fLib];
         [self.fTorrents addObject:torrent];
-        self.fTorrentHashes[torrent.hashString] = torrent;
     }
     [self sortTorrentsByQueuePosition];
 
@@ -830,6 +827,11 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     NSArray* history = [NSArray arrayWithContentsOfFile:historyFile];
 
     if (history) {
+        NSMutableDictionary<NSString*, Torrent*>* torrentsByHash = [NSMutableDictionary dictionaryWithCapacity:self.fTorrents.count];
+        for (Torrent* torrent in self.fTorrents) {
+            torrentsByHash[torrent.hashString] = torrent;
+        }
+
         // theoretical max without doing a lot of work
         NSMutableArray* waitToStartTorrents = [NSMutableArray
             arrayWithCapacity:((history.count > 0 && !self.fPauseOnLaunch) ? history.count - 1 : 0)];
@@ -837,8 +839,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         Torrent* t = [[Torrent alloc] init];
         for (NSDictionary* historyItem in history) {
             NSString* hash = historyItem[@"TorrentHash"];
-            if ([self.fTorrentHashes.allKeys containsObject:hash]) {
-                Torrent* torrent = self.fTorrentHashes[hash];
+            Torrent* torrent = hash ? torrentsByHash[hash] : nil;
+            if (torrent) {
                 [t setResumeStatusForTorrent:torrent withHistory:historyItem forcePause:self.fPauseOnLaunch];
 
                 NSNumber* waitToStart;
@@ -1700,7 +1702,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     for (Torrent* torrent in self.fTorrents) {
         [history addObject:torrent.history];
-        self.fTorrentHashes[torrent.hashString] = torrent;
     }
 
     NSString* historyFile = [self.fConfigDirectory stringByAppendingPathComponent:kTransferPlist];
