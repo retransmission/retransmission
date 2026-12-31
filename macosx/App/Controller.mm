@@ -6,10 +6,7 @@
 @import QuickLookUI;
 
 #include <iterator>
-#include <memory>
 #include <string_view>
-#include <utility>
-#include <vector>
 
 #include <libtransmission/transmission.h>
 
@@ -23,6 +20,7 @@
 #import "CocoaCompatibility.h"
 
 #import "Controller.h"
+#import "TorrentStatsController.h"
 #import "TorrentCompletionController.h"
 #import "SpeedLimitController.h"
 #import "TorrentEventController.h"
@@ -76,8 +74,6 @@
 #import "TorrentMainWindow.h"
 #import "TorrentMainView.h"
 
-static NSTimeInterval const kUpdateUISeconds = 1.0;
-
 static NSString* const kWebsiteURL = @TR_PROJ_URL_HOMEPAGE;
 static NSString* const kForumURL = @TR_PROJ_URL_FORUM;
 static NSString* const kGithubURL = @TR_PROJ_URL_GIT;
@@ -128,6 +124,7 @@ static void initUnits()
 }
 
 @interface Controller ()<
+    TorrentStatsControllerDelegate,
     TorrentCompletionControllerDelegate,
     AutoImportControllerDelegate,
     MainToolbarControllerDelegate,
@@ -171,6 +168,7 @@ static void initUnits()
 @property(nonatomic, readonly) TorrentEventController* fEvents;
 @property(nonatomic, readonly) SpeedLimitController* fSpeedLimit;
 @property(nonatomic, readonly) TorrentCompletionController* fCompletion;
+@property(nonatomic, readonly) TorrentStatsController* fStats;
 @property(nonatomic, readonly) TorrentTableUpdater* fTableUpdater;
 
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
@@ -180,9 +178,6 @@ static void initUnits()
 @property(nonatomic) AutoImportController* fAutoImportController;
 
 @property(nonatomic, readonly) NSUserDefaults* fDefaults;
-
-@property(nonatomic) NSTimer* fTimer;
-@property(nonatomic) BOOL fTimerStatsPending;
 
 @property(nonatomic) MainToolbarController* fToolbarController;
 @property(nonatomic) QuickLookController* fQuickLookController;
@@ -576,6 +571,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         _fSharingController = [[TorrentSharingController alloc] initWithWindow:_fWindow tableView:self.fTableView];
         _fFileActions = [[TorrentFileActionsController alloc] initWithWindow:_fWindow delegate:self];
         _fAddCoordinator = [[TorrentAddCoordinator alloc] initWithDelegate:self];
+        _fStats = [[TorrentStatsController alloc] initWithLib:_fLib torrents:_fTorrents addCoordinator:_fAddCoordinator
+                                                     delegate:self];
         _fOpeningController = [[TorrentOpeningController alloc] initWithDefaults:_fDefaults coordinator:_fAddCoordinator
                                                                         delegate:self];
         _fURLDownloader = [[TorrentURLDownloader alloc] initWithDelegate:_fOpeningController];
@@ -733,14 +730,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     self.fSpeedLimit.statusBar = self.fLayout.statusBar;
     [self fullUpdateUI];
 
-    //timer to update the interface every second
-    __weak __auto_type weakSelf = self;
-    self.fTimer = [NSTimer scheduledTimerWithTimeInterval:kUpdateUISeconds repeats:YES block:^(NSTimer* _Nonnull) {
-        [weakSelf updateUIFromTimer];
-    }];
-
-    [NSRunLoop.currentRunLoop addTimer:self.fTimer forMode:NSModalPanelRunLoopMode];
-    [NSRunLoop.currentRunLoop addTimer:self.fTimer forMode:NSEventTrackingRunLoopMode];
+    [self.fStats start];
 
     [self.fWindow makeKeyAndOrderFront:nil];
 
@@ -872,6 +862,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 - (void)applicationWillTerminate:(NSNotification*)notification
 {
     self.fQuitting = YES;
+    [self.fStats invalidate];
     [self.fSpeedLimit invalidate];
     [self.fCompletion invalidate];
     [self.fEvents invalidate];
@@ -890,8 +881,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     //stop timers and notification checking
     [NSNotificationCenter.defaultCenter removeObserver:self];
     [NSWorkspace.sharedWorkspace.notificationCenter removeObserver:self];
-
-    [self.fTimer invalidate];
 
     self.fAutoImportController = nil;
     [self.fNotifications stop];
@@ -1198,7 +1187,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 - (void)verifyTorrents:(NSArray<Torrent*>*)torrents
 {
     [TorrentActionsController verify:torrents];
-    [self requestStats:^{
+    [self.fStats requestStats:^{
         [self applyFilter];
     }];
 }
@@ -1285,52 +1274,11 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)updateUI
 {
-    [self requestStats:nil];
+    [self.fStats requestStats:nil];
 }
 
-// Skips ticks while the last tick's stats are pending, so requests can't pile up behind a stalled session thread.
-- (void)updateUIFromTimer
+- (void)torrentStatsController:(TorrentStatsController*)controller didUpdateTorrents:(UpdateTorrentsResult)updateTorrentResult
 {
-    if (self.fTimerStatsPending) {
-        return;
-    }
-
-    self.fTimerStatsPending = YES;
-    [self requestStats:^{
-        self.fTimerStatsPending = NO;
-    }];
-}
-
-// The stats are taken on libtransmission's thread, so the main thread never waits for its lock.
-- (void)requestStats:(void (^)(void))completion
-{
-    if (self.fQuitting) {
-        return; // tr_sessionClose() may have freed the session
-    }
-
-    tr_torrentStatAsync(self.fLib, [controller = self, completion](std::vector<tr_stat> stats) {
-        // a block's C++ captures are const, so share the vector to move it out later
-        auto const shared_stats = std::make_shared<std::vector<tr_stat>>(std::move(stats));
-        dispatch_async(dispatch_get_main_queue(), ^{
-            if (controller.fQuitting) {
-                return; // tr_sessionClose() may have freed the session
-            }
-
-            [controller statsArrived:std::move(*shared_stats)];
-            if (completion != nil) {
-                completion();
-            }
-        });
-    });
-}
-
-- (void)statsArrived:(std::vector<tr_stat>)stats
-{
-    // an Add window's torrent is in the session before it is in fTorrents
-    NSMutableArray<Torrent*>* torrents = [self.fTorrents mutableCopy];
-    [torrents addObjectsFromArray:self.fAddCoordinator.pendingTorrents];
-
-    auto const updateTorrentResult = [Torrent updateTorrents:torrents fromStats:std::move(stats)];
     if (updateTorrentResult & UpdateTorrentsQueuePositionChanged) {
         [self.fQueueController sortByQueuePosition];
         self.fQueueOrderRefreshPending = YES;
@@ -1339,29 +1287,20 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     if (updateTorrentResult & UpdateTorrentsTransmittingChanged) {
         [self applyFilter];
     }
+}
 
-    CGFloat dlRate = 0.0, ulRate = 0.0;
-    BOOL anyCompleted = NO;
-
-    for (Torrent* torrent in self.fTorrents) {
-        //pull the upload and download speeds - most consistent by using current stats
-        dlRate += torrent.downloadRate;
-        ulRate += torrent.uploadRate;
-
-        anyCompleted |= torrent.finishedSeeding;
-    }
-
-    BOOL const anyActive = tr_sessionIsBusy(self.fLib);
-    PowerManager.shared.shouldPreventSleep = anyActive && [self.fDefaults boolForKey:@"SleepPrevent"];
+- (void)torrentStatsController:(TorrentStatsController*)controller didCollectTotals:(TorrentStatsTotals)totals
+{
+    PowerManager.shared.shouldPreventSleep = totals.busy && [self.fDefaults boolForKey:@"SleepPrevent"];
 
     if (!NSApp.hidden) {
         if (self.fWindow.visible) {
             [self sortTorrentsAndIncludeQueueOrder:self.fQueueOrderRefreshPending];
             self.fQueueOrderRefreshPending = NO;
 
-            [self.fLayout.statusBar updateWithDownload:dlRate upload:ulRate];
+            [self.fLayout.statusBar updateWithDownload:totals.downloadRate upload:totals.uploadRate];
 
-            self.fClearCompletedButton.hidden = !anyCompleted;
+            self.fClearCompletedButton.hidden = !totals.anyCompleted;
         }
 
         //update non-constant parts of info window
@@ -1373,13 +1312,13 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 
     //badge dock
-    [self.fBadger updateBadgeWithDownload:dlRate upload:ulRate];
+    [self.fBadger updateBadgeWithDownload:totals.downloadRate upload:totals.uploadRate];
 }
 
 #warning can this be removed or refined?
 - (void)fullUpdateUI
 {
-    [self requestStats:^{
+    [self.fStats requestStats:^{
         [self applyFilter];
         [self.fToolbarController validate];
         [self.fHistory saveTorrents:self.fTorrents];
@@ -1651,7 +1590,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [self.fQueueController moveTorrents:movingTorrents toGroup:group childIndex:newRow];
 
     // sorting reads the queue positions from the stats
-    [self requestStats:^{
+    [self.fStats requestStats:^{
         [self applyFilter];
     }];
 }
@@ -2219,7 +2158,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)rpcController:(RpcController*)controller didChangeTorrent:(Torrent*)torrent
 {
-    [self requestStats:^{
+    [self.fStats requestStats:^{
         if ([self.fTableView.selectedTorrents containsObject:torrent]) {
             [self.fInfoController updateInfoStats]; //this will reload the file table
             [self.fInfoController updateOptions];
@@ -2238,7 +2177,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)rpcControllerDidUpdateQueue:(RpcController*)controller
 {
-    [self requestStats:nil];
+    [self.fStats requestStats:nil];
 }
 
 - (void)rpcControllerDidChangeSession:(RpcController*)controller
