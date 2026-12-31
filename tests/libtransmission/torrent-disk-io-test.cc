@@ -1341,7 +1341,7 @@ TEST_P(WriteBudgetTest, followsTheSettingAtStartupAndRuntime)
         auto const bytes = budget_mib != 0 ? static_cast<uint64_t>(budget_mib) * MiB : automatic;
         EXPECT_EQ(bytes, session_->effective_write_budget_bytes());
         EXPECT_EQ(bytes / TrBlockSize, session_->spare_request_blocks().value());
-        EXPECT_EQ(std::min(bytes / 2U, 32U * MiB), session_->local_data.retained_bytes());
+        EXPECT_EQ(std::min(bytes / 2U, 8U * MiB), session_->local_data.retained_bytes());
     };
 
     blockingRunInSessionThread([&] { check(GetParam()); });
@@ -1372,7 +1372,7 @@ TEST_F(TorrentDiskIoWorkersTest, writeBatchSettingsReachLocalDataAtStartupAndRun
     auto const cases = std::array{
         Case{ .budget_mib = 64, .mib = 4, .ms = 250, .hold_bytes = 4U * MiB, .hold_time = std::chrono::milliseconds{ 250 } },
         Case{ .budget_mib = 64, .mib = 16, .ms = 250, .hold_bytes = 16U * MiB, .hold_time = std::chrono::milliseconds{ 250 } },
-        // Leave space for one block in the retained buffer cache.
+        // Half the write budget, less one block.
         Case{ .budget_mib = 16,
               .mib = 16,
               .ms = 250,
@@ -1383,7 +1383,7 @@ TEST_F(TorrentDiskIoWorkersTest, writeBatchSettingsReachLocalDataAtStartupAndRun
               .ms = 250,
               .hold_bytes = (MiB / 2U) - TrBlockSize,
               .hold_time = std::chrono::milliseconds{ 250 } },
-        // The retained buffer cache has a 32 MiB limit.
+        // A batch has a 32 MiB limit, less one block.
         Case{ .budget_mib = 16384,
               .mib = 2048,
               .ms = 10000,

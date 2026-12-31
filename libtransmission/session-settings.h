@@ -119,7 +119,7 @@ public:
     // Disk workers gather received blocks into batches of up to this
     // many MiB, waiting at most this many ms, so blocks arriving one at
     // a time share a write call. Batches count against the write budget
-    // and fit the retained buffer cache with one block to spare.
+    // and use at most half of it, less one block.
     // Zero in either writes at once.
     size_t disk_write_batch_mib = 16U;
     size_t disk_write_batch_ms = 1000U;
