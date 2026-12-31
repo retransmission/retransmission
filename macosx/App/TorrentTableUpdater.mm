@@ -40,6 +40,48 @@
     return [self.addingTransfers containsObject:torrent];
 }
 
+- (void)removeRowsForTorrents:(NSArray<Torrent*>*)torrents completion:(void (^)(BOOL animated))completion
+{
+    __block BOOL beganUpdates = NO;
+    auto const removeRows = ^(NSMutableArray<Torrent*>* rows, TorrentGroup* parent) {
+        NSIndexSet* indexes = [rows indexesOfObjectsWithOptions:NSEnumerationConcurrent
+                                                    passingTest:^BOOL(Torrent* torrent, NSUInteger, BOOL*) {
+                                                        return [torrents containsObject:torrent];
+                                                    }];
+        if (indexes.count == 0) {
+            return;
+        }
+
+        if (!beganUpdates) {
+            // AppKit still needs the torrents while their rows animate out.
+            [NSAnimationContext beginGrouping];
+            NSAnimationContext.currentContext.completionHandler = ^{
+                completion(YES);
+            };
+            [self.tableView beginUpdates];
+            beganUpdates = YES;
+        }
+
+        [self.tableView removeItemsAtIndexes:indexes inParent:parent withAnimation:NSTableViewAnimationSlideLeft];
+        [rows removeObjectsAtIndexes:indexes];
+    };
+
+    if ([self.rows.firstObject isKindOfClass:TorrentGroup.class]) {
+        for (TorrentGroup* group in self.rows) {
+            removeRows(group.torrents, group);
+        }
+    } else {
+        removeRows(self.rows, nil);
+    }
+
+    if (beganUpdates) {
+        [self.tableView endUpdates];
+        [NSAnimationContext endGrouping];
+    } else {
+        completion(NO);
+    }
+}
+
 - (void)sortIncludingQueueOrder:(BOOL)includeQueueOrder
 {
     [self.sorter sortRows:self.rows includeQueueOrder:includeQueueOrder withinUpdates:NO];

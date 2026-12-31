@@ -1401,56 +1401,12 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     [self.fTorrents removeObjectsInArray:torrents];
 
-    //set up helpers to remove from the table
-    __block BOOL beganUpdate = NO;
-
-    void (^doTableRemoval)(NSMutableArray*, id) = ^(NSMutableArray<Torrent*>* displayedTorrents, id parent) {
-        NSIndexSet* indexes = [displayedTorrents indexesOfObjectsWithOptions:NSEnumerationConcurrent
-                                                                 passingTest:^BOOL(Torrent* obj, NSUInteger /*idx*/, BOOL* /*stop*/) {
-                                                                     return [torrents containsObject:obj];
-                                                                 }];
-
-        if (indexes.count > 0) {
-            if (!beganUpdate) {
-                [NSAnimationContext beginGrouping]; //this has to be before we set the completion handler (#4874)
-
-                //we can't closeRemoveTorrent: until it's no longer in the GUI at all
-                NSAnimationContext.currentContext.completionHandler = ^{
-                    [self removeTorrentsImpl:torrents deleteData:deleteData];
-
-                    [self fullUpdateUI];
-                };
-
-                [self.fTableView beginUpdates];
-                beganUpdate = YES;
-            }
-
-            [self.fTableView removeItemsAtIndexes:indexes inParent:parent withAnimation:NSTableViewAnimationSlideLeft];
-
-            [displayedTorrents removeObjectsAtIndexes:indexes];
-        }
-    };
-
-    //if not removed from the displayed torrents here, fullUpdateUI might cause a crash
-    if (self.fTableUpdater.rows.count > 0) {
-        if ([self.fTableUpdater.rows[0] isKindOfClass:[TorrentGroup class]]) {
-            for (TorrentGroup* group in self.fTableUpdater.rows) {
-                doTableRemoval(group.torrents, group);
-            }
-        } else {
-            doTableRemoval(self.fTableUpdater.rows, nil);
-        }
-
-        if (beganUpdate) {
-            [self.fTableView endUpdates];
-            [NSAnimationContext endGrouping];
-        }
-    }
-
-    if (!beganUpdate) {
-        //do here if we're not doing it at the end of the animation
+    [self.fTableUpdater removeRowsForTorrents:torrents completion:^(BOOL animated) {
         [self removeTorrentsImpl:torrents deleteData:deleteData];
-    }
+        if (animated) {
+            [self fullUpdateUI];
+        }
+    }];
 }
 
 - (void)removeNoDelete:(id)sender

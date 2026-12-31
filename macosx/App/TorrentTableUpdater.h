@@ -18,4 +18,7 @@
 // Returns whether the displayed rows are grouped.
 - (BOOL)updateWithTorrents:(NSArray<Torrent*>*)torrents;
 
+// Completion runs immediately for hidden torrents and after the animation for visible rows.
+- (void)removeRowsForTorrents:(NSArray<Torrent*>*)torrents completion:(void (^)(BOOL animated))completion;
+
 @end
