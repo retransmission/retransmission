@@ -99,7 +99,6 @@ static ToolbarTab const ToolbarTabRemote = @"TOOLBAR_REMOTE";
     toolbar.delegate = self;
     toolbar.allowsUserCustomization = NO;
     toolbar.displayMode = NSToolbarDisplayModeIconAndLabel;
-    toolbar.sizeMode = NSToolbarSizeModeRegular;
     toolbar.selectedItemIdentifier = ToolbarTabGeneral;
     self.window.toolbar = toolbar;
 

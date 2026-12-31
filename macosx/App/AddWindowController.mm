@@ -185,12 +185,12 @@ static NSTimeInterval const kUpdateSeconds = 1.0;
     self.fCheckAllButton = [NSButton buttonWithTitle:LStr(@"All") target:self action:@selector(checkAll:)];
     self.fCheckAllButton.controlSize = NSControlSizeSmall;
     self.fCheckAllButton.font = [NSFont systemFontOfSize:[NSFont systemFontSizeForControlSize:NSControlSizeSmall]];
-    self.fCheckAllButton.bezelStyle = NSBezelStyleRoundRect;
+    self.fCheckAllButton.bezelStyle = NSBezelStyleAccessoryBarAction;
 
     self.fUncheckAllButton = [NSButton buttonWithTitle:LStr(@"None") target:self action:@selector(uncheckAll:)];
     self.fUncheckAllButton.controlSize = NSControlSizeSmall;
     self.fUncheckAllButton.font = [NSFont systemFontOfSize:[NSFont systemFontSizeForControlSize:NSControlSizeSmall]];
-    self.fUncheckAllButton.bezelStyle = NSBezelStyleRoundRect;
+    self.fUncheckAllButton.bezelStyle = NSBezelStyleAccessoryBarAction;
 
     NSStackView* filterStack = [NSStackView
         stackViewWithViews:@[ self.fFileFilterField, self.fCheckAllButton, self.fUncheckAllButton ]];

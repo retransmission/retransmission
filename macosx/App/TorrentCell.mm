@@ -136,7 +136,7 @@ static CGFloat const kErrorImageSize = 20.0;
         button.imagePosition = NSImageOnly;
         button.imageScaling = NSImageScaleProportionallyDown;
         [button setButtonType:NSButtonTypeMomentaryPushIn];
-        [button setBezelStyle:NSBezelStyleRegularSquare];
+        [button setBezelStyle:NSBezelStyleFlexiblePush];
         button.bordered = NO;
     }
 

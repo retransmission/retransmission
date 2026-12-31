@@ -55,14 +55,14 @@
     self.fCancelButton = [NSButton buttonWithTitle:NSLocalizedString(@"Cancel", "URL sheet button") target:self
                                             action:@selector(openURLCancelEndSheet:)];
     self.fCancelButton.translatesAutoresizingMaskIntoConstraints = NO;
-    self.fCancelButton.bezelStyle = NSBezelStyleRounded;
+    self.fCancelButton.bezelStyle = NSBezelStylePush;
     self.fCancelButton.keyEquivalent = @"\e"; // Escape
     [contentView addSubview:self.fCancelButton];
 
     self.fOpenButton = [NSButton buttonWithTitle:NSLocalizedString(@"Open", "URL sheet button") target:self
                                           action:@selector(openURLEndSheet:)];
     self.fOpenButton.translatesAutoresizingMaskIntoConstraints = NO;
-    self.fOpenButton.bezelStyle = NSBezelStyleRounded;
+    self.fOpenButton.bezelStyle = NSBezelStylePush;
     self.fOpenButton.enabled = NO;
     self.fOpenButton.keyEquivalent = @"\r"; // Enter
     [contentView addSubview:self.fOpenButton];

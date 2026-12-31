@@ -89,7 +89,7 @@ static NSUInteger const kMaxQueueLength = 10000U;
 
     self.fLevelButton = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     self.fLevelButton.translatesAutoresizingMaskIntoConstraints = NO;
-    self.fLevelButton.bezelStyle = NSBezelStyleRounded;
+    self.fLevelButton.bezelStyle = NSBezelStylePush;
     [self.fLevelButton addItemsWithTitles:@[
         NSLocalizedString(@"Error", "Message window -> level string"),
         NSLocalizedString(@"Warning", "Message window -> level string"),
@@ -108,13 +108,13 @@ static NSUInteger const kMaxQueueLength = 10000U;
                                           target:self
                                           action:@selector(writeToFile:)];
     self.fSaveButton.translatesAutoresizingMaskIntoConstraints = NO;
-    self.fSaveButton.bezelStyle = NSBezelStyleRounded;
+    self.fSaveButton.bezelStyle = NSBezelStylePush;
     [contentView addSubview:self.fSaveButton];
 
     self.fClearButton = [NSButton buttonWithTitle:NSLocalizedString(@"Clear", "Message window -> clear button") target:self
                                            action:@selector(clearLog:)];
     self.fClearButton.translatesAutoresizingMaskIntoConstraints = NO;
-    self.fClearButton.bezelStyle = NSBezelStyleRounded;
+    self.fClearButton.bezelStyle = NSBezelStylePush;
     [contentView addSubview:self.fClearButton];
 
     self.fFilterField = [[NSSearchField alloc] initWithFrame:NSZeroRect];

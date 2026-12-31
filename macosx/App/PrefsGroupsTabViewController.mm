@@ -167,7 +167,7 @@ typedef NS_ENUM(NSInteger, SegmentTag) {
                                                   action:@selector(toggleUseAutoAssignRules:)];
     self.fAutoAssignRulesEditButton = [[NSButton alloc] init];
     self.fAutoAssignRulesEditButton.title = LStr(@"Edit…");
-    self.fAutoAssignRulesEditButton.bezelStyle = NSBezelStyleRounded;
+    self.fAutoAssignRulesEditButton.bezelStyle = NSBezelStylePush;
     self.fAutoAssignRulesEditButton.target = self;
     self.fAutoAssignRulesEditButton.action = @selector(orderFrontRulesSheet:);
 
