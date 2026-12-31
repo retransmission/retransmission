@@ -41,23 +41,30 @@ class FileTreeNode
 
 NSString* generateIconData(UTType* type, NSUInteger width, NSMutableDictionary<NSString*, QLPreviewReplyAttachment*>* allImgProps)
 {
-    // We need to do this once per file type, per image size
-    NSString* iconFileName = [NSString stringWithFormat:@"%@.%ld.tiff", type.identifier, width];
+    UTType* iconType = type ?: UTTypeData;
+    NSString* iconFileName = [NSString stringWithFormat:@"%@.%lu.png", iconType.identifier, width];
 
     if (!allImgProps[iconFileName]) {
-        NSImage* icon = [NSWorkspace.sharedWorkspace iconForContentType:type];
+        NSImage* icon = [NSWorkspace.sharedWorkspace iconForContentType:iconType];
 
-        NSRect const iconFrame = NSMakeRect(0.0, 0.0, width, width);
-        NSImage* renderedIcon = [[NSImage alloc] initWithSize:iconFrame.size];
-        [renderedIcon lockFocus];
-        [icon drawInRect:iconFrame];
-        [renderedIcon unlockFocus];
+        // HTML sets the display width in CSS pixels. Supply a 2x bitmap for Retina displays.
+        NSInteger const pixels = 2 * width;
+        NSBitmapImageRep* bitmap = [[NSBitmapImageRep alloc] initWithBitmapDataPlanes:nullptr pixelsWide:pixels
+                                                                           pixelsHigh:pixels
+                                                                        bitsPerSample:8
+                                                                      samplesPerPixel:4
+                                                                             hasAlpha:YES
+                                                                             isPlanar:NO
+                                                                       colorSpaceName:NSDeviceRGBColorSpace
+                                                                          bytesPerRow:0
+                                                                         bitsPerPixel:0];
+        [NSGraphicsContext saveGraphicsState];
+        NSGraphicsContext.currentContext = [NSGraphicsContext graphicsContextWithBitmapImageRep:bitmap];
+        [icon drawInRect:NSMakeRect(0, 0, pixels, pixels) fromRect:NSZeroRect operation:NSCompositingOperationCopy fraction:1.0];
+        [NSGraphicsContext restoreGraphicsState];
 
-        NSData* iconData = renderedIcon.TIFFRepresentation;
-
-        QLPreviewReplyAttachment* imageAttachment = [[QLPreviewReplyAttachment alloc] initWithData:iconData contentType:UTTypePNG];
-
-        allImgProps[iconFileName] = imageAttachment;
+        NSData* iconData = [bitmap representationUsingType:NSBitmapImageFileTypePNG properties:@{}];
+        allImgProps[iconFileName] = [[QLPreviewReplyAttachment alloc] initWithData:iconData contentType:UTTypePNG];
     }
 
     return [@"cid:" stringByAppendingString:iconFileName];
