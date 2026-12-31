@@ -1,7 +1,8 @@
 # Swarm benchmark
 
-`run-swarm.sh` measures our daemon against libtorrent peers, each in a
-container of its own. In the upload direction, N leechers download one
+`run-swarm.sh` measures our daemon against libtorrent peers, or uploading
+also against itself, each peer in a container of its own. In the upload
+direction, N leechers download one
 torrent from a single seed under test: Retransmission's daemon, or
 libtorrent itself as a baseline. It answers two questions: does the seed
 serve correct bytes to many peers at once, and how fast does it serve them
@@ -19,6 +20,7 @@ bash tools/profiling/swarm/run-swarm.sh
 BLOCK_PROFILING=OFF LEECHERS=16 DISK_IO_WORKERS=4 bash tools/profiling/swarm/run-swarm.sh
 BLOCK_PROFILING=OFF LEECHERS=16 LEECHER_DOWNLOAD_MBIT=60 bash tools/profiling/swarm/run-swarm.sh
 BLOCK_PROFILING=OFF SEED_CLIENT=libtorrent bash tools/profiling/swarm/run-swarm.sh
+BLOCK_PROFILING=OFF PEER_TRANSPORT=utp bash tools/profiling/swarm/run-swarm.sh --leech-client retransmission
 BLOCK_PROFILING=OFF DIRECTION=download SEEDS=8 SEED_UPLOAD_MBIT=40 bash tools/profiling/swarm/run-swarm.sh
 BLOCK_PROFILING=OFF PEER_TRANSPORT=utp bash tools/profiling/swarm/run-swarm.sh
 ```
@@ -37,6 +39,13 @@ BLOCK_PROFILING=OFF PEER_TRANSPORT=utp bash tools/profiling/swarm/run-swarm.sh
   it. Neither the payload nor the torrent costs the measured containers any
   CPU, memory or disk bandwidth. The setup container stays up until the run
   ends, because a tmpfs volume lasts only while a container has it mounted.
+- With `LEECH_CLIENT=retransmission` each leecher runs our daemon instead,
+  from the daemon image, with `swarm_leecher.py`. The daemon has no RPC to
+  add a peer, so each leecher's tracker on localhost gives it the seed's
+  address. libtorrent is slow over µTP with one connection: on one host,
+  1 GiB over µTP from a daemon seed went at 31 MiB/s to one libtorrent
+  leecher and at 224 MiB/s to one daemon leecher, from the starting line to
+  the finish.
 - Once the seed serves, the orchestrator writes `seed.json`, the starting
   line; the baseline seed says it serves in `seeds/<container>.json`. Each
   leecher connects to the address in `seed.json`, downloads into a tmpfs of
@@ -47,9 +56,9 @@ BLOCK_PROFILING=OFF PEER_TRANSPORT=utp bash tools/profiling/swarm/run-swarm.sh
   orchestrator writes `downloader.json`, the starting line, and each seed
   connects to the daemon's address in it: the daemon has no RPC to add a
   peer, and there is no tracker. The daemon downloads into the library.
-- Every byte must come from a peer under test: neither client uses a
-  tracker, DHT, LSD, PEX, UPnP or NAT-PMP, and every libtorrent peer
-  reports every peer it saw.
+- Every byte must come from a peer under test: no client uses DHT, LSD,
+  PEX, UPnP or NAT-PMP, or a tracker other than a daemon leecher's own on
+  localhost, and every leecher and libtorrent seed reports every peer it saw.
 - The containers share one directory per run, which is both rendezvous and
   results. Leechers stay up until the orchestrator ends the run, because
   any container's exit stops the others.
@@ -62,13 +71,14 @@ BLOCK_PROFILING=OFF PEER_TRANSPORT=utp bash tools/profiling/swarm/run-swarm.sh
 | `LEECHERS` | | 4 | upload: 1 to 50, the daemon's per-torrent peer limit |
 | `LEECHER_DOWNLOAD_MBIT` | | none | upload: each leecher's download cap in Mbit/s (libtorrent's `download_rate_limit`), to measure the seed at realistic rates rather than at loopback speed |
 | `SEED_CLIENT` | | `retransmission` | upload: or `libtorrent`, the baseline |
+| `LEECH_CLIENT` | `--leech-client` | `libtorrent` | upload: or `retransmission`, our daemon; it takes neither `LEECHER_DOWNLOAD_MBIT` nor `SEQUENTIAL` |
 | `EVICT_CACHE` | | 0 | upload: 1 drops the payload from the page cache just before the starting line; needs `bind` and `SEED_VERIFY_MODE=full` |
 | `SEEDS` | | 4 | download: 1 to 50 libtorrent seeds |
 | `SEED_UPLOAD_MBIT` | | none | download: each seed's upload cap in Mbit/s (libtorrent's `upload_rate_limit`) |
 | `FAST_SEED_UPLOAD_MBIT` | | none | download: one seed's cap instead, 0 for none: one fast seed among slow ones |
 | `WORK_STORAGE` | `--storage` | `tmpfs` | the library in RAM, or `bind` for `WORK_DIRECTORY` |
 | `BLOCK_PROFILING` | `--block-profiling` | `ON` | as for `run.sh`; measure throughput with `OFF` |
-| `DISK_IO_WORKERS` | `--disk-io-workers` | 2 | our daemon only |
+| `DISK_IO_WORKERS` | `--disk-io-workers` | 2 | the daemon under test; daemon leechers keep 2 |
 | `PEER_ENCRYPTION` | `--encryption` | `preferred` | the seed's and leechers' mode |
 | `PEER_TRANSPORT` | | `tcp` | or `utp`, or `both`: see [Peer transport](#peer-transport) |
 | `SIZE_MIB` | | 1024 | payload size |
@@ -124,13 +134,14 @@ built on libtorrent, which tries µTP first, so µTP is the common case.
   addresses still go nowhere: no host on the internal network answers for
   them. Every daemon in the rig has empty `ip_endpoints_ipv4` and
   `ip_endpoints_ipv6`, so it does not look up its global address.
-- `utp` leaves our daemon at its default transports, as in `both`. A TCP
-  connection needs both ends, and libtorrent neither opens nor accepts one.
-- libtorrent opens every connection in the rig: leechers connect to the
-  seed, and seeds connect to the downloader. So `both` shows libtorrent's
-  choice, not our daemon's. libtorrent tries µTP first with a peer that has
-  not failed over µTP, and TCP only once a µTP attempt goes unanswered,
-  about 4 s later.
+- `utp` leaves our seed or downloader at its default transports, as in
+  `both`. A TCP connection needs both ends, and the other end neither opens
+  nor accepts one: daemon leechers have TCP off, as libtorrent peers do.
+- The downloading end opens every connection: leechers connect to the seed,
+  and seeds connect to the downloader. With libtorrent peers, `both` so
+  shows libtorrent's choice: it tries µTP first with a peer that has not
+  failed over µTP, and TCP only once a µTP attempt goes unanswered, about
+  4 s later. With daemon leechers it shows our daemon's choice.
 - Each libtorrent peer lists its connections that completed the handshake,
   with transport and direction, from a look at its peers at least every
   0.1 s. The orchestrator reads our daemon's from
@@ -284,7 +295,8 @@ Each run writes `tools/profiling/results/swarm-<UTC time>/`:
   filesystem, and the sections below.
 - `peers/<container>.json`: each leecher's report and its samples, about one
   a second. `seeds/<container>.json`: each libtorrent seed's report. Both
-  are kept when a run fails.
+  are kept when a run fails. A daemon leecher also has
+  `leechers/<container>.log`, and a `.csv` with `BLOCK_PROFILING=ON`.
 - `transfer.jsonl`: the seed's upload total and peer counts once a second
   during the transfer, from `torrent_get` for our seed and from
   `seeds/<container>.json` for the baseline. For our daemon, a line for each

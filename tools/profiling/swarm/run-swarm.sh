@@ -1,11 +1,48 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
+while (( $# )); do
+    case "$1" in
+        --block-profiling)
+            BLOCK_PROFILING="${2:?--block-profiling requires ON or OFF}"
+            shift 2
+            ;;
+        --disk-io-workers)
+            DISK_IO_WORKERS="${2:?--disk-io-workers requires a count}"
+            shift 2
+            ;;
+        --encryption)
+            PEER_ENCRYPTION="${2:?--encryption requires preferred, allowed, or required}"
+            shift 2
+            ;;
+        --leech-client)
+            LEECH_CLIENT="${2:?--leech-client requires libtorrent or retransmission}"
+            shift 2
+            ;;
+        --storage)
+            WORK_STORAGE="${2:?--storage requires tmpfs or bind}"
+            shift 2
+            ;;
+        --help|-h)
+            echo "Usage: bash tools/profiling/swarm/run-swarm.sh [--block-profiling ON|OFF] [--disk-io-workers 0..64] [--encryption preferred|allowed|required] [--storage tmpfs|bind] [--leech-client libtorrent|retransmission]"
+            echo "Also: DIRECTION=upload|download PEER_TRANSPORT=tcp|utp|both SIZE_MIB FILES=1..10000 PIECE_SIZE_KIB SEED_VERIFY_MODE TIMEOUT BUILD_JOBS WORK_DIRECTORY"
+            echo "Upload: LEECHERS=1..50 LEECHER_DOWNLOAD_MBIT SEED_CLIENT=retransmission|libtorrent LEECH_CLIENT=libtorrent|retransmission EVICT_CACHE=0|1 SEQUENTIAL=0|1"
+            echo "Download: SEEDS=1..50 SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT SYNC_ON_CLOSE=0|1 WRITE_PACE_MIB_PER_SECOND"
+            echo "Shim: IO_DELAY_MS, and SYNC_ON_CLOSE, WRITE_PACE_MIB_PER_SECOND above"
+            echo "Daemon limits: DAEMON_MEMORY_MIB DAEMON_CPUS; with bind storage READ_MIB_PER_SECOND READ_IOPS (and EVICT_CACHE=1 or DAEMON_MEMORY_MIB), and with SYNC_ON_CLOSE=1 and FILES above 64 WRITE_MIB_PER_SECOND WRITE_IOPS"
+            exit 0
+            ;;
+        *)
+            echo "Unknown option: $1" >&2
+            exit 1
+            ;;
+    esac
+done
 DIRECTION="${DIRECTION:-upload}"
 # Each direction refuses the other's settings rather than ignore them.
 case "$DIRECTION" in
     upload) other_direction=(SEEDS SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT SYNC_ON_CLOSE WRITE_PACE_MIB_PER_SECOND) ;;
-    download) other_direction=(LEECHERS LEECHER_DOWNLOAD_MBIT SEED_CLIENT EVICT_CACHE SEQUENTIAL) ;;
+    download) other_direction=(LEECHERS LEECHER_DOWNLOAD_MBIT SEED_CLIENT LEECH_CLIENT EVICT_CACHE SEQUENTIAL) ;;
     *) echo 'Direction must be upload or download' >&2; exit 1 ;;
 esac
 for name in "${other_direction[@]}"; do
@@ -21,6 +58,7 @@ PEER_TRANSPORT="${PEER_TRANSPORT:-tcp}"
 WORK_STORAGE="${WORK_STORAGE:-tmpfs}"
 LEECHERS="${LEECHERS:-4}"
 SEED_CLIENT="${SEED_CLIENT:-retransmission}"
+LEECH_CLIENT="${LEECH_CLIENT:-libtorrent}"
 EVICT_CACHE="${EVICT_CACHE:-0}"
 SEED_VERIFY_MODE="${SEED_VERIFY_MODE:-fast}"
 SIZE_MIB="${SIZE_MIB:-1024}"
@@ -28,39 +66,6 @@ FILES="${FILES:-1}"
 SEEDS="${SEEDS:-4}"
 SYNC_ON_CLOSE="${SYNC_ON_CLOSE:-0}"
 SEQUENTIAL="${SEQUENTIAL:-0}"
-while (( $# )); do
-    case "$1" in
-        --block-profiling)
-            BLOCK_PROFILING="${2:?--block-profiling requires ON or OFF}"
-            shift 2
-            ;;
-        --disk-io-workers)
-            DISK_IO_WORKERS="${2:?--disk-io-workers requires a count}"
-            shift 2
-            ;;
-        --encryption)
-            PEER_ENCRYPTION="${2:?--encryption requires preferred, allowed, or required}"
-            shift 2
-            ;;
-        --storage)
-            WORK_STORAGE="${2:?--storage requires tmpfs or bind}"
-            shift 2
-            ;;
-        --help|-h)
-            echo "Usage: bash tools/profiling/swarm/run-swarm.sh [--block-profiling ON|OFF] [--disk-io-workers 0..64] [--encryption preferred|allowed|required] [--storage tmpfs|bind]"
-            echo "Also: DIRECTION=upload|download PEER_TRANSPORT=tcp|utp|both SIZE_MIB FILES=1..10000 PIECE_SIZE_KIB SEED_VERIFY_MODE TIMEOUT BUILD_JOBS WORK_DIRECTORY"
-            echo "Upload: LEECHERS=1..50 LEECHER_DOWNLOAD_MBIT SEED_CLIENT=retransmission|libtorrent EVICT_CACHE=0|1 SEQUENTIAL=0|1"
-            echo "Download: SEEDS=1..50 SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT SYNC_ON_CLOSE=0|1 WRITE_PACE_MIB_PER_SECOND"
-            echo "Shim: IO_DELAY_MS, and SYNC_ON_CLOSE, WRITE_PACE_MIB_PER_SECOND above"
-            echo "Daemon limits: DAEMON_MEMORY_MIB DAEMON_CPUS; with bind storage READ_MIB_PER_SECOND READ_IOPS (and EVICT_CACHE=1 or DAEMON_MEMORY_MIB), and with SYNC_ON_CLOSE=1 and FILES above 64 WRITE_MIB_PER_SECOND WRITE_IOPS"
-            exit 0
-            ;;
-        *)
-            echo "Unknown option: $1" >&2
-            exit 1
-            ;;
-    esac
-done
 if [[ "$BLOCK_PROFILING" != ON && "$BLOCK_PROFILING" != OFF ]]; then
     echo 'Block profiling must be ON or OFF' >&2
     exit 1
@@ -115,6 +120,14 @@ case "$SEED_CLIENT" in
     retransmission|libtorrent) ;;
     *) echo 'Seed client must be retransmission or libtorrent' >&2; exit 1 ;;
 esac
+case "$LEECH_CLIENT" in
+    libtorrent|retransmission) ;;
+    *) echo 'Leech client must be libtorrent or retransmission' >&2; exit 1 ;;
+esac
+if [[ "$LEECH_CLIENT" == retransmission && ( -v LEECHER_DOWNLOAD_MBIT || "$SEQUENTIAL" == 1 ) ]]; then
+    echo 'LEECHER_DOWNLOAD_MBIT and SEQUENTIAL apply to libtorrent leechers' >&2
+    exit 1
+fi
 if [[ ! "$SIZE_MIB" =~ ^[1-9][0-9]*$ ]]; then
     echo 'Size must be a positive number of MiB' >&2
     exit 1
@@ -143,7 +156,7 @@ if [[ "$EVICT_CACHE" == 1 && "$SEED_VERIFY_MODE" != full ]]; then
     echo 'Evicting the cache needs full verify mode; in fast mode the seed reads each piece back to check it just before serving it' >&2
     exit 1
 fi
-export DIRECTION BLOCK_PROFILING DISK_IO_WORKERS PEER_ENCRYPTION PEER_TRANSPORT WORK_STORAGE LEECHERS SEED_CLIENT EVICT_CACHE \
+export DIRECTION BLOCK_PROFILING DISK_IO_WORKERS PEER_ENCRYPTION PEER_TRANSPORT WORK_STORAGE LEECHERS SEED_CLIENT LEECH_CLIENT EVICT_CACHE \
     SEED_VERIFY_MODE SIZE_MIB FILES SEEDS SYNC_ON_CLOSE SEQUENTIAL WRITE_PACE_MIB_PER_SECOND IO_DELAY_MS \
     LEECHER_DOWNLOAD_MBIT
 
@@ -169,7 +182,7 @@ if [[ "$SEED_CLIENT" == libtorrent ]]; then
     swarm_args+=(--profile baseline)
 fi
 # Our daemon sends no µTP without a default route, which swarm_route.c adds.
-if [[ "$PEER_TRANSPORT" != tcp && ( "$DIRECTION" == download || "$SEED_CLIENT" == retransmission ) ]]; then
+if [[ "$PEER_TRANSPORT" != tcp && ( "$DIRECTION" == download || "$SEED_CLIENT" == retransmission || "$LEECH_CLIENT" == retransmission ) ]]; then
     swarm_args+=(-f tools/profiling/swarm/compose.swarm.route.yaml)
 fi
 if [[ "$DIRECTION" == download ]]; then
@@ -179,7 +192,11 @@ if [[ "$DIRECTION" == download ]]; then
     echo "Swarm settings: DIRECTION=download SEEDS=$SEEDS SEED_UPLOAD_MBIT=${SEED_UPLOAD_MBIT:-none} FAST_SEED_UPLOAD_MBIT=${FAST_SEED_UPLOAD_MBIT:-none} BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION PEER_TRANSPORT=$PEER_TRANSPORT WORK_STORAGE=$WORK_STORAGE SEED_VERIFY_MODE=$SEED_VERIFY_MODE SYNC_ON_CLOSE=$SYNC_ON_CLOSE WRITE_PACE_MIB_PER_SECOND=${WRITE_PACE_MIB_PER_SECOND:-none} IO_DELAY_MS=${IO_DELAY_MS:-none}"
 else
     scale_args=(--scale "leecher=$LEECHERS")
-    echo "Swarm settings: SEED_CLIENT=$SEED_CLIENT LEECHERS=$LEECHERS LEECHER_DOWNLOAD_MBIT=${LEECHER_DOWNLOAD_MBIT:-none} BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION PEER_TRANSPORT=$PEER_TRANSPORT WORK_STORAGE=$WORK_STORAGE EVICT_CACHE=$EVICT_CACHE SEED_VERIFY_MODE=$SEED_VERIFY_MODE SEQUENTIAL=$SEQUENTIAL IO_DELAY_MS=${IO_DELAY_MS:-none}"
+    if [[ "$LEECH_CLIENT" == retransmission ]]; then
+        swarm_args+=(--profile daemon-leech)
+        scale_args=(--scale leecher=0 --scale "daemon-leecher=$LEECHERS")
+    fi
+    echo "Swarm settings: SEED_CLIENT=$SEED_CLIENT LEECH_CLIENT=$LEECH_CLIENT LEECHERS=$LEECHERS LEECHER_DOWNLOAD_MBIT=${LEECHER_DOWNLOAD_MBIT:-none} BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION PEER_TRANSPORT=$PEER_TRANSPORT WORK_STORAGE=$WORK_STORAGE EVICT_CACHE=$EVICT_CACHE SEED_VERIFY_MODE=$SEED_VERIFY_MODE SEQUENTIAL=$SEQUENTIAL IO_DELAY_MS=${IO_DELAY_MS:-none}"
 fi
 
 # Limits on the daemon's container. Each is unset by default.

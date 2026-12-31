@@ -4,3 +4,5 @@
 services:
   benchmark:
     cap_add: [NET_ADMIN]
+  daemon-leecher:
+    cap_add: [NET_ADMIN]

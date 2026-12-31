@@ -11,6 +11,7 @@ Also runs peer/test_peer.py, which skips when libtorrent is not installed.
 """
 
 import argparse
+from contextlib import ExitStack
 import json
 import os
 from pathlib import Path
@@ -21,6 +22,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 # filesystem_benchmark.py is one directory up.
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -34,6 +36,8 @@ from swarm_benchmark import (LIBTORRENT_UPLOAD_TOLERANCE, MIB, SHIM_COUNTERS, ad
                              record_failure, resident_bytes, round_trips, seed_rows, setup, shim_delta, shim_report,
                              source_address_problems, swarm_report, transport_counts, transport_problems, udp_buffer_max, wait_for_reports,
                              wait_for_setup, Shim)
+import swarm_leecher
+from swarm_leecher import leech_report
 
 SEED = "172.18.0.2"
 
@@ -128,6 +132,12 @@ class CheckTest(unittest.TestCase):
         tolerance = LIBTORRENT_UPLOAD_TOLERANCE
         self.assertEqual(check_run(reports, 2, 100 * MIB, SEED, 200 * MIB * 0.999, tolerance), [])
         self.assertEqual(len(check_run(reports, 2, 100 * MIB, SEED, 200 * MIB * 0.998, tolerance)), 1)
+
+    def test_report_shows_daemon_leechers(self):
+        metrics = {"settings": {"leechers": 1, "seed_client": "retransmission", "leech_client": "retransmission"},
+                   **aggregate([leecher("a", 10, 20)], 1000)}
+        self.assertEqual(swarm_report(metrics).splitlines()[0],
+                         "1 leechers running retransmission, seed: retransmission")
 
     def test_report_shows_the_piece_order(self):
         reports = [leecher("a", 10, 20, piece_order_displacement=0.01), leecher("b", 10, 20, piece_order_displacement=0.03),
@@ -678,6 +688,28 @@ class SetupTest(unittest.TestCase):
             self.assertTrue((root / "arguments").read_text().strip().endswith(f"{root}/more-seeds/payload"))
 
 
+class DaemonLeecherTest(unittest.TestCase):
+    def test_the_daemon_runs_without_preallocation_and_has_until_the_deadline_to_answer(self):
+        state = {"total_size": MIB, "downloaded_ever": MIB, "corrupt_ever": 0, "left_until_done": 0,
+                 "piece_size": 256 * 1024, "rate_download": 0, "error": 0, "error_string": "", "peers": []}
+        rpc = mock.Mock()
+        rpc.call.return_value = {"torrents": [state]}
+        with tempfile.TemporaryDirectory() as temp:
+            results = Path(temp)
+            (results / "peers").mkdir()
+            (results / "seed.json").write_text(json.dumps({"address": SEED, "port": 51413, "timeout_seconds": 100}))
+            args = argparse.Namespace(results=results, download_dir=results, transport="tcp", daemon=None,
+                                      encryption="preferred", route_helper=None)
+            with mock.patch.object(swarm_leecher, "start_daemon",
+                                   return_value=(mock.Mock(), rpc, results)) as start, \
+                    mock.patch.object(swarm_leecher, "process_cpu", return_value={"user": 0}), \
+                    mock.patch.object(swarm_leecher, "add_torrent", return_value=1), ExitStack() as stack:
+                swarm_leecher.download(args, "a", stack)
+        self.assertEqual(start.call_args.kwargs.get("preallocation"), 0)
+        poll = next(call for call in rpc.call.call_args_list if call.args == ("torrent_get",))
+        self.assertGreater(poll.kwargs.get("timeout", 0), 90)
+
+
 class RunSwarmScriptTest(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -694,7 +726,7 @@ class RunSwarmScriptTest(unittest.TestCase):
             "'DOWNLOAD_TMPFS_MIB', 'DIRECTION', 'SEEDS', 'SEED_UPLOAD_MBIT', 'FAST_SEED_UPLOAD_MBIT', 'FILES', "
             "'IO_DEVICE_NUMBER', 'DAEMON_MEMORY_MIB', 'DAEMON_CPUS', 'READ_MIB_PER_SECOND', 'READ_IOPS', "
             "'SYNC_ON_CLOSE', 'WRITE_MIB_PER_SECOND', 'WRITE_IOPS', 'SEQUENTIAL', "
-            "'WRITE_PACE_MIB_PER_SECOND', 'IO_DELAY_MS', 'PEER_TRANSPORT', 'LEECHER_DOWNLOAD_MBIT')\n"
+            "'WRITE_PACE_MIB_PER_SECOND', 'IO_DELAY_MS', 'PEER_TRANSPORT', 'LEECHER_DOWNLOAD_MBIT', 'LEECH_CLIENT')\n"
             "limits = [open(path).read() for path in sys.argv if path.endswith('compose.limits.yaml')]\n"
             "with open(os.environ['STUB_CALLS'], 'a') as log:\n"
             "    log.write(json.dumps({'command': sys.argv[1:], 'limits': limits,\n"
@@ -722,7 +754,7 @@ class RunSwarmScriptTest(unittest.TestCase):
                     "SEED_UPLOAD_MBIT", "FAST_SEED_UPLOAD_MBIT", "FILES", "DAEMON_MEMORY_MIB", "DAEMON_CPUS",
                     "READ_MIB_PER_SECOND", "READ_IOPS", "SYNC_ON_CLOSE", "WRITE_MIB_PER_SECOND",
                     "WRITE_IOPS", "SEQUENTIAL", "WRITE_PACE_MIB_PER_SECOND", "IO_DELAY_MS", "PEER_TRANSPORT",
-                    "LEECHER_DOWNLOAD_MBIT"):
+                    "LEECHER_DOWNLOAD_MBIT", "LEECH_CLIENT"):
             self.env.pop(key, None)
 
     def run_script(self, *arguments, **env):
@@ -859,6 +891,37 @@ services:
                 self.assertEqual(result.returncode, 0, result.stderr)
                 self.assertTrue(all((route in call["command"]) == wanted for call in calls[1:]))
 
+    def test_daemon_leechers_take_the_place_of_libtorrent_ones(self):
+        for arguments, env in ((["--leech-client", "retransmission"], {}), ([], {"LEECH_CLIENT": "retransmission"})):
+            with self.subTest(arguments=arguments, env=env):
+                result, calls = self.run_script(*arguments, **env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                up = calls[2]["command"]
+                self.assertIn("daemon-leech", up)
+                self.assertEqual(up[up.index("up"):],
+                                 ["up", "--scale", "leecher=0", "--scale", "daemon-leecher=4", "--exit-code-from",
+                                  "benchmark"])
+        # Our daemon needs the route for µTP, also against the baseline seed.
+        result, calls = self.run_script(LEECH_CLIENT="retransmission", SEED_CLIENT="libtorrent", PEER_TRANSPORT="utp")
+        self.assertIn("tools/profiling/swarm/compose.swarm.route.yaml", calls[2]["command"])
+
+    def test_a_daemon_leechers_report_passes_the_checks(self):
+        times = {event: (1000 + at, at) for event, at in
+                 (("added", 0.1), ("connected", 0.2), ("first_byte", 2), ("finished", 12))}
+        state = {"total_size": 100 * MIB, "downloaded_ever": 100 * MIB, "corrupt_ever": 0, "left_until_done": 0,
+                 "piece_size": 256 * 1024}
+        seen = {(f"{SEED}:51413", "utp", False)}
+        report = leech_report("a", {"address": SEED, "port": 51413}, times, state, "finished", None, {},
+                              [{"time": 1002, "payload_bytes": 0}], seen, {"plaintext"})
+        self.assertEqual(check_run([report], 1, 100 * MIB, SEED, 100 * MIB, 0), [])
+        self.assertEqual(aggregate([report], 1000)["swarm"]["mib_per_second"], 100 / 12)
+        self.assertEqual(report["mib_per_second"], 10)
+        # The daemon has no counter for either.
+        self.assertEqual((report["total_bytes"], report["redundant_bytes"]), (None, None))
+        bad = leech_report("a", {"address": SEED, "port": 51413}, times, dict(state, corrupt_ever=300 * 1024),
+                           "finished", None, {}, [], seen, set())
+        self.assertEqual((bad["hash_failures"], bad["failed_bytes"]), (2, 300 * 1024))
+
     def test_the_pace_and_the_delay_reach_compose(self):
         result, calls = self.run_script(DIRECTION="download", WRITE_PACE_MIB_PER_SECOND="30", IO_DELAY_MS="0.5")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -881,6 +944,15 @@ services:
         for arguments, env, message in (([], {"LEECHERS": "0"}, "between 1 and 50"),
                                         ([], {"LEECHERS": "51"}, "between 1 and 50"),
                                         ([], {"SEED_CLIENT": "qbittorrent"}, "retransmission or libtorrent"),
+                                        ([], {"LEECH_CLIENT": "qbittorrent"}, "libtorrent or retransmission"),
+                                        ([], {"LEECH_CLIENT": "retransmission", "SEQUENTIAL": "1"},
+                                         "apply to libtorrent leechers"),
+                                        ([], {"LEECH_CLIENT": "retransmission", "LEECHER_DOWNLOAD_MBIT": "60"},
+                                         "apply to libtorrent leechers"),
+                                        ([], {"DIRECTION": "download", "LEECH_CLIENT": "retransmission"},
+                                         "LEECH_CLIENT does not apply"),
+                                        (["--leech-client", "retransmission"], {"DIRECTION": "download"},
+                                         "LEECH_CLIENT does not apply"),
                                         ([], {"EVICT_CACHE": "1", "SEED_VERIFY_MODE": "full"}, "needs bind storage"),
                                         (["--storage", "bind"], {"EVICT_CACHE": "1"}, "needs full verify mode"),
                                         ([], {"SEED_VERIFY_MODE": "slow"}, "fast or full"),

@@ -1,4 +1,4 @@
-# The swarm rig: libtorrent leechers against one seed, or our daemon
+# The swarm rig: leechers against one seed, or our daemon
 # downloading from libtorrent seeds. Start it with run-swarm.sh.
 name: profiling-swarm
 
@@ -35,6 +35,8 @@ services:
       - "${FAST_SEED_UPLOAD_MBIT:-none}"
       - --seed-client
       - "${SEED_CLIENT:-retransmission}"
+      - --leech-client
+      - "${LEECH_CLIENT:-libtorrent}"
       - --leechers
       - "${LEECHERS:-4}"
       - --leecher-download-mbit
@@ -125,6 +127,29 @@ services:
       - "${SEQUENTIAL:-0}"
       - --download-mbit
       - "${LEECHER_DOWNLOAD_MBIT:-0}"
+
+  # The upload direction's leechers with LEECH_CLIENT=retransmission, which
+  # run-swarm.sh then scales in place of leecher.
+  daemon-leecher:
+    <<: *swarm-service
+    image: profiling-benchmark
+    pull_policy: never
+    profiles: [daemon-leech]
+    entrypoint: ["python3", "/src/tools/profiling/swarm/swarm_leecher.py"]
+    stop_grace_period: 1m
+    volumes:
+      - *results
+    tmpfs:
+      - /downloads:size=${DOWNLOAD_TMPFS_MIB:-1088}m,mode=1777
+    command:
+      - --results
+      - /results
+      - --download-dir
+      - /downloads
+      - --encryption
+      - "${PEER_ENCRYPTION:-preferred}"
+      - --transport
+      - "${PEER_TRANSPORT:-tcp}"
 
   baseline-seed:
     <<: *swarm-service

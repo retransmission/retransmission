@@ -1,11 +1,12 @@
-"""Run one swarm: libtorrent leechers download one torrent from a single seed,
-or Retransmission's daemon downloads it from libtorrent seeds.
+"""Run one swarm: leechers download one torrent from a single seed, or
+Retransmission's daemon downloads it from libtorrent seeds.
 
 Overview
 --------
 In the upload direction, the seed under test is Retransmission's daemon,
 which this script starts, or libtorrent in the baseline-seed container. Each
-leecher is peer/peer.py in a container of its own. In the download
+leecher is peer/peer.py (libtorrent) or swarm_leecher.py (our daemon) in a
+container of its own. In the download
 direction, the daemon downloads from seeds that are peer/peer.py, one
 container each, all serving one read-only copy of the payload.
 
@@ -708,7 +709,8 @@ def swarm_report(metrics):
     swarm = metrics["swarm"]
     settings = metrics["settings"]
     cap = f", each downloading at up to {mbit:g} Mbit/s" if (mbit := settings.get("leecher_download_mbit")) else ""
-    lines = [f"{settings['leechers']} leechers{cap}, seed: {settings['seed_client']}",
+    client = " running retransmission" if settings.get("leech_client") == "retransmission" else ""
+    lines = [f"{settings['leechers']} leechers{client}{cap}, seed: {settings['seed_client']}",
              f"{'Leecher':16} {'First byte s':>12} {'Finished s':>10} {'MiB/s':>8} {'Hash fails':>10}"]
     for row in metrics["leechers"]:
         # A download that finishes between two of the leecher's polls has no rate.
@@ -833,6 +835,7 @@ def run(args, results):
     downloading = args.direction == "download"
     metrics = {"settings": {"direction": args.direction, "seed_client": None if downloading else args.seed_client,
                             "leechers": None if downloading else args.leechers,
+                            "leech_client": None if downloading else args.leech_client,
                             "leecher_download_mbit": None if downloading else args.leecher_download_mbit,
                             "seeds": args.seeds if downloading else None,
                             "seed_upload_mbit": args.seed_upload_mbit if downloading else None,
@@ -1208,6 +1211,8 @@ def main():
                         help="upload: leechers download from the seed; download: the daemon downloads from seeds")
     parser.add_argument("--seed-client", choices=["retransmission", "libtorrent"], default="retransmission",
                         help="Upload: the seed under test")
+    parser.add_argument("--leech-client", choices=["libtorrent", "retransmission"], default="libtorrent",
+                        help="Upload: what the leechers run; recorded in the metrics")
     parser.add_argument("--leechers", type=int, default=4, help="Upload: how many leechers")
     parser.add_argument("--leecher-download-mbit", type=float, default=0,
                         help="Upload: each leecher's download limit in megabits per second; 0 is none")
