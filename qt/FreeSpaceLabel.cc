@@ -60,5 +60,6 @@ void FreeSpaceLabel::refresh()
     }
 
     setText(text);
-    setToolTip(tip);
+    setToolTip(Utils::plainToolTip(tip));
+    setAccessibleDescription(tip);
 }

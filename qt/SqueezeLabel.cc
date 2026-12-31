@@ -51,6 +51,7 @@
 #endif
 
 #include "SqueezeLabel.h"
+#include "Utils.h"
 
 SqueezeLabel::SqueezeLabel(QWidget* parent)
     : QLabel{ parent }
@@ -87,7 +88,8 @@ void SqueezeLabel::paintEvent(QPaintEvent* paint_event)
         foregroundRole());
 
 #ifndef QT_NO_TOOLTIP
-    setToolTip(full_text != elided_text ? full_text : QString{});
+    // AccessibleSqueezeLabel keeps this tooltip out of the accessible description
+    setToolTip(full_text != elided_text ? Utils::plainToolTip(full_text) : QString{});
 #endif
 }
 

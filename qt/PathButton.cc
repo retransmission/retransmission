@@ -184,7 +184,7 @@ void PathButton::setRecentPaths(QStringList const& paths)
     for (auto const& path : paths) {
         auto const native = QDir::toNativeSeparators(path);
         auto* const action = menu->addAction(escapeMnemonics(metrics.elidedText(native, Qt::ElideLeft, 400)));
-        action->setToolTip(native);
+        action->setToolTip(Utils::plainToolTip(native));
         connect(action, &QAction::triggered, this, [this, native] { setPath(native); });
     }
 
@@ -216,7 +216,8 @@ void PathButton::updateAppearance()
 
     setIconSize(QSize{ icon_size, icon_size });
     setIcon(icon);
-    setToolTip(path_);
+    setToolTip(Utils::plainToolTip(path_));
+    setAccessibleDescription(path_);
     setAccessibleName(displayName()); // text() is only a placeholder
 
     update();

@@ -17,6 +17,7 @@
 #include <QtGui/QColor>
 #include <QtGui/QFont>
 #include <QtGui/QTextCursor>
+#include <QtGui/QTextDocument> // Qt::mightBeRichText()
 
 #include <QtWidgets/QGridLayout>
 #include <QtWidgets/QHeaderView>
@@ -119,6 +120,13 @@ QString Utils::removeTrailingDirSeparator(QString const& path)
     }
 
     return path.left(i);
+}
+
+QString Utils::plainToolTip(QString const& text)
+{
+    // `white-space:pre` keeps each line whole, even one wider than the screen.
+    // The result of Qt::convertFromPlainText() wraps instead, which breaks a path after a '/'.
+    return Qt::mightBeRichText(text) ? QStringLiteral("<p style='white-space:pre'>%1</p>").arg(text.toHtmlEscaped()) : text;
 }
 
 void Utils::fitColumn(QTreeView* const view, int const column, QStringList const& samples)
