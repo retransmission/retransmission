@@ -1192,9 +1192,12 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         } else {
             if (@available(macOS 14.0, *)) {
                 [NSApp activate];
-            } else {
-                [NSApp activateIgnoringOtherApps:YES];
             }
+#if __MAC_OS_X_VERSION_MIN_REQUIRED < __MAC_14_0
+            else {
+                [NSRunningApplication.currentApplication activateWithOptions:NSApplicationActivateIgnoringOtherApps];
+            }
+#endif
             [alert runModal];
         }
     });
