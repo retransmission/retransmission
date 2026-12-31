@@ -236,6 +236,7 @@ typedef NS_ENUM(NSUInteger, DownloadPopupIndex) {
 }
 
 #pragma mark - Actions & Logic
+
 - (void)folderSheetShow:(id)sender
 {
     NSOpenPanel* panel = [NSOpenPanel openPanel];
@@ -334,10 +335,10 @@ typedef NS_ENUM(NSUInteger, DownloadPopupIndex) {
         if (result == NSModalResponseOK) {
             NSString* path = panel.URLs[0].path;
             [self.fDefaults setObject:path forKey:@"AutoImportDirectory"];
-            [[NSNotificationCenter defaultCenter] postNotificationName:@"AutoImportSettingChange" object:self];
         } else {
-            if (![self.fDefaults stringForKey:@"AutoImportDirectory"])
+            if (![self.fDefaults stringForKey:@"AutoImportDirectory"]) {
                 [self.fDefaults setBool:NO forKey:@"AutoImport"];
+            }
         }
         [self.fImportFolderPopUp selectItemAtIndex:0];
     }];
@@ -345,10 +346,9 @@ typedef NS_ENUM(NSUInteger, DownloadPopupIndex) {
 
 - (void)setAutoImport:(id)sender
 {
-    if ([self.fDefaults stringForKey:@"AutoImportDirectory"]) {
-        [[NSNotificationCenter defaultCenter] postNotificationName:@"AutoImportSettingChange" object:self];
-    } else {
+    if (![self.fDefaults stringForKey:@"AutoImportDirectory"]) {
         [self importFolderSheetShow:nil];
     }
 }
+
 @end
