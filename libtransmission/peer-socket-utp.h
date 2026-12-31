@@ -48,6 +48,10 @@ public:
     // Call it after a batch of incoming UDP packets, before issuing deferred ACKs.
     static void read_received();
 
+    // Lets the sockets on this thread that libutp reported writable since the last call write.
+    // Call it after a batch of incoming UDP packets and after utp_check_timeouts().
+    static void write_writable();
+
     // The receive window of a µTP connection on a UDP socket whose SO_RCVBUF, as getsockopt()
     // reports it, is `udp_buffer`; 0 or less means unknown.
     [[nodiscard]] static int socket_window(int udp_buffer) noexcept;

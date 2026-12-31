@@ -52,6 +52,8 @@ class tr_peer_socket_utp_impl;
 // µTP context on its own thread, so each thread has its own list.
 thread_local auto received_sockets = std::vector<std::weak_ptr<tr_peer_socket_utp_impl>>{};
 thread_local auto is_reading_received = false;
+// Sockets that libutp reported writable since the last tr_peer_socket_utp::write_writable().
+thread_local auto writable_sockets = std::vector<std::weak_ptr<tr_peer_socket_utp_impl>>{};
 
 class tr_peer_socket_utp_impl final
     : public tr_peer_socket_utp
@@ -214,6 +216,14 @@ public:
         }
     }
 
+    void write_batch()
+    {
+        is_writable_ = false;
+        if (is_write_enabled()) {
+            write_cb();
+        }
+    }
+
     void on_utp_state_change(int const state)
     {
         // The socket can destruct inside the callbacks, so keep it alive for the duration of this code block.
@@ -232,8 +242,11 @@ public:
             break;
         case UTP_STATE_WRITABLE:
             tr_logAddTraceSock(this, "utp_on_state_change -- changed to writable");
-            if (is_write_enabled()) {
-                write_cb();
+            // write_batch() writes. A packet written here would have to go out before this callback
+            // returns (see UTP_UDP_STABLE_BUFFER in utp.h): one system call for each incoming ACK.
+            if (!is_writable_) {
+                is_writable_ = true;
+                writable_sockets.emplace_back(weak_from_this());
             }
             break;
         case UTP_STATE_EOF:
@@ -368,6 +381,7 @@ private:
     bool is_write_enabled_ = false;
     bool is_overflowed_ = false;
     bool is_received_ = false; // in received_sockets
+    bool is_writable_ = false; // in writable_sockets
 
     bool is_connected_;
 };
@@ -426,6 +440,23 @@ void tr_peer_socket_utp::read_received()
     }
     is_reading_received = false;
     reading.clear();
+#endif
+}
+
+void tr_peer_socket_utp::write_writable()
+{
+#ifdef WITH_UTP
+    // The two lists trade places each pass, as in read_received(). write_cb() adds no socket:
+    // libutp reports a socket writable only from utp_process_udp() and utp_check_timeouts().
+    thread_local auto writing = std::vector<std::weak_ptr<tr_peer_socket_utp_impl>>{};
+    writing.swap(writable_sockets);
+
+    for (auto const& weak : writing) {
+        if (auto const socket = weak.lock()) {
+            socket->write_batch();
+        }
+    }
+    writing.clear();
 #endif
 }
 

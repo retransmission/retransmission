@@ -116,13 +116,16 @@ protected:
         auto const [from, fromlen] = endpoint.peer->address.to_sockaddr();
         for (auto batch = std::exchange(endpoint.inbox, {}); auto const& packet : batch) {
             ++endpoint.n_received;
+            is_processing_ = true;
             utp_process_udp(
                 endpoint.ctx,
                 reinterpret_cast<uint8_t const*>(std::data(packet)),
                 std::size(packet),
                 reinterpret_cast<sockaddr const*>(&from),
                 fromlen);
+            is_processing_ = false;
         }
+        tr_peer_socket_utp::write_writable();
         tr_peer_socket_utp::read_received();
         utp_issue_deferred_acks(endpoint.ctx);
     }
@@ -198,6 +201,7 @@ protected:
     FakeTimerMaker timer_maker_;
     std::array<std::byte, 1024> chunk_ = {};
     uint64_t now_msec_ = 1000;
+    bool is_processing_ = false; // inside utp_process_udp()
     std::optional<size_t> path_mtu_;
 
 private:
@@ -485,6 +489,38 @@ TEST_F(PeerSocketUtpTest, lastPacketWaitsOnlyIfMoreIsQueued)
         deliverAll();
     }
     EXPECT_FALSE(error) << error;
+}
+
+// libutp reports a socket writable while it processes the ACK that made room. A packet written
+// there would have to go out before that callback returns, a system call for each ACK, so the
+// socket writes after the batch.
+TEST_F(PeerSocketUtpTest, writableSocketWritesAfterTheBatch)
+{
+    tr_peer_socket_utp::init(sender_.ctx);
+    auto const outgoing = tr_peer_socket_utp::create(receiver_.address, sender_.ctx, timer_maker_, ReceiveWindow);
+    ASSERT_NE(nullptr, outgoing);
+    deliverAll();
+    ASSERT_TRUE(outgoing->is_connected());
+
+    // more than libutp's first window takes, so that the socket is full
+    auto error = tr_error{};
+    auto n_taken = size_t{};
+    for (auto i = 0; i < 32; ++i) {
+        n_taken += outgoing->try_write(std::span{ chunk_ }, false, &error);
+    }
+    ASSERT_LT(n_taken, 32U * std::size(chunk_));
+    ASSERT_FALSE(error) << error.message();
+
+    auto n_writes = 0;
+    auto n_writes_in_callback = 0;
+    outgoing->set_write_cb([&] {
+        ++n_writes;
+        n_writes_in_callback += is_processing_ ? 1 : 0;
+    });
+    outgoing->set_write_enabled(true);
+    deliverAll();
+    EXPECT_GT(n_writes, 0);
+    EXPECT_EQ(0, n_writes_in_callback);
 }
 
 // A batch of received data reaches the peer IO before the batch's ACKs go out, so the
