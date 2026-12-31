@@ -304,7 +304,6 @@
     tr_sessionSetRatioLimited(self.fHandle, [self.fDefaults boolForKey:@"RatioCheck"]);
     tr_sessionSetRatioLimit(self.fHandle, [self.fDefaults floatForKey:@"RatioLimit"]);
     [[NSNotificationCenter defaultCenter] postNotificationName:@"UpdateUI" object:nil];
-    [[NSNotificationCenter defaultCenter] postNotificationName:@"UpdateGlobalOptions" object:nil];
 }
 
 - (void)setRatioStop:(id)sender
@@ -318,7 +317,6 @@
     tr_sessionSetIdleLimited(self.fHandle, [self.fDefaults boolForKey:@"IdleLimitCheck"]);
     tr_sessionSetIdleLimit(self.fHandle, [self.fDefaults integerForKey:@"IdleLimitMinutes"]);
     [[NSNotificationCenter defaultCenter] postNotificationName:@"UpdateUI" object:nil];
-    [[NSNotificationCenter defaultCenter] postNotificationName:@"UpdateGlobalOptions" object:nil];
 }
 
 - (void)setIdleStop:(id)sender

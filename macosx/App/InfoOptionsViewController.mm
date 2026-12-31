@@ -30,10 +30,13 @@ static CGFloat const kStackViewInset = 12.0;
 static CGFloat const kStackViewSpacing = 8.0;
 static NSEdgeInsets const kStackViewEdgeInsets = NSEdgeInsetsMake(kStackViewInset, kStackViewInset, kStackViewInset, kStackViewInset);
 
+static void* const kGlobalOptionsKVOContext = (void*)&kGlobalOptionsKVOContext;
+
 @interface InfoOptionsViewController ()<NSTextFieldDelegate>
 
 @property(nonatomic, copy) NSArray<Torrent*>* fTorrents;
 @property(nonatomic) BOOL fSet;
+@property(nonatomic) BOOL fObservingGlobalDefaults;
 
 // === UI Elements ===
 @property(nonatomic) NSStackView* fOptionsStackView;
@@ -168,6 +171,58 @@ static inline NSStackView* mergeViews(NSArray<NSView*>* views)
         self.title = NSLocalizedString(@"Options", "Inspector view -> title");
     }
     return self;
+}
+
+- (void)dealloc
+{
+    [self stopObservingGlobalDefaults];
+}
+
+- (NSArray<NSString*>*)observedGlobalDefaultsKeys
+{
+    return @[ @"RatioCheck", @"RatioLimit", @"IdleLimitCheck", @"IdleLimitMinutes" ];
+}
+
+- (void)observeValueForKeyPath:(NSString*)keyPath
+                      ofObject:(id)object
+                        change:(NSDictionary<NSKeyValueChangeKey, id>*)change
+                       context:(void*)context
+{
+    if (context != kGlobalOptionsKVOContext) {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
+    }
+
+    __weak __auto_type weakSelf = self;
+    dispatch_async(dispatch_get_main_queue(), ^{
+        [weakSelf setGlobalLabels];
+    });
+}
+
+- (void)startObservingGlobalDefaults
+{
+    if (self.fObservingGlobalDefaults) {
+        return;
+    }
+
+    NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+    for (NSString* key in [self observedGlobalDefaultsKeys]) {
+        [defaults addObserver:self forKeyPath:key options:NSKeyValueObservingOptionNew context:kGlobalOptionsKVOContext];
+    }
+    self.fObservingGlobalDefaults = YES;
+}
+
+- (void)stopObservingGlobalDefaults
+{
+    if (!self.fObservingGlobalDefaults) {
+        return;
+    }
+
+    NSUserDefaults* defaults = NSUserDefaults.standardUserDefaults;
+    for (NSString* key in [self observedGlobalDefaultsKeys]) {
+        [defaults removeObserver:self forKeyPath:key context:kGlobalOptionsKVOContext];
+    }
+    self.fObservingGlobalDefaults = NO;
 }
 
 - (void)loadView
@@ -335,11 +390,24 @@ static inline NSStackView* mergeViews(NSArray<NSView*>* views)
 
     [self setGlobalLabels];
 
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(setGlobalLabels) name:@"UpdateGlobalOptions" object:nil];
-
     [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateOptionsNotification:)
                                                name:@"UpdateOptionsNotification"
                                              object:nil];
+}
+
+- (void)viewWillAppear
+{
+    [super viewWillAppear];
+
+    [self setGlobalLabels];
+    [self startObservingGlobalDefaults];
+}
+
+- (void)viewDidDisappear
+{
+    [super viewDidDisappear];
+
+    [self stopObservingGlobalDefaults];
 }
 
 #pragma mark - Layout
@@ -935,7 +1003,11 @@ static inline NSStackView* mergeViews(NSArray<NSView*>* views)
     }
     self.fIdleLimitGlobalLabel.stringValue = globalIdle;
 
-    [self checkWindowSize];
+    // A hidden view is mid tab switch: InfoWindowController's setTab: lays it out
+    // from oldHeight when it unhides it, so a relayout here would reset oldHeight.
+    if (!self.view.hidden) {
+        [self checkWindowSize];
+    }
 }
 
 - (void)updateOptionsNotification:(NSNotification*)notification

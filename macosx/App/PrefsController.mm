@@ -406,9 +406,6 @@ static ToolbarTab const ToolbarTabRemote = @"TOOLBAR_REMOTE";
     // check stalled handled by bindings
 
     [NSNotificationCenter.defaultCenter postNotificationName:@"SpeedLimitUpdate" object:nil];
-
-    // reload global settings in inspector
-    [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateGlobalOptions" object:nil];
 }
 
 #pragma mark - Private

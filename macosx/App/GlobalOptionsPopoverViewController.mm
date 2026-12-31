@@ -257,9 +257,6 @@
 
     //reload main table for seeding progress
     [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateUI" object:nil];
-
-    //reload global settings in inspector
-    [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateGlobalOptions" object:nil];
 }
 
 - (void)setRatioStopLimit:(id)sender
@@ -270,9 +267,6 @@
 
     //reload main table for seeding progress
     [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateUI" object:nil];
-
-    //reload global settings in inspector
-    [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateGlobalOptions" object:nil];
 }
 
 - (void)setIdleStopSetting:(id)sender
@@ -281,9 +275,6 @@
 
     //reload main table for remaining seeding time
     [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateUI" object:nil];
-
-    //reload global settings in inspector
-    [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateGlobalOptions" object:nil];
 }
 
 - (void)setIdleStopLimit:(id)sender
@@ -294,9 +285,6 @@
 
     //reload main table for remaining seeding time
     [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateUI" object:nil];
-
-    //reload global settings in inspector
-    [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateGlobalOptions" object:nil];
 }
 
 - (BOOL)control:(NSControl*)control textShouldBeginEditing:(NSText*)fieldEditor
