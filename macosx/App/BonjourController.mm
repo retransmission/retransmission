@@ -6,15 +6,14 @@
 
 #import "BonjourController.h"
 
-static NSUInteger const kBonjourServiceNameMaxLength = 63;
+@import SystemConfiguration;
 
-@interface BonjourController ()
+#include <arpa/inet.h>
+#include <dns_sd.h>
 
-@property(nonatomic) NSNetService* fService;
-
-@end
-
-@implementation BonjourController
+@implementation BonjourController {
+    DNSServiceRef _service;
+}
 
 static BonjourController* fDefaultController = nil;
 
@@ -37,32 +36,61 @@ static BonjourController* fDefaultController = nil;
 {
     [self stop];
 
-    NSMutableString* serviceName = [NSMutableString
-        stringWithFormat:@TR_PROJ_APPNAME_TITLECASE " (%@ - %@)", NSUserName(), [NSHost currentHost].localizedName];
-    if (serviceName.length > kBonjourServiceNameMaxLength) {
-        [serviceName deleteCharactersInRange:NSMakeRange(kBonjourServiceNameMaxLength, serviceName.length - kBonjourServiceNameMaxLength)];
+    if (port <= 0 || port > UINT16_MAX) {
+        NSLog(@"Invalid Bonjour web interface port %d", port);
+        return;
     }
 
-    self.fService = [[NSNetService alloc] initWithDomain:@"" type:@"_http._tcp." name:serviceName port:port];
-    self.fService.delegate = self;
+    NSString* computerName = CFBridgingRelease(SCDynamicStoreCopyComputerName(nullptr, nullptr));
+    NSString* serviceName = [NSString
+        stringWithFormat:@TR_PROJ_APPNAME_TITLECASE " (%@ - %@)", NSUserName(), computerName ?: NSProcessInfo.processInfo.hostName];
 
-    [self.fService publish];
+    auto const onRegister =
+        [](DNSServiceRef service, DNSServiceFlags, DNSServiceErrorType error, char const*, char const*, char const*, void* context) {
+            BonjourController* controller = (__bridge BonjourController*)context;
+            if (error != kDNSServiceErr_NoError && service == controller->_service) {
+                NSLog(@"Bonjour web interface registration failed with error %d", error);
+                [controller stop];
+            }
+        };
+
+    // DNS-SD handles name collisions and the 63-byte UTF-8 limit.
+    DNSServiceRef service = nullptr;
+    auto error = DNSServiceRegister(
+        &service,
+        0,
+        kDNSServiceInterfaceIndexAny,
+        serviceName.UTF8String,
+        "_http._tcp",
+        nullptr,
+        nullptr,
+        htons(static_cast<uint16_t>(port)),
+        0,
+        nullptr,
+        onRegister,
+        (__bridge void*)self);
+    if (error == kDNSServiceErr_NoError) {
+        error = DNSServiceSetDispatchQueue(service, dispatch_get_main_queue());
+        if (error == kDNSServiceErr_NoError) {
+            _service = service;
+            return;
+        }
+        DNSServiceRefDeallocate(service);
+    }
+    NSLog(@"Failed to publish the web interface on port %d with DNS-SD error %d", port, error);
 }
 
 - (void)stop
 {
-    [self.fService stop];
-    self.fService = nil;
+    if (_service != nullptr) {
+        DNSServiceRefDeallocate(_service);
+        _service = nullptr;
+    }
 }
 
-- (void)netService:(NSNetService*)sender didNotPublish:(NSDictionary*)errorDict
+- (void)dealloc
 {
-    NSLog(@"Failed to publish the web interface service on port %ld, with error: %@", sender.port, errorDict);
-}
-
-- (void)netService:(NSNetService*)sender didNotResolve:(NSDictionary*)errorDict
-{
-    NSLog(@"Failed to resolve the web interface service on port %ld, with error: %@", sender.port, errorDict);
+    [self stop];
 }
 
 @end
