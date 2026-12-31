@@ -25,6 +25,7 @@
 #import "CocoaCompatibility.h"
 
 #import "Controller.h"
+#import "TorrentHistoryController.h"
 #import "TorrentRemovalController.h"
 #import "TorrentFileActionsController.h"
 #import "TorrentOpeningController.h"
@@ -75,8 +76,6 @@
 static NSString* const kTorrentTableViewDataType = @"TorrentTableViewDataType";
 
 static NSTimeInterval const kUpdateUISeconds = 1.0;
-
-static NSString* const kTransferPlist = @"Transfers.plist";
 
 static NSString* const kWebsiteURL = @TR_PROJ_URL_HOMEPAGE;
 static NSString* const kForumURL = @TR_PROJ_URL_FORUM;
@@ -250,6 +249,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic, readonly) NSMutableArray<Torrent*>* fTorrents;
 @property(nonatomic, readonly) TorrentFileActionsController* fFileActions;
 @property(nonatomic, readonly) TorrentRemovalController* fRemovalController;
+@property(nonatomic, readonly) TorrentHistoryController* fHistory;
 @property(nonatomic, readonly) TorrentTableUpdater* fTableUpdater;
 
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
@@ -259,8 +259,6 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic) AutoImportController* fAutoImportController;
 
 @property(nonatomic, readonly) NSUserDefaults* fDefaults;
-
-@property(nonatomic, readonly) NSString* fConfigDirectory;
 
 @property(nonatomic) DragOverlayWindow* fOverlayWindow;
 
@@ -638,7 +636,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         auto const default_config_dir = tr::platform::get_default_config_dir(TR_PROJ_APPNAME_TITLECASE);
         _fLib = tr_sessionInit(default_config_dir, YES, settings, trashDataFile);
-        _fConfigDirectory = @(default_config_dir.c_str());
+        _fHistory = [[TorrentHistoryController alloc] initWithConfigDirectory:@(default_config_dir.c_str())];
 
         tr_sessionSetIdleLimitHitCallback(_fLib, [controller = self](tr_torrent_id_t const tor_id) {
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -821,40 +819,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
     [self sortTorrentsByQueuePosition];
 
-    //update previous transfers state by recreating a torrent from history
-    //and comparing to torrents already loaded via tr_sessionLoadTorrents
-    NSString* historyFile = [self.fConfigDirectory stringByAppendingPathComponent:kTransferPlist];
-    NSArray* history = [NSArray arrayWithContentsOfFile:historyFile];
-
-    if (history) {
-        NSMutableDictionary<NSString*, Torrent*>* torrentsByHash = [NSMutableDictionary dictionaryWithCapacity:self.fTorrents.count];
-        for (Torrent* torrent in self.fTorrents) {
-            torrentsByHash[torrent.hashString] = torrent;
-        }
-
-        // theoretical max without doing a lot of work
-        NSMutableArray* waitToStartTorrents = [NSMutableArray
-            arrayWithCapacity:((history.count > 0 && !self.fPauseOnLaunch) ? history.count - 1 : 0)];
-
-        Torrent* t = [[Torrent alloc] init];
-        for (NSDictionary* historyItem in history) {
-            NSString* hash = historyItem[@"TorrentHash"];
-            Torrent* torrent = hash ? torrentsByHash[hash] : nil;
-            if (torrent) {
-                [t setResumeStatusForTorrent:torrent withHistory:historyItem forcePause:self.fPauseOnLaunch];
-
-                NSNumber* waitToStart;
-                if (!self.fPauseOnLaunch && (waitToStart = historyItem[@"WaitToStart"]) && waitToStart.boolValue) {
-                    [waitToStartTorrents addObject:torrent];
-                }
-            }
-        }
-
-        //now that all are loaded, let's set those in the queue to waiting
-        for (Torrent* torrent in waitToStartTorrents) {
-            [torrent startTransfer];
-        }
-    }
+    [self.fHistory restoreTorrents:self.fTorrents forcePause:self.fPauseOnLaunch];
 
     self.fBadger = [[Badger alloc] init];
 
@@ -1073,7 +1038,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [self.fBadger updateBadgeWithDownload:0 upload:0];
 
     //save history
-    [self updateTorrentHistory];
+    [self.fHistory saveTorrents:self.fTorrents];
     [self.fTableView saveCollapsedGroups];
 
     //complete cleanup: this can take many seconds
@@ -1537,7 +1502,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [self requestStats:^{
         [self applyFilter];
         [self.fToolbarController validate];
-        [self updateTorrentHistory];
+        [self.fHistory saveTorrents:self.fTorrents];
     }];
 }
 
@@ -1696,18 +1661,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 }
 
-- (void)updateTorrentHistory
-{
-    NSMutableArray* history = [NSMutableArray arrayWithCapacity:self.fTorrents.count];
-
-    for (Torrent* torrent in self.fTorrents) {
-        [history addObject:torrent.history];
-    }
-
-    NSString* historyFile = [self.fConfigDirectory stringByAppendingPathComponent:kTransferPlist];
-    [history writeToFile:historyFile atomically:YES];
-}
-
 - (void)setSort:(NSMenuItem*)sender
 {
     SortType const sortType = sender.identifier;
@@ -1847,7 +1800,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     [self applyFilter];
     [self updateUI];
-    [self updateTorrentHistory];
+    [self.fHistory saveTorrents:self.fTorrents];
 }
 
 - (void)toggleSpeedLimit:(id)sender
