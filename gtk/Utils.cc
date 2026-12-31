@@ -616,7 +616,7 @@ void gtr_priority_combo_init(Gtk::ComboBox& combo)
 
 void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible)
 {
-    static auto const ChildHiddenKey = Glib::Quark("gtr-child-hidden");
+    static auto const child_hidden_key = Glib::Quark("gtr-child-hidden");
 
     auto* const widget_as_window = dynamic_cast<Gtk::Window*>(&widget);
     if (widget_as_window == nullptr) {
@@ -652,11 +652,11 @@ void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible)
             continue;
         }
 
-        if (is_visible && window->get_data(ChildHiddenKey) != nullptr) {
-            window->steal_data(ChildHiddenKey);
+        if (is_visible && window->get_data(child_hidden_key) != nullptr) {
+            window->steal_data(child_hidden_key);
             window->set_visible(true);
         } else if (!is_visible) {
-            window->set_data(ChildHiddenKey, GINT_TO_POINTER(1));
+            window->set_data(child_hidden_key, GINT_TO_POINTER(1));
             window->set_visible(false);
         }
 

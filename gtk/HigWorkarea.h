@@ -5,6 +5,6 @@
 
 #pragma once
 
-auto inline constexpr GUI_PAD_SMALL = 3;
-auto inline constexpr GUI_PAD = 6;
-auto inline constexpr GUI_PAD_BIG = 12;
+auto inline constexpr GuiPadSmall = 3;
+auto inline constexpr GuiPad = 6;
+auto inline constexpr GuiPadBig = 12;

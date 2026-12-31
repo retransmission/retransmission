@@ -43,8 +43,6 @@ using namespace std::literals;
 
 using IconCache = std::map<std::string, Glib::RefPtr<Gio::Icon>, std::less<>>;
 
-std::string_view const DirectoryMimeType = "folder"sv;
-
 Glib::RefPtr<Gio::Icon> gtr_get_mime_type_icon(std::string_view mime_type)
 {
     static IconCache cache;

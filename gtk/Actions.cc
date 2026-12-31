@@ -40,7 +40,7 @@ using VariantString = Glib::Variant<Glib::ustring>;
 namespace
 {
 
-tr::app::Prefs* myPrefs = nullptr;
+tr::app::Prefs* my_prefs = nullptr;
 
 void action_cb(Gio::SimpleAction const& action, gpointer user_data)
 {
@@ -50,7 +50,7 @@ void action_cb(Gio::SimpleAction const& action, gpointer user_data)
 void sort_changed_cb(Gio::SimpleAction& action, Glib::VariantBase const& value, gpointer /*user_data*/)
 {
     action.set_state(value);
-    myPrefs->set(TR_KEY_sort_mode, Glib::VariantBase::cast_dynamic<VariantString>(value).get());
+    my_prefs->set(TR_KEY_sort_mode, Glib::VariantBase::cast_dynamic<VariantString>(value).get());
 }
 
 constexpr auto ShowToggleEntries = std::array{
@@ -65,7 +65,7 @@ void toggle_pref_cb(Gio::SimpleAction& action, gpointer prefs_key)
     val = !val;
 
     action.set_state(Glib::Variant<bool>::create(val));
-    myPrefs->set(GPOINTER_TO_INT(prefs_key), val);
+    my_prefs->set(GPOINTER_TO_INT(prefs_key), val);
 }
 
 constexpr auto PrefToggleEntries = std::to_array<std::pair<std::string_view, tr_quark>>({
@@ -110,7 +110,7 @@ constexpr auto Entries = std::array{
     "torrent-verify"sv,
 };
 
-Gtk::Builder* myBuilder = nullptr;
+Gtk::Builder* my_builder = nullptr;
 
 std::unordered_map<Glib::ustring, Glib::RefPtr<Gio::SimpleAction>> key_to_action;
 
@@ -121,8 +121,8 @@ Glib::RefPtr<Gio::SimpleActionGroup> gtr_actions_init(
     tr::app::Prefs& prefs,
     gpointer callback_user_data)
 {
-    myBuilder = builder.get();
-    myPrefs = &prefs;
+    my_builder = builder.get();
+    my_prefs = &prefs;
 
     auto action_group = Gio::SimpleActionGroup::create();
 
@@ -193,7 +193,7 @@ void gtr_action_set_toggled(Glib::ustring const& name, bool is_toggled)
 
 Glib::RefPtr<Glib::Object> gtr_action_get_object(Glib::ustring const& name)
 {
-    return myBuilder->get_object(name);
+    return my_builder->get_object(name);
 }
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)

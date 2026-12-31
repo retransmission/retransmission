@@ -23,7 +23,7 @@
 
 #include <memory>
 
-static auto constexpr TR_RESPONSE_RESET = 1;
+static auto constexpr TrResponseReset = 1;
 
 class StatsDialog::Impl
 {
@@ -96,7 +96,7 @@ void StatsDialog::Impl::updateStats()
 
 void StatsDialog::Impl::dialogResponse(int response)
 {
-    if (response == TR_RESPONSE_RESET) {
+    if (response == TrResponseReset) {
         auto w = std::make_shared<Gtk::MessageDialog>(
             dialog_,
             _("Reset your statistics?"),
@@ -105,7 +105,7 @@ void StatsDialog::Impl::dialogResponse(int response)
             TR_GTK_BUTTONS_TYPE(NONE),
             true);
         w->add_button(_("_Cancel"), TR_GTK_RESPONSE_TYPE(CANCEL));
-        w->add_button(_("_Reset"), TR_RESPONSE_RESET);
+        w->add_button(_("_Reset"), TrResponseReset);
         w->set_secondary_text(
             _("These statistics are for your information only. "
               "Resetting them doesn't affect the statistics logged by your BitTorrent trackers."));
@@ -116,7 +116,7 @@ void StatsDialog::Impl::dialogResponse(int response)
             core_.stopped.connect_scoped([prompt = w.get()] { prompt->response(TR_GTK_RESPONSE_TYPE(CANCEL)); }));
 
         w->signal_response().connect([&core = core_, w, stopped_tag](int inner_response) mutable {
-            if (inner_response == TR_RESPONSE_RESET) {
+            if (inner_response == TrResponseReset) {
                 core.reset_session_stats();
             }
             w.reset();

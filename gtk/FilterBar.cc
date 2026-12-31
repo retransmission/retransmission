@@ -6,7 +6,7 @@
 #include "FilterBar.h"
 
 #include "FilterListModel.hh"
-#include "HigWorkarea.h" // GUI_PAD
+#include "HigWorkarea.h"
 #include "Prefs.h"
 #include "Timer.h"
 #include "Torrent.h"
@@ -263,7 +263,7 @@ Gtk::CellRendererText* FilterBar::Impl::number_renderer_new()
     r->property_alignment() = TR_PANGO_ALIGNMENT(RIGHT);
     r->property_weight() = TR_PANGO_WEIGHT(ULTRALIGHT);
     r->property_xalign() = 1.0;
-    r->property_xpad() = GUI_PAD;
+    r->property_xpad() = GuiPad;
 
     return r;
 }

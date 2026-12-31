@@ -56,11 +56,11 @@ namespace
 {
 
 #if !defined(TR_SYS_TRAY_IMPL_NONE)
-char const* const TrayIconName = TR_PROJ_APPNAME "-tray-icon";
+auto constexpr TrayIconName = TR_PROJ_APPNAME "-tray-icon";
 #endif
 
 #if defined(TR_SYS_TRAY_IMPL_APPINDICATOR)
-char const* const AppName = MY_NAME;
+auto constexpr AppName = MY_NAME;
 #endif
 
 } // namespace
