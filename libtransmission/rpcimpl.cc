@@ -232,7 +232,7 @@ void tr_rpc_idle_done(struct tr_rpc_idle_data* data, JsonRpc::Error::Code code, 
 
     auto& torrents = session->torrents();
     torrents_vec.reserve(std::size(torrents));
-    auto const add_torrent_from_var = [&torrents, &torrents_vec, session](tr_variant const& var) {
+    auto const add_torrent_from_var = [&torrents, &torrents_vec](tr_variant const& var) {
         tr_torrent* tor = nullptr;
 
         if (auto const val = var.value_if<tr_torrent_id_t>()) {
@@ -241,7 +241,7 @@ void tr_rpc_idle_done(struct tr_rpc_idle_data* data, JsonRpc::Error::Code code, 
 
         if (auto const val = var.value_if<std::string_view>()) {
             if (*val == tr_quark_get_string_view(TR_KEY_recently_active)) {
-                auto const cutoff = std::max(tr_time() - RecentlyActiveSeconds, session->torrentsLoadedTime());
+                auto const cutoff = tr_time() - RecentlyActiveSeconds;
                 auto const recent = torrents.get_matching([cutoff](auto* walk) { return walk->has_changed_since(cutoff); });
                 std::ranges::copy(recent, std::back_inserter(torrents_vec));
             } else {

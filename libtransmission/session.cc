@@ -2092,7 +2092,11 @@ void session_load_torrents(tr_session* session, tr_torrent_builder* builder, std
         tr_logAddInfo(fmt::format("Torrents loaded: {count}", fmt::arg("count", n_torrents)));
     }
 
-    session->setTorrentsLoadedTime();
+    // Loading a torrent doesn't make it `recently_active`. What it does next, e.g. start, does.
+    for (auto* const tor : session->torrents()) {
+        tor->clear_date_changed();
+    }
+
     loaded_promise->set_value(n_torrents);
 }
 } // namespace load_torrents_helpers
@@ -2820,11 +2824,6 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
 bool tr_session::isClosing() const noexcept
 {
     return close_phase_ != tr_close_phase::None;
-}
-
-void tr_session::setTorrentsLoadedTime() noexcept
-{
-    torrents_loaded_time_ = tr_time();
 }
 
 tr_session::~tr_session()

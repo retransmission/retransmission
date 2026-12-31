@@ -881,6 +881,11 @@ struct tr_torrent {
         return date_changed_ > when;
     }
 
+    constexpr void clear_date_changed() noexcept
+    {
+        date_changed_ = {};
+    }
+
     void set_bandwidth_group(std::string_view group_name);
 
     [[nodiscard]] constexpr auto get_priority() const noexcept
