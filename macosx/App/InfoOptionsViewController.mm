@@ -26,7 +26,7 @@ typedef NS_ENUM(NSUInteger, OptionPopupPriority) {
 static NSInteger const kInvalidValue = -99;
 
 static CGFloat const kStackViewInset = 12.0;
-static CGFloat const kStackViewSpacing = 8.0;
+static CGFloat const kStackViewSpacing = 16.0;
 static NSEdgeInsets const kStackViewEdgeInsets = NSEdgeInsetsMake(kStackViewInset, kStackViewInset, kStackViewInset, kStackViewInset);
 
 @interface InfoOptionsViewController ()<NSTextFieldDelegate>
@@ -88,7 +88,7 @@ static NSEdgeInsets const kStackViewEdgeInsets = NSEdgeInsetsMake(kStackViewInse
 - (NSTextField*)makeBoldLabel:(NSString*)title
 {
     NSTextField* label = [NSTextField labelWithString:title];
-    label.font = [NSFont boldSystemFontOfSize:NSFont.smallSystemFontSize];
+    label.font = [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold];
     label.translatesAutoresizingMaskIntoConstraints = NO;
     return label;
 }
@@ -145,6 +145,7 @@ static NSEdgeInsets const kStackViewEdgeInsets = NSEdgeInsetsMake(kStackViewInse
 static inline NSStackView* mergeViews(NSArray<NSView*>* views)
 {
     NSStackView* stackView = [NSStackView stackViewWithViews:views];
+    stackView.spacing = 5;
     stackView.alignment = NSLayoutAttributeFirstBaseline;
     return stackView;
 }
@@ -242,7 +243,8 @@ static inline NSStackView* mergeViews(NSArray<NSView*>* views)
 
     [self.fDownloadLimitCheck.widthAnchor constraintEqualToAnchor:self.fUploadLimitCheck.widthAnchor].active = YES;
 
-    self.fPriorityGrid.rowSpacing = 6;
+    self.fPriorityGrid.rowSpacing = 8;
+    [self.fPriorityGrid rowAtIndex:2].topPadding = kStackViewSpacing - self.fPriorityGrid.rowSpacing;
     self.fPriorityGrid.columnSpacing = 8;
     self.fPriorityGrid.rowAlignment = NSGridRowAlignmentFirstBaseline;
 
@@ -262,11 +264,11 @@ static inline NSStackView* mergeViews(NSArray<NSView*>* views)
     [ratioLabel.widthAnchor constraintEqualToAnchor:idleLabel.widthAnchor].active = YES;
     [self.fRatioPopUp.widthAnchor constraintEqualToAnchor:self.fIdlePopUp.widthAnchor].active = YES;
 
-    self.fSeedingGrid.rowSpacing = 6;
+    self.fSeedingGrid.rowSpacing = 8;
+    [self.fSeedingGrid rowAtIndex:4].topPadding = kStackViewSpacing - self.fSeedingGrid.rowSpacing;
     self.fSeedingGrid.columnSpacing = 8;
     self.fSeedingGrid.rowAlignment = NSGridRowAlignmentFirstBaseline;
 
-    // --- Main StackView ---
     self.fOptionsStackView = [NSStackView stackViewWithViews:@[ self.fPriorityGrid, self.fSeedingGrid ]];
     self.fOptionsStackView.orientation = NSUserInterfaceLayoutOrientationVertical;
     self.fOptionsStackView.alignment = NSLayoutAttributeLeading;

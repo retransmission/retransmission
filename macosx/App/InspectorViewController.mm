@@ -55,6 +55,7 @@ typedef NS_ENUM(NSUInteger, TabTag) {
 @property(nonatomic) NSTextField* fNameField;
 @property(nonatomic) NSTextField* fBasicInfoField;
 @property(nonatomic) NSTextField* fNoneSelectedField;
+@property(nonatomic) NSStackView* fEmptyState;
 
 @end
 
@@ -62,7 +63,7 @@ typedef NS_ENUM(NSUInteger, TabTag) {
 
 - (void)loadView
 {
-    self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 400, 480)];
+    self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 350, 480)];
     [self setupUI];
     [self setupConstraints];
 }
@@ -79,7 +80,6 @@ typedef NS_ENUM(NSUInteger, TabTag) {
 
     self.fImageView = [[NSImageView alloc] init];
     self.fImageView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.fImageView.image = [NSImage imageNamed:NSImageNameApplicationIcon];
     [contentView addSubview:self.fImageView];
 
     self.fNameField = [NSTextField labelWithString:@""];
@@ -92,17 +92,23 @@ typedef NS_ENUM(NSUInteger, TabTag) {
     [contentView addSubview:self.fNameField];
     self.fNoneSelectedField = [NSTextField labelWithString:@""];
     self.fNoneSelectedField.translatesAutoresizingMaskIntoConstraints = NO;
-    self.fNoneSelectedField.lineBreakMode = NSLineBreakByTruncatingTail;
-    [self.fNoneSelectedField setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow - 1
-                                                      forOrientation:NSLayoutConstraintOrientationHorizontal];
-    self.fNoneSelectedField.font = [NSFont systemFontOfSize:0 weight:NSFontWeightBold];
-    [contentView addSubview:self.fNoneSelectedField];
+    self.fNoneSelectedField.textColor = NSColor.secondaryLabelColor;
+    self.fNoneSelectedField.font = [NSFont systemFontOfSize:0 weight:NSFontWeightSemibold];
+    NSImageView* symbol = [NSImageView imageViewWithImage:[NSImage re_symbolNamed:@"sidebar.right" pointSize:32
+                                                                           weight:NSFontWeightRegular]];
+    symbol.contentTintColor = NSColor.tertiaryLabelColor;
+    self.fEmptyState = [NSStackView stackViewWithViews:@[ symbol, self.fNoneSelectedField ]];
+    self.fEmptyState.orientation = NSUserInterfaceLayoutOrientationVertical;
+    self.fEmptyState.translatesAutoresizingMaskIntoConstraints = NO;
+    [contentView addSubview:self.fEmptyState];
+
     self.fBasicInfoField = [NSTextField labelWithString:@""];
     self.fBasicInfoField.translatesAutoresizingMaskIntoConstraints = NO;
     self.fBasicInfoField.selectable = YES;
     self.fBasicInfoField.lineBreakMode = NSLineBreakByTruncatingTail;
     [self.fBasicInfoField setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow - 1
                                                    forOrientation:NSLayoutConstraintOrientationHorizontal];
+    self.fBasicInfoField.textColor = NSColor.secondaryLabelColor;
     self.fBasicInfoField.font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
     [contentView addSubview:self.fBasicInfoField];
 
@@ -123,7 +129,7 @@ typedef NS_ENUM(NSUInteger, TabTag) {
 
     [NSLayoutConstraint activateConstraints:@[
         [self.fImageView.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:10],
-        [self.fImageView.topAnchor constraintEqualToAnchor:contentView.safeAreaLayoutGuide.topAnchor constant:10],
+        [self.fImageView.topAnchor constraintEqualToAnchor:contentView.topAnchor constant:10],
         [self.fImageView.widthAnchor constraintEqualToConstant:32],
         [self.fImageView.heightAnchor constraintEqualToConstant:32],
 
@@ -135,14 +141,14 @@ typedef NS_ENUM(NSUInteger, TabTag) {
         [self.fBasicInfoField.topAnchor constraintEqualToAnchor:self.fNameField.bottomAnchor],
         [contentView.trailingAnchor constraintEqualToAnchor:self.fBasicInfoField.trailingAnchor constant:10],
 
-        [self.fNoneSelectedField.leadingAnchor constraintEqualToAnchor:self.fImageView.trailingAnchor constant:8],
-        [self.fNoneSelectedField.centerYAnchor constraintEqualToAnchor:self.fImageView.centerYAnchor],
-        [contentView.trailingAnchor constraintEqualToAnchor:self.fNoneSelectedField.trailingAnchor constant:10],
+        [self.fEmptyState.centerXAnchor constraintEqualToAnchor:contentView.centerXAnchor],
+        [self.fEmptyState.centerYAnchor constraintEqualToAnchor:contentView.centerYAnchor],
+        [self.fEmptyState.widthAnchor constraintLessThanOrEqualToAnchor:contentView.widthAnchor constant:-20],
 
         [self.fTabs.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:10],
         [contentView.trailingAnchor constraintEqualToAnchor:self.fTabs.trailingAnchor constant:10],
-        [self.fTabs.topAnchor constraintEqualToAnchor:contentView.safeAreaLayoutGuide.topAnchor constant:48],
-        [self.fTabs.heightAnchor constraintEqualToConstant:22]
+        [self.fTabs.topAnchor constraintEqualToAnchor:contentView.topAnchor constant:52],
+        [self.fTabs.heightAnchor constraintEqualToConstant:24]
     ]];
 }
 
@@ -325,7 +331,6 @@ typedef NS_ENUM(NSUInteger, TabTag) {
         NSScrollView* scroll = [[NSScrollView alloc] init];
         scroll.translatesAutoresizingMaskIntoConstraints = NO;
         scroll.hasVerticalScroller = YES;
-        scroll.hasHorizontalScroller = YES;
         scroll.autohidesScrollers = YES;
         scroll.drawsBackground = NO;
         // Keep short forms at the top even when the clip view is taller than the form.
@@ -335,16 +340,13 @@ typedef NS_ENUM(NSUInteger, TabTag) {
         [document addSubview:view];
 
         NSClipView* clip = scroll.contentView;
-        NSLayoutConstraint* width = [document.widthAnchor constraintEqualToAnchor:clip.widthAnchor];
         NSLayoutConstraint* height = [document.heightAnchor constraintEqualToAnchor:clip.heightAnchor];
-        width.priority = NSLayoutPriorityDefaultLow;
         height.priority = NSLayoutPriorityDefaultLow;
         [NSLayoutConstraint activateConstraints:@[
             [document.leadingAnchor constraintEqualToAnchor:clip.leadingAnchor],
             [document.topAnchor constraintEqualToAnchor:clip.topAnchor],
-            [document.widthAnchor constraintGreaterThanOrEqualToAnchor:clip.widthAnchor],
+            [document.widthAnchor constraintEqualToAnchor:clip.widthAnchor],
             [document.heightAnchor constraintGreaterThanOrEqualToAnchor:clip.heightAnchor],
-            width,
             height,
             [view.leadingAnchor constraintEqualToAnchor:document.leadingAnchor],
             [view.trailingAnchor constraintEqualToAnchor:document.trailingAnchor],
@@ -357,6 +359,7 @@ typedef NS_ENUM(NSUInteger, TabTag) {
     }
 
     NSView* content = self.fTabContent;
+    content.hidden = self.fTorrents.count == 0;
     [self.view addSubview:content];
     [NSLayoutConstraint activateConstraints:@[
         [content.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
@@ -438,6 +441,11 @@ typedef NS_ENUM(NSUInteger, TabTag) {
 - (void)resetInfo
 {
     NSUInteger const numberSelected = self.fTorrents.count;
+    BOOL const empty = numberSelected == 0;
+    self.fEmptyState.hidden = !empty;
+    self.fImageView.hidden = empty;
+    self.fTabContent.hidden = empty;
+    self.fTabs.hidden = empty;
     if (numberSelected != 1) {
         if (numberSelected > 0) {
             self.fImageView.image = [NSImage re_symbolNamed:@"doc.on.doc.fill" pointSize:20.0 weight:NSFontWeightBold];
@@ -496,11 +504,7 @@ typedef NS_ENUM(NSUInteger, TabTag) {
             }
             self.fBasicInfoField.hidden = NO;
 
-            self.fNoneSelectedField.hidden = YES;
         } else {
-            self.fImageView.image = [NSImage imageNamed:NSImageNameApplicationIcon];
-            self.fNoneSelectedField.hidden = NO;
-
             self.fNameField.hidden = YES;
             self.fBasicInfoField.hidden = YES;
         }
@@ -539,8 +543,6 @@ typedef NS_ENUM(NSUInteger, TabTag) {
             self.fBasicInfoField.toolTip = nil;
         }
         self.fBasicInfoField.hidden = NO;
-
-        self.fNoneSelectedField.hidden = YES;
     }
 
     [self.fGeneralViewController setInfoForTorrents:self.fTorrents];
