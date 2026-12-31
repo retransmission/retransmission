@@ -623,33 +623,29 @@ typedef NS_ENUM(NSUInteger, FilePriorityMenuTag) { //
     __block FileListNode* retNode;
     __block NSUInteger retIndex = NSNotFound;
 
-    using FindFileNode = void (^)(FileListNode*, NSArray<FileListNode*>*, NSIndexSet*, FileListNode*);
+    using FindFileNode = void (^)(NSArray<FileListNode*>*, NSIndexSet*, FileListNode*);
     __weak __block FindFileNode weakFindFileNode;
     FindFileNode findFileNode;
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wshadow"
-    weakFindFileNode = findFileNode = ^(FileListNode* node, NSArray<FileListNode*>* list, NSIndexSet* indexes, FileListNode* currentParent) {
-#pragma clang diagnostic pop
-        [list enumerateObjectsAtIndexes:indexes options:NSEnumerationConcurrent
-                             usingBlock:^(FileListNode* checkNode, NSUInteger index, BOOL* stop) {
-                                 if ([checkNode.indexes containsIndex:node.indexes.firstIndex]) {
-                                     if (!checkNode.isFolder) {
-                                         NSAssert([checkNode isEqualTo:node], @"Expected file nodes to be equal: %@ %@", checkNode, node);
-                                         retNode = currentParent;
-                                         retIndex = index;
-                                     } else {
-                                         weakFindFileNode(
-                                             node,
-                                             checkNode.children,
-                                             [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, checkNode.children.count)],
-                                             checkNode);
-                                         NSAssert(retIndex != NSNotFound, @"We didn't find an expected file node.");
+    weakFindFileNode = findFileNode = ^(NSArray<FileListNode*>* siblings, NSIndexSet* siblingIndexes, FileListNode* parentNode) {
+        [siblings enumerateObjectsAtIndexes:siblingIndexes options:NSEnumerationConcurrent
+                                 usingBlock:^(FileListNode* checkNode, NSUInteger index, BOOL* stop) {
+                                     if ([checkNode.indexes containsIndex:node.indexes.firstIndex]) {
+                                         if (!checkNode.isFolder) {
+                                             NSAssert([checkNode isEqualTo:node], @"Expected file nodes to be equal: %@ %@", checkNode, node);
+                                             retNode = parentNode;
+                                             retIndex = index;
+                                         } else {
+                                             weakFindFileNode(
+                                                 checkNode.children,
+                                                 [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, checkNode.children.count)],
+                                                 checkNode);
+                                             NSAssert(retIndex != NSNotFound, @"We didn't find an expected file node.");
+                                         }
+                                         *stop = YES;
                                      }
-                                     *stop = YES;
-                                 }
-                             }];
+                                 }];
     };
-    findFileNode(node, list, indexes, currentParent);
+    findFileNode(list, indexes, currentParent);
 
     if (retNode) {
         *parent = retNode;
