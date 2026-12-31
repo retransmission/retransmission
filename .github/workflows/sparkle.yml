@@ -70,8 +70,8 @@ jobs:
           esac
       - name: Install Sparkle tools
         run: |
-          curl -fsSL https://github.com/sparkle-project/Sparkle/releases/download/2.10.1/Sparkle-2.10.1.tar.xz -o tools.tar.xz
-          echo '1a856d2a9edb8e628de88121d7be04cf0e2167f8641650b78fca00b14244cf27  tools.tar.xz' | shasum -a 256 -c -
+          curl -fsSL https://github.com/sparkle-project/Sparkle/releases/download/2.11.2/Sparkle-2.11.2.tar.xz -o tools.tar.xz
+          echo '5bf1bedbee125ed4de7fa2499969976ba5bd8e2a5bd0c2e3a6ad8757178ac528  tools.tar.xz' | shasum -a 256 -c -
           tar -xf tools.tar.xz bin
       - name: Sign and verify the update and appcast
         env:
