@@ -281,9 +281,7 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
                                                  [NSColor colorWithWhite:1.0 alpha:0];
         [groupCell updateImage:[NSImage discIconWithColor:groupColor insetFactor:0]];
 
-        NSString* groupName = groupIndex != -1 ? [GroupsController.groups nameForIndex:groupIndex] :
-                                                 NSLocalizedString(@"No Group", "Group table row");
-        [groupCell updateTitle:groupName];
+        [groupCell updateTitle:[self titleForGroup:group]];
 
         auto aggregatedData = group.aggregatedData;
         BOOL displayGroupRowRatio = [self.fDefaults boolForKey:@"DisplayGroupRowRatio"];
@@ -298,14 +296,15 @@ static NSTimeInterval const kToggleProgressSeconds = 0.175;
     return nil;
 }
 
+- (NSString*)titleForGroup:(TorrentGroup*)group
+{
+    return group.groupIndex != -1 ? [GroupsController.groups nameForIndex:group.groupIndex] :
+                                    NSLocalizedString(@"No Group", "Group table row");
+}
+
 - (NSString*)outlineView:(NSOutlineView*)outlineView typeSelectStringForTableColumn:(NSTableColumn*)tableColumn item:(id)item
 {
-    if ([item isKindOfClass:[Torrent class]]) {
-        return ((Torrent*)item).name;
-    } else {
-        return [self.dataSource outlineView:outlineView objectValueForTableColumn:[self tableColumnWithIdentifier:@"Group"]
-                                     byItem:item];
-    }
+    return [item isKindOfClass:Torrent.class] ? ((Torrent*)item).name : [self titleForGroup:item];
 }
 
 - (void)outlineViewItemDidExpand:(NSNotification*)notification
