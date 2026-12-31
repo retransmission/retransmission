@@ -72,7 +72,7 @@
 #import "TorrentMainWindow.h"
 #import "TorrentMainView.h"
 
-static NSString* const kTorrentTableViewDataType = @"TorrentTableViewDataType";
+static NSPasteboardType const kTorrentTableViewDataType = @"org.retransmission.retransmission.torrent-id";
 
 static NSTimeInterval const kUpdateUISeconds = 1.0;
 
@@ -1857,25 +1857,18 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     return ![item isKindOfClass:[Torrent class]];
 }
 
-- (BOOL)outlineView:(NSOutlineView*)outlineView writeItems:(NSArray*)items toPasteboard:(NSPasteboard*)pasteboard
+- (id<NSPasteboardWriting>)outlineView:(NSOutlineView*)outlineView pasteboardWriterForItem:(id)item
 {
-    //only allow reordering of rows if sorting by order
-    if ([self.fDefaults boolForKey:@"SortByGroup"] || [[self.fDefaults stringForKey:@"Sort"] isEqualToString:SortTypeOrder]) {
-        NSMutableIndexSet* indexSet = [NSMutableIndexSet indexSet];
-        for (id torrent in items) {
-            if (![torrent isKindOfClass:[Torrent class]]) {
-                return NO;
-            }
-
-            [indexSet addIndex:[self.fTableView rowForItem:torrent]];
-        }
-
-        [pasteboard declareTypes:@[ kTorrentTableViewDataType ] owner:self];
-        [pasteboard setData:[NSKeyedArchiver archivedDataWithRootObject:indexSet requiringSecureCoding:YES error:nil]
-                    forType:kTorrentTableViewDataType];
-        return YES;
+    if (![item isKindOfClass:Torrent.class]) {
+        return nil;
     }
-    return NO;
+    if (![self.fDefaults boolForKey:@"SortByGroup"] && ![[self.fDefaults stringForKey:@"Sort"] isEqualToString:SortTypeOrder]) {
+        return nil;
+    }
+
+    Torrent* torrent = item;
+    NSPasteboardItem* writer = [[NSPasteboardItem alloc] init];
+    return [writer setPropertyList:@(torrent.id) forType:kTorrentTableViewDataType] ? writer : nil;
 }
 
 - (NSDragOperation)outlineView:(NSOutlineView*)outlineView
@@ -1884,7 +1877,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             proposedChildIndex:(NSInteger)index
 {
     NSPasteboard* pasteboard = info.draggingPasteboard;
-    if ([pasteboard.types containsObject:kTorrentTableViewDataType]) {
+    if (info.draggingSource == outlineView && [pasteboard.types containsObject:kTorrentTableViewDataType]) {
         if ([self.fDefaults boolForKey:@"SortByGroup"]) {
             if (!item) {
                 return NSDragOperationNone;
@@ -1923,20 +1916,45 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 - (BOOL)outlineView:(NSOutlineView*)outlineView acceptDrop:(id<NSDraggingInfo>)info item:(id)item childIndex:(NSInteger)newRow
 {
     NSPasteboard* pasteboard = info.draggingPasteboard;
-    if ([pasteboard.types containsObject:kTorrentTableViewDataType]) {
-        NSIndexSet* indexes = [NSKeyedUnarchiver unarchivedObjectOfClass:NSIndexSet.class fromData:[pasteboard dataForType:kTorrentTableViewDataType]
-                                                                   error:nil];
+    if (info.draggingSource == outlineView && [pasteboard.types containsObject:kTorrentTableViewDataType]) {
+        NSArray<NSPasteboardItem*>* items = pasteboard.pasteboardItems;
+        NSMutableSet<NSNumber*>* identifiers = [NSMutableSet setWithCapacity:items.count];
+        for (NSPasteboardItem* writer in items) {
+            NSNumber* identifier = [writer propertyListForType:kTorrentTableViewDataType];
+            if (![identifier isKindOfClass:NSNumber.class]) {
+                return NO;
+            }
+            [identifiers addObject:identifier];
+        }
 
-        //get the torrents to move
-        NSMutableArray* movingTorrents = [NSMutableArray arrayWithCapacity:indexes.count];
-        for (NSUInteger i = indexes.firstIndex; i != NSNotFound; i = [indexes indexGreaterThanIndex:i]) {
-            Torrent* torrent = [self.fTableView itemAtRow:i];
-            [movingTorrents addObject:torrent];
+        // Rows can change while dragging. Resolve the whole selection in display order before moving anything.
+        NSMutableArray<Torrent*>* movingTorrents = [NSMutableArray arrayWithCapacity:items.count];
+        NSInteger const rowCount = outlineView.numberOfRows;
+        for (NSInteger row = 0; row < rowCount && movingTorrents.count < items.count; ++row) {
+            Torrent* torrent = [outlineView itemAtRow:row];
+            if ([torrent isKindOfClass:Torrent.class] && [identifiers containsObject:@(torrent.id)]) {
+                [movingTorrents addObject:torrent];
+            }
+        }
+        if (movingTorrents.count == 0 || movingTorrents.count != items.count) {
+            return NO;
+        }
+
+        if (item && ![item isKindOfClass:TorrentGroup.class]) {
+            return NO;
+        }
+        TorrentGroup* group = item;
+        NSArray* groupTorrents = group ? group.torrents : self.fTableUpdater.rows;
+        if (newRow == NSOutlineViewDropOnItemIndex) {
+            if (!group) {
+                return NO;
+            }
+        } else if (newRow < 0 || static_cast<NSUInteger>(newRow) > groupTorrents.count) {
+            return NO;
         }
 
         //change groups
-        if (item) {
-            TorrentGroup* group = (TorrentGroup*)item;
+        if (group) {
             NSInteger const groupIndex = group.groupIndex;
 
             for (Torrent* torrent in movingTorrents) {
@@ -1946,9 +1964,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         //reorder queue order
         if (newRow != NSOutlineViewDropOnItemIndex) {
-            TorrentGroup* group = (TorrentGroup*)item;
             //find torrent to place under
-            NSArray* groupTorrents = group ? group.torrents : self.fTableUpdater.rows;
             Torrent* topTorrent = nil;
             for (NSInteger i = newRow - 1; i >= 0; i--) {
                 Torrent* tempTorrent = groupTorrents[i];
@@ -2007,9 +2023,10 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         [self requestStats:^{
             [self applyFilter];
         }];
+        return YES;
     }
 
-    return YES;
+    return NO;
 }
 
 - (void)torrentTableViewSelectionDidChange:(NSNotification*)notification
