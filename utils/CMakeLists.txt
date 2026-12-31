@@ -5,6 +5,18 @@ foreach(P create edit remote show)
         PRIVATE
             ${P}.cc)
 
+    if(P STREQUAL "remote")
+        target_sources(${TR_PROJ_APPNAME}-${P}
+            PRIVATE
+                remote-args.cc
+                remote-options.cc
+                remote-print-torrent.cc
+                remote-print.cc
+                remote-rpc.cc
+                remote-set.cc
+                remote.h)
+    endif()
+
     target_link_libraries(${TR_PROJ_APPNAME}-${P}
         PRIVATE
             ${TR_NAME}
