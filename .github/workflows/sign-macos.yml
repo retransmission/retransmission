@@ -54,10 +54,8 @@ jobs:
         with:
           name: unsigned-macos
           path: ${{ runner.temp }}
-      - name: Prepare the app and packaging tools
-        run: |
-          ditto -x -k "$RUNNER_TEMP/unsigned.zip" "$RUNNER_TEMP/product"
-          npm ci --prefix release/macos --no-audit --no-fund
+      - name: Unpack the app
+        run: ditto -x -k "$RUNNER_TEMP/unsigned.zip" "$RUNNER_TEMP/product"
       - name: Sign the app with Developer ID
         env: &certificate
           CERTIFICATE: ${{ secrets.MACOS_CERTIFICATE_P12 }}
@@ -65,9 +63,8 @@ jobs:
         run: bash release/sign-macos.sh "$RUNNER_TEMP/product/Retransmission.app"
       - name: Create the disk image
         run: |
-          release/macos/node_modules/.bin/create-dmg "$RUNNER_TEMP/product/Retransmission.app" "$RUNNER_TEMP" \
-            --no-code-sign --no-version-in-filename
-          mv "$RUNNER_TEMP/Retransmission.dmg" "$RUNNER_TEMP/Retransmission-macos-universal.dmg"
+          bash release/macos/create-dmg.sh "$RUNNER_TEMP/product/Retransmission.app" \
+            "$RUNNER_TEMP/Retransmission-macos-universal.dmg"
       - name: Sign the disk image with Developer ID
         env: *certificate
         run: bash release/sign-macos.sh "$RUNNER_TEMP/Retransmission-macos-universal.dmg"

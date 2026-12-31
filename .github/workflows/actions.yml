@@ -914,6 +914,11 @@ jobs:
       # upload-artifact replaces symlinks with copies, which breaks Sparkle's signature.
       - name: Pack the app
         run: cd pfx/Build/Products/Release+Asserts && ditto -c -k --sequesterRsrc --keepParent Retransmission.app Retransmission.app.zip
+      - name: Create the nightly disk image
+        if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+        run: |
+          app=pfx/Build/Products/Release+Asserts/Retransmission.app
+          bash src/release/macos/create-dmg.sh "$app" "$app.dmg"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
