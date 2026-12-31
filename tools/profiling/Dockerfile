@@ -45,5 +45,8 @@ RUN cc -O2 -Wall -Wextra -Werror -shared -fPIC -o /build/swarm-shim.so tools/pro
 # works only in a container that run-swarm.sh gives that capability.
 RUN cc -O2 -Wall -Wextra -Werror -o /build/swarm-route tools/profiling/swarm/swarm_route.c \
     && python3 -c 'import os, struct; os.setxattr("/build/swarm-route", "security.capability", struct.pack("<5I", 0x02000001, 1 << 12, 0, 0, 0))'
+# The swarm rig runs this copy of tc for RTT_MS, with the same file capability.
+RUN cp /usr/sbin/tc /build/swarm-tc \
+    && python3 -c 'import os, struct; os.setxattr("/build/swarm-tc", "security.capability", struct.pack("<5I", 0x02000001, 1 << 12, 0, 0, 0))'
 
 ENTRYPOINT ["sh", "/src/tools/profiling/container-entrypoint.sh"]

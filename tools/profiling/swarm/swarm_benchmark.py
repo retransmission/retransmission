@@ -517,6 +517,23 @@ def add_default_route(helper, routes=Path("/proc/net/route")):
     return interfaces[0]
 
 
+def add_delay(tc, rtt_ms, routes=Path("/proc/net/route")):
+    """Delays all that this container sends to the swarm network by rtt_ms, which adds that to each round trip.
+
+    The queue's limit is far above what is in flight, so netem delays and never drops.
+    """
+    if len(interfaces := sorted({interface for interface, _ in ipv4_routes(routes)})) != 1:
+        raise RuntimeError(f"The daemon's container should have one network interface, not {interfaces}")
+    command = [str(tc), "qdisc", "add", "dev", interfaces[0], "root", "netem", "delay", f"{rtt_ms:g}ms", "limit",
+               "100000"]
+    try:
+        subprocess.run(command, check=True, capture_output=True, text=True)
+    except (OSError, subprocess.CalledProcessError) as error:
+        detail = error.strerror if isinstance(error, OSError) else error.stderr.strip()
+        raise RuntimeError(f"{tc} could not add the delay to {interfaces[0]}: {detail}. It needs CAP_NET_ADMIN in "
+                           "the daemon's container, which run-swarm.sh adds for RTT_MS, and the kernel's netem") from error
+
+
 def check_source_address(log, process):
     """Stops the run if our daemon has no source address."""
     # The daemon writes what it logs once a second.
@@ -705,12 +722,17 @@ def round_trip_line(trips):
             f"p99 {trips['p99_ms']:.2f} ms, max {trips['max_ms']:.2f} ms")
 
 
+def delay_note(settings):
+    """For a report's first line: two runs that differ in the delay must not look alike."""
+    return f", round-trip delay {rtt:g} ms" if (rtt := settings.get("rtt_ms")) else ""
+
+
 def swarm_report(metrics):
     swarm = metrics["swarm"]
     settings = metrics["settings"]
     cap = f", each downloading at up to {mbit:g} Mbit/s" if (mbit := settings.get("leecher_download_mbit")) else ""
     client = " running retransmission" if settings.get("leech_client") == "retransmission" else ""
-    lines = [f"{settings['leechers']} leechers{client}{cap}, seed: {settings['seed_client']}",
+    lines = [f"{settings['leechers']} leechers{client}{cap}, seed: {settings['seed_client']}{delay_note(settings)}",
              f"{'Leecher':16} {'First byte s':>12} {'Finished s':>10} {'MiB/s':>8} {'Hash fails':>10}"]
     for row in metrics["leechers"]:
         # A download that finishes between two of the leecher's polls has no rate.
@@ -764,7 +786,7 @@ def download_report(metrics):
     after = download["after_first_piece"]
     cpu, memory, disk = downloader["transfer_cpu"], downloader["memory"], downloader["disk_stats"]
     budget = downloader["disk_write_budget_mib"]
-    lines = [f"{len(metrics['seeds'])} seeds, downloader: retransmission",
+    lines = [f"{len(metrics['seeds'])} seeds, downloader: retransmission{delay_note(metrics.get('settings', {}))}",
              f"Downloaded {metrics['settings']['size_mib']} MiB in {download['seconds']:.2f} s, "
              f"{download['mib_per_second']:.1f} MiB/s; forced verify {download['verify_seconds']:.2f} s",
              f"After the first piece at {after['start_seconds']:.2f} s: "
@@ -851,6 +873,7 @@ def run(args, results):
                             "sync_on_close": args.sync_on_close,
                             "write_pace_mib_per_second": args.write_pace_mib_per_second or None,
                             "io_delay_ms": args.io_delay_ms or None,
+                            "rtt_ms": args.rtt_ms or None,
                             "sequential": args.sequential if not downloading else None,
                             "limits": {"memory_mib": args.memory_mib or None, "cpus": args.cpus or None,
                                        "io_device": args.io_device,
@@ -940,6 +963,8 @@ def upload(args, results, metrics, prepared, stack, shim):
         shim_before = shim.read()
     address = seed["address"]
     page_cache_before = sum(resident_bytes(path) for path in payload)
+    if args.rtt_ms:
+        add_delay(args.tc, args.rtt_ms)
     window = snapshot()
     starting_line, started = time.time(), time.monotonic()
     write_json(results / "seed.json", {**seed, "time": starting_line, "timeout_seconds": args.timeout})
@@ -1057,6 +1082,8 @@ def download(args, results, metrics, prepared, stack, shim):
     page_cache_before = sum(resident_bytes(path) for path in payload)
     window = snapshot()
     shim_before = shim.read()
+    if args.rtt_ms:
+        add_delay(args.tc, args.rtt_ms)
     starting_line, started = time.time(), time.monotonic()
     write_json(results / "downloader.json", {"address": address, "port": PEER_PORT, "time": starting_line,
                                              "timeout_seconds": args.timeout})
@@ -1258,6 +1285,9 @@ def main():
                         help="Download: the shim paces the daemon's writes of the torrent to this rate; 0 is none")
     parser.add_argument("--io-delay-ms", type=float, default=0,
                         help="The shim delays each blocking read or write of the torrent this long; 0 is none")
+    parser.add_argument("--rtt-ms", type=float, default=0,
+                        help="Delay what our daemon's container sends by this much from the starting line; 0 is none")
+    parser.add_argument("--tc", type=Path, default=Path("/build/swarm-tc"), help="tc with CAP_NET_ADMIN, for --rtt-ms")
     parser.add_argument("--route-helper", type=Path, default=Path("/build/swarm-route"),
                         help="swarm_route.c, which gives our daemon's container a default route for µTP runs")
     parser.add_argument("--shim", type=Path, default=Path("/build/swarm-shim.so"),
@@ -1296,6 +1326,10 @@ def main():
         parser.error("--write-pace-mib-per-second is for the download direction, where the daemon writes")
     if args.io_delay_ms and args.seed_client != "retransmission":
         parser.error("--io-delay-ms applies to our daemon, not to the baseline seed")
+    if args.rtt_ms < 0:
+        parser.error("the delay cannot be negative")
+    if args.rtt_ms and args.seed_client != "retransmission":
+        parser.error("--rtt-ms delays our daemon's container, not the baseline seed's")
     if args.sync_on_close and args.direction != "download":
         parser.error("--sync-on-close is for the download direction, where the daemon writes")
     if args.direction == "download" and args.evict_cache:

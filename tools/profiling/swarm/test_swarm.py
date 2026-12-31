@@ -29,7 +29,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
 import cgroup_v2
 from filesystem_benchmark import disk_target_eligible, filesystem_info
-from swarm_benchmark import (LIBTORRENT_UPLOAD_TOLERANCE, MIB, SHIM_COUNTERS, add_default_route, aggregate, bytes_at,
+from swarm_benchmark import (LIBTORRENT_UPLOAD_TOLERANCE, MIB, SHIM_COUNTERS, add_default_route, add_delay, aggregate, bytes_at,
                              check_download, check_room, check_run, connection_rows, daemon_connections, daemon_transports, disk_counters,
                              download_limit_problems, download_report, evict, expected_upload_limits, finish, generate_payload, memory_available,
                              memory_summary, oom_kills, payload_layout, percentile, process_memory, ram_copies,
@@ -138,6 +138,12 @@ class CheckTest(unittest.TestCase):
                    **aggregate([leecher("a", 10, 20)], 1000)}
         self.assertEqual(swarm_report(metrics).splitlines()[0],
                          "1 leechers running retransmission, seed: retransmission")
+
+    def test_report_shows_the_round_trip_delay(self):
+        metrics = {"settings": {"leechers": 1, "seed_client": "retransmission", "rtt_ms": 100},
+                   **aggregate([leecher("a", 10, 20)], 1000)}
+        self.assertEqual(swarm_report(metrics).splitlines()[0],
+                         "1 leechers, seed: retransmission, round-trip delay 100 ms")
 
     def test_report_shows_the_piece_order(self):
         reports = [leecher("a", 10, 20, piece_order_displacement=0.01), leecher("b", 10, 20, piece_order_displacement=0.03),
@@ -726,7 +732,7 @@ class RunSwarmScriptTest(unittest.TestCase):
             "'DOWNLOAD_TMPFS_MIB', 'DIRECTION', 'SEEDS', 'SEED_UPLOAD_MBIT', 'FAST_SEED_UPLOAD_MBIT', 'FILES', "
             "'IO_DEVICE_NUMBER', 'DAEMON_MEMORY_MIB', 'DAEMON_CPUS', 'READ_MIB_PER_SECOND', 'READ_IOPS', "
             "'SYNC_ON_CLOSE', 'WRITE_MIB_PER_SECOND', 'WRITE_IOPS', 'SEQUENTIAL', "
-            "'WRITE_PACE_MIB_PER_SECOND', 'IO_DELAY_MS', 'PEER_TRANSPORT', 'LEECHER_DOWNLOAD_MBIT', 'LEECH_CLIENT')\n"
+            "'WRITE_PACE_MIB_PER_SECOND', 'IO_DELAY_MS', 'PEER_TRANSPORT', 'LEECHER_DOWNLOAD_MBIT', 'LEECH_CLIENT', 'RTT_MS')\n"
             "limits = [open(path).read() for path in sys.argv if path.endswith('compose.limits.yaml')]\n"
             "with open(os.environ['STUB_CALLS'], 'a') as log:\n"
             "    log.write(json.dumps({'command': sys.argv[1:], 'limits': limits,\n"
@@ -754,7 +760,7 @@ class RunSwarmScriptTest(unittest.TestCase):
                     "SEED_UPLOAD_MBIT", "FAST_SEED_UPLOAD_MBIT", "FILES", "DAEMON_MEMORY_MIB", "DAEMON_CPUS",
                     "READ_MIB_PER_SECOND", "READ_IOPS", "SYNC_ON_CLOSE", "WRITE_MIB_PER_SECOND",
                     "WRITE_IOPS", "SEQUENTIAL", "WRITE_PACE_MIB_PER_SECOND", "IO_DELAY_MS", "PEER_TRANSPORT",
-                    "LEECHER_DOWNLOAD_MBIT", "LEECH_CLIENT"):
+                    "LEECHER_DOWNLOAD_MBIT", "LEECH_CLIENT", "RTT_MS"):
             self.env.pop(key, None)
 
     def run_script(self, *arguments, **env):
@@ -922,6 +928,30 @@ services:
                            "finished", None, {}, [], seen, set())
         self.assertEqual((bad["hash_failures"], bad["failed_bytes"]), (2, 300 * 1024))
 
+    def test_the_round_trip_delay_reaches_compose_with_its_capability(self):
+        for arguments, env in ((["--rtt-ms", "25"], {}), ([], {"RTT_MS": "25"})):
+            with self.subTest(arguments=arguments, env=env):
+                result, calls = self.run_script(*arguments, **env)
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(calls[2]["RTT_MS"], "25")
+                self.assertIn("RTT_MS=25", result.stdout)
+                self.assertIn("tools/profiling/swarm/compose.swarm.route.yaml", calls[2]["command"])
+
+    def test_the_delay_goes_on_the_one_interface(self):
+        with tempfile.TemporaryDirectory() as temp:
+            root = Path(temp)
+            routes = root / "route"
+            routes.write_text("Iface\tDestination\neth0\t000012AC\n")
+            tc = root / "tc"
+            tc.write_text(f"#!/bin/sh\necho \"$@\" > {root / 'arguments'}\n")
+            tc.chmod(0o755)
+            add_delay(tc, 25, routes)
+            self.assertEqual((root / "arguments").read_text(),
+                             "qdisc add dev eth0 root netem delay 25ms limit 100000\n")
+            tc.write_text("#!/bin/sh\necho refused >&2\nexit 1\n")
+            with self.assertRaisesRegex(RuntimeError, "could not add the delay to eth0: refused"):
+                add_delay(tc, 25, routes)
+
     def test_the_pace_and_the_delay_reach_compose(self):
         result, calls = self.run_script(DIRECTION="download", WRITE_PACE_MIB_PER_SECOND="30", IO_DELAY_MS="0.5")
         self.assertEqual(result.returncode, 0, result.stderr)
@@ -1003,6 +1033,8 @@ services:
                                         ([], {"DIRECTION": "download", "WRITE_PACE_MIB_PER_SECOND": "0"},
                                          "positive number"),
                                         ([], {"IO_DELAY_MS": "-1"}, "positive number"),
+                                        ([], {"RTT_MS": "0"}, "positive number"),
+                                        ([], {"RTT_MS": "25", "SEED_CLIENT": "libtorrent"}, "not to the baseline"),
                                         ([], {"IO_DELAY_MS": "1", "SEED_CLIENT": "libtorrent"}, "not to the baseline"),
                                         ([], {"DIRECTION": "download", "SEQUENTIAL": "1"}, "SEQUENTIAL does not apply"),
                                         (["--storage", "bind"], {"DIRECTION": "download", "WRITE_MIB_PER_SECOND": "20"},

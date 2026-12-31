@@ -91,6 +91,7 @@ BLOCK_PROFILING=OFF PEER_TRANSPORT=utp bash tools/profiling/swarm/run-swarm.sh
 | `SEQUENTIAL` | | 0 | upload: 1 has every leecher download pieces in index order (libtorrent's `sequential_download`) |
 | `SYNC_ON_CLOSE` | | 0 | download: 1 makes the daemon `fdatasync()` each file it wrote before closing it |
 | `WRITE_PACE_MIB_PER_SECOND` | | none | download: the daemon's writes of the torrent go no faster than this, as onto a slow disk |
+| `RTT_MS` | `--rtt-ms` | none | delay on all that our daemon's container sends from the starting line (`netem`), which adds it to each round trip; not with the baseline seed |
 | `IO_DELAY_MS` | | none | each blocking read or write of the torrent by the daemon waits this long first, as on a network mount |
 | `DAEMON_MEMORY_MIB` | | none | memory limit on the daemon's container, swap not allowed |
 | `DAEMON_CPUS` | | none | CPU limit on the daemon's container, in CPUs |
@@ -415,10 +416,11 @@ kills from `memory.events`.
   slot; the first-byte spread shows it. Our daemon adds slots while the
   leechers are fast. libtorrent doesn't, so with `LEECHER_DOWNLOAD_MBIT` it
   uploads at no more than 8 times the cap.
-- Not covered: network latency, CPU pinning, and more than one torrent.
+- Not covered: loss and reordering, CPU pinning, and more than one torrent.
 - µTP's congestion control backs off as queuing delay grows, and the rig's
-  network adds no delay of its own: a `utp` run measures µTP's per-packet
-  costs, not how it yields to other traffic.
+  network adds no delay of its own, and `RTT_MS` adds a fixed one with no
+  queue: a `utp` run measures µTP's per-packet costs, not how it yields to
+  other traffic.
 - No NFS library; `IO_DELAY_MS` stands in for one. The one user-space NFS
   server that Debian packages, nfs-ganesha, opens every file by handle, and
   `open_by_handle_at(2)` fails with `EPERM` in a container without

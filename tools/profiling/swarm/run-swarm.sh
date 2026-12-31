@@ -19,15 +19,20 @@ while (( $# )); do
             LEECH_CLIENT="${2:?--leech-client requires libtorrent or retransmission}"
             shift 2
             ;;
+        --rtt-ms)
+            RTT_MS="${2:?--rtt-ms requires milliseconds}"
+            shift 2
+            ;;
         --storage)
             WORK_STORAGE="${2:?--storage requires tmpfs or bind}"
             shift 2
             ;;
         --help|-h)
-            echo "Usage: bash tools/profiling/swarm/run-swarm.sh [--block-profiling ON|OFF] [--disk-io-workers 0..64] [--encryption preferred|allowed|required] [--storage tmpfs|bind] [--leech-client libtorrent|retransmission]"
+            echo "Usage: bash tools/profiling/swarm/run-swarm.sh [--block-profiling ON|OFF] [--disk-io-workers 0..64] [--encryption preferred|allowed|required] [--storage tmpfs|bind] [--leech-client libtorrent|retransmission] [--rtt-ms MS]"
             echo "Also: DIRECTION=upload|download PEER_TRANSPORT=tcp|utp|both SIZE_MIB FILES=1..10000 PIECE_SIZE_KIB SEED_VERIFY_MODE TIMEOUT BUILD_JOBS WORK_DIRECTORY"
             echo "Upload: LEECHERS=1..50 LEECHER_DOWNLOAD_MBIT SEED_CLIENT=retransmission|libtorrent LEECH_CLIENT=libtorrent|retransmission EVICT_CACHE=0|1 SEQUENTIAL=0|1"
             echo "Download: SEEDS=1..50 SEED_UPLOAD_MBIT FAST_SEED_UPLOAD_MBIT SYNC_ON_CLOSE=0|1 WRITE_PACE_MIB_PER_SECOND"
+            echo "Network: RTT_MS"
             echo "Shim: IO_DELAY_MS, and SYNC_ON_CLOSE, WRITE_PACE_MIB_PER_SECOND above"
             echo "Daemon limits: DAEMON_MEMORY_MIB DAEMON_CPUS; with bind storage READ_MIB_PER_SECOND READ_IOPS (and EVICT_CACHE=1 or DAEMON_MEMORY_MIB), and with SYNC_ON_CLOSE=1 and FILES above 64 WRITE_MIB_PER_SECOND WRITE_IOPS"
             exit 0
@@ -92,7 +97,7 @@ if [[ ! "$SEEDS" =~ ^([1-9]|[1-4][0-9]|50)$ ]]; then
     exit 1
 fi
 number='^([0-9]+|[0-9]*\.[0-9]+)$'
-for name in SEED_UPLOAD_MBIT LEECHER_DOWNLOAD_MBIT WRITE_PACE_MIB_PER_SECOND IO_DELAY_MS DAEMON_CPUS; do
+for name in SEED_UPLOAD_MBIT LEECHER_DOWNLOAD_MBIT WRITE_PACE_MIB_PER_SECOND IO_DELAY_MS RTT_MS DAEMON_CPUS; do
     if [[ -v "$name" && ( ! "${!name}" =~ $number || "${!name}" =~ ^[0.]*$ ) ]]; then
         echo "$name must be a positive number" >&2
         exit 1
@@ -100,6 +105,10 @@ for name in SEED_UPLOAD_MBIT LEECHER_DOWNLOAD_MBIT WRITE_PACE_MIB_PER_SECOND IO_
 done
 if [[ -v IO_DELAY_MS && "$SEED_CLIENT" != retransmission ]]; then
     echo 'IO_DELAY_MS applies to our daemon, not to the baseline seed' >&2
+    exit 1
+fi
+if [[ -v RTT_MS && "$SEED_CLIENT" != retransmission ]]; then
+    echo 'RTT_MS applies to our daemon, not to the baseline seed' >&2
     exit 1
 fi
 if [[ -v FAST_SEED_UPLOAD_MBIT && ! "$FAST_SEED_UPLOAD_MBIT" =~ $number ]]; then
@@ -158,7 +167,7 @@ if [[ "$EVICT_CACHE" == 1 && "$SEED_VERIFY_MODE" != full ]]; then
 fi
 export DIRECTION BLOCK_PROFILING DISK_IO_WORKERS PEER_ENCRYPTION PEER_TRANSPORT WORK_STORAGE LEECHERS SEED_CLIENT LEECH_CLIENT EVICT_CACHE \
     SEED_VERIFY_MODE SIZE_MIB FILES SEEDS SYNC_ON_CLOSE SEQUENTIAL WRITE_PACE_MIB_PER_SECOND IO_DELAY_MS \
-    LEECHER_DOWNLOAD_MBIT
+    LEECHER_DOWNLOAD_MBIT RTT_MS
 
 cd "$(dirname "$0")/../../.."
 swarm_args=(-f tools/profiling/swarm/compose.swarm.yaml)
@@ -182,21 +191,22 @@ if [[ "$SEED_CLIENT" == libtorrent ]]; then
     swarm_args+=(--profile baseline)
 fi
 # Our daemon sends no µTP without a default route, which swarm_route.c adds.
-if [[ "$PEER_TRANSPORT" != tcp && ( "$DIRECTION" == download || "$SEED_CLIENT" == retransmission || "$LEECH_CLIENT" == retransmission ) ]]; then
+# The delay needs the same capability.
+if [[ -v RTT_MS || ( "$PEER_TRANSPORT" != tcp && ( "$DIRECTION" == download || "$SEED_CLIENT" == retransmission || "$LEECH_CLIENT" == retransmission ) ) ]]; then
     swarm_args+=(-f tools/profiling/swarm/compose.swarm.route.yaml)
 fi
 if [[ "$DIRECTION" == download ]]; then
     fast_seeds=$(( ${FAST_SEED_UPLOAD_MBIT+1} + 0 ))
     swarm_args+=(--profile download)
     scale_args=(--scale leecher=0 --scale "seed=$((SEEDS - fast_seeds))" --scale "fast-seed=$fast_seeds")
-    echo "Swarm settings: DIRECTION=download SEEDS=$SEEDS SEED_UPLOAD_MBIT=${SEED_UPLOAD_MBIT:-none} FAST_SEED_UPLOAD_MBIT=${FAST_SEED_UPLOAD_MBIT:-none} BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION PEER_TRANSPORT=$PEER_TRANSPORT WORK_STORAGE=$WORK_STORAGE SEED_VERIFY_MODE=$SEED_VERIFY_MODE SYNC_ON_CLOSE=$SYNC_ON_CLOSE WRITE_PACE_MIB_PER_SECOND=${WRITE_PACE_MIB_PER_SECOND:-none} IO_DELAY_MS=${IO_DELAY_MS:-none}"
+    echo "Swarm settings: DIRECTION=download SEEDS=$SEEDS SEED_UPLOAD_MBIT=${SEED_UPLOAD_MBIT:-none} FAST_SEED_UPLOAD_MBIT=${FAST_SEED_UPLOAD_MBIT:-none} BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION PEER_TRANSPORT=$PEER_TRANSPORT WORK_STORAGE=$WORK_STORAGE SEED_VERIFY_MODE=$SEED_VERIFY_MODE RTT_MS=${RTT_MS:-none} SYNC_ON_CLOSE=$SYNC_ON_CLOSE WRITE_PACE_MIB_PER_SECOND=${WRITE_PACE_MIB_PER_SECOND:-none} IO_DELAY_MS=${IO_DELAY_MS:-none}"
 else
     scale_args=(--scale "leecher=$LEECHERS")
     if [[ "$LEECH_CLIENT" == retransmission ]]; then
         swarm_args+=(--profile daemon-leech)
         scale_args=(--scale leecher=0 --scale "daemon-leecher=$LEECHERS")
     fi
-    echo "Swarm settings: SEED_CLIENT=$SEED_CLIENT LEECH_CLIENT=$LEECH_CLIENT LEECHERS=$LEECHERS LEECHER_DOWNLOAD_MBIT=${LEECHER_DOWNLOAD_MBIT:-none} BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION PEER_TRANSPORT=$PEER_TRANSPORT WORK_STORAGE=$WORK_STORAGE EVICT_CACHE=$EVICT_CACHE SEED_VERIFY_MODE=$SEED_VERIFY_MODE SEQUENTIAL=$SEQUENTIAL IO_DELAY_MS=${IO_DELAY_MS:-none}"
+    echo "Swarm settings: SEED_CLIENT=$SEED_CLIENT LEECH_CLIENT=$LEECH_CLIENT LEECHERS=$LEECHERS LEECHER_DOWNLOAD_MBIT=${LEECHER_DOWNLOAD_MBIT:-none} BLOCK_PROFILING=$BLOCK_PROFILING DISK_IO_WORKERS=$DISK_IO_WORKERS PEER_ENCRYPTION=$PEER_ENCRYPTION PEER_TRANSPORT=$PEER_TRANSPORT WORK_STORAGE=$WORK_STORAGE EVICT_CACHE=$EVICT_CACHE SEED_VERIFY_MODE=$SEED_VERIFY_MODE SEQUENTIAL=$SEQUENTIAL RTT_MS=${RTT_MS:-none} IO_DELAY_MS=${IO_DELAY_MS:-none}"
 fi
 
 # Limits on the daemon's container. Each is unset by default.
