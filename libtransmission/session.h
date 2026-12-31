@@ -1367,6 +1367,10 @@ private:
     // depends-on: timer_maker_, torrents_, peer_mgr_
     std::unique_ptr<DhtMediator> const dht_mediator_;
 
+    // Whether a new DHT looks up the public bootstrap hosts.
+    // Tests clear it to stay off the network.
+    bool use_default_dht_bootstraps_ = true;
+
 public:
     // depends-on: announcer_udp_mediator_
     std::unique_ptr<tr_announcer_udp> announcer_udp_;
