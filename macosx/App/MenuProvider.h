@@ -2,9 +2,11 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
-@import AppKit;
+#import "MenuActions.h"
+
+@class SPUStandardUpdaterController;
 
 @interface MenuProvider : NSObject
-- (instancetype)initWithController:(id)controller;
-- (NSMenu*)buildMainMenu:(id)sparkleController;
+- (instancetype)initWithController:(id<MenuActions>)controller;
+- (NSMenu*)buildMainMenu:(SPUStandardUpdaterController*)sparkleController;
 @end
