@@ -8,9 +8,6 @@ struct tr_session;
 
 @interface PrefsController : NSWindowController<NSToolbarDelegate>
 
-/// - returns: number of minutes
-+ (int)dateToTimeSum:(NSDate*)date;
-
 - (instancetype)initWithHandle:(tr_session*)handle;
 
 - (void)rpcUpdatePrefs;
