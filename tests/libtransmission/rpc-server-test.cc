@@ -519,6 +519,20 @@ TEST_F(RpcServerTest, changingCredentialsClearsLockout)
     expectAuthorized(LoopbackV4, NewerPassword);
 }
 
+TEST_F(RpcServerTest, unixSocketAddressKeepsWhitelistSettings)
+{
+    auto settings = tr_sessionGetSettings(session_);
+    settings.insert_or_assign(TR_KEY_rpc_enabled, false); // so that nothing binds the path
+    settings.insert_or_assign(TR_KEY_rpc_bind_address, "unix:rpc.sock"sv);
+    settings.insert_or_assign(TR_KEY_rpc_whitelist_enabled, true);
+    settings.insert_or_assign(TR_KEY_rpc_host_whitelist_enabled, true);
+    tr_sessionSet(session_, settings);
+
+    auto const kept = tr_sessionGetSettings(session_);
+    EXPECT_EQ(true, kept.value_if<bool>(TR_KEY_rpc_whitelist_enabled));
+    EXPECT_EQ(true, kept.value_if<bool>(TR_KEY_rpc_host_whitelist_enabled));
+}
+
 TEST(RpcLoginAttemptsTest, lockoutIsPerAddressAndExpires)
 {
     static auto constexpr Limit = size_t{ 3U };
