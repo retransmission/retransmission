@@ -23,6 +23,8 @@
 #include <vector>
 
 #ifndef _WIN32
+#include <sys/resource.h> /* getrlimit(), setrlimit() */
+#include <sys/select.h> /* FD_SETSIZE */
 #include <sys/stat.h> /* umask() */
 #endif
 
@@ -903,6 +905,29 @@ struct tr_session::init_data {
     std::condition_variable_any done_cv;
 };
 
+namespace
+{
+// macOS gives apps a limit of 256 open files. That's too few for the default number
+// of peers, plus the files that torrents keep open and the connections to trackers.
+void raise_open_file_limit()
+{
+#ifndef _WIN32
+    // a higher limit would allow descriptors too big for select(), which miniupnpc older than 2.3.4 calls
+    static auto constexpr Target = rlim_t{ FD_SETSIZE };
+
+    auto limit = rlimit{};
+    if (getrlimit(RLIMIT_NOFILE, &limit) != 0) {
+        return;
+    }
+
+    auto const old_limit = std::exchange(limit.rlim_cur, std::min(limit.rlim_max, Target));
+    if (limit.rlim_cur > old_limit && setrlimit(RLIMIT_NOFILE, &limit) == 0) {
+        tr_logAddDebug(fmt::format("Raised the open file limit from {} to {}", old_limit, limit.rlim_cur));
+    }
+#endif
+}
+} // namespace
+
 tr_session* tr_sessionInit(
     std::string_view const config_dir,
     bool const message_queueing_enabled,
@@ -921,6 +946,8 @@ tr_session* tr_sessionInit(
     if (auto const val = settings.value_if<bool>(TR_KEY_message_level)) {
         tr_logSetLevel(static_cast<tr_log_level>(*val));
     }
+
+    raise_open_file_limit();
 
     // initialize the bare skeleton of the session object
     auto* const session = new tr_session{ config_dir, tr::Settings{}, std::move(remove_func) };
