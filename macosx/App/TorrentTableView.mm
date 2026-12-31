@@ -4,8 +4,6 @@
 
 #import <QuartzCore/QuartzCore.h>
 
-#import "CocoaCompatibility.h"
-
 #import "TorrentCellViewModel.h"
 
 #import "TorrentTableView.h"
