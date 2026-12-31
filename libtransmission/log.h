@@ -7,6 +7,7 @@
 
 #include <chrono>
 #include <cstddef> // size_t
+#include <cstdio> // FILE
 #include <deque>
 #include <optional>
 #include <string>
@@ -80,3 +81,7 @@ void tr_logAddMessage(
 // ---
 
 [[nodiscard]] std::string_view tr_logGetTimeStr(std::chrono::system_clock::time_point now, char* buf, size_t buflen);
+
+// Write UTF-8 `text` to `stream`.
+// Unlike fmt::print(), this doesn't abort if the write fails, e.g. on a full disk or a closed terminal.
+void tr_logWrite(std::FILE* stream, std::string_view text);

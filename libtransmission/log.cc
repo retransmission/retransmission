@@ -8,6 +8,7 @@
 #include <cerrno>
 #include <chrono>
 #include <cstddef> // size_t
+#include <cstdio>
 #include <ctime>
 #include <deque>
 #include <iterator> // back_insert_iterator, empty
@@ -18,7 +19,8 @@
 #include <utility>
 
 #ifdef _WIN32
-#include <windows.h> // GetTimeZoneInformation
+#include <io.h> // _get_osfhandle(), _isatty()
+#include <windows.h> // GetTimeZoneInformation(), WriteConsoleW()
 #endif
 
 #ifdef __ANDROID__
@@ -152,14 +154,10 @@ void logAddImpl(
         auto buf = std::array<char, 64U>{};
         auto const timestr = tr_logGetTimeStr(now, std::data(buf), std::size(buf));
 
-        // fmt's flockfile TSan annotation checks GCC's __SANITIZE_THREAD__, which
-        // Clang doesn't define, so concurrent fmt::print() calls report a race.
-        static auto* const print_mutex = new std::mutex{};
-        auto const lock = std::scoped_lock{ *print_mutex };
         if (std::empty(name)) {
-            fmt::print(stderr, "[{:s}] {:s}\n", timestr, msg);
+            tr_logWrite(stderr, fmt::format("[{:s}] {:s}\n", timestr, msg));
         } else {
-            fmt::print("[{:s}] {:s}: {:s}\n", timestr, name, msg);
+            tr_logWrite(stdout, fmt::format("[{:s}] {:s}: {:s}\n", timestr, name, msg));
         }
     }
 #endif
@@ -234,6 +232,25 @@ std::string_view tr_logGetTimeStr(std::chrono::system_clock::time_point const no
     }
 #endif
     return { buf, static_cast<size_t>(walk - buf) };
+}
+
+void tr_logWrite(std::FILE* const stream, std::string_view const text)
+{
+#ifdef _WIN32
+    // The CRT garbles non-ASCII text on a console: it reads the text in the locale's code page, not as UTF-8.
+    if (auto const fd = _fileno(stream); _isatty(fd) != 0) {
+        (void)std::fflush(stream);
+        auto const wide = tr_win32_utf8_to_native(text);
+        // NOLINTNEXTLINE(performance-no-int-to-ptr)
+        auto* const console = reinterpret_cast<HANDLE>(_get_osfhandle(fd));
+        if (WriteConsoleW(console, std::data(wide), static_cast<DWORD>(std::size(wide)), nullptr, nullptr) != 0) {
+            return;
+        }
+    }
+#endif
+
+    // Not std::fputs(), which stops at a NUL. `text` can hold one, e.g. in a tracker's error text.
+    (void)std::fwrite(std::data(text), 1U, std::size(text), stream);
 }
 
 void tr_logAddMessage(char const* file, long line, tr_log_level level, std::string&& msg, std::string_view name)
