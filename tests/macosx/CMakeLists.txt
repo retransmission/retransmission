@@ -5,12 +5,14 @@ set(mac_app_dir "${PROJECT_SOURCE_DIR}/macosx/App")
 add_executable(macosx-test
     session-settings-test.mm
     torrent-action-test.mm
+    torrent-completion-test.mm
     torrent-filter-test.mm
     torrent-queue-test.mm
     torrent-removal-test.mm
     "${mac_app_dir}/SessionSettings.mm"
     "${mac_app_dir}/TorrentActionsController.mm"
     "${mac_app_dir}/TorrentActionAvailability.mm"
+    "${mac_app_dir}/TorrentCompletionController.mm"
     "${mac_app_dir}/TorrentFilter.mm"
     "${mac_app_dir}/TorrentQueueController.mm"
     "${mac_app_dir}/TorrentRemovalController.mm")
