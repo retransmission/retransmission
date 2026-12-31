@@ -1004,6 +1004,12 @@ else()
     endif()
 endif()
 
+# Keep generated sources in in-tree build directories from inheriting the
+# source tree's clang-tidy checks.
+if(NOT PROJECT_BINARY_DIR STREQUAL PROJECT_SOURCE_DIR)
+    file(WRITE "${PROJECT_BINARY_DIR}/.clang-tidy" "InheritParentConfig: false\nChecks: '-*'\n")
+endif()
+
 if(RUN_CLANG_TIDY STREQUAL "AUTO" AND (DEFINED ENV{LGTM_SRC} OR DEFINED ENV{APPVEYOR})) # skip clang-tidy on LGTM/appveyor
     set(RUN_CLANG_TIDY OFF)
 endif()
