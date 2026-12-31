@@ -921,6 +921,7 @@ TEST_F(HandshakeTest, connectTimeoutMovesUtpDialToTcp)
         auto const* const handshake_timer = timer_maker.timers()[0];
         auto const* const connect_timer = timer_maker.timers()[1];
         EXPECT_LT(connect_timer->interval(), handshake_timer->interval());
+        EXPECT_EQ(3s, connect_timer->interval());
         ASSERT_TRUE(connect_timer->isRunning());
 
         // µTP: handled as libutp's own connect timeout, so the dial goes on to TCP
@@ -933,6 +934,7 @@ TEST_F(HandshakeTest, connectTimeoutMovesUtpDialToTcp)
         // TCP gets the full time to connect
         EXPECT_EQ(2, connect_timer->stopCount());
         EXPECT_EQ(2, connect_timer->startCount());
+        EXPECT_EQ(10s, connect_timer->interval());
         ASSERT_TRUE(connect_timer->isRunning());
 
         connect_timer->fire();
@@ -969,6 +971,7 @@ TEST_F(HandshakeTest, connectTimeoutEndsUtpDialWithNoTransportLeft)
             ASSERT_TRUE(io->is_utp());
             ASSERT_EQ(2U, timer_maker.timers().size());
             auto const attempts = script.attempts;
+            EXPECT_EQ(10s, timer_maker.timers()[1]->interval());
             timer_maker.timers()[1]->fire();
             ASSERT_TRUE(result);
             EXPECT_FALSE(result->is_connected);

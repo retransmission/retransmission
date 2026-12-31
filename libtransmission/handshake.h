@@ -319,6 +319,10 @@ private:
     // and peers' round trips are under a second (50–700 ms on a busy seeding session).
     static auto constexpr ConnectTimeout = std::chrono::seconds{ 10 };
 
+    // How long µTP may take if the dial can still go on to TCP.
+    // Peers without µTP never answer, so a dial to one of them always waits this long.
+    static auto constexpr UtpFallbackTimeout = std::chrono::seconds{ 3 };
+
     DoneFunc on_done_;
 
     std::optional<tr_peer_id_t> peer_id_;

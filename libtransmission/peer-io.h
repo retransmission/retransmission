@@ -117,6 +117,12 @@ public:
 
     void clear();
 
+    // Whether `reconnect(false)` has another transport to try
+    [[nodiscard]] auto has_next_transport() const noexcept
+    {
+        return std::size(socket_factories_) > 1U;
+    }
+
     [[nodiscard]] bool reconnect(bool keep_transport);
 
     void set_enabled(tr_direction dir, bool is_enabled);
