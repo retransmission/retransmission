@@ -80,10 +80,10 @@
 @end
 
 @implementation PeerTextView
-- (instancetype)initWithFrame:(NSRect)frameRect
+- (instancetype)initWithHorizontalInset:(CGFloat)inset
 {
-    if (self = [super initWithFrame:frameRect]) {
-        NSTextField* textFieldView = [[NSTextField alloc] initWithFrame:frameRect];
+    if ((self = [super initWithFrame:NSZeroRect])) {
+        NSTextField* textFieldView = [[NSTextField alloc] initWithFrame:NSZeroRect];
         textFieldView.editable = NO;
         textFieldView.selectable = NO;
         textFieldView.bordered = NO;
@@ -98,10 +98,9 @@
         textFieldView.translatesAutoresizingMaskIntoConstraints = NO;
 
         [NSLayoutConstraint activateConstraints:@[
-            [textFieldView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
-            [textFieldView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
-            [textFieldView.topAnchor constraintEqualToAnchor:self.topAnchor],
-            [textFieldView.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],
+            [textFieldView.leadingAnchor constraintEqualToAnchor:self.leadingAnchor constant:inset],
+            [textFieldView.trailingAnchor constraintEqualToAnchor:self.trailingAnchor constant:-inset],
+            [textFieldView.centerYAnchor constraintEqualToAnchor:self.centerYAnchor],
         ]];
     }
     return self;

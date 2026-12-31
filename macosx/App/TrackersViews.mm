@@ -53,7 +53,7 @@
     ]];
 
     self.nameLabel = [NSTextField labelWithString:@""];
-    self.nameLabel.font = [NSFont messageFontOfSize:12.0];
+    self.nameLabel.font = [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold];
     self.nameLabel.lineBreakMode = NSLineBreakByTruncatingTail;
 
     self.lastAnnounceLabel = [NSTextField labelWithString:@""];
@@ -73,7 +73,7 @@
         self.downloadedLabel
     ];
     for (NSTextField* label in subLabels) {
-        label.font = [NSFont messageFontOfSize:9.5];
+        label.font = [NSFont monospacedDigitSystemFontOfSize:10 weight:NSFontWeightRegular];
         label.textColor = NSColor.secondaryLabelColor;
         label.lineBreakMode = NSLineBreakByTruncatingTail;
     }
@@ -91,6 +91,7 @@
         @[ self.lastScrapeLabel, self.downloadedLabel ]
     ]];
 
+    [[gridView rowAtIndex:0] mergeCellsInRange:NSMakeRange(0, 2)];
     gridView.rowSpacing = 1.0;
     gridView.columnSpacing = 8.0;
     gridView.translatesAutoresizingMaskIntoConstraints = NO;
@@ -99,7 +100,7 @@
     [gridView columnAtIndex:1].xPlacement = NSGridCellPlacementFill;
 
     NSStackView* mainStack = [NSStackView stackViewWithViews:@[ self.faviconView, gridView ]];
-    mainStack.spacing = 5.0;
+    mainStack.spacing = 8.0;
     mainStack.alignment = NSLayoutAttributeTop;
     mainStack.distribution = NSStackViewDistributionFill;
     mainStack.translatesAutoresizingMaskIntoConstraints = NO;
@@ -129,6 +130,10 @@
         stringWithFormat:@"%@: %@", NSLocalizedString(@"Leechers", @"tracker peer stat"), [self stringForCount:node.totalLeechers]];
     self.downloadedLabel.stringValue = [NSString
         stringWithFormat:@"%@: %@", NSLocalizedString(@"Downloaded", @"tracker peer stat"), [self stringForCount:node.totalDownloaded]];
+
+    for (NSTextField* label in @[ self.lastAnnounceLabel, self.nextAnnounceLabel, self.lastScrapeLabel ]) {
+        label.toolTip = label.stringValue;
+    }
 
     auto trackedAddress = node.fullAnnounceAddress;
     self.currentTrackedAddress = trackedAddress;
@@ -175,7 +180,7 @@
     if (self = [super initWithFrame:frameRect]) {
         auto tierLabel = [NSTextField labelWithString:@""];
         tierLabel.font = [NSFont boldSystemFontOfSize:NSFont.smallSystemFontSize];
-        tierLabel.textColor = [NSColor labelColor];
+        tierLabel.textColor = NSColor.secondaryLabelColor;
 
         self.textField = tierLabel;
 

@@ -4,11 +4,12 @@
 
 #include "libtransmission/macros.h"
 #import "InfoTrackersViewController.h"
+#import "InspectorTableScrollView.h"
 #import "Torrent.h"
 #import "TrackerNode.h"
 #import "TrackersViews.h"
 
-static CGFloat const kTrackerGroupSeparatorHeight = 14.0;
+static CGFloat const kTrackerGroupSeparatorHeight = 23.0;
 typedef NS_ENUM(NSInteger, TrackerSegment) {
     TrackerSegmentAdd = 0,
     TrackerSegmentRemove = 1,
@@ -19,6 +20,7 @@ typedef NS_ENUM(NSInteger, TrackerSegment) {
 @property(nonatomic) BOOL fSet;
 @property(nonatomic) NSMutableArray* fTrackers;
 @property(nonatomic) NSTableView* fTrackerTable;
+@property(nonatomic) NSTextField* fEmptyLabel;
 @property(nonatomic) NSSegmentedControl* fTrackerAddRemoveControl;
 @end
 
@@ -38,18 +40,17 @@ typedef NS_ENUM(NSInteger, TrackerSegment) {
     rootView.translatesAutoresizingMaskIntoConstraints = NO;
     rootView.clipsToBounds = YES;
 
-    NSScrollView* scrollView = [[NSScrollView alloc] init];
+    NSScrollView* scrollView = [[InspectorTableScrollView alloc] init];
     scrollView.translatesAutoresizingMaskIntoConstraints = NO;
     scrollView.hasVerticalScroller = YES;
     scrollView.verticalScroller.controlSize = NSControlSizeSmall;
     scrollView.autohidesScrollers = YES;
-    scrollView.borderType = NSBezelBorder;
 
     NSTableView* tableView = [[NSTableView alloc] init];
-    tableView.rowHeight = 57;
+    tableView.rowHeight = 70;
     tableView.headerView = nil;
     tableView.allowsExpansionToolTips = YES;
-    tableView.usesAlternatingRowBackgroundColors = YES;
+    tableView.backgroundColor = NSColor.clearColor;
     tableView.allowsMultipleSelection = YES;
     tableView.allowsTypeSelect = NO;
     tableView.allowsColumnResizing = NO;
@@ -69,6 +70,10 @@ typedef NS_ENUM(NSInteger, TrackerSegment) {
     scrollView.documentView = tableView;
     [rootView addSubview:scrollView];
     self.fTrackerTable = tableView;
+    self.fEmptyLabel = [NSTextField labelWithString:NSLocalizedString(@"No Trackers", "Inspector -> empty tracker list")];
+    self.fEmptyLabel.translatesAutoresizingMaskIntoConstraints = NO;
+    self.fEmptyLabel.textColor = NSColor.secondaryLabelColor;
+    [rootView addSubview:self.fEmptyLabel];
 
     NSString* addTitle = NSLocalizedString(@"Add a tracker", "Inspector view -> tracker buttons");
     NSString* removeTitle = NSLocalizedString(@"Remove selected trackers", "Inspector view -> tracker buttons");
@@ -97,6 +102,8 @@ typedef NS_ENUM(NSInteger, TrackerSegment) {
     self.view = rootView;
 
     [NSLayoutConstraint activateConstraints:@[
+        [self.fEmptyLabel.centerXAnchor constraintEqualToAnchor:scrollView.centerXAnchor],
+        [self.fEmptyLabel.centerYAnchor constraintEqualToAnchor:scrollView.centerYAnchor],
         [scrollView.topAnchor constraintEqualToAnchor:rootView.topAnchor constant:12],
         [scrollView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor constant:12],
         [rootView.trailingAnchor constraintEqualToAnchor:scrollView.trailingAnchor constant:12],
@@ -181,7 +188,8 @@ typedef NS_ENUM(NSInteger, TrackerSegment) {
 
 - (NSInteger)numberOfRowsInTableView:(NSTableView*)tableView
 {
-    return self.fTrackers ? self.fTrackers.count : 0;
+    self.fEmptyLabel.hidden = self.fTrackers.count > 0;
+    return self.fTrackers.count;
 }
 
 #pragma mark - NSTableViewDelegate
