@@ -162,6 +162,7 @@ void tr_bandwidth::allocate_bandwidth(
     // set the available bandwidth
     for (auto const dir : { tr_direction::Up, tr_direction::Down }) {
         if (auto& bandwidth = band_[static_cast<uint8_t>(dir)]; bandwidth.is_limited_) {
+            bandwidth.was_used_up_ = bandwidth.bytes_left_ == 0U;
             auto const next_pulse_speed = bandwidth.desired_speed_;
             bandwidth.bytes_left_ = next_pulse_speed.base_quantity() * period_msec / 1000U;
         }

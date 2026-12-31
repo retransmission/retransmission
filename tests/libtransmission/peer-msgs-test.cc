@@ -443,6 +443,33 @@ protected:
         ASSERT_TRUE(waitForInterestedPeers(tor, 2));
     }
 
+    // Rechokes while one of three interested peers has the only slot and downloads.
+    void rechokeWhileSlotHolderDownloads(tr_torrent* const tor)
+    {
+        connectSlotHolderAndWaitingPeer(tor);
+        ASSERT_FALSE(HasFatalFailure());
+        connectSilentPeer(tor, WaitingPeerPort + 1U);
+        ASSERT_FALSE(HasFatalFailure());
+        sendAll(peer_sockets_.back(), Interested);
+        ASSERT_TRUE(waitForInterestedPeers(tor, 3));
+        EXPECT_EQ(2, countPeers(tor, &tr_peer_stat::peer_is_choked));
+
+        for (auto block = 0U; block < 4U; ++block) {
+            sendAll(peer_sockets_.front(), makeRequest(block / 2U, block % 2U * TrBlockSize, TrBlockSize));
+        }
+        auto received = std::string{};
+        ASSERT_TRUE(waitForInSessionThread(
+            [this, &received] {
+                receive(peer_sockets_.front(), received);
+                if (std::size(received) <= TrBlockSize) {
+                    return false;
+                }
+                tr::detail::tr_peerMgrRechoke(peerManager());
+                return true;
+            },
+            5000));
+    }
+
     // Connects a peer that takes the only upload slot before it says that it's interested,
     // and another that is interested. Expects the second to get the slot once the first sends `answer`.
     void expectAnswerFreesSlot(tr_torrent* const tor, std::string_view const answer)
@@ -1169,6 +1196,50 @@ TEST_F(PeerMsgsOneSlotTest, rechokeCountsASilentPeersSlot)
     // the optimistic unchoke is on top of the one slot
     blockingRunInSessionThread([this] { tr::detail::tr_peerMgrRechoke(peerManager()); });
     EXPECT_EQ(1, countPeers(tor, &tr_peer_stat::peer_is_choked));
+}
+
+TEST_F(PeerMsgsOneSlotTest, fastDownloaderEarnsAnotherSlot)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    rechokeWhileSlotHolderDownloads(tor);
+    ASSERT_FALSE(HasFatalFailure());
+
+    // one waiting peer has the earned slot, the other the optimistic unchoke
+    EXPECT_EQ(0, countPeers(tor, &tr_peer_stat::peer_is_choked));
+}
+
+TEST_F(PeerMsgsOneSlotTest, noSlotIsEarnedAtTheUploadLimit)
+{
+    // so low that one write uses up a 500 ms period, even into macOS's 8 KiB socketpair
+    blockingRunInSessionThread([this] {
+        tr_sessionSetSpeedLimit_KBps(session_, tr_direction::Up, 15U);
+        tr_sessionLimitSpeed(session_, tr_direction::Up, true);
+    });
+
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    rechokeWhileSlotHolderDownloads(tor);
+    ASSERT_FALSE(HasFatalFailure());
+
+    // only the optimistic unchoke
+    EXPECT_EQ(1, countPeers(tor, &tr_peer_stat::peer_is_choked));
+}
+
+TEST_F(PeerMsgsOneSlotTest, earnedSlotsEndWithTheLastPeer)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    rechokeWhileSlotHolderDownloads(tor);
+    ASSERT_FALSE(HasFatalFailure());
+    ASSERT_EQ(0, countPeers(tor, &tr_peer_stat::peer_is_choked));
+
+    std::ranges::for_each(peer_sockets_, tr_net_close_socket);
+    peer_sockets_.clear();
+    ASSERT_TRUE(waitForInSessionThread([tor] { return std::empty(tr_peerMgrPeerStats(tor)); }, 5000));
+
+    // expects the second peer to wait for the only slot
+    connectSlotHolderAndWaitingPeer(tor);
 }
 
 TEST_F(PeerMsgsOneSlotTest, uninterestedPeerGivesUpItsSlot)

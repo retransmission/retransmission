@@ -185,6 +185,14 @@ public:
         return got >= want;
     }
 
+    // Whether the last period used up our limit, or that of a parent whose limits we honor.
+    [[nodiscard]] constexpr bool was_limit_used_up(tr_direction const dir) const noexcept
+    {
+        auto const& band = band_[static_cast<uint8_t>(dir)];
+        return (band.is_limited_ && band.was_used_up_) ||
+            (parent_ != nullptr && band.honor_parent_limits_ && parent_->was_limit_used_up(dir));
+    }
+
     /**
      * @brief Set whether or not this bandwidth should throttle its peer-io's speeds
      */
@@ -241,6 +249,7 @@ private:
         RateControl piece_;
         size_t bytes_left_;
         Speed desired_speed_;
+        bool was_used_up_ = false; // whether the last period left nothing
         bool is_limited_ = false;
         bool honor_parent_limits_ = true;
     };
