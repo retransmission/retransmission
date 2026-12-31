@@ -33,6 +33,7 @@
 #import "TorrentGroup.h"
 #import "TorrentFilter.h"
 #import "TorrentSortDescriptors.h"
+#import "TorrentTableSorter.h"
 #import "TorrentTableView.h"
 #import "TorrentContextMenuProvider.h"
 #import "CreatorWindowController.h"
@@ -245,6 +246,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 
 @property(nonatomic, readonly) NSMutableArray<Torrent*>* fTorrents;
 @property(nonatomic, readonly) NSMutableArray* fDisplayedTorrents;
+@property(nonatomic, readonly) TorrentTableSorter* fTableSorter;
 @property(nonatomic, readonly) NSMutableDictionary<NSString*, Torrent*>* fTorrentHashes;
 
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
@@ -682,6 +684,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         _fTorrents = [[NSMutableArray alloc] init];
         _fDisplayedTorrents = [[NSMutableArray alloc] init];
+        _fTableSorter = [[TorrentTableSorter alloc] initWithTableView:self.fTableView defaults:_fDefaults];
         _fTorrentHashes = [[NSMutableDictionary alloc] init];
 
         _fAddCoordinator = [[TorrentAddCoordinator alloc] initWithDelegate:self];
@@ -2086,75 +2089,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)sortTorrentsAndIncludeQueueOrder:(BOOL)includeQueueOrder
 {
-    [self sortTorrentsCallUpdates:YES includeQueueOrder:includeQueueOrder];
+    [self.fTableSorter sortRows:self.fDisplayedTorrents includeQueueOrder:includeQueueOrder withinUpdates:NO];
     self.fTableView.needsDisplay = YES;
-}
-
-- (void)sortTorrentsCallUpdates:(BOOL)callUpdates includeQueueOrder:(BOOL)includeQueueOrder
-{
-    SortType const sortType = [self.fDefaults stringForKey:@"Sort"];
-    BOOL const reverse = [self.fDefaults boolForKey:@"SortReverse"];
-    NSArray<NSSortDescriptor*>* descriptors = TorrentSortDescriptors(sortType, reverse, includeQueueOrder);
-    if (!descriptors) {
-        return;
-    }
-
-    BOOL beganTableUpdate = !callUpdates;
-
-    if ([self.fDefaults boolForKey:@"SortByGroup"]) {
-        for (TorrentGroup* group in self.fDisplayedTorrents) {
-            [self rearrangeTorrentTableArray:group.torrents forParent:group withSortDescriptors:descriptors
-                            beganTableUpdate:&beganTableUpdate];
-        }
-    } else {
-        [self rearrangeTorrentTableArray:self.fDisplayedTorrents forParent:nil withSortDescriptors:descriptors
-                        beganTableUpdate:&beganTableUpdate];
-    }
-
-    if (beganTableUpdate && callUpdates) {
-        [self.fTableView endUpdates];
-    }
-}
-
-#warning redo so that we search a copy once again (best explained by changing sorting from ascending to descending)
-- (void)rearrangeTorrentTableArray:(NSMutableArray*)rearrangeArray
-                         forParent:parent
-               withSortDescriptors:(NSArray*)descriptors
-                  beganTableUpdate:(BOOL*)beganTableUpdate
-{
-    for (NSUInteger currentIndex = 1; currentIndex < rearrangeArray.count; ++currentIndex) {
-        //manually do the sorting in-place
-        NSUInteger const insertIndex = [rearrangeArray indexOfObject:rearrangeArray[currentIndex]
-                                                       inSortedRange:NSMakeRange(0, currentIndex)
-                                                             options:(NSBinarySearchingInsertionIndex | NSBinarySearchingLastEqual)
-                                                     usingComparator:^NSComparisonResult(id obj1, id obj2) {
-                                                         for (NSSortDescriptor* descriptor in descriptors) {
-                                                             NSComparisonResult const result = [descriptor compareObject:obj1
-                                                                                                                toObject:obj2];
-                                                             if (result != NSOrderedSame) {
-                                                                 return result;
-                                                             }
-                                                         }
-
-                                                         return NSOrderedSame;
-                                                     }];
-
-        if (insertIndex != currentIndex) {
-            if (!*beganTableUpdate) {
-                *beganTableUpdate = YES;
-                [self.fTableView beginUpdates];
-            }
-
-            [rearrangeArray moveObjectAtIndex:currentIndex toIndex:insertIndex];
-            [self.fTableView moveItemAtIndex:currentIndex inParent:parent toIndex:insertIndex inParent:parent];
-        }
-    }
-
-    NSAssert2(
-        [rearrangeArray isEqualToArray:[rearrangeArray sortedArrayUsingDescriptors:descriptors]],
-        @"Torrent rearranging didn't work! %@ %@",
-        rearrangeArray,
-        [rearrangeArray sortedArrayUsingDescriptors:descriptors]);
 }
 
 - (void)applyFilter
@@ -2378,10 +2314,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             [self.fTableView removeItemsAtIndexes:removeGroupIndexes inParent:nil withAnimation:NSTableViewAnimationEffectFade];
         }
 
-        //now that all groups are there, sort them - don't insert on the fly in case groups were reordered in prefs
-        NSSortDescriptor* groupDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"groupOrderValue" ascending:YES];
-        [self rearrangeTorrentTableArray:self.fDisplayedTorrents forParent:nil withSortDescriptors:@[ groupDescriptor ]
-                        beganTableUpdate:&beganUpdates];
+        [self.fTableSorter sortGroupsWithinUpdates:self.fDisplayedTorrents];
     } else {
         NSAssert(groupRows != wasGroupRows, @"Trying toggling group-torrent reordering when we weren't expecting to.");
 
@@ -2434,7 +2367,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 
     //sort the torrents (won't sort the groups, though)
-    [self sortTorrentsCallUpdates:!beganUpdates includeQueueOrder:YES];
+    [self.fTableSorter sortRows:self.fDisplayedTorrents includeQueueOrder:YES withinUpdates:beganUpdates];
 
     if (beganUpdates) {
         [self.fTableView endUpdates];
