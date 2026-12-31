@@ -48,8 +48,7 @@
 #import "MessageWindowController.h"
 #import "GlobalOptionsPopoverViewController.h"
 #import "MainToolbarController.h"
-#import "StatusBarController.h"
-#import "FilterBarController.h"
+#import "MainWindowLayoutController.h"
 #import "FileRenameSheetController.h"
 #import "BonjourController.h"
 #import "Badger.h"
@@ -77,9 +76,6 @@ typedef NS_ENUM(NSUInteger, AddType) { //
 };
 
 static NSString* const kTorrentTableViewDataType = @"TorrentTableViewDataType";
-
-static CGFloat const kRowHeightRegular = 62.0;
-static CGFloat const kRowHeightSmall = 22.0;
 
 static NSTimeInterval const kUpdateUISeconds = 1.0;
 
@@ -240,7 +236,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 
 @interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, UserNotificationControllerDelegate>
 
-@property(nonatomic) NSLayoutConstraint* fMinHeightConstraint;
+@property(nonatomic) MainWindowLayoutController* fLayout;
 @property(nonatomic) TorrentMainWindow* fWindow;
 @property(nonatomic) TorrentMainView* fMainView;
 @property(nonatomic) SPUStandardUpdaterController* fUpdaterController;
@@ -274,10 +270,6 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic) BOOL fTimerStatsPending;
 
 @property(nonatomic) MainToolbarController* fToolbarController;
-@property(nonatomic) StatusBarController* fStatusBar;
-
-@property(nonatomic) FilterBarController* fFilterBar;
-
 @property(nonatomic) QuickLookController* fQuickLookController;
 @property(nonatomic) BOOL fQuitting;
 @property(nonatomic) BOOL fQuitRequested;
@@ -791,17 +783,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     //make window primary view in fullscreen
     self.fWindow.collectionBehavior = NSWindowCollectionBehaviorFullScreenPrimary;
 
-    //set table size
-    BOOL const small = [self.fDefaults boolForKey:@"SmallView"];
-    self.fTableView.rowHeight = small ? kRowHeightSmall : kRowHeightRegular;
-    self.fTableView.usesAutomaticRowHeights = NO;
-    self.fTableView.floatsGroupRows = YES;
-    self.fMinHeightConstraint = [self.fTableView.enclosingScrollView.heightAnchor
-        constraintGreaterThanOrEqualToConstant:self.fTableView.rowHeight + self.fTableView.intercellSpacing.height];
-    self.fMinHeightConstraint.active = YES;
-    //self.fTableView.usesAlternatingRowBackgroundColors = !small;
-
-    self.fWindow.movableByWindowBackground = YES;
+    self.fLayout = [[MainWindowLayoutController alloc] initWithWindow:self.fWindow tableView:self.fTableView defaults:self.fDefaults];
 
     self.fTotalTorrentsField.cell.backgroundStyle = NSBackgroundStyleRaised;
 
@@ -823,10 +805,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     [self.fTableView registerForDraggedTypes:@[ kTorrentTableViewDataType ]];
     [self.fWindow registerForDraggedTypes:@[ NSPasteboardTypeFileURL, NSPasteboardTypeURL ]];
-
-    // you would think this would be called later in this method from updateUI, but it's not reached in configureMainWindowLayout.
-    // this must be called after showStatusBar:
-    [self.fStatusBar updateWithDownload:0.0 upload:0.0];
 
     auto* const session = self.fLib;
 
@@ -905,7 +883,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     [nc addObserver:self selector:@selector(applyFilter) name:@"UpdateGroups" object:nil];
 
-    [self updateMainWindow];
+    [self.fLayout installBarsWithSession:self.fLib];
+    [self fullUpdateUI];
 
     //timer to update the interface every second
     __weak __auto_type weakSelf = self;
@@ -2309,7 +2288,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             [self sortTorrentsAndIncludeQueueOrder:self.fQueueOrderRefreshPending];
             self.fQueueOrderRefreshPending = NO;
 
-            [self.fStatusBar updateWithDownload:dlRate upload:ulRate];
+            [self.fLayout.statusBar updateWithDownload:dlRate upload:ulRate];
 
             self.fClearCompletedButton.hidden = !anyCompleted;
         }
@@ -2386,7 +2365,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         if (row == -1) {
             //not found - must be filtering
             NSAssert([self.fDefaults boolForKey:@"FilterBar"], @"expected the filter to be enabled");
-            [self.fFilterBar reset];
+            [self.fLayout.filterBar reset];
 
             row = [self.fTableView rowForItem:torrent];
 
@@ -2636,7 +2615,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     NSInteger const groupFilterValue = [self.fDefaults integerForKey:@"FilterGroup"];
     BOOL const filterGroup = groupFilterValue != kGroupFilterAllTag;
 
-    NSArray<NSString*>* searchStrings = self.fFilterBar.searchStrings;
+    NSArray<NSString*>* searchStrings = self.fLayout.filterBar.searchStrings;
     if (searchStrings && searchStrings.count == 0) {
         searchStrings = nil;
     }
@@ -2735,11 +2714,11 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     NSArray<Torrent*>* allTorrents = [self.fTorrents objectsAtIndexes:indexesOfNonFilteredTorrents];
 
     //set button tooltips
-    if (self.fFilterBar) {
-        [self.fFilterBar setCountAll:self.fTorrents.count active:active.load() downloading:downloading.load()
-                             seeding:seeding.load()
-                              paused:paused.load()
-                               error:error.load()];
+    if (self.fLayout.filterBar) {
+        [self.fLayout.filterBar setCountAll:self.fTorrents.count active:active.load() downloading:downloading.load()
+                                    seeding:seeding.load()
+                                     paused:paused.load()
+                                      error:error.load()];
     }
 
     //if either the previous or current lists are blank, set its value to the other
@@ -3026,12 +3005,12 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)selectNextFilter:(id)sender
 {
-    [self.fFilterBar switchFilter:YES];
+    [self.fLayout.filterBar switchFilter:YES];
 }
 
 - (void)selectPreviousFilter:(id)sender
 {
-    [self.fFilterBar switchFilter:NO];
+    [self.fLayout.filterBar switchFilter:NO];
 }
 
 - (void)showGlobalPopover:(id)sender
@@ -3113,7 +3092,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 - (void)speedLimitChanged:(id)sender
 {
     tr_sessionUseAltSpeed(self.fLib, [self.fDefaults boolForKey:@"SpeedLimit"]);
-    [self.fStatusBar updateSpeedFieldsToolTips];
+    [self.fLayout.statusBar updateSpeedFieldsToolTips];
 }
 
 - (void)altSpeedToggledCallbackIsLimited:(NSDictionary*)dict
@@ -3121,7 +3100,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     BOOL const isLimited = [dict[@"Active"] boolValue];
 
     [self.fDefaults setBool:isLimited forKey:@"SpeedLimit"];
-    [self.fStatusBar updateSpeedFieldsToolTips];
+    [self.fLayout.statusBar updateSpeedFieldsToolTips];
 
     if (![dict[@"ByUser"] boolValue]) {
         [self.fNotifications notifySpeedLimitChanged:isLimited];
@@ -3421,22 +3400,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)toggleSmallView:(id)sender
 {
-    BOOL makeSmall = ![self.fDefaults boolForKey:@"SmallView"];
-    [self.fDefaults setBool:makeSmall forKey:@"SmallView"];
-
-    //self.fTableView.usesAlternatingRowBackgroundColors = !makeSmall;
-
-    self.fTableView.rowHeight = makeSmall ? kRowHeightSmall : kRowHeightRegular;
-
-    self.fMinHeightConstraint.constant = self.fTableView.rowHeight + self.fTableView.intercellSpacing.height;
-
-    [self.fTableView beginUpdates];
-    [self.fTableView
-        noteHeightOfRowsWithIndexesChanged:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.fTableView.numberOfRows)]];
-    [self.fTableView endUpdates];
-
-    //reloaddata, otherwise the tableview has a bunch of empty cells
-    [self.fTableView reloadData];
+    [self.fLayout toggleSmallView];
 }
 
 - (void)togglePiecesBar:(id)sender
@@ -3453,22 +3417,14 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)toggleStatusBar:(id)sender
 {
-    BOOL const show = self.fStatusBar == nil || self.fStatusBar.isHidden;
-    [self.fDefaults setBool:show forKey:@"StatusBar"];
-    [self updateMainWindow];
+    [self.fLayout toggleStatusBar];
+    [self fullUpdateUI];
 }
 
 - (void)toggleFilterBar:(id)sender
 {
-    BOOL const show = self.fFilterBar == nil || self.fFilterBar.isHidden;
-
-    //disable filtering when hiding (have to do before updateMainWindow:)
-    if (!show) {
-        [self.fFilterBar reset];
-    }
-
-    [self.fDefaults setBool:show forKey:@"FilterBar"];
-    [self updateMainWindow];
+    [self.fLayout toggleFilterBar];
+    [self fullUpdateUI];
 }
 
 - (void)toggleToolbarShown:(id)sender
@@ -3478,10 +3434,10 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)focusFilterField
 {
-    if (self.fFilterBar == nil || self.fFilterBar.isHidden) {
+    if (!self.fLayout.filterBarVisible) {
         [self toggleFilterBar:self];
     }
-    [self.fFilterBar focusSearchField];
+    [self.fLayout.filterBar focusSearchField];
 }
 
 - (BOOL)acceptsPreviewPanelControl:(QLPreviewPanel*)panel
@@ -3586,7 +3542,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (BOOL)mainToolbarFilterBarVisible
 {
-    return !(self.fFilterBar == nil || self.fFilterBar.isHidden);
+    return self.fLayout.filterBarVisible;
 }
 
 - (BOOL)mainToolbarQuickLookVisible
@@ -3670,7 +3626,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 
     //enable toggle status bar
-    BOOL statusBarVisible = self.fStatusBar && !self.fStatusBar.isHidden;
+    BOOL statusBarVisible = self.fLayout.statusBarVisible;
     if (action == @selector(toggleStatusBar:)) {
         NSString* title = !statusBarVisible ? NSLocalizedString(@"Show Status Bar", "View menu -> Status Bar") :
                                               NSLocalizedString(@"Hide Status Bar", "View menu -> Status Bar");
@@ -3680,7 +3636,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 
     //enable toggle filter bar
-    BOOL filterBarVisible = self.fFilterBar && !self.fFilterBar.isHidden;
+    BOOL filterBarVisible = self.fLayout.filterBarVisible;
     if (action == @selector(toggleFilterBar:)) {
         NSString* title = !filterBarVisible ? NSLocalizedString(@"Show Filter Bar", "View menu -> Filter Bar") :
                                               NSLocalizedString(@"Hide Filter Bar", "View menu -> Filter Bar");
@@ -3717,7 +3673,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     if (action == @selector(removeNoDelete:) || action == @selector(removeDeleteData:)) {
         BOOL warning = NO;
 
-        if (self.fFilterBar.isFocused == YES) {
+        if (self.fLayout.filterBar.isFocused == YES) {
             return NO;
         }
 
@@ -3984,40 +3940,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
              keyEquivalent:@""];
 
     return menu;
-}
-
-- (void)updateMainWindow
-{
-    if (self.fStatusBar == nil) {
-        self.fStatusBar = [[StatusBarController alloc] initWithLib:self.fLib];
-        self.fStatusBar.layoutAttribute = NSLayoutAttributeBottom;
-        self.fStatusBar.automaticallyAdjustsSize = NO;
-
-        [self.fWindow addTitlebarAccessoryViewController:self.fStatusBar];
-    }
-
-    if ([self.fDefaults boolForKey:@"StatusBar"]) {
-        self.fStatusBar.hidden = NO;
-    } else {
-        self.fStatusBar.hidden = YES;
-    }
-
-    if (self.fFilterBar == nil) {
-        self.fFilterBar = [[FilterBarController alloc] init];
-        self.fFilterBar.layoutAttribute = NSLayoutAttributeBottom;
-        self.fFilterBar.automaticallyAdjustsSize = NO;
-
-        [self.fWindow addTitlebarAccessoryViewController:self.fFilterBar];
-    }
-
-    if ([self.fDefaults boolForKey:@"FilterBar"]) {
-        self.fFilterBar.hidden = NO;
-        [self focusFilterField];
-    } else {
-        self.fFilterBar.hidden = YES;
-    }
-
-    [self fullUpdateUI];
 }
 
 - (void)updateBottomCountText
