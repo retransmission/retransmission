@@ -49,6 +49,16 @@ typedef NS_ENUM(NSUInteger, ToolbarGroupTag) { //
     [self.toolbar validateVisibleItems];
 }
 
+- (void)updateInspectorButton
+{
+    for (NSToolbarItem* item in self.toolbar.visibleItems) {
+        if ([item.itemIdentifier isEqualToString:ToolbarItemIdentifierInfo]) {
+            [item validate];
+            break;
+        }
+    }
+}
+
 #pragma mark - Toolbar
 
 - (NSToolbarItem*)toolbarItemWithIdentifier:(NSString*)identifier

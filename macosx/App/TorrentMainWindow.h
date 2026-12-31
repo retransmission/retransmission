@@ -8,7 +8,7 @@
 
 @interface TorrentMainWindow : NSWindow
 
-@property(nonatomic, strong, readonly) NSSplitViewItem* inspectorItem;
+@property(nonatomic) BOOL inspectorVisible;
 
 - (instancetype)initWithMainView:(TorrentMainView*)mainView inspector:(NSViewController*)inspector;
 

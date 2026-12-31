@@ -240,7 +240,6 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 
 @interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
 
-@property(nonatomic) NSLayoutConstraint* fMinHeightConstraint;
 @property(nonatomic) TorrentMainWindow* fWindow;
 @property(nonatomic) TorrentMainView* fMainView;
 @property(nonatomic) SPUStandardUpdaterController* fUpdaterController;
@@ -689,7 +688,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         _fMainView = [[TorrentMainView alloc] initWithFrame:NSZeroRect];
         _fInfoController = [[InspectorViewController alloc] init];
         _fWindow = [[TorrentMainWindow alloc] initWithMainView:_fMainView inspector:_fInfoController];
-        [_fWindow.inspectorItem addObserver:self forKeyPath:@"collapsed" options:0 context:nullptr];
+        [_fWindow addObserver:self forKeyPath:@"inspectorVisible" options:0 context:nullptr];
 
         [self bindInterfaceActions];
 
@@ -795,9 +794,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     self.fTableView.rowHeight = small ? kRowHeightSmall : kRowHeightRegular;
     self.fTableView.usesAutomaticRowHeights = NO;
     self.fTableView.floatsGroupRows = YES;
-    self.fMinHeightConstraint = [self.fTableView.enclosingScrollView.heightAnchor
-        constraintGreaterThanOrEqualToConstant:self.fTableView.rowHeight + self.fTableView.intercellSpacing.height];
-    self.fMinHeightConstraint.active = YES;
     //self.fTableView.usesAlternatingRowBackgroundColors = !small;
 
     self.fWindow.movableByWindowBackground = YES;
@@ -2195,12 +2191,12 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     if (!self.fWindow.visible) {
         [self showMainWindow:nil];
     }
-    self.fWindow.inspectorItem.animator.collapsed = self.mainToolbarInfoVisible;
+    self.fWindow.inspectorVisible = !self.fWindow.inspectorVisible;
 }
 
 - (void)observeValueForKeyPath:(NSString*)keyPath ofObject:(id)object change:(NSDictionary*)change context:(void*)context
 {
-    if (object != self.fWindow.inspectorItem) {
+    if (object != self.fWindow || ![keyPath isEqualToString:@"inspectorVisible"]) {
         [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
         return;
     }
@@ -2213,7 +2209,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     if ([QLPreviewPanel sharedPreviewPanelExists] && [QLPreviewPanel sharedPreviewPanel].visible) {
         [[QLPreviewPanel sharedPreviewPanel] reloadData];
     }
-    [self.fToolbarController validate];
+    [self.fToolbarController updateInspectorButton];
 }
 
 - (void)resetInfo
@@ -3531,8 +3527,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     self.fTableView.rowHeight = makeSmall ? kRowHeightSmall : kRowHeightRegular;
 
-    self.fMinHeightConstraint.constant = self.fTableView.rowHeight + self.fTableView.intercellSpacing.height;
-
     [self.fTableView beginUpdates];
     [self.fTableView
         noteHeightOfRowsWithIndexesChanged:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.fTableView.numberOfRows)]];
@@ -3684,7 +3678,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (BOOL)mainToolbarInfoVisible
 {
-    return !self.fWindow.inspectorItem.collapsed;
+    return self.fWindow.inspectorVisible;
 }
 
 - (BOOL)mainToolbarFilterBarVisible
