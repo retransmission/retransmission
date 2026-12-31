@@ -30,9 +30,18 @@ target_sources(libtransmission-app-test
 		remove-prompt-test.cc
 		rpc-client-test.cc
 		rpc-whitelist-test.cc
+		session-change-source-test.cc
+		session-connection-test.cc
+		session-error-reply-test.cc
 		session-fixtures.h
+		session-lifecycle-add-test.cc
+		session-lifecycle-test.cc
 		session-poller-test.cc
+		session-rpc-add-test.cc
+		session-rpc-test.cc
+		session-shutdown-test.cc
 		session-source-test.cc
+		session-test-fixtures.h
 		session-test.cc
 		test-fixtures.h
 		test-prefs.h
@@ -73,7 +82,7 @@ target_compile_definitions(libtransmission-app-test
 
 target_compile_options(libtransmission-app-test
 	PRIVATE
-		# session-test.cc has more sections than an MSVC object holds by default
+		# a session-*-test.cc can have more sections than an MSVC object holds by default
 		$<$<CXX_COMPILER_ID:MSVC>:/bigobj>)
 
 target_link_libraries(libtransmission-app-test
