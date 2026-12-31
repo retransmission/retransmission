@@ -9,6 +9,8 @@
 #include <utility>
 #include <vector>
 
+#include <fmt/format.h>
+
 #include <QAbstractItemModelTester>
 #include <QApplication>
 #include <QCollator>
@@ -43,12 +45,17 @@ namespace
 {
 
 // an object-format `torrent_get` row
-[[nodiscard]] tr_variant::Map make_row(tr_torrent_id_t const id, std::string_view const name, int64_t const rate_download = 0)
+[[nodiscard]] tr_variant::Map make_row(
+    tr_torrent_id_t const id,
+    std::string_view const name,
+    int64_t const rate_download = 0,
+    tr_torrent_activity const status = TR_STATUS_STOPPED)
 {
-    auto row = tr_variant::Map{ 3U };
+    auto row = tr_variant::Map{ 4U };
     row.try_emplace(TR_KEY_id, id);
     row.try_emplace(TR_KEY_name, name);
     row.try_emplace(TR_KEY_rate_download, rate_download);
+    row.try_emplace(TR_KEY_status, static_cast<int64_t>(status));
     return row;
 }
 
@@ -187,6 +194,59 @@ private slots:
             make_args(make_row(1, "alpha"sv, 200), make_row(2, "bravo"sv, 200), make_row(6, "foxtrot"sv, 200)),
             Coverage::Partial);
         QVERIFY(spans == (Spans{ { 0, 4 } }));
+    }
+
+    static void placesARowThatEntersTheFilterAsAnotherMoves()
+    {
+        auto client = Client{};
+        client.prefs.set(TR_KEY_show_mode, ShowMode::ShowDownloading);
+        client.prefs.set(TR_KEY_sort_mode, SortMode::SortByActivity);
+        client.list.update(
+            make_args(
+                make_row(1, "a"sv, 50, TR_STATUS_DOWNLOAD),
+                make_row(2, "b"sv, 30, TR_STATUS_DOWNLOAD),
+                make_row(3, "c"sv, 40, TR_STATUS_DOWNLOAD),
+                make_row(4, "d"sv, 0, TR_STATUS_STOPPED)),
+            Coverage::Complete);
+        QVERIFY(ids_of(client.filter) == (Ids{ 1, 3, 2 }));
+
+        client.list.update(
+            make_args(make_row(3, "c"sv, 60, TR_STATUS_DOWNLOAD), make_row(4, "d"sv, 55, TR_STATUS_DOWNLOAD)),
+            Coverage::Partial);
+        QVERIFY(ids_of(client.filter) == (Ids{ 3, 4, 1, 2 }));
+    }
+
+    static void aRowThatEntersTheFilterIsNotSelected()
+    {
+        // With over 1000 rows, all selected, Qt's selection model tracks a layout change by row count alone.
+        static auto constexpr Count = tr_torrent_id_t{ 1100 };
+
+        auto client = Client{};
+        client.prefs.set(TR_KEY_show_mode, ShowMode::ShowDownloading);
+        auto rows = tr_variant::Vector{};
+        for (auto id = tr_torrent_id_t{ 1 }; id <= Count; ++id) {
+            rows.emplace_back(make_row(id, fmt::format("{:04d}", id), 0, id == Count ? TR_STATUS_STOPPED : TR_STATUS_DOWNLOAD));
+        }
+        auto args = tr_variant::Map{ 1U };
+        args.try_emplace(TR_KEY_torrents, std::move(rows));
+        client.list.update(args, Coverage::Complete);
+        QCOMPARE(client.filter.rowCount(), Count - 1);
+
+        auto selection = QItemSelectionModel{ &client.filter };
+        selection.select(
+            QItemSelection{ client.filter.index(0, 0), client.filter.index(Count - 2, 0) },
+            QItemSelectionModel::Select);
+        selection.setCurrentIndex(client.filter.index(500, 0), QItemSelectionModel::NoUpdate);
+
+        // the current row leaves as another enters, so the count stays the same
+        client.list.update(
+            make_args(make_row(501, "0501"sv, 0, TR_STATUS_STOPPED), make_row(Count, "1100"sv, 0, TR_STATUS_DOWNLOAD)),
+            Coverage::Partial);
+        QCOMPARE(client.filter.rowCount(), Count - 1);
+        QCOMPARE(id_of(client.filter.index(Count - 2, 0)), Count);
+        QVERIFY(!selection.isSelected(client.filter.index(Count - 2, 0)));
+        QCOMPARE(selection.selectedIndexes().size(), Count - 2);
+        QVERIFY(selection.currentIndex().isValid()); // now a neighbor
     }
 
     static void placesANewRowAfterTheSameUpdateMovedAnother()
