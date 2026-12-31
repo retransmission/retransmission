@@ -107,11 +107,7 @@
                                   keyEquivalent:@"s"];
     saveAs.symbolName = @"arrow.down.doc";
 
-    NSMenu* shareSubmenu = [NSMenu makeShareSubmenu];
-    shareSubmenu.delegate = (id<NSMenuDelegate>)self.controller;
-    NSMenuItem* shareItem = [menu addItemWithTitle:LStr(@"Share Torrent File") action:nil keyEquivalent:@""];
-    shareItem.submenu = shareSubmenu;
-    shareItem.symbolName = @"square.and.arrow.up";
+    [menu addShareItemWithTitle:LStr(@"Share Torrent File") delegate:(id<NSMenuDelegate>)self.controller];
 
     [menu addItemWithTitle:LStr(@"Copy Magnet Link to Clipboard") action:@selector(copyMagnetLinks:) keyEquivalent:@""];
 

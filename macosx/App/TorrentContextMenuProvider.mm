@@ -83,13 +83,8 @@
                                                   symbolName:@"arrow.down.doc"];
     [menu addItem:saveAsItem];
 
-    // 11. Share Torrent File (with submenu)
-    NSMenuItem* shareItem = [NSMenuItem createItemWithTitle:LStr(@"Share Torrent File") target:nil action:nil
-                                                 symbolName:@"square.and.arrow.up"];
-    NSMenu* shareSubmenu = [NSMenu makeShareSubmenu];
-    shareSubmenu.delegate = (id<NSMenuDelegate>)target;
-    shareItem.submenu = shareSubmenu;
-    [menu addItem:shareItem];
+    // 11. Share Torrent File
+    [menu addShareItemWithTitle:LStr(@"Share Torrent File") delegate:(id<NSMenuDelegate>)target];
 
     // 12. Copy Magnet Link to Clipboard
     NSMenuItem* magnetItem = [NSMenuItem createItemWithTitle:LStr(@"Copy Magnet Link to Clipboard") target:target

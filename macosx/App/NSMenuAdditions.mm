@@ -53,7 +53,7 @@
 @end
 
 static NSUserInterfaceItemIdentifier const TRGroupsSubmenuIdentifier = @"com.retransmission.menu.groups";
-static NSUserInterfaceItemIdentifier const TRShareSubmenuIdentifier = @"com.retransmission.menu.share";
+static NSUserInterfaceItemIdentifier const TRShareIdentifier = @"com.retransmission.menu.share";
 
 @implementation NSMenu (Submenu)
 + (instancetype)makeGroupsSubmenu
@@ -63,11 +63,46 @@ static NSUserInterfaceItemIdentifier const TRShareSubmenuIdentifier = @"com.retr
     return result;
 }
 
-+ (instancetype)makeShareSubmenu
+- (void)addShareItemWithTitle:(NSString*)title delegate:(id<NSMenuDelegate>)delegate
 {
-    auto result = [[self alloc] initWithTitle:@""];
-    result.identifier = TRShareSubmenuIdentifier;
-    return result;
+    NSMenuItem* item = [self addItemWithTitle:title action:nil keyEquivalent:@""];
+    item.symbolName = @"square.and.arrow.up";
+    if (@available(macOS 13.0, *)) {
+        item.identifier = TRShareIdentifier;
+        self.delegate = delegate;
+    } else {
+        NSMenu* submenu = [[NSMenu alloc] initWithTitle:@""];
+        submenu.identifier = TRShareIdentifier;
+        submenu.delegate = delegate;
+        item.submenu = submenu;
+    }
+}
+
+- (void)updateShareItemWithURLs:(NSArray<NSURL*>*)urls delegate:(id<NSSharingServicePickerDelegate>)delegate
+{
+    // The picker captures the selection when it is created.
+    NSInteger index = [self.itemArray indexOfObjectPassingTest:^BOOL(NSMenuItem* item, NSUInteger, BOOL*) {
+        return [item.identifier isEqualToString:TRShareIdentifier];
+    }];
+    if (index == NSNotFound) {
+        return;
+    }
+
+    NSString* title = [self itemAtIndex:index].title;
+    NSMenuItem* item;
+    if (urls.count > 0) {
+        NSSharingServicePicker* picker = [[NSSharingServicePicker alloc] initWithItems:urls];
+        picker.delegate = delegate;
+        item = picker.standardShareMenuItem;
+        item.title = title;
+    } else {
+        item = [[NSMenuItem alloc] initWithTitle:title action:nil keyEquivalent:@""];
+        item.symbolName = @"square.and.arrow.up";
+        item.enabled = NO;
+    }
+    item.identifier = TRShareIdentifier;
+    [self removeItemAtIndex:index];
+    [self insertItem:item atIndex:index];
 }
 
 - (BOOL)isGroupsSubmenu
@@ -77,6 +112,6 @@ static NSUserInterfaceItemIdentifier const TRShareSubmenuIdentifier = @"com.retr
 
 - (BOOL)isShareSubmenu
 {
-    return [self.identifier isEqualToString:TRShareSubmenuIdentifier];
+    return [self.identifier isEqualToString:TRShareIdentifier];
 }
 @end

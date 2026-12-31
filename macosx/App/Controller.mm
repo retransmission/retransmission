@@ -238,7 +238,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
+@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuDelegate, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
 
 @property(nonatomic) NSLayoutConstraint* fMinHeightConstraint;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -3186,9 +3186,14 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             [groupMenu removeItemAtIndex:0];
             [menu addItem:item];
         }
-    } else if (menu.isShareSubmenu) {
+    } else if (@available(macOS 13.0, *)) {
+        [menu updateShareItemWithURLs:self.selectedTorrentFileURLs delegate:self];
+    }
+#if __MAC_OS_X_VERSION_MIN_REQUIRED < __MAC_13_0
+    else if (menu.isShareSubmenu) {
         [self updateShareMenu:menu];
     }
+#endif
 }
 
 - (void)setGroup:(id)sender
@@ -3628,6 +3633,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     return fileURLs;
 }
 
+#if __MAC_OS_X_VERSION_MIN_REQUIRED < __MAC_13_0
 - (void)performShareMenuAction:(NSMenuItem*)sender
 {
     NSSharingService* service = sender.representedObject;
@@ -3653,6 +3659,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         [menu addItem:item];
     }
 }
+#endif
 
 #pragma mark - NSSharingServicePickerDelegate
 
