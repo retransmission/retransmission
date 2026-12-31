@@ -8,7 +8,7 @@
 
 - (instancetype)initForWindow:(NSWindow*)window;
 
-- (void)setTorrents:(NSArray<NSString*>*)files;
+- (void)setTorrentCount:(NSUInteger)count name:(NSString*)name fileCount:(NSUInteger)fileCount size:(uint64_t)size;
 - (void)setFile:(NSString*)file;
 - (void)setURL:(NSString*)url;
 
