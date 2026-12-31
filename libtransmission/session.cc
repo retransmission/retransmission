@@ -2661,7 +2661,7 @@ uint64_t tr::detail::write_budget_for_memory(std::optional<uint64_t> const memor
     static auto constexpr AssumedMemory = 512U * MiB;
 
     // A sixteenth of memory keeps the budget and the retained-block
-    // cache, which is half the budget, under a tenth of memory together.
+    // cache, at most half the budget, under a tenth of memory together.
     // 64 MiB keeps up with a gigabit link at a half-second request round
     // trip. One MiB is the least the setting itself can ask for.
     return std::clamp(memory.value_or(AssumedMemory) / 16U, MiB, 64U * MiB);
