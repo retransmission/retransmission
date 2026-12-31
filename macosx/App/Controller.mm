@@ -24,6 +24,7 @@
 #import "CocoaCompatibility.h"
 
 #import "Controller.h"
+#import "TorrentTableDataSource.h"
 #import "TorrentDropController.h"
 #import "TorrentSharingController.h"
 #import "TorrentHistoryController.h"
@@ -71,8 +72,6 @@
 #import "NSMenuAdditions.h"
 #import "TorrentMainWindow.h"
 #import "TorrentMainView.h"
-
-static NSPasteboardType const kTorrentTableViewDataType = @"org.retransmission.retransmission.torrent-id";
 
 static NSTimeInterval const kUpdateUISeconds = 1.0;
 
@@ -229,7 +228,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, TorrentDropControllerDelegate, TorrentFileActionsControllerDelegate, TorrentAddCoordinatorDelegate, TorrentOpeningControllerDelegate, TorrentRemovalControllerDelegate, UserNotificationControllerDelegate>
+@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, TorrentTableDataSourceDelegate, NSMenuItemValidation, NSPopoverDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, TorrentDropControllerDelegate, TorrentFileActionsControllerDelegate, TorrentAddCoordinatorDelegate, TorrentOpeningControllerDelegate, TorrentRemovalControllerDelegate, UserNotificationControllerDelegate>
 
 @property(nonatomic) MainWindowLayoutController* fLayout;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -251,6 +250,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic, readonly) TorrentHistoryController* fHistory;
 @property(nonatomic, readonly) TorrentSharingController* fSharingController;
 @property(nonatomic, readonly) TorrentDropController* fDropController;
+@property(nonatomic, readonly) TorrentTableDataSource* fTableDataSource;
 @property(nonatomic, readonly) TorrentTableUpdater* fTableUpdater;
 
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
@@ -681,6 +681,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         _fTorrents = [[NSMutableArray alloc] init];
         _fTableUpdater = [[TorrentTableUpdater alloc] initWithTableView:self.fTableView defaults:_fDefaults];
+        _fTableDataSource = [[TorrentTableDataSource alloc] initWithTableUpdater:_fTableUpdater defaults:_fDefaults delegate:self];
+        self.fTableView.dataSource = _fTableDataSource;
 
         _fRemovalController = [[TorrentRemovalController alloc] initWithWindow:_fWindow defaults:_fDefaults torrents:_fTorrents
                                                                   tableUpdater:_fTableUpdater
@@ -749,8 +751,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)bindInterfaceActions
 {
-    self.fTableView.dataSource = self;
-
     self.fActionButton.target = self;
     self.fActionButton.action = @selector(showGlobalPopover:);
 
@@ -802,7 +802,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         @"Remove all torrents that have completed seeding.",
         "Main window -> 3rd bottom left button (remove all) tooltip");
 
-    [self.fTableView registerForDraggedTypes:@[ kTorrentTableViewDataType ]];
+    [self.fTableView registerForDraggedTypes:@[ TorrentTableDataSource.pasteboardType ]];
     [self.fWindow registerForDraggedTypes:@[ NSPasteboardTypeFileURL, NSPasteboardTypeURL ]];
 
     auto* const session = self.fLib;
@@ -1834,199 +1834,77 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [self.fNotifications notifyAutoImport:path.lastPathComponent];
 }
 
-- (NSInteger)outlineView:(NSOutlineView*)outlineView numberOfChildrenOfItem:(id)item
+- (void)moveTorrents:(NSArray<Torrent*>*)movingTorrents toGroup:(TorrentGroup*)group childIndex:(NSInteger)newRow
 {
-    if (item) {
-        return ((TorrentGroup*)item).torrents.count;
-    } else {
-        return self.fTableUpdater.rows.count;
-    }
-}
+    if (group) {
+        NSInteger const groupIndex = group.groupIndex;
 
-- (id)outlineView:(NSOutlineView*)outlineView child:(NSInteger)index ofItem:(id)item
-{
-    if (item) {
-        return ((TorrentGroup*)item).torrents[index];
-    } else {
-        return self.fTableUpdater.rows[index];
-    }
-}
-
-- (BOOL)outlineView:(NSOutlineView*)outlineView isItemExpandable:(id)item
-{
-    return ![item isKindOfClass:[Torrent class]];
-}
-
-- (id<NSPasteboardWriting>)outlineView:(NSOutlineView*)outlineView pasteboardWriterForItem:(id)item
-{
-    if (![item isKindOfClass:Torrent.class]) {
-        return nil;
-    }
-    if (![self.fDefaults boolForKey:@"SortByGroup"] && ![[self.fDefaults stringForKey:@"Sort"] isEqualToString:SortTypeOrder]) {
-        return nil;
+        for (Torrent* torrent in movingTorrents) {
+            [torrent setGroupValue:groupIndex determinationType:TorrentDeterminationUserSpecified];
+        }
     }
 
-    Torrent* torrent = item;
-    NSPasteboardItem* writer = [[NSPasteboardItem alloc] init];
-    return [writer setPropertyList:@(torrent.id) forType:kTorrentTableViewDataType] ? writer : nil;
-}
-
-- (NSDragOperation)outlineView:(NSOutlineView*)outlineView
-                  validateDrop:(id<NSDraggingInfo>)info
-                  proposedItem:(id)item
-            proposedChildIndex:(NSInteger)index
-{
-    NSPasteboard* pasteboard = info.draggingPasteboard;
-    if (info.draggingSource == outlineView && [pasteboard.types containsObject:kTorrentTableViewDataType]) {
-        if ([self.fDefaults boolForKey:@"SortByGroup"]) {
-            if (!item) {
-                return NSDragOperationNone;
-            }
-
-            if ([[self.fDefaults stringForKey:@"Sort"] isEqualToString:SortTypeOrder]) {
-                if ([item isKindOfClass:[Torrent class]]) {
-                    TorrentGroup* group = [self.fTableView parentForItem:item];
-                    index = [group.torrents indexOfObject:item] + 1;
-                    item = group;
-                }
-            } else {
-                if ([item isKindOfClass:[Torrent class]]) {
-                    item = [self.fTableView parentForItem:item];
-                }
-                index = NSOutlineViewDropOnItemIndex;
-            }
-        } else {
-            if (index == NSOutlineViewDropOnItemIndex) {
-                return NSDragOperationNone;
-            }
-
-            if (item) {
-                index = [self.fTableView rowForItem:item] + 1;
-                item = nil;
-            }
-        }
-
-        [self.fTableView setDropItem:item dropChildIndex:index];
-        return NSDragOperationGeneric;
-    }
-
-    return NSDragOperationNone;
-}
-
-- (BOOL)outlineView:(NSOutlineView*)outlineView acceptDrop:(id<NSDraggingInfo>)info item:(id)item childIndex:(NSInteger)newRow
-{
-    NSPasteboard* pasteboard = info.draggingPasteboard;
-    if (info.draggingSource == outlineView && [pasteboard.types containsObject:kTorrentTableViewDataType]) {
-        NSArray<NSPasteboardItem*>* items = pasteboard.pasteboardItems;
-        NSMutableSet<NSNumber*>* identifiers = [NSMutableSet setWithCapacity:items.count];
-        for (NSPasteboardItem* writer in items) {
-            NSNumber* identifier = [writer propertyListForType:kTorrentTableViewDataType];
-            if (![identifier isKindOfClass:NSNumber.class]) {
-                return NO;
-            }
-            [identifiers addObject:identifier];
-        }
-
-        // Rows can change while dragging. Resolve the whole selection in display order before moving anything.
-        NSMutableArray<Torrent*>* movingTorrents = [NSMutableArray arrayWithCapacity:items.count];
-        NSInteger const rowCount = outlineView.numberOfRows;
-        for (NSInteger row = 0; row < rowCount && movingTorrents.count < items.count; ++row) {
-            Torrent* torrent = [outlineView itemAtRow:row];
-            if ([torrent isKindOfClass:Torrent.class] && [identifiers containsObject:@(torrent.id)]) {
-                [movingTorrents addObject:torrent];
-            }
-        }
-        if (movingTorrents.count == 0 || movingTorrents.count != items.count) {
-            return NO;
-        }
-
-        if (item && ![item isKindOfClass:TorrentGroup.class]) {
-            return NO;
-        }
-        TorrentGroup* group = item;
+    //reorder queue order
+    if (newRow != NSOutlineViewDropOnItemIndex) {
         NSArray* groupTorrents = group ? group.torrents : self.fTableUpdater.rows;
-        if (newRow == NSOutlineViewDropOnItemIndex) {
-            if (!group) {
-                return NO;
-            }
-        } else if (newRow < 0 || static_cast<NSUInteger>(newRow) > groupTorrents.count) {
-            return NO;
-        }
-
-        //change groups
-        if (group) {
-            NSInteger const groupIndex = group.groupIndex;
-
-            for (Torrent* torrent in movingTorrents) {
-                [torrent setGroupValue:groupIndex determinationType:TorrentDeterminationUserSpecified];
+        Torrent* topTorrent = nil;
+        for (NSInteger i = newRow - 1; i >= 0; i--) {
+            Torrent* tempTorrent = groupTorrents[i];
+            if (![movingTorrents containsObject:tempTorrent]) {
+                topTorrent = tempTorrent;
+                break;
             }
         }
 
-        //reorder queue order
-        if (newRow != NSOutlineViewDropOnItemIndex) {
-            //find torrent to place under
-            Torrent* topTorrent = nil;
-            for (NSInteger i = newRow - 1; i >= 0; i--) {
-                Torrent* tempTorrent = groupTorrents[i];
-                if (![movingTorrents containsObject:tempTorrent]) {
-                    topTorrent = tempTorrent;
-                    break;
+        //remove objects to reinsert
+        [self.fTorrents removeObjectsInArray:movingTorrents];
+
+        //insert objects at new location
+        NSUInteger const insertIndex = topTorrent ? [self.fTorrents indexOfObject:topTorrent] + 1 : 0;
+        NSIndexSet* insertIndexes = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(insertIndex, movingTorrents.count)];
+        [self.fTorrents insertObjects:movingTorrents atIndexes:insertIndexes];
+
+        //we need to make sure the queue order is updated in the Torrent object before we sort - safest to just reset all queue positions
+        NSUInteger i = 0;
+        for (Torrent* torrent in self.fTorrents) {
+            torrent.queuePosition = i++;
+        }
+
+        //do the drag animation here so that the dragged torrents are the ones that are animated as moving, and not the torrents around them
+        [self.fTableView beginUpdates];
+
+        NSUInteger insertDisplayIndex = topTorrent ? [groupTorrents indexOfObject:topTorrent] + 1 : 0;
+
+        for (Torrent* torrent in movingTorrents) {
+            TorrentGroup* oldParent = group ? [self.fTableView parentForItem:torrent] : nil;
+            NSMutableArray* oldTorrents = oldParent ? oldParent.torrents : self.fTableUpdater.rows;
+            NSUInteger const oldIndex = [oldTorrents indexOfObject:torrent];
+
+            if (group == oldParent) {
+                if (oldIndex < insertDisplayIndex) {
+                    --insertDisplayIndex;
                 }
+                [oldTorrents moveObjectAtIndex:oldIndex toIndex:insertDisplayIndex];
+            } else {
+                NSAssert(group && oldParent, @"Expected to be dragging between group rows");
+
+                NSMutableArray* newTorrents = group.torrents;
+                [newTorrents insertObject:torrent atIndex:insertDisplayIndex];
+                [oldTorrents removeObjectAtIndex:oldIndex];
             }
 
-            //remove objects to reinsert
-            [self.fTorrents removeObjectsInArray:movingTorrents];
+            [self.fTableView moveItemAtIndex:oldIndex inParent:oldParent toIndex:insertDisplayIndex inParent:group];
 
-            //insert objects at new location
-            NSUInteger const insertIndex = topTorrent ? [self.fTorrents indexOfObject:topTorrent] + 1 : 0;
-            NSIndexSet* insertIndexes = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(insertIndex, movingTorrents.count)];
-            [self.fTorrents insertObjects:movingTorrents atIndexes:insertIndexes];
-
-            //we need to make sure the queue order is updated in the Torrent object before we sort - safest to just reset all queue positions
-            NSUInteger i = 0;
-            for (Torrent* torrent in self.fTorrents) {
-                torrent.queuePosition = i++;
-            }
-
-            //do the drag animation here so that the dragged torrents are the ones that are animated as moving, and not the torrents around them
-            [self.fTableView beginUpdates];
-
-            NSUInteger insertDisplayIndex = topTorrent ? [groupTorrents indexOfObject:topTorrent] + 1 : 0;
-
-            for (Torrent* torrent in movingTorrents) {
-                TorrentGroup* oldParent = item ? [self.fTableView parentForItem:torrent] : nil;
-                NSMutableArray* oldTorrents = oldParent ? oldParent.torrents : self.fTableUpdater.rows;
-                NSUInteger const oldIndex = [oldTorrents indexOfObject:torrent];
-
-                if (item == oldParent) {
-                    if (oldIndex < insertDisplayIndex) {
-                        --insertDisplayIndex;
-                    }
-                    [oldTorrents moveObjectAtIndex:oldIndex toIndex:insertDisplayIndex];
-                } else {
-                    NSAssert(item && oldParent, @"Expected to be dragging between group rows");
-
-                    NSMutableArray* newTorrents = ((TorrentGroup*)item).torrents;
-                    [newTorrents insertObject:torrent atIndex:insertDisplayIndex];
-                    [oldTorrents removeObjectAtIndex:oldIndex];
-                }
-
-                [self.fTableView moveItemAtIndex:oldIndex inParent:oldParent toIndex:insertDisplayIndex inParent:item];
-
-                ++insertDisplayIndex;
-            }
-
-            [self.fTableView endUpdates];
+            ++insertDisplayIndex;
         }
 
-        // sorting reads the queue positions from the stats
-        [self requestStats:^{
-            [self applyFilter];
-        }];
-        return YES;
+        [self.fTableView endUpdates];
     }
 
-    return NO;
+    // sorting reads the queue positions from the stats
+    [self requestStats:^{
+        [self applyFilter];
+    }];
 }
 
 - (void)torrentTableViewSelectionDidChange:(NSNotification*)notification
