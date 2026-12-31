@@ -33,6 +33,11 @@ public:
         tr::app::AddData addme,
         tr::app::AddOptions const& preset,
         QWidget* parent = nullptr);
+    ~OptionsDialog() override;
+    OptionsDialog(OptionsDialog&&) = delete;
+    OptionsDialog(OptionsDialog const&) = delete;
+    OptionsDialog& operator=(OptionsDialog&&) = delete;
+    OptionsDialog& operator=(OptionsDialog const&) = delete;
 
     void reject() override;
 

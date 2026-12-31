@@ -13,6 +13,7 @@
 #include <tuple>
 #include <utility>
 
+#include <QtCore/QFileInfo>
 #include <QtCore/QMimeData>
 #include <QtCore/QProcess> // openSelect() on Windows and macOS
 #include <QtCore/QTimer>
@@ -466,12 +467,7 @@ void openSelect(QString const& path)
 #elif defined(Q_OS_MAC)
 void openSelect(QString const& path)
 {
-    QProcess::startDetached(
-        QStringLiteral("/usr/bin/osascript"),
-        { QStringLiteral("-e"),
-          QStringLiteral("tell application \"Finder\" to reveal POSIX file \"%1\"").arg(path),
-          QStringLiteral("-e"),
-          QStringLiteral("tell application \"Finder\" to activate") });
+    QProcess::startDetached(QStringLiteral("/usr/bin/open"), { QStringLiteral("-R"), QFileInfo{ path }.absoluteFilePath() });
 }
 #else
 void openSelect(QString const& path)

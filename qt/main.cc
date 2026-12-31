@@ -271,12 +271,16 @@ int tr_main(int argc, char** argv)
 
     minimized = tr::app::starts_minimized(prefs, minimized);
 
-    auto qt_argv = std::vector<char*>{ argv[0] };
-    if (qt_args_start_idx >= 0) {
-        qt_argv.insert(qt_argv.end(), &argv[qt_args_start_idx], &argv[argc]);
+    auto qt_argv = std::vector<char*>{};
+    if (argc > 0) {
+        qt_argv.push_back(argv[0]);
+        if (qt_args_start_idx >= 0) {
+            qt_argv.insert(qt_argv.end(), &argv[qt_args_start_idx], &argv[argc]);
+        }
     }
 
     auto qt_argc = static_cast<int>(std::size(qt_argv));
+    qt_argv.push_back(nullptr); // QApplication and platform plugins expect a null-terminated argv
     auto app = Application{
         prefs, std::move(startup_coordinator), minimized, standalone, config_dir, filenames, qt_argc, std::data(qt_argv)
     };

@@ -214,9 +214,11 @@ public:
 
     ~ComTransport() override
     {
-        // Cleared first: COM can still hand out a factory-built InteropObject
-        // until every revocation below has landed.
-        InteropObject::publish_instance(nullptr);
+        // COM can build an InteropObject until the process exits; from here on it answers for no Instance.
+        // QAxFactory::stopServer() would end that, but sleeps for a second while the closing window is on screen.
+        if (object_ != nullptr) {
+            InteropObject::publish_instance(nullptr);
+        }
 
         if (config_cookie_ != 0U && table_ != nullptr) {
             table_->Revoke(config_cookie_);
@@ -231,6 +233,8 @@ public:
         }
 
         if (wrapper_ != nullptr) {
+            // a caller may still hold the wrapper, which must not reach `object_` once it's gone
+            ::CoDisconnectObject(wrapper_, 0U);
             wrapper_->Release();
         }
     }
@@ -244,9 +248,7 @@ public:
         InteropObject::publish_instance(&self);
 
         QAxFactory::startServer();
-        // answers for whatever publish_instance() named, as a factory-built object does,
-        // so both paths have one decision point
-        object_ = std::make_unique<InteropObject>();
+        object_ = std::make_unique<InteropObject>(self);
         auto* const factory = qAxFactory();
         if (factory == nullptr || !factory->createObjectWrapper(object_.get(), &wrapper_) || wrapper_ == nullptr) {
             qWarning() << "couldn't create the COM interop wrapper";

@@ -40,7 +40,7 @@ public:
     explicit InteropObject(QObject* parent = nullptr);
     explicit InteropObject(tr::interop::Instance& instance, QObject* parent = nullptr);
 
-    // the Instance every InteropObject answers for; it must outlive them
+    // the Instance that factory-built InteropObjects answer for; clear it before the Instance dies
     // NOLINTNEXTLINE(readability-identifier-naming): spelled like the tr::interop API it serves
     static void publish_instance(tr::interop::Instance* instance) noexcept;
 
@@ -60,5 +60,7 @@ public slots:
     // NOLINTEND(readability-identifier-naming)
 
 private:
+    [[nodiscard]] tr::interop::Instance* currentInstance() const noexcept;
+
     tr::interop::Instance* const instance_;
 };

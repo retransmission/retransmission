@@ -118,6 +118,17 @@ OptionsDialog::OptionsDialog(
     reload();
 }
 
+OptionsDialog::~OptionsDialog()
+{
+    prompt_.end();
+
+    // The children outlive the members their handlers use, and ~QDialog's hide() takes focus
+    // from a field, which then emits `editingFinished`.
+    for (auto* const child : findChildren<QObject*>()) {
+        child->disconnect(this);
+    }
+}
+
 /***
 ****
 ***/

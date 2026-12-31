@@ -21,7 +21,7 @@ void InteropObject::publish_instance(tr::interop::Instance* const instance) noex
 
 InteropObject::InteropObject(QObject* const parent)
     : QObject{ parent }
-    , instance_{ published_instance }
+    , instance_{ nullptr }
 {
 }
 
@@ -31,22 +31,31 @@ InteropObject::InteropObject(tr::interop::Instance& instance, QObject* const par
 {
 }
 
+tr::interop::Instance* InteropObject::currentInstance() const noexcept
+{
+    return instance_ != nullptr ? instance_ : published_instance;
+}
+
 bool InteropObject::PresentWindow() const
 {
-    return instance_ != nullptr && instance_->present_window({}) == tr::interop::Reply::Yes;
+    auto* const instance = currentInstance();
+    return instance != nullptr && instance->present_window({}) == tr::interop::Reply::Yes;
 }
 
 bool InteropObject::PresentWindowWithToken(QString const& activation_token) const
 {
-    return instance_ != nullptr && instance_->present_window(activation_token.toStdString()) == tr::interop::Reply::Yes;
+    auto* const instance = currentInstance();
+    return instance != nullptr && instance->present_window(activation_token.toStdString()) == tr::interop::Reply::Yes;
 }
 
 bool InteropObject::AddMetainfo(QString const& metainfo) const
 {
-    return instance_ != nullptr && instance_->add_metainfo(metainfo.toStdString()) == tr::interop::Reply::Yes;
+    auto* const instance = currentInstance();
+    return instance != nullptr && instance->add_metainfo(metainfo.toStdString()) == tr::interop::Reply::Yes;
 }
 
 QString InteropObject::ConfigDir() const
 {
-    return instance_ != nullptr ? QString::fromStdString(instance_->config_dir()) : QString{};
+    auto* const instance = currentInstance();
+    return instance != nullptr ? QString::fromStdString(instance->config_dir()) : QString{};
 }
