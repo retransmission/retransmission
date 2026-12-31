@@ -2,7 +2,6 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
-@import UserNotifications;
 @import Sparkle;
 @import QuickLookUI;
 
@@ -27,6 +26,7 @@
 #import "CocoaCompatibility.h"
 
 #import "Controller.h"
+#import "UserNotificationController.h"
 #import "AutoImportController.h"
 #import "Torrent.h"
 #import "TorrentGroup.h"
@@ -238,7 +238,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
+@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, UserNotificationControllerDelegate>
 
 @property(nonatomic) NSLayoutConstraint* fMinHeightConstraint;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -261,6 +261,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
 @property(nonatomic) MessageWindowController* fMessageController;
 
+@property(nonatomic) UserNotificationController* fNotifications;
 @property(nonatomic) AutoImportController* fAutoImportController;
 
 @property(nonatomic, readonly) NSUserDefaults* fDefaults;
@@ -926,22 +927,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)applicationWillFinishLaunching:(NSNotification*)notification
 {
-    // user notifications
-    UNUserNotificationCenter.currentNotificationCenter.delegate = self;
-    UNNotificationAction* actionShow = [UNNotificationAction actionWithIdentifier:@"actionShow"
-                                                                            title:NSLocalizedString(@"Show", "notification button")
-                                                                          options:UNNotificationActionOptionForeground];
-    UNNotificationCategory* categoryShow = [UNNotificationCategory categoryWithIdentifier:@"categoryShow" actions:@[ actionShow ]
-                                                                        intentIdentifiers:@[]
-                                                                                  options:UNNotificationCategoryOptionNone];
-    [UNUserNotificationCenter.currentNotificationCenter setNotificationCategories:[NSSet setWithObject:categoryShow]];
-    [UNUserNotificationCenter.currentNotificationCenter
-        requestAuthorizationWithOptions:(UNAuthorizationOptionSound | UNAuthorizationOptionAlert | UNAuthorizationOptionBadge)
-                      completionHandler:^(BOOL /*granted*/, NSError* _Nullable error) {
-                          if (error.code > 0) {
-                              NSLog(@"UserNotifications not configured: %@", error.localizedDescription);
-                          }
-                      }];
+    self.fNotifications = [[UserNotificationController alloc] initWithDelegate:self];
+    [self.fNotifications start];
 
     MenuProvider* menuProvider = [[MenuProvider alloc] initWithController:self];
     self.fUpdaterController = [[SPUStandardUpdaterController alloc] initWithUpdaterDelegate:self userDriverDelegate:nil];
@@ -964,13 +951,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         [self quitIfSharingDownloadsWithTransmission];
     }
 
-    //if we were opened from a user notification, do the corresponding action
-    UNNotificationResponse* launchNotification = notification.userInfo[NSApplicationLaunchUserNotificationKey];
-    if (launchNotification) {
-        [self userNotificationCenter:UNUserNotificationCenter.currentNotificationCenter didReceiveNotificationResponse:launchNotification
-                     withCompletionHandler:^{
-                     }];
-    }
+    [self.fNotifications activateResponse:notification.userInfo[NSApplicationLaunchUserNotificationKey]];
 
     self.fAutoImportController = [[AutoImportController alloc] initWithDefaults:self.fDefaults delegate:self];
     [self.fAutoImportController start];
@@ -1085,6 +1066,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [self.fTimer invalidate];
 
     self.fAutoImportController = nil;
+    [self.fNotifications stop];
 
     //remove all torrent downloads
     [self.fSession invalidateAndCancel];
@@ -2378,50 +2360,10 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     self.fTotalTorrentsField.stringValue = totalTorrentsString;
 }
 
-#pragma mark - UNUserNotificationCenterDelegate
+#pragma mark - UserNotificationControllerDelegate
 
-- (void)userNotificationCenter:(UNUserNotificationCenter*)center
-       willPresentNotification:(UNNotification*)notification
-         withCompletionHandler:(void (^)(UNNotificationPresentationOptions))completionHandler
+- (void)selectTorrentForNotification:(Torrent*)torrent
 {
-    completionHandler(-1);
-}
-
-- (void)userNotificationCenter:(UNUserNotificationCenter*)center
-    didReceiveNotificationResponse:(UNNotificationResponse*)response
-             withCompletionHandler:(void (^)(void))completionHandler
-{
-    if (!response.notification.request.content.userInfo.count) {
-        completionHandler();
-        return;
-    }
-
-    if ([response.actionIdentifier isEqualToString:UNNotificationDefaultActionIdentifier]) {
-        [self didActivateNotificationByDefaultActionWithUserInfo:response.notification.request.content.userInfo];
-    } else if ([response.actionIdentifier isEqualToString:@"actionShow"]) {
-        [self didActivateNotificationByActionShowWithUserInfo:response.notification.request.content.userInfo];
-    }
-    completionHandler();
-}
-
-- (void)didActivateNotificationByActionShowWithUserInfo:(NSDictionary<NSString*, id>*)userInfo
-{
-    Torrent* torrent = [self torrentForHash:userInfo[@"Hash"]];
-    NSString* location = torrent.dataLocation;
-    if (!location) {
-        location = userInfo[@"Location"];
-    }
-    if (location) {
-        [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:@[ [NSURL fileURLWithPath:location] ]];
-    }
-}
-
-- (void)didActivateNotificationByDefaultActionWithUserInfo:(NSDictionary<NSString*, id>*)userInfo
-{
-    Torrent* torrent = [self torrentForHash:userInfo[@"Hash"]];
-    if (!torrent) {
-        return;
-    }
     //select in the table - first see if it's already shown
     NSInteger row = [self.fTableView rowForItem:torrent];
     if (row == -1) {
@@ -2500,23 +2442,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             }
         }
 
-        NSString* title = NSLocalizedString(@"Download Complete", "notification title");
-        NSString* body = torrent.name;
-        NSString* location = torrent.dataLocation;
-        NSMutableDictionary* userInfo = [NSMutableDictionary dictionaryWithObject:torrent.hashString forKey:@"Hash"];
-        if (location) {
-            userInfo[@"Location"] = location;
-        }
-
-        NSString* identifier = [@"Download Complete " stringByAppendingString:torrent.hashString];
-        UNMutableNotificationContent* content = [UNMutableNotificationContent new];
-        content.title = title;
-        content.body = body;
-        content.categoryIdentifier = @"categoryShow";
-        content.userInfo = userInfo;
-
-        UNNotificationRequest* request = [UNNotificationRequest requestWithIdentifier:identifier content:content trigger:nil];
-        [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:request withCompletionHandler:nil];
+        [self.fNotifications notifyDownloadComplete:torrent];
 
         if (!self.fWindow.mainWindow) {
             [self.fBadger addCompletedTorrent:torrent];
@@ -2546,23 +2472,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         }
     }
 
-    NSString* title = NSLocalizedString(@"Seeding Complete", "notification title");
-    NSString* body = torrent.name;
-    NSString* location = torrent.dataLocation;
-    NSMutableDictionary* userInfo = [NSMutableDictionary dictionaryWithObject:torrent.hashString forKey:@"Hash"];
-    if (location) {
-        userInfo[@"Location"] = location;
-    }
-
-    NSString* identifier = [@"Seeding Complete " stringByAppendingString:torrent.hashString];
-    UNMutableNotificationContent* content = [UNMutableNotificationContent new];
-    content.title = title;
-    content.body = body;
-    content.categoryIdentifier = @"categoryShow";
-    content.userInfo = userInfo;
-
-    UNNotificationRequest* request = [UNNotificationRequest requestWithIdentifier:identifier content:content trigger:nil];
-    [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:request withCompletionHandler:nil];
+    [self.fNotifications notifySeedingComplete:torrent];
 
     //removing from the list calls fullUpdateUI
     if (torrent.removeWhenFinishSeeding) {
@@ -3214,23 +3124,14 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [self.fStatusBar updateSpeedFieldsToolTips];
 
     if (![dict[@"ByUser"] boolValue]) {
-        NSString* title = isLimited ? NSLocalizedString(@"Alternative Speed Limits Enabled", "notification title") :
-                                      NSLocalizedString(@"Alternative Speed Limits Disabled", "notification title");
-        NSString* body = NSLocalizedString(@"Changed at a scheduled time", "notification description");
-
-        NSString* identifier = @"Bandwidth settings changed";
-        UNMutableNotificationContent* content = [UNMutableNotificationContent new];
-        content.title = title;
-        content.body = body;
-
-        UNNotificationRequest* request = [UNNotificationRequest requestWithIdentifier:identifier content:content trigger:nil];
-        [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:request withCompletionHandler:nil];
+        [self.fNotifications notifySpeedLimitChanged:isLimited];
     }
 }
 
 - (void)autoImportController:(AutoImportController*)controller openTorrentFile:(NSString*)path
 {
     [self openFiles:@[ path ] addType:AddTypeAuto forcePath:nil];
+    [self.fNotifications notifyAutoImport:path.lastPathComponent];
 }
 
 - (NSInteger)outlineView:(NSOutlineView*)outlineView numberOfChildrenOfItem:(id)item
