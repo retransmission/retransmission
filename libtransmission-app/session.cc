@@ -1033,6 +1033,24 @@ bool Session::request_add_key(std::string_view const key, AddPrompt const prompt
     return request_add(std::move(add), prompt, std::move(options));
 }
 
+void Session::request_add_from_clipboard(std::string_view const selection, std::string_view const clipboard)
+{
+    auto const is_listed = [this](AddData const& add) {
+        auto const* const tm = add.parsed();
+        return tm != nullptr && torrents_.find(tm->info_hash()) != nullptr;
+    };
+
+    auto add = AddData::from_clipboard(selection, clipboard);
+    if (is_listed(add)) {
+        add = AddData::from_clipboard({}, clipboard);
+    }
+    if (is_listed(add)) {
+        add = {};
+    }
+
+    request_add(std::move(add), AddPrompt::Always);
+}
+
 void Session::resolve_add(
     AddData add,
     std::weak_ptr<void const> wanted,

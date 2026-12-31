@@ -957,11 +957,9 @@ void MainWindow::openTorrent()
 void MainWindow::openURL()
 {
     auto const* const clipboard = QApplication::clipboard();
-    session_.request_add(
-        tr::app::AddData::from_clipboard(
-            clipboard->text(QClipboard::Selection).toStdString(),
-            clipboard->text(QClipboard::Clipboard).toStdString()),
-        tr::app::Session::AddPrompt::Always);
+    session_.request_add_from_clipboard(
+        clipboard->text(QClipboard::Selection).toStdString(),
+        clipboard->text(QClipboard::Clipboard).toStdString());
 }
 
 void MainWindow::requestAdd(tr::app::AddData add)
