@@ -30,6 +30,7 @@
 #import "UserNotificationController.h"
 #import "AutoImportController.h"
 #import "Torrent.h"
+#import "TorrentActionAvailability.h"
 #import "TorrentGroup.h"
 #import "TorrentFilter.h"
 #import "TorrentSortDescriptors.h"
@@ -2821,22 +2822,12 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     //enable pause all item
     if (action == @selector(stopAllTorrents:)) {
-        for (Torrent* torrent in self.fTorrents) {
-            if (torrent.active || torrent.waitingToStart) {
-                return YES;
-            }
-        }
-        return NO;
+        return CanPauseTorrents(self.fTorrents);
     }
 
     //enable resume all item
     if (action == @selector(resumeAllTorrents:)) {
-        for (Torrent* torrent in self.fTorrents) {
-            if (!torrent.active && !torrent.waitingToStart && !torrent.finishedSeeding) {
-                return YES;
-            }
-        }
-        return NO;
+        return CanResumeAllTorrents(self.fTorrents);
     }
 
     //enable resume all waiting item
@@ -2869,30 +2860,12 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     //enable pause item
     if (action == @selector(stopSelectedTorrents:)) {
-        if (!canUseTable) {
-            return NO;
-        }
-
-        for (Torrent* torrent in self.fTableView.selectedTorrents) {
-            if (torrent.active || torrent.waitingToStart) {
-                return YES;
-            }
-        }
-        return NO;
+        return canUseTable && CanPauseTorrents(self.fTableView.selectedTorrents);
     }
 
     //enable resume item
     if (action == @selector(resumeSelectedTorrents:)) {
-        if (!canUseTable) {
-            return NO;
-        }
-
-        for (Torrent* torrent in self.fTableView.selectedTorrents) {
-            if (!torrent.active && !torrent.waitingToStart) {
-                return YES;
-            }
-        }
-        return NO;
+        return canUseTable && CanResumeSelectedTorrents(self.fTableView.selectedTorrents);
     }
 
     //enable manual announce item
