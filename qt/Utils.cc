@@ -112,9 +112,13 @@ QString Utils::withAppName(QString text)
 
 QString Utils::removeTrailingDirSeparator(QString const& path)
 {
+    // a root keeps its separator: "/", or "C:\" on a Windows drive
+    auto const has_drive = path.size() >= 3 && path[0].isLetter() && path[1] == QLatin1Char(':');
+    auto const min_len = has_drive ? 3 : 1;
+
     auto i = path.size();
 
-    while (i > 1 && isSlashChar(path[i - 1])) {
+    while (i > min_len && isSlashChar(path[i - 1])) {
         --i;
     }
 
