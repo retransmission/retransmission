@@ -26,7 +26,7 @@
 #import "CocoaCompatibility.h"
 
 #import "Controller.h"
-#import "TorrentURLDownloader.h"
+#import "TorrentOpeningController.h"
 #import "UserNotificationController.h"
 #import "AutoImportController.h"
 #import "Torrent.h"
@@ -66,14 +66,6 @@
 #import "NSMenuAdditions.h"
 #import "TorrentMainWindow.h"
 #import "TorrentMainView.h"
-
-typedef NS_ENUM(NSUInteger, AddType) { //
-    AddTypeManual,
-    AddTypeAuto,
-    AddTypeShowOptions,
-    AddTypeURL,
-    AddTypeCreated
-};
 
 static NSString* const kTorrentTableViewDataType = @"TorrentTableViewDataType";
 
@@ -234,7 +226,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, TorrentAddCoordinatorDelegate, TorrentURLDownloaderDelegate, UserNotificationControllerDelegate>
+@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, TorrentAddCoordinatorDelegate, TorrentOpeningControllerDelegate, UserNotificationControllerDelegate>
 
 @property(nonatomic) MainWindowLayoutController* fLayout;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -278,6 +270,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 
 @property(nonatomic) Badger* fBadger;
 
+@property(nonatomic) TorrentOpeningController* fOpeningController;
 @property(nonatomic) TorrentURLDownloader* fURLDownloader;
 
 @property(nonatomic) NSMutableSet<Torrent*>* fAddingTransfers;
@@ -691,7 +684,9 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         _fTorrentHashes = [[NSMutableDictionary alloc] init];
 
         _fAddCoordinator = [[TorrentAddCoordinator alloc] initWithDelegate:self];
-        _fURLDownloader = [[TorrentURLDownloader alloc] initWithDelegate:self];
+        _fOpeningController = [[TorrentOpeningController alloc] initWithDefaults:_fDefaults coordinator:_fAddCoordinator
+                                                                        delegate:self];
+        _fURLDownloader = [[TorrentURLDownloader alloc] initWithDelegate:_fOpeningController];
 
         _fInfoController = [[InfoWindowController alloc] init];
 
@@ -1101,7 +1096,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 
     if (filenames.count > 0) {
-        [self openFiles:filenames addType:AddTypeManual forcePath:nil];
+        [self.fOpeningController openFiles:filenames addType:AddTypeManual forcePath:nil];
     }
 }
 
@@ -1117,140 +1112,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     return self.fLib;
 }
 
-#pragma mark - TorrentURLDownloaderDelegate
-
-- (void)openDownloadedTorrentAtPath:(NSString*)path
+- (void)didFinishOpeningTorrents
 {
-    [self openFiles:@[ path ] addType:AddTypeURL forcePath:nil];
-}
-
-#pragma mark -
-
-- (void)openFiles:(NSArray<NSString*>*)filenames addType:(AddType)type forcePath:(NSString*)path
-{
-    BOOL deleteTorrentFile, canToggleDelete = NO;
-    switch (type) {
-    case AddTypeCreated:
-        deleteTorrentFile = NO;
-        break;
-    case AddTypeURL:
-        deleteTorrentFile = YES;
-        break;
-    default:
-        deleteTorrentFile = [self.fDefaults boolForKey:@"DeleteOriginalTorrent"];
-        canToggleDelete = YES;
-    }
-
-    for (NSString* torrentPath in filenames) {
-        auto metainfo = tr_torrent_metainfo{};
-        if (!metainfo.parse_torrent_file(torrentPath.UTF8String)) // invalid torrent
-        {
-            if (type != AddTypeAuto) {
-                [self invalidOpenAlert:torrentPath.lastPathComponent];
-            }
-            continue;
-        }
-
-        auto foundTorrent = tr_torrentFindFromMetainfo(self.fLib, &metainfo);
-        if (foundTorrent != nullptr) // dupe torrent
-        {
-            if (tr_torrentHasMetadata(foundTorrent)) {
-                [self duplicateOpenAlert:@(metainfo.name().c_str())];
-            }
-            // foundTorrent is a magnet, fill it with file's metainfo
-            else if (!tr_torrentSetMetainfoFromFile(foundTorrent, &metainfo, torrentPath.UTF8String)) {
-                [self duplicateOpenAlert:@(metainfo.name().c_str())];
-            }
-            continue;
-        }
-
-        //determine download location
-        NSString* location;
-        BOOL lockDestination = NO; //don't override the location with a group location if it has a hardcoded path
-        if (path) {
-            location = path.stringByExpandingTildeInPath;
-            lockDestination = YES;
-        } else if ([self.fDefaults boolForKey:@"DownloadLocationConstant"]) {
-            location = [self.fDefaults stringForKey:@"DownloadFolder"].stringByExpandingTildeInPath;
-        } else if (type != AddTypeURL) {
-            location = torrentPath.stringByDeletingLastPathComponent;
-        } else {
-            location = nil;
-        }
-
-        //determine to show the options window
-        auto const is_multifile = metainfo.file_count() > 1;
-        BOOL const showWindow = type == AddTypeShowOptions ||
-            ([self.fDefaults boolForKey:@"DownloadAsk"] && (is_multifile || ![self.fDefaults boolForKey:@"DownloadAskMulti"]) &&
-             (type != AddTypeAuto || ![self.fDefaults boolForKey:@"DownloadAskManual"]));
-
-        Torrent* torrent;
-        if (!(torrent = [[Torrent alloc] initWithPath:torrentPath location:location
-                                    deleteTorrentFile:showWindow ? NO : deleteTorrentFile
-                                                  lib:self.fLib])) {
-            continue;
-        }
-
-        if (!lockDestination) {
-            location = [torrent applyGroupDownloadLocation] ?: location;
-        }
-
-        //verify the data right away if it was newly created
-        if (type == AddTypeCreated) {
-            [torrent resetCache];
-        }
-
-        //show the add window or add directly
-        if (showWindow || !location) {
-            [self.fAddCoordinator showTorrent:torrent destination:location lockDestination:lockDestination
-                                  torrentFile:torrentPath
-                                deleteTorrent:deleteTorrentFile
-                              canToggleDelete:canToggleDelete];
-        } else {
-            if ([self.fDefaults boolForKey:@"AutoStartDownload"]) {
-                [torrent startTransfer];
-            }
-
-            [self registerAddedTorrent:torrent];
-        }
-    }
-
-    [self fullUpdateUI];
-}
-
-- (void)openMagnet:(NSString*)address
-{
-    tr_torrent* duplicateTorrent;
-    if ((duplicateTorrent = tr_torrentFindFromMagnetLink(self.fLib, address.UTF8String))) {
-        NSString* name = tr_strv_to_utf8_nsstring(tr_torrentName(duplicateTorrent));
-        [self duplicateOpenMagnetAlert:address transferName:name];
-        return;
-    }
-
-    //determine download location
-    NSString* location = nil;
-    if ([self.fDefaults boolForKey:@"DownloadLocationConstant"]) {
-        location = [self.fDefaults stringForKey:@"DownloadFolder"].stringByExpandingTildeInPath;
-    }
-
-    Torrent* torrent;
-    if (!(torrent = [[Torrent alloc] initWithMagnetAddress:address location:location lib:self.fLib])) {
-        [self invalidOpenMagnetAlert:address];
-        return;
-    }
-
-    location = [torrent applyGroupDownloadLocation] ?: location;
-
-    if ([self.fDefaults boolForKey:@"MagnetOpenAsk"] || !location) {
-        [self.fAddCoordinator showMagnet:torrent destination:location];
-    } else {
-        if ([self.fDefaults boolForKey:@"AutoStartDownload"]) {
-            [torrent startTransfer];
-        }
-
-        [self registerAddedTorrent:torrent];
-    }
-
     [self fullUpdateUI];
 }
 
@@ -1283,7 +1146,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 - (void)openCreatedFile:(NSNotification*)notification
 {
     NSDictionary* dict = notification.userInfo;
-    [self openFiles:@[ dict[@"File"] ] addType:AddTypeCreated forcePath:dict[@"Path"]];
+    [self.fOpeningController openFiles:@[ dict[@"File"] ] addType:AddTypeCreated forcePath:dict[@"Path"]];
 }
 
 - (void)openShowSheet:(id)sender
@@ -1316,109 +1179,16 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
             AddType const addType = showOptions ? AddTypeShowOptions : AddTypeManual;
             dispatch_async(dispatch_get_main_queue(), ^{
-                [self openFiles:filenames addType:addType forcePath:nil];
+                [self.fOpeningController openFiles:filenames addType:addType forcePath:nil];
             });
         }
     }];
 }
 
-- (void)invalidOpenAlert:(NSString*)filename
-{
-    if (![self.fDefaults boolForKey:@"WarningInvalidOpen"]) {
-        return;
-    }
-
-    NSAlert* alert = [[NSAlert alloc] init];
-    alert.messageText = [NSString
-        stringWithFormat:NSLocalizedString(@"\"%@\" is not a valid torrent file.", "Open invalid alert -> title"), filename];
-    alert.informativeText = NSLocalizedString(@"The torrent file cannot be opened because it contains invalid data.", "Open invalid alert -> message");
-
-    alert.alertStyle = NSAlertStyleWarning;
-    [alert addButtonWithTitle:NSLocalizedString(@"OK", "Open invalid alert -> button")];
-
-    [alert runModal];
-    if (alert.suppressionButton.state == NSControlStateValueOn) {
-        [self.fDefaults setBool:NO forKey:@"WarningInvalidOpen"];
-    }
-}
-
-- (void)invalidOpenMagnetAlert:(NSString*)address
-{
-    if (![self.fDefaults boolForKey:@"WarningInvalidOpen"]) {
-        return;
-    }
-
-    NSAlert* alert = [[NSAlert alloc] init];
-    alert.messageText = NSLocalizedString(@"Adding magnetized torrent failed.", "Magnet link failed -> title");
-    alert.informativeText = [NSString stringWithFormat:NSLocalizedString(
-                                                           @"There was an error when adding the magnet link \"%@\"."
-                                                            " The torrent will not be added.",
-                                                           "Magnet link failed -> message"),
-                                                       address];
-    alert.alertStyle = NSAlertStyleWarning;
-    [alert addButtonWithTitle:NSLocalizedString(@"OK", "Magnet link failed -> button")];
-
-    [alert runModal];
-    if (alert.suppressionButton.state == NSControlStateValueOn) {
-        [self.fDefaults setBool:NO forKey:@"WarningInvalidOpen"];
-    }
-}
-
-- (void)duplicateOpenAlert:(NSString*)name
-{
-    if (![self.fDefaults boolForKey:@"WarningDuplicate"]) {
-        return;
-    }
-
-    NSAlert* alert = [[NSAlert alloc] init];
-    alert.messageText = [NSString
-        stringWithFormat:NSLocalizedString(@"A torrent for \"%@\" already exists.", "Open duplicate alert -> title"), name];
-    alert.informativeText = NSLocalizedString(
-        @"The torrent cannot be added because it is a duplicate of an already existing torrent.",
-        "Open duplicate alert -> message");
-
-    alert.alertStyle = NSAlertStyleWarning;
-    [alert addButtonWithTitle:NSLocalizedString(@"OK", "Open duplicate alert -> button")];
-    alert.showsSuppressionButton = YES;
-
-    [alert runModal];
-    if (alert.suppressionButton.state) {
-        [self.fDefaults setBool:NO forKey:@"WarningDuplicate"];
-    }
-}
-
-- (void)duplicateOpenMagnetAlert:(NSString*)address transferName:(NSString*)name
-{
-    if (![self.fDefaults boolForKey:@"WarningDuplicate"]) {
-        return;
-    }
-
-    NSAlert* alert = [[NSAlert alloc] init];
-    if (name) {
-        alert.messageText = [NSString
-            stringWithFormat:NSLocalizedString(@"A torrent for \"%@\" already exists.", "Open duplicate magnet alert -> title"), name];
-    } else {
-        alert.messageText = NSLocalizedString(@"Magnet link is a duplicate of an existing torrent.", "Open duplicate magnet alert -> title");
-    }
-    alert.informativeText = [NSString
-        stringWithFormat:NSLocalizedString(
-                             @"The magnet link \"%@\" cannot be added because it is a duplicate of an already existing torrent.",
-                             "Open duplicate magnet alert -> message"),
-                         address];
-    alert.alertStyle = NSAlertStyleWarning;
-    [alert addButtonWithTitle:NSLocalizedString(@"OK", "Open duplicate magnet alert -> button")];
-    alert.showsSuppressionButton = YES;
-
-    [alert runModal];
-    if (alert.suppressionButton.state) {
-        [self.fDefaults setBool:NO forKey:@"WarningDuplicate"];
-    }
-}
-
 - (void)openURL:(NSString*)urlString
 {
     if ([urlString rangeOfString:@"magnet:" options:(NSAnchoredSearch | NSCaseInsensitiveSearch)].location != NSNotFound) {
-        [self openMagnet:urlString];
+        [self.fOpeningController openMagnet:urlString];
     } else {
         if ([urlString rangeOfString:@"://"].location == NSNotFound) {
             if ([urlString rangeOfString:@"."].location == NSNotFound) {
@@ -2956,7 +2726,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)autoImportController:(AutoImportController*)controller openTorrentFile:(NSString*)path
 {
-    [self openFiles:@[ path ] addType:AddTypeAuto forcePath:nil];
+    [self.fOpeningController openFiles:@[ path ] addType:AddTypeAuto forcePath:nil];
     [self.fNotifications notifyAutoImport:path.lastPathComponent];
 }
 
@@ -3224,7 +2994,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         }
 
         if (filesToOpen.count > 0) {
-            [self openFiles:filesToOpen addType:AddTypeManual forcePath:nil];
+            [self.fOpeningController openFiles:filesToOpen addType:AddTypeManual forcePath:nil];
         } else {
             if (!torrent && files.count == 1) {
                 [CreatorWindowController createTorrentFile:self.fLib forFile:files[0]];
