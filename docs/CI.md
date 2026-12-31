@@ -34,8 +34,16 @@ The preview shows one shortest reason for each selection.
 
 Component CMake files follow their component. Shared build inputs,
 third-party dependencies, release tooling and Sanity infrastructure
-select the full profile. Add the `ci:full` label to request that profile
-for any PR.
+select the full profile.
+
+## Request the full matrix on a PR
+
+Add `ci:full` before pushing the next commit. To check the current commit,
+add the label and select **Re-run all jobs** on its Sanity run. A re-run
+reads the current PR labels. Remove `ci:full` to resume automatic selection
+on the next run.
+
+Adding or removing labels alone never starts or cancels Sanity.
 
 Run the planner and workflow consistency tests with
 `python3 -m unittest discover -s .github/ci`.

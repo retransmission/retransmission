@@ -4,13 +4,12 @@ on:
     branches:
       - 'main'
   pull_request:
-    types: [opened, synchronize, reopened, labeled]
+    types: [opened, synchronize, reopened]
     branches:
       - 'main'
 
 concurrency:
-  # Unrelated labels must not cancel an active PR build.
-  group: ${{ github.workflow }}-${{ github.event.action == 'labeled' && github.event.label.name != 'ci:full' && github.run_id || github.event.pull_request.number || github.sha }}
+  group: ${{ github.workflow }}-${{ github.event.pull_request.number || github.sha }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 permissions:
@@ -37,8 +36,10 @@ env:
   GTEST_OUTPUT: xml:./
 jobs:
   what-to-make:
-    if: github.event.action != 'labeled' || github.event.label.name == 'ci:full'
     runs-on: ubuntu-slim
+    permissions:
+      contents: read
+      pull-requests: read
     outputs:
       make-core: ${{ steps.plan.outputs.make-core }}
       make-android: ${{ steps.plan.outputs.make-android }}
@@ -74,9 +75,24 @@ jobs:
             .github/workflows
           persist-credentials: false
       - run: python3 -m unittest discover -s .github/ci
+      # Re-runs reuse the original event, whose labels may be stale.
+      - name: Read current PR labels
+        id: current
+        if: github.event_name == 'pull_request' && github.run_attempt != '1'
+        uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          retries: 3
+          script: |
+            const { data } = await github.rest.pulls.get({
+              ...context.repo,
+              pull_number: context.payload.pull_request.number,
+            });
+            return data.labels.some(label => label.name.toLowerCase() === 'ci:full');
       - id: plan
         env:
-          FULL_CI: ${{ contains(github.event.pull_request.labels.*.name, 'ci:full') }}
+          FULL_CI: >-
+            ${{ (github.run_attempt == '1' && contains(github.event.pull_request.labels.*.name, 'ci:full'))
+                || steps.current.outputs.result == 'true' }}
         run: python3 .github/ci/plan.py
 
   code-style:

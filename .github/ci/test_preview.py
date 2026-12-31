@@ -7,8 +7,14 @@ from preview import CHECKS, STATIC, preview
 
 
 class PreviewTest(unittest.TestCase):
+    workflow = (Path(__file__).parent.parent / "workflows/actions.yml").read_text()
+
+    def test_pr_triggers(self):
+        triggers = self.workflow.split("  pull_request:\n", 1)[1].split("\n\n", 1)[0]
+        self.assertIn("types: [opened, synchronize, reopened]", triggers)
+
     def test_workflow(self):
-        workflow = (Path(__file__).parent.parent / "workflows/actions.yml").read_text()
+        workflow = self.workflow
         jobs = re.split(r"^  ([\w-]+):$", workflow.split("\njobs:\n")[1], flags=re.M)
         blocks = dict(zip(jobs[1::2], jobs[2::2]))
         outputs = re.findall(r"steps\.plan\.outputs\.([\w-]+)", blocks.pop("what-to-make"))
