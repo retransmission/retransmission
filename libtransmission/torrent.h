@@ -1420,7 +1420,7 @@ private:
     // With `clear_killed_move`, the move also clears the copies that an
     // earlier move, killed partway, left at the old location.
     void set_location_in_session_thread(
-        std::function<std::string()> path,
+        std::function<std::string()> get_path,
         bool move_from_old_path,
         int volatile* setme_state,
         bool clear_killed_move = false,
