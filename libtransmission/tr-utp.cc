@@ -97,11 +97,41 @@ void tr_utp_close(tr_session* /*session*/)
 
 #else
 
-// A packet that libutp keeps for resending (UTP_UDP_STABLE_BUFFER) is held uncopied. libutp frees it
-// only when an incoming packet ACKs it, or after UTP_STATE_DESTROYING, so the session sends what it
-// holds before utp_process_udp() and in the UTP_ON_STATE_CHANGE callback.
-// That is what the pinned libutp does. utp.h lets it free in more places, so read its free_packet()
-// calls again when the pin moves.
+namespace
+{
+// libutp frees or rewrites a packet it keeps for resending only inside utp_process_udp(),
+// utp_check_timeouts() and utp_destroy() (see UTP_UDP_STABLE_BUFFER in utp.h).
+thread_local auto is_in_freeing_call = false;
+thread_local auto is_holding = false; // a kept packet may be queued by its pointer
+
+// Brackets one of these calls: sends what is held before it.
+class FreeingCall
+{
+public:
+    explicit FreeingCall(tr_session const* const session)
+    {
+        if (is_holding) {
+            is_holding = false;
+            session->udp_core_->flush();
+        }
+        is_in_freeing_call = true;
+    }
+
+    ~FreeingCall()
+    {
+        is_in_freeing_call = false;
+    }
+
+    FreeingCall(FreeingCall const&) = delete;
+    FreeingCall& operator=(FreeingCall const&) = delete;
+    FreeingCall(FreeingCall&&) = delete;
+    FreeingCall& operator=(FreeingCall&&) = delete;
+};
+} // namespace
+
+// A packet that libutp keeps (UTP_UDP_STABLE_BUFFER) is held uncopied when libutp sends it outside a
+// FreeingCall: the next FreeingCall sends it first. Inside one it is copied, so nothing has to be sent
+// before the call or its callbacks return.
 void tr_utp_send_to(
     tr_session const* const ss,
     uint8_t const* const buf,
@@ -117,7 +147,8 @@ void tr_utp_send_to(
     } else if ((flags & UTP_UDP_FRAGMENT) != 0) {
         dont_fragment = tr_dont_fragment::Off;
     }
-    auto const is_stable = (flags & UTP_UDP_STABLE_BUFFER) != 0;
+    auto const is_stable = (flags & UTP_UDP_STABLE_BUFFER) != 0 && !is_in_freeing_call;
+    is_holding |= is_stable;
     ss->udp_core_->sendto_soon(buf, buflen, to, tolen, dont_fragment, is_stable);
 }
 
@@ -191,7 +222,9 @@ uint64_t utp_callback(utp_callback_arguments* args)
 
     case UTP_ON_STATE_CHANGE:
         tr_peer_socket_utp::on_state_change(args->socket, args->state);
-        session->udp_core_->flush(); // for UTP_STATE_DESTROYING, see tr_utp_send_to()
+        if (args->state == UTP_STATE_DESTROYING) {
+            session->udp_core_->flush(); // libutp frees the socket's packets next
+        }
         break;
 
     case UTP_SENDTO:
@@ -234,7 +267,10 @@ void timer_callback(void* vsession)
 {
     auto* session = static_cast<tr_session*>(vsession);
 
-    utp_check_timeouts(session->utp_context);
+    {
+        auto const freeing = FreeingCall{ session };
+        utp_check_timeouts(session->utp_context);
+    }
     tr_peer_socket_utp::write_writable();
     restart_timer(session);
 }
@@ -306,7 +342,7 @@ void tr_utp_set_udp_buffers(tr_session* session, int const udp_rcvbuf)
 // NOLINTNEXTLINE(misc-const-correctness)
 bool tr_utp_packet(unsigned char const* buf, size_t buflen, struct sockaddr const* from, socklen_t fromlen, tr_session* ss)
 {
-    ss->udp_core_->flush(); // see tr_utp_send_to()
+    auto const freeing = FreeingCall{ ss };
     auto const ret = utp_process_udp(ss->utp_context, buf, buflen, from, fromlen);
 
     return ret != 0;
@@ -325,6 +361,7 @@ void tr_utp_close(tr_session* session)
     session->utp_timer.reset();
 
     if (session->utp_context != nullptr) {
+        auto const freeing = FreeingCall{ session };
         utp_destroy(session->utp_context);
         session->utp_context = nullptr;
     }
