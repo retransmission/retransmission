@@ -16,7 +16,6 @@ typedef NS_ENUM(NSUInteger, PiecesControlSegment) {
 };
 
 static CGFloat const kStackViewInset = 12.0;
-static CGFloat const kStackViewHorizontalSpacing = 20.0;
 static CGFloat const kStackViewVerticalSpacing = 8.0;
 
 @interface InfoActivityViewController ()
@@ -45,12 +44,6 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
 @property(nonatomic) NSStackView* fActivityStackView;
 @property(nonatomic) NSView* fTransferView;
 @property(nonatomic) NSView* fDatesView;
-@property(nonatomic, readonly) CGFloat fHeightChange;
-@property(nonatomic, readwrite) CGFloat fCurrentHeight;
-@property(nonatomic, readonly) CGFloat fHorizLayoutHeight;
-@property(nonatomic, readonly) CGFloat fHorizLayoutWidth;
-@property(nonatomic, readonly) CGFloat fVertLayoutHeight;
-
 @end
 
 @implementation InfoActivityViewController
@@ -84,12 +77,13 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
     [root addSubview:self.fActivityStackView];
 
     [NSLayoutConstraint activateConstraints:@[
+        [root.bottomAnchor constraintEqualToAnchor:self.fActivityStackView.bottomAnchor constant:kStackViewInset],
         [self.fActivityStackView.topAnchor constraintEqualToAnchor:root.topAnchor constant:kStackViewInset],
         [self.fActivityStackView.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:kStackViewInset],
         [root.trailingAnchor constraintGreaterThanOrEqualToAnchor:self.fActivityStackView.trailingAnchor constant:kStackViewInset],
     ]];
 
-    // keeps the sections at their fitting width when the window is wider
+    // keeps the sections at their fitting width when the inspector is wider
     NSLayoutConstraint* compact = [self.fActivityStackView.widthAnchor constraintEqualToConstant:0.0];
     compact.priority = NSLayoutPriorityDefaultLow;
     compact.active = YES;
@@ -98,7 +92,6 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    [self checkWindowSize];
 
     NSClickGestureRecognizer* gesture = [[NSClickGestureRecognizer alloc] initWithTarget:self
                                                                                   action:@selector(togglePiecesViewAvailability:)];
@@ -204,7 +197,7 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
     self.fFailedHashField = [self makeValueField];
     self.fRatioField = [self makeValueField];
 
-    // the longest value: truncates rather than widening the inspector window
+    // the longest value: truncates rather than widening the inspector
     [self.fHaveField setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow - 1
                                               forOrientation:NSLayoutConstraintOrientationHorizontal];
 
@@ -398,75 +391,6 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
     formatter.doesRelativeDateFormatting = YES;
     tf.formatter = formatter;
     return tf;
-}
-
-- (CGFloat)fHorizLayoutHeight
-{
-    return self.fTransferView.fittingSize.height + 2 * kStackViewInset;
-}
-
-- (CGFloat)fHorizLayoutWidth
-{
-    return self.fTransferView.fittingSize.width + self.fDatesView.fittingSize.width + (2 * kStackViewInset) + kStackViewHorizontalSpacing;
-}
-
-- (CGFloat)fVertLayoutHeight
-{
-    return self.fTransferView.fittingSize.height + self.fDatesView.fittingSize.height + (2 * kStackViewInset) + kStackViewVerticalSpacing;
-}
-
-- (CGFloat)fHeightChange
-{
-    return self.oldHeight - self.fCurrentHeight;
-}
-
-- (NSRect)viewRect
-{
-    NSRect viewRect = self.view.frame;
-
-    CGFloat difference = self.fHeightChange;
-    viewRect.size.height -= difference;
-
-    return viewRect;
-}
-
-- (void)checkLayout
-{
-    if (NSWidth(self.view.window.frame) >= self.fHorizLayoutWidth + 1) {
-        self.fActivityStackView.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-
-        //add some padding between views in horizontal layout
-        self.fActivityStackView.spacing = kStackViewHorizontalSpacing;
-        self.fCurrentHeight = self.fHorizLayoutHeight;
-    } else {
-        self.fActivityStackView.orientation = NSUserInterfaceLayoutOrientationVertical;
-        self.fActivityStackView.spacing = kStackViewVerticalSpacing;
-        self.fCurrentHeight = self.fVertLayoutHeight;
-    }
-}
-
-- (void)checkWindowSize
-{
-    self.oldHeight = self.fCurrentHeight;
-
-    [self updateWindowLayout];
-}
-
-- (void)updateWindowLayout
-{
-    [self checkLayout];
-
-    CGFloat difference = self.fHeightChange;
-
-    NSRect windowRect = self.view.window.frame;
-    windowRect.origin.y += difference;
-    windowRect.size.height -= difference;
-
-    self.view.window.minSize = NSMakeSize(self.view.window.minSize.width, NSHeight(windowRect));
-    self.view.window.maxSize = NSMakeSize(FLT_MAX, NSHeight(windowRect));
-
-    self.view.frame = [self viewRect];
-    [self.view.window setFrame:windowRect display:YES animate:YES];
 }
 
 - (void)setInfoForTorrents:(NSArray<Torrent*>*)torrents

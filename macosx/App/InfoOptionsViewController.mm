@@ -8,7 +8,6 @@
 #import "Torrent.h"
 #import "Utils.h"
 #import "ColorTextField.h"
-#import "InfoWindowController.h"
 
 #define LStr(key) NSLocalizedStringFromTable(key, @"InfoOptionsView", @"")
 
@@ -65,21 +64,10 @@ static NSEdgeInsets const kStackViewEdgeInsets = NSEdgeInsetsMake(kStackViewInse
 
 @property(nonatomic, copy) NSString* fInitialString;
 
-@property(nonatomic, readonly) CGFloat fHeightChange;
-@property(nonatomic, readwrite) CGFloat fCurrentHeight;
-@property(nonatomic, readonly) CGFloat fHorizLayoutHeight;
-@property(nonatomic, readonly) CGFloat fHorizLayoutWidth;
-@property(nonatomic, readonly) CGFloat fVertLayoutHeight;
-
 @end
 
 @implementation InfoOptionsViewController
 #pragma mark - UI Helpers
-
-- (NSView*)fPriorityView
-{
-    return self.fPriorityGrid;
-}
 
 - (NSTextField*)makeLabel:(NSString*)title
 {
@@ -344,80 +332,9 @@ static inline NSStackView* mergeViews(NSArray<NSView*>* views)
 
 #pragma mark - Layout
 
-- (CGFloat)fHorizLayoutHeight
+- (void)updatePopoverWidth
 {
-    CGFloat h1 = self.fPriorityGrid.fittingSize.height;
-    CGFloat h2 = self.fSeedingGrid.fittingSize.height;
-    return MAX(h1, h2) + kStackViewInset * 2;
-}
-
-- (CGFloat)fHorizLayoutWidth
-{
-    return self.fPriorityGrid.fittingSize.width + self.fSeedingGrid.fittingSize.width + 2 * kStackViewInset + kStackViewSpacing; // insets + spacing
-}
-
-- (CGFloat)fVertLayoutHeight
-{
-    return self.fPriorityGrid.fittingSize.height + self.fSeedingGrid.fittingSize.height + 2 * kStackViewInset + kStackViewSpacing; // insets + spacing
-}
-
-- (CGFloat)fHeightChange
-{
-    return self.oldHeight - self.fCurrentHeight;
-}
-
-- (NSRect)viewRect
-{
-    NSRect viewRect = self.view.frame;
-
-    CGFloat difference = self.fHeightChange;
-
-    // Only the Inspector window resizes to fit this view;
-    // the popover from TorrentTableView.mm keeps its height.
-    if ([self.view.window.windowController isKindOfClass:InfoWindowController.class]) {
-        viewRect.size.height -= difference;
-    }
-
-    return viewRect;
-}
-
-- (void)checkLayout
-{
-    if (NSWidth(self.view.window.frame) >= self.fHorizLayoutWidth + 1) {
-        self.fOptionsStackView.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-        self.fCurrentHeight = self.fHorizLayoutHeight;
-    } else {
-        self.fOptionsStackView.orientation = NSUserInterfaceLayoutOrientationVertical;
-        self.fCurrentHeight = self.fVertLayoutHeight;
-    }
-}
-
-- (void)checkWindowSize
-{
-    self.oldHeight = self.fCurrentHeight;
-    [self updateWindowLayout];
-}
-
-- (void)updateWindowLayout
-{
-    // Only the Inspector window resizes to fit this view;
-    // the popover from TorrentTableView.mm keeps its height.
-    if ([self.view.window.windowController isKindOfClass:InfoWindowController.class]) {
-        [self checkLayout];
-
-        CGFloat difference = self.fHeightChange;
-
-        NSRect windowRect = self.view.window.frame;
-        windowRect.origin.y += difference;
-        windowRect.size.height -= difference;
-
-        self.view.window.minSize = NSMakeSize(self.view.window.minSize.width, NSHeight(windowRect));
-        self.view.window.maxSize = NSMakeSize(FLT_MAX, NSHeight(windowRect));
-
-        self.view.frame = [self viewRect];
-        [self.view.window setFrame:windowRect display:YES animate:YES];
-    } else {
-        // set popover width
+    if (!self.parentViewController) {
         NSRect rect = self.view.frame;
         rect.size.width = self.fOptionsStackView.fittingSize.width;
         self.view.frame = rect;
@@ -649,7 +566,7 @@ static inline NSStackView* mergeViews(NSArray<NSView*>* views)
         self.fPeersConnectField.stringValue = @"";
     }
 
-    [self checkWindowSize];
+    [self updatePopoverWidth];
 }
 
 - (void)setUseSpeedLimit:(id)sender
@@ -737,7 +654,7 @@ static inline NSStackView* mergeViews(NSArray<NSView*>* views)
     self.fRatioLimitGlobalLabel.hidden = setting != TR_RATIOLIMIT_GLOBAL;
 
     [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateOptionsNotification" object:self];
-    [self checkWindowSize];
+    [self updatePopoverWidth];
 }
 
 - (void)setRatioLimit:(id)sender
@@ -785,7 +702,7 @@ static inline NSStackView* mergeViews(NSArray<NSView*>* views)
     self.fIdleLimitGlobalLabel.hidden = setting != TR_IDLELIMIT_GLOBAL;
 
     [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateOptionsNotification" object:self];
-    [self checkWindowSize];
+    [self updatePopoverWidth];
 }
 
 - (void)setIdleLimit:(id)sender
@@ -910,7 +827,7 @@ static inline NSStackView* mergeViews(NSArray<NSView*>* views)
         self.fPeersConnectField.enabled = NO;
         self.fPeersConnectField.stringValue = @"";
         self.fPeersConnectLabel.enabled = NO;
-        [self checkWindowSize];
+        [self updatePopoverWidth];
     } else {
         [self updateOptions];
     }
@@ -935,7 +852,7 @@ static inline NSStackView* mergeViews(NSArray<NSView*>* views)
     }
     self.fIdleLimitGlobalLabel.stringValue = globalIdle;
 
-    [self checkWindowSize];
+    [self updatePopoverWidth];
 }
 
 - (void)updateOptionsNotification:(NSNotification*)notification

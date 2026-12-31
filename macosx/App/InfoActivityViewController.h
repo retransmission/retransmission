@@ -8,17 +8,9 @@
 
 @interface InfoActivityViewController : NSViewController<InfoViewController>
 
-- (NSRect)viewRect;
-- (void)checkLayout;
-- (void)checkWindowSize;
-- (void)updateWindowLayout;
-
 - (void)setInfoForTorrents:(NSArray<Torrent*>*)torrents;
 - (void)updateInfo;
 
 - (void)clearView;
-
-@property(nonatomic, readonly) NSView* fTransferView;
-@property(nonatomic) CGFloat oldHeight;
 
 @end

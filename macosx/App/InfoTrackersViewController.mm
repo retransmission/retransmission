@@ -107,18 +107,6 @@ typedef NS_ENUM(NSInteger, TrackerSegment) {
     ]];
 }
 
-- (void)viewDidLoad
-{
-    [super viewDidLoad];
-
-    CGFloat const height = [NSUserDefaults.standardUserDefaults floatForKey:@"InspectorContentHeightTracker"];
-    if (height != 0.0) {
-        NSRect viewRect = self.view.frame;
-        viewRect.size.height = height;
-        self.view.frame = viewRect;
-    }
-}
-
 - (void)viewDidLayout
 {
     [super viewDidLayout];
@@ -182,11 +170,6 @@ typedef NS_ENUM(NSInteger, TrackerSegment) {
                    *columnIndexes = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.fTrackerTable.tableColumns.count)];
         [self.fTrackerTable reloadDataForRowIndexes:updateIndexes columnIndexes:columnIndexes];
     }
-}
-
-- (void)saveViewSize
-{
-    [NSUserDefaults.standardUserDefaults setFloat:NSHeight(self.view.frame) forKey:@"InspectorContentHeightTracker"];
 }
 
 - (void)clearView

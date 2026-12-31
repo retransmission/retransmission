@@ -146,7 +146,6 @@
         [self.fScrollView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor constant:12.0],
         [self.fScrollView.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor constant:-12.0],
 
-        [self.fScrollView.heightAnchor constraintGreaterThanOrEqualToConstant:150.0],
         [self.fScrollView.widthAnchor constraintGreaterThanOrEqualToConstant:300.0],
 
         [self.fFileFilterField.leadingAnchor constraintEqualToAnchor:self.fScrollView.leadingAnchor],
@@ -175,13 +174,6 @@
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-
-    CGFloat const height = [NSUserDefaults.standardUserDefaults floatForKey:@"InspectorContentHeightFiles"];
-    if (height != 0.0) {
-        NSRect viewRect = self.view.frame;
-        viewRect.size.height = height;
-        self.view.frame = viewRect;
-    }
 
     self.fFileFilterField.placeholderString = NSLocalizedString(@"Filter", "inspector -> file filter");
     self.fCheckAllButton.title = NSLocalizedString(@"All", "inspector -> check all");
@@ -214,11 +206,6 @@
             self.fUncheckAllButton.enabled = !torrent.allDownloaded; //if there are any checked files that aren't finished
         }
     }
-}
-
-- (void)saveViewSize
-{
-    [NSUserDefaults.standardUserDefaults setFloat:NSHeight(self.view.frame) forKey:@"InspectorContentHeightFiles"];
 }
 
 - (void)setFileFilterText:(id)sender

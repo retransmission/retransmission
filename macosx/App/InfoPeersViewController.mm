@@ -237,13 +237,6 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
 
 - (void)setupUI
 {
-    CGFloat const height = [NSUserDefaults.standardUserDefaults floatForKey:@"InspectorContentHeightPeers"];
-    if (height != 0.0) {
-        NSRect viewRect = self.view.frame;
-        viewRect.size.height = height;
-        self.view.frame = viewRect;
-    }
-
     [self.fPeerTable tableColumnWithIdentifier:@"Encryption"].headerToolTip = NSLocalizedString(
         @"Encrypted connection",
         "inspector -> peer table -> header tool tip");
@@ -475,11 +468,6 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
     }
 
     return [fromComponents componentsJoinedByString:@", "];
-}
-
-- (void)saveViewSize
-{
-    [NSUserDefaults.standardUserDefaults setFloat:NSHeight(self.view.frame) forKey:@"InspectorContentHeightPeers"];
 }
 
 - (void)clearView
