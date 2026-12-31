@@ -2,6 +2,10 @@
 PRODUCT_NAME = Retransmission
 ASSETCATALOG_COMPILER_APPICON_NAME = Transmission_Tahoe
 
+// Xcode 16 ships with the macOS 15 SDK and needs a PNG icon set.
+ASSETCATALOG_COMPILER_APPICON_NAME[sdk=macosx15*] = AppIcon
+EXCLUDED_SOURCE_FILE_NAMES[sdk=macosx15*] = $(inherited) Transmission_Tahoe.icon
+
 // Info.plist and code signing
 INFOPLIST_FILE = macosx/App/Info.plist
 CODE_SIGN_ENTITLEMENTS = macosx/App/Transmission.entitlements

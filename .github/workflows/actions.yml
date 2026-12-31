@@ -231,7 +231,6 @@ jobs:
             -DENABLE_DAEMON=OFF \
             -DENABLE_GTK=OFF \
             -DENABLE_IPO=OFF \
-            -DENABLE_MAC=OFF \
             -DENABLE_QT=ON \
             -DENABLE_TESTS=ON \
             -DENABLE_UTILS=ON \
@@ -325,7 +324,6 @@ jobs:
             -DENABLE_DAEMON=OFF \
             -DENABLE_GTK=OFF \
             -DENABLE_IPO=OFF \
-            -DENABLE_MAC=OFF \
             -DENABLE_QT=OFF \
             -DENABLE_TESTS=ON \
             -DENABLE_UTILS=OFF \
@@ -394,7 +392,6 @@ jobs:
             -DENABLE_DAEMON=OFF \
             -DENABLE_GTK=OFF \
             -DENABLE_IPO=OFF \
-            -DENABLE_MAC=OFF \
             -DENABLE_QT=OFF \
             -DENABLE_TESTS=ON \
             -DENABLE_UTILS=ON \
@@ -474,7 +471,6 @@ jobs:
             '-DENABLE_DAEMON=OFF'
             '-DENABLE_GTK=OFF'
             '-DENABLE_IPO=OFF'
-            '-DENABLE_MAC=OFF'
             # Qt must be ON so the Qt unit tests are built and exercised under ASan.
             '-DENABLE_QT=ON'
             '-DENABLE_TESTS=ON'
@@ -820,6 +816,24 @@ jobs:
           # in compiler arguments correctly
           ctcache-ref: 311a479de1ef92d7f5547181c31fd856f8c6e7cd
 
+  macos-xcodebuild-16-4:
+    runs-on: macos-15
+    needs: [ what-to-make ]
+    if: ${{ needs.what-to-make.outputs.make-mac == 'true' }}
+    env:
+      DEVELOPER_DIR: /Applications/Xcode_16.4.app/Contents/Developer
+    steps:
+      - name: Get Source
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          submodules: recursive
+          persist-credentials: false
+      - name: Build with the minimum supported Xcode
+        run: |
+          xcodebuild -project Transmission.xcodeproj -scheme Transmission \
+            -derivedDataPath build -configuration Debug ONLY_ACTIVE_ARCH=YES -quiet build
+          test -s build/Build/Products/Debug/Retransmission.app/Contents/Resources/AppIcon.icns
+
   macos-xcodebuild-universal-git-26:
     runs-on: macos-26
     needs: [ what-to-make ]
@@ -906,13 +920,9 @@ jobs:
           path: pfx/Build/Products/Release+Asserts/Retransmission.app.*
 
   macos-cmake-intel-git-15:
-    env:
-      CCACHE_DEPEND: '1'
-      CCACHE_SLOPPINESS: modules
     needs: [what-to-make]
     if: ${{ needs.what-to-make.outputs.make-cli == 'true' ||
             needs.what-to-make.outputs.make-daemon == 'true' ||
-            needs.what-to-make.outputs.make-mac == 'true' ||
             needs.what-to-make.outputs.make-tests == 'true' ||
             needs.what-to-make.outputs.make-utils == 'true' }}
     # The last and only macOS Intel runner GitHub Actions supports.
@@ -957,7 +967,6 @@ jobs:
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_GTK=OFF \
             -DENABLE_IPO=OFF `# AppleClang LTO is covered by macos-cmake-arm64-tar-26` \
-            -DENABLE_MAC=${{ (needs.what-to-make.outputs.make-mac == 'true') && 'ON' || 'OFF' }}  \
             -DENABLE_QT=OFF \
             -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_UTILS=${{ (needs.what-to-make.outputs.make-utils == 'true') && 'ON' || 'OFF' }} \
@@ -1061,7 +1070,6 @@ jobs:
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_IPO=OFF `# GCC LTO is covered by debian:stable` \
-            -DENABLE_MAC=OFF \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_UTILS=${{ (needs.what-to-make.outputs.make-utils == 'true') && 'ON' || 'OFF' }} \
@@ -1166,7 +1174,6 @@ jobs:
             "-DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true' || needs.what-to-make.outputs.make-dist == 'true') && 'ON' || 'OFF' }}"
             '-DENABLE_GTK=OFF'
             "-DENABLE_IPO=${{ matrix.ipo }}"
-            '-DENABLE_MAC=OFF'
             "-DENABLE_QT=${{ (needs.what-to-make.outputs.make-dist == 'true' || needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }}"
             "-DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }}"
             '-DENABLE_UTILS=ON'
@@ -1264,9 +1271,6 @@ jobs:
           path: obj/retransmission*.tar.*
 
   macos-cmake-arm64-tar-26:
-    env:
-      CCACHE_DEPEND: '1'
-      CCACHE_SLOPPINESS: modules
     # This job covers source tarballs and bundled dependencies on Tahoe
     # (runner notes: https://github.com/actions/runner-images/pull/13007).
     # macos-cmake-intel-git-15 covers Intel, also with bundled dependencies;
@@ -1275,7 +1279,6 @@ jobs:
     if: ${{ needs.what-to-make.outputs.make-cli == 'true' ||
             needs.what-to-make.outputs.make-daemon == 'true' ||
             needs.what-to-make.outputs.make-gtk == 'true' ||
-            needs.what-to-make.outputs.make-mac == 'true' ||
             needs.what-to-make.outputs.make-qt == 'true' ||
             needs.what-to-make.outputs.make-tests == 'true' ||
             needs.what-to-make.outputs.make-utils == 'true' }}
@@ -1337,7 +1340,6 @@ jobs:
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_IPO=ON `# reference cell for AppleClang LTO coverage` \
-            -DENABLE_MAC=${{ (needs.what-to-make.outputs.make-mac == 'true') && 'ON' || 'OFF' }}  \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }}  \
             -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_UTILS=${{ (needs.what-to-make.outputs.make-utils == 'true') && 'ON' || 'OFF' }} \
@@ -1442,7 +1444,6 @@ jobs:
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_IPO=${{ matrix.ipo }} \
-            -DENABLE_MAC=OFF \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_UTILS=${{ (needs.what-to-make.outputs.make-utils == 'true') && 'ON' || 'OFF' }} \
@@ -1616,7 +1617,6 @@ jobs:
             -DENABLE_DAEMON=OFF \
             -DENABLE_GTK=OFF \
             -DENABLE_IPO=OFF \
-            -DENABLE_MAC=OFF \
             -DENABLE_QT=OFF \
             -DENABLE_TESTS=ON \
             -DENABLE_UTILS=OFF \
@@ -1723,7 +1723,6 @@ jobs:
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_IPO=OFF `# LTO is covered by debian:stable (GCC) and ubuntu-24-04-arm64 (Clang)` \
-            -DENABLE_MAC=OFF \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_UTILS=${{ (needs.what-to-make.outputs.make-utils == 'true') && 'ON' || 'OFF' }} \
@@ -1813,7 +1812,6 @@ jobs:
             -DENABLE_DAEMON=OFF \
             -DENABLE_GTK=OFF \
             -DENABLE_IPO=OFF `# Clang LTO is covered by ubuntu-24-04-arm64` \
-            -DENABLE_MAC=OFF \
             -DENABLE_QT=OFF \
             -DENABLE_TESTS=OFF \
             -DENABLE_UTILS=ON \
@@ -1975,7 +1973,6 @@ jobs:
             -DENABLE_DAEMON=${{ (needs.what-to-make.outputs.make-daemon == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_GTK=${{ (needs.what-to-make.outputs.make-gtk == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_IPO=ON `# reference cell for Clang LTO coverage` \
-            -DENABLE_MAC=OFF \
             -DENABLE_QT=${{ (needs.what-to-make.outputs.make-qt == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_TESTS=${{ (needs.what-to-make.outputs.make-tests == 'true') && 'ON' || 'OFF' }} \
             -DENABLE_UTILS=${{ (needs.what-to-make.outputs.make-utils == 'true') && 'ON' || 'OFF' }} \
@@ -2156,7 +2153,6 @@ jobs:
             -DENABLE_DAEMON=OFF \
             -DENABLE_GTK=OFF \
             -DENABLE_IPO=OFF `# Clang LTO is covered by ubuntu-24-04-arm64` \
-            -DENABLE_MAC=OFF \
             -DENABLE_QT=OFF \
             -DENABLE_TESTS=ON \
             -DENABLE_UTILS=ON \

@@ -12,6 +12,7 @@ The actual software prerequisites for building the app are based on GitHub Actio
 Building the project on Mac requires the source to be retrieved from GitHub. Pre-packaged source code will not compile.
 ```bash
 git clone --recurse-submodules https://github.com/retransmission/retransmission Retransmission
+cd Retransmission
 ```
 
 If building from source is too daunting for you, check out the [nightly builds](https://build.retransmission.org/).
@@ -25,15 +26,11 @@ Install both tools before opening the project.
 brew install cmake ninja
 ```
 
-- Open Transmission.xcodeproj
-- Run the Transmission scheme
+Open `Transmission.xcodeproj` and run the Transmission scheme, or build from the command line.
 
-### Building the native app with CMake ###
-Build the app:
 ```bash
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build -t retransmission-mac
-open ./build/macosx/App/Retransmission.app
+xcodebuild -project Transmission.xcodeproj -scheme Transmission -configuration Debug -derivedDataPath build
+open build/Build/Products/Debug/Retransmission.app
 ```
 
 ### Building CLI Tools and Daemons on macOS ###
@@ -53,7 +50,7 @@ cmake --build build -t retransmission-cli
 Install GTK and build the app:
 ```bash
 brew install gtk4 gtkmm4
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_GTK=ON -DENABLE_MAC=OFF
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_GTK=ON
 cmake --build build -t retransmission-gtk
 ./build/gtk/retransmission-gtk
 ```
@@ -63,7 +60,7 @@ Install QT and build the app:
 ```bash
 brew install qt
 brew services start dbus
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_QT=ON -DENABLE_MAC=OFF
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_QT=ON
 cmake --build build -t retransmission-qt
 ./build/qt/retransmission-qt
 ```

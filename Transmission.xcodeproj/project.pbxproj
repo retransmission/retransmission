@@ -109,18 +109,14 @@
 				Sparkle.framework = (Weak, );
 			};
 			membershipExceptions = (
-				CMakeLists.txt,
 				Info.plist,
-				Info.plist.in,
 			);
 			target = 8D1107260486CEB800E47090 /* Transmission */;
 		};
 		0AA3CC63309E291500AA8A9E /* Exceptions for "QuickLookExtension" folder in "QuickLookExtension" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			membershipExceptions = (
-				CMakeLists.txt,
 				Info.plist,
-				Info.plist.in,
 			);
 			target = ED5E0E7B2CD30B180071433B /* QuickLookExtension */;
 		};

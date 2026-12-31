@@ -83,7 +83,6 @@ set(YYJSON_MINIMUM 0.10.0)
 option(ENABLE_DAEMON "Build daemon" ON)
 tr_auto_option(ENABLE_GTK "Build GTK client" AUTO)
 tr_auto_option(ENABLE_QT "Build Qt client" AUTO)
-tr_auto_option(ENABLE_MAC "Build Mac client" AUTO)
 option(REBUILD_WEB "Rebuild the web client's generated assets. Requires esbuild." OFF)
 option(INSTALL_WEB "Install the web client's generated assets." ON)
 option(ENABLE_UTILS "Build utils (create, edit, show)" ON)
@@ -130,8 +129,8 @@ foreach(NAME IN ITEMS TR_PROJ_APPNAME TR_PROJ_APPNAME_TITLECASE TR_PROJ_DOMAIN_T
     tr_read_header_define(${PROJECT_SOURCE_DIR}/libtransmission/macros.h ${NAME} ${NAME})
 endforeach()
 
-# The reverse-DNS app ID, built as macros.h builds TR_PROJ_APPNAME_RDNS.
-# The macOS bundle ID and the GTK app ID both use it.
+# Build the GTK app ID the same way as TR_PROJ_APPNAME_RDNS in macros.h.
+# Xcode sets PRODUCT_BUNDLE_IDENTIFIER separately in macosx/Configs/.
 set(TR_PROJ_APPNAME_RDNS ${TR_PROJ_DOMAIN_TLD}.${TR_PROJ_DOMAIN_SLD}.${TR_PROJ_APPNAME})
 
 # The app's installed data, such as the web client and the Qt client's translations.
@@ -566,21 +565,6 @@ if(QT_FOUND)
     target_link_libraries(transmission::qt_impl
         INTERFACE
             ${QT_TARGETS})
-endif()
-
-if(ENABLE_MAC)
-    tr_get_required_flag(ENABLE_MAC MAC_IS_REQUIRED)
-
-    if(APPLE)
-        set(MAC_FOUND ON)
-    else()
-        set(MAC_FOUND OFF)
-        if(MAC_IS_REQUIRED)
-            message(SEND_ERROR "Mac build is impossible on non-Mac system.")
-        endif()
-    endif()
-
-    tr_fixup_auto_option(ENABLE_MAC MAC_FOUND MAC_IS_REQUIRED)
 endif()
 
 if(APPLE AND TR_XCODE_CORE)
@@ -1094,19 +1078,14 @@ if(APPLE AND TR_XCODE_CORE)
 endif()
 add_subdirectory(libtransmission-app)
 
-set(MAC_PROJECT_DIR macosx)
-
 if(ENABLE_GTK AND ENABLE_NLS)
     find_package(Gettext 0.19.7 REQUIRED)
     add_subdirectory(po)
 endif()
 
-foreach(P cli daemon gtk mac qt utils)
+foreach(P cli daemon gtk qt utils)
     string(TOUPPER "${P}" P_ID)
     if(ENABLE_${P_ID})
-        if(DEFINED ${P_ID}_PROJECT_DIR)
-            set(P ${${P_ID}_PROJECT_DIR})
-        endif()
         add_subdirectory(${P})
     endif()
 endforeach()
