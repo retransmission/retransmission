@@ -224,7 +224,7 @@ TEST_F(AppNoticeActionTest, startNowStartsTheTorrentItNames)
     auto const requests = take_requests(1U);
     ASSERT_FALSE(std::empty(requests));
     EXPECT_EQ("torrent_start_now", requests.front().method);
-    EXPECT_EQ((std::vector<tr_torrent_id_t>{ 5 }), requests.front().ids);
+    EXPECT_EQ((std::vector<std::string>{ std::string{ hash_of(5) } }), requests.front().hashes);
 }
 
 TEST(AppNoticeServiceTest, readsTheCapabilitiesItUses)

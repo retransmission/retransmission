@@ -205,7 +205,8 @@ private:
 struct Request {
     std::string method;
     std::vector<std::string> fields;
-    std::vector<tr_torrent_id_t> ids;
+    std::vector<tr_torrent_id_t> ids; // the torrents that the request's `ids` names by number
+    std::vector<std::string> hashes; // those it names by hash
     tr_variant::Map params;
 };
 
@@ -227,7 +228,11 @@ struct Request {
         }
         if (auto const* const ids = params->find_if<tr_variant::Vector>(TR_KEY_ids); ids != nullptr) {
             for (auto const& id : *ids) {
-                req.ids.push_back(static_cast<tr_torrent_id_t>(id.value_if<int64_t>().value_or(0)));
+                if (auto const hash = id.value_if<std::string_view>()) {
+                    req.hashes.emplace_back(*hash);
+                } else {
+                    req.ids.push_back(static_cast<tr_torrent_id_t>(id.value_if<int64_t>().value_or(0)));
+                }
             }
         }
         req.params = std::move(*params);

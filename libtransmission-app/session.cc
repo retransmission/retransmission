@@ -774,6 +774,26 @@ struct Session::TorrentScope {
             params.insert_or_assign(TR_KEY_ids, tr_variant::unmanaged_string(TR_KEY_recently_active));
         }
     }
+
+    // As `add_to()`, for a request that changes torrents: it names them by hash. If the daemon has
+    // restarted since the last poll, their ids may be other torrents' now.
+    // A torrent that isn't listed, or has no hash, is named by id.
+    void add_hashes_to(tr_variant::Map& params, TorrentList const& torrents) const
+    {
+        if (std::empty(ids)) {
+            add_to(params);
+            return;
+        }
+
+        auto names = tr_variant::Vector{};
+        names.reserve(std::size(ids));
+        for (auto const id : ids) {
+            auto const* const tor = torrents.find(id);
+            auto const has_hash = tor != nullptr && tor->hash() != tr_sha1_digest_t{};
+            names.push_back(has_hash ? tr::serializer::to_variant(tor->hash()) : tr::serializer::to_variant(id));
+        }
+        params.insert_or_assign(TR_KEY_ids, std::move(names));
+    }
 };
 
 void Session::fetch_torrents(
@@ -846,7 +866,7 @@ void Session::on_torrents_changed(TorrentList::Changes const& changes)
 void Session::send_torrent_verb_to(tr_quark const method, TorrentScope scope)
 {
     auto params = tr_variant::Map{ 1U };
-    scope.add_to(params);
+    scope.add_hashes_to(params, torrents_);
 
     // a queue move shifts other torrents too, and the session counts each of them as recently active
     if (method == TR_KEY_queue_move_top || method == TR_KEY_queue_move_up || method == TR_KEY_queue_move_down ||
@@ -907,7 +927,7 @@ void Session::set_torrent_location(Ids ids, std::string location, bool const mov
     last_location_move_ = move;
 
     auto params = tr_variant::Map{ 3U };
-    scope->add_to(params);
+    scope->add_hashes_to(params, torrents_);
     params.try_emplace(TR_KEY_location, location);
     params.try_emplace(TR_KEY_move, move);
     send(TR_KEY_torrent_set_location, std::move(params), [this, location = std::move(location)](RpcResponse const& response) {
@@ -949,7 +969,7 @@ void Session::rename_torrent_path(Ids ids, std::string old_path, std::string new
     }
 
     auto params = tr_variant::Map{ 3U };
-    scope->add_to(params);
+    scope->add_hashes_to(params, torrents_);
     params.try_emplace(TR_KEY_path, old_path);
     params.try_emplace(TR_KEY_name, new_name);
     auto failure = RenameError{
@@ -1324,9 +1344,9 @@ Session::Tag Session::set_torrents(
     }
 
     auto const has_then = !std::empty(then);
-    scope->add_to(params);
+    scope->add_hashes_to(params, torrents_);
     if (has_then) {
-        scope->add_to(then);
+        scope->add_hashes_to(then, torrents_);
     }
 
     if (shutting_down_) {

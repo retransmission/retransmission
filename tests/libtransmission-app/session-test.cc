@@ -1237,6 +1237,25 @@ TEST_F(AppSessionRemoveTest, removeNamesItsTorrentsByHash)
     EXPECT_NE(nullptr, session_.torrents().find(2));
 }
 
+// A daemon that has restarted since the last poll may have given a torrent's id to another.
+TEST_F(AppSessionRemoveTest, changesNameTheirTorrentsByHash)
+{
+    list(1, 2);
+    server_.answer_nothing(); // a reply would bring a re-fetch
+
+    session_.send_torrent_verb(TR_KEY_torrent_stop, { 1 });
+    std::ignore = session_.set_torrents({ 1 }, TR_KEY_peer_limit, 7);
+    session_.set_torrent_location({ 1 }, "/elsewhere", true);
+    session_.rename_torrent_path({ 1 }, "alpha", "charlie");
+
+    auto const requests = take_requests(4U);
+    ASSERT_EQ(4U, std::size(requests));
+    for (auto const& request : requests) {
+        EXPECT_EQ((std::vector{ std::string{ AlphaHash } }), request.hashes) << request.method;
+        EXPECT_TRUE(std::empty(request.ids)) << request.method;
+    }
+}
+
 // e.g. another client adds it again before the session answers
 TEST_F(AppSessionRemoveTest, aRemoveLeavesTheTorrentAddedAgainMeanwhile)
 {
