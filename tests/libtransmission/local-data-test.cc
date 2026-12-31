@@ -2019,6 +2019,43 @@ TEST_F(LocalDataThreadlessTest, heldWritesGoOnceTheHoldFills)
     shutdown(*local_data);
 }
 
+TEST_F(LocalDataThreadlessTest, writeRunLargerThanTheRetainedCacheKeepsItsNewestPieces)
+{
+    static auto constexpr PieceSize = 2U * BlockSize;
+    static auto constexpr FileSize = 4U * PieceSize;
+    auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", FileSize } }, PieceSize), 1U);
+    local_data->set_retained_bytes(FileSize / 2U);
+
+    auto n_written = size_t{};
+    auto const n_writes = writeBlocks(*local_data, 0U, FileSize, [&n_written] { ++n_written; });
+    tr::test::runThreadlessDiskIo(*local_data);
+    ASSERT_EQ(n_writes, n_written);
+    ASSERT_EQ(1U, local_data->stats().write_runs);
+
+    auto const expect_hash = [&](tr_piece_index_t const piece) {
+        auto hash = std::optional<tr_sha1_digest_t>{};
+        local_data->test_piece(TorId, piece, [&hash](auto, auto, tr_error const& error, auto found) {
+            EXPECT_FALSE(error) << error;
+            hash = found;
+        });
+        tr::test::runThreadlessDiskIo(*local_data);
+        ASSERT_TRUE(hash.has_value());
+        EXPECT_EQ(tr_sha1::digest(patternString(piece * PieceSize, PieceSize)), *hash);
+    };
+
+    expect_hash(2U);
+    expect_hash(3U);
+    EXPECT_EQ(2U, local_data->stats().hashes_from_buffers);
+    EXPECT_EQ(0U, local_data->stats().hashes_from_disk);
+
+    expect_hash(0U);
+    expect_hash(1U);
+    EXPECT_EQ(2U, local_data->stats().hashes_from_buffers);
+    EXPECT_EQ(2U, local_data->stats().hashes_from_disk);
+
+    shutdown(*local_data);
+}
+
 TEST_F(LocalDataThreadlessTest, completeBufferBackedPiecesShareAHashTurn)
 {
     auto const local_data = makeThreadless(makeDescriptor({ { "data.bin", 3U * BlockSize } }, BlockSize), 1U);
