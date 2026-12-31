@@ -542,6 +542,7 @@ TEST_F(PeerSocketTcpTest, peerIoStopsReadingWithoutDownloadQuota)
         ASSERT_TRUE(peer_socket_);
         peer_io_ = tr_peerIo::new_incoming(session_, &quota_, peer_socket_);
         ASSERT_TRUE(peer_io_);
+        peer_io_->bandwidth().honor_parent_limits(tr_direction::Down, true); // as for a peer that we ask for blocks
         EXPECT_FALSE(peer_io_->has_bandwidth_left(tr_direction::Down));
         peer_io_->set_enabled(tr_direction::Down, true);
     });

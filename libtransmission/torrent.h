@@ -1310,10 +1310,12 @@ private:
             return false;
         }
 
-        if (uses_speed_limit(direction) && speed_limit(direction).is_zero()) {
+        // the torrent's own limit, or its bandwidth group's
+        if (bandwidth().is_blocked(direction)) {
             return false;
         }
 
+        // the bandwidth tree takes a session limit of zero for no limit
         if (uses_session_limits()) {
             if (auto const limit = session->active_speed_limit(direction); limit && limit->is_zero()) {
                 return false;
