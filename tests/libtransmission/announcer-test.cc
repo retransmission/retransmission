@@ -12,6 +12,7 @@
 #include <optional>
 #include <set>
 #include <span>
+#include <string>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -22,6 +23,7 @@
 #include <libtransmission/announcer.h>
 #include <libtransmission/net.h>
 #include <libtransmission/quark.h>
+#include <libtransmission/string-utils.h>
 #include <libtransmission/torrent-builder.h>
 #include <libtransmission/transmission.h>
 #include <libtransmission/types.h>
@@ -64,6 +66,36 @@ TEST_F(AnnouncerTest, parseHttpAnnounceResponseNoPeers)
     EXPECT_EQ(0U, std::size(response.pex6));
     EXPECT_EQ(""sv, response.errmsg);
     EXPECT_EQ(""sv, response.warning);
+}
+
+TEST_F(AnnouncerTest, parseHttpResponsesMakeMessagesUtf8)
+{
+    auto constexpr Announce =
+        "d14:failure reason7:Refus\xe9\x21"
+        "15:warning message6:Pr\xeat\x21\x21"
+        "e"sv;
+    auto announce = tr_announce_response{};
+    tr_announcerParseHttpAnnounceResponse(announce, Announce, LogName);
+    EXPECT_TRUE(announce.errmsg.starts_with("Refus"));
+    EXPECT_TRUE(tr_strv_is_valid_utf8(announce.errmsg));
+    EXPECT_TRUE(announce.warning.starts_with("Pr"));
+    EXPECT_TRUE(tr_strv_is_valid_utf8(announce.warning));
+
+    auto constexpr Scrape =
+        "d14:failure reason7:Refus\xe9\x21"
+        "e"sv;
+    auto scrape = tr_scrape_response{};
+    tr_announcerParseHttpScrapeResponse(scrape, Scrape, LogName);
+    EXPECT_TRUE(scrape.errmsg.starts_with("Refus"));
+    EXPECT_TRUE(tr_strv_is_valid_utf8(scrape.errmsg));
+}
+
+// an empty `errmsg` would count as a success
+TEST_F(AnnouncerTest, parseHttpAnnounceResponseKeepsAFailureThatStartsWithNul)
+{
+    auto response = tr_announce_response{};
+    tr_announcerParseHttpAnnounceResponse(response, "d14:failure reason1:\0e"sv, LogName);
+    EXPECT_FALSE(std::empty(response.errmsg));
 }
 
 TEST_F(AnnouncerTest, parseHttpAnnounceResponsePexCompact)
@@ -533,6 +565,27 @@ protected:
     FakeTrackerUdp tracker_;
 };
 } // namespace
+
+// A result too long for `tr_tracker_view` is cut, but never inside a character.
+TEST_F(AnnouncerTierTest, longResultIsCutBetweenCharacters)
+{
+    auto const* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        // two-byte characters, in a buffer with room for an odd number of bytes
+        auto errmsg = std::string{};
+        while (std::size(errmsg) < sizeof(tr_tracker_view::lastAnnounceResult)) {
+            errmsg += "\xc3\xa9"sv;
+        }
+        answerWithError(0U, errmsg);
+
+        auto const view = tr_announcerTracker(tor, 0U);
+        auto const result = std::string_view{ std::data(view.lastAnnounceResult) };
+        EXPECT_EQ(sizeof(view.lastAnnounceResult) - 2U, std::size(result));
+        EXPECT_TRUE(tr_strv_is_valid_utf8(result));
+    });
+}
 
 // A tracker that doesn't know the torrent isn't asked again,
 // so it isn't shown as queued to be asked.

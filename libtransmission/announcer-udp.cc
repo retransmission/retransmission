@@ -41,6 +41,7 @@
 #include "libtransmission/net.h"
 #include "libtransmission/peer-mgr.h" // for tr_pex::fromCompact4()
 #include "libtransmission/shared-string.h"
+#include "libtransmission/string-utils.h" // tr_strv_to_utf8_string()
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/tr-buffer.h"
 #include "libtransmission/tr-strbuf.h"
@@ -136,8 +137,11 @@ struct tau_scrape_request {
 
             request_finished();
         } else {
-            std::string const errmsg = action == TAU_ACTION_ERROR && !std::empty(buf) ? buf.to_string() : _("Unknown error");
-            fail(true, false, errmsg);
+            fail(
+                true,
+                false,
+                action == TAU_ACTION_ERROR && !std::empty(buf) ? tr_strv_to_utf8_string(buf.to_string_view(), false) :
+                                                                 _("Unknown error"));
         }
     }
 
@@ -287,8 +291,11 @@ struct tau_announce_request {
             }
             data_->on_response(std::move(response), true);
         } else {
-            std::string const errmsg = action == TAU_ACTION_ERROR && !std::empty(buf) ? buf.to_string() : _("Unknown error");
-            fail(true, false, errmsg);
+            fail(
+                true,
+                false,
+                action == TAU_ACTION_ERROR && !std::empty(buf) ? tr_strv_to_utf8_string(buf.to_string_view(), false) :
+                                                                 _("Unknown error"));
         }
     }
 
@@ -389,7 +396,7 @@ struct tau_tracker {
                 log_name(),
                 fmt::format("Got a new {} connection ID from tracker: {}", tr_ip_protocol_to_sv(ip_protocol), conn_id));
         } else if (action == TAU_ACTION_ERROR) {
-            std::string errmsg = !std::empty(buf) ? buf.to_string() :
+            std::string errmsg = !std::empty(buf) ? tr_strv_to_utf8_string(buf.to_string_view(), false) :
                                                     fmt::format(
                                                         fmt::runtime(_("{ip_protocol} connection failed")),
                                                         fmt::arg("ip_protocol", tr_ip_protocol_to_sv(ip_protocol)));

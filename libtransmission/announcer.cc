@@ -17,6 +17,7 @@
 #include <numeric>
 #include <optional>
 #include <set>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -1596,6 +1597,19 @@ namespace
 {
 namespace tracker_view_helpers
 {
+// Copies as much of `src` as fits in `tgt`, without splitting a UTF-8 character.
+constexpr void copy_utf8(std::span<char> const tgt, std::string_view const src) noexcept
+{
+    auto len = std::min(std::size(src), std::size(tgt) - 1U);
+
+    // a continuation byte after the cut belongs to a character that the cut splits
+    while (len != 0U && len < std::size(src) && (static_cast<unsigned char>(src[len]) & 0xC0U) == 0x80U) {
+        --len;
+    }
+
+    *std::copy_n(std::data(src), len, std::data(tgt)) = '\0';
+}
+
 [[nodiscard]] auto trackerView(tr_torrent const& tor, size_t tier_index, tr_tier const& tier, tr_tracker const& tracker)
 {
     auto const& announce = tracker.announce_parsed;
@@ -1632,8 +1646,7 @@ namespace tracker_view_helpers
             view.lastScrapeTime = tier.lastScrapeTime;
             view.lastScrapeSucceeded = tier.lastScrapeSucceeded;
             view.lastScrapeTimedOut = tier.lastScrapeTimedOut;
-            auto& buf = view.lastScrapeResult;
-            *fmt::format_to_n(buf, sizeof(buf) - 1, "{:s}", tier.last_scrape_str.sv()).out = '\0';
+            copy_utf8(view.lastScrapeResult, tier.last_scrape_str.sv());
         }
 
         if (tier.isScraping) {
@@ -1655,8 +1668,7 @@ namespace tracker_view_helpers
             view.lastAnnounceSucceeded = tier.lastAnnounceSucceeded;
             view.lastAnnounceTimedOut = tier.lastAnnounceTimedOut;
             view.lastAnnouncePeerCount = tier.lastAnnouncePeerCount;
-            auto& buf = view.lastAnnounceResult;
-            *fmt::format_to_n(buf, sizeof(buf) - 1, "{:s}", tier.last_announce_str.sv()).out = '\0';
+            copy_utf8(view.lastAnnounceResult, tier.last_announce_str.sv());
         }
 
         if (tier.isAnnouncing) {
