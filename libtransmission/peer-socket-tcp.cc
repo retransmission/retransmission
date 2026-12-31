@@ -10,7 +10,7 @@
 #include <net/if.h> // IFF_LOOPBACK, IFF_POINTOPOINT
 #include <sys/socket.h>
 #include <netinet/in.h>
-#include <netinet/tcp.h> // TCP_CONGESTION, TCP_INFO, TCP_CONNECTION_INFO
+#include <netinet/tcp.h> // TCP_CONGESTION, TCP_INFO, TCP_CONNECTION_INFO, TCP_NODELAY
 #endif
 
 #ifdef __linux__
@@ -451,7 +451,7 @@ protected:
         return {};
     }
 
-    [[nodiscard]] size_t try_write_impl(std::span<std::byte const> const buf, bool const /*more_queued*/, tr_error* const error)
+    [[nodiscard]] size_t try_write_impl(std::span<std::byte const> const buf, bool const more_queued, tr_error* const error)
         override
     {
         if (connect_error_ != 0) {
@@ -460,6 +460,10 @@ protected:
             }
             return {};
         }
+
+        // With nothing queued behind this write, its last segment may not fill up soon, so send it at once.
+        // If more is queued, the next write can fill it. tr_bandwidth::phase_one() splits the buffer into small writes.
+        set_nodelay(!more_queued);
 
         auto const n_bytes = std::min(std::size(buf), static_cast<size_t>(std::numeric_limits<int>::max()));
         if (auto const n_sent = send(
@@ -548,6 +552,20 @@ private:
         s->write_cb();
     }
 
+    // Whether a last segment that is not full goes out at once, or waits for the peer's ACK or more data.
+    void set_nodelay(bool const nodelay)
+    {
+        if (is_nodelay_ == nodelay) {
+            return;
+        }
+
+        is_nodelay_ = nodelay;
+        auto const val = nodelay ? 1 : 0;
+        if (setsockopt(sock_, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char const*>(&val), sizeof(val)) == -1) {
+            tr_logAddDebugSock(this, fmt::format("Can't set TCP_NODELAY: {}", tr_net_strerror(sockerrno)));
+        }
+    }
+
     void install_write_cb(struct event_base* const evbase)
     {
         event_write_.reset(
@@ -583,6 +601,7 @@ private:
 
     bool is_read_enabled_ = false;
     bool is_write_enabled_ = false;
+    bool is_nodelay_ = false;
 };
 } // namespace
 
