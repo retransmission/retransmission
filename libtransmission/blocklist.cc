@@ -47,14 +47,25 @@ namespace tr
 namespace
 {
 
-// A string at the beginning of .bin files to test & make sure we don't load incompatible files
-auto constexpr BinContentsPrefix = std::string_view{ "-tr-blocklist-file-format-v3-" };
+// A string at the beginning of .bin files to test & make sure we don't load incompatible files.
+// A parser fix needs a new version too, so that .bin files written before it are rebuilt from their source files.
+auto constexpr BinContentsPrefix = std::string_view{ "-tr-blocklist-file-format-v4-" };
+
+// Files with this prefix have the same layout, but their parser turned a "/32" line into a rule for all of IPv4.
+auto constexpr BinContentsPrefixV3 = std::string_view{ "-tr-blocklist-file-format-v3-" };
+static_assert(std::size(BinContentsPrefixV3) == std::size(BinContentsPrefix));
 
 // In the blocklists directory, the plaintext source file can be anything, e.g. "level1".
 // The pre-parsed, fast-to-load binary file will have a ".bin" suffix e.g. "level1.bin".
 auto constexpr BinFileSuffix = std::string_view{ ".bin" };
 
 using address_range_t = std::pair<tr_address, tr_address>;
+
+[[nodiscard]] bool isAllOfIpv4(address_range_t const& range) noexcept
+{
+    return range.first.is_ipv4() && range.second.is_ipv4() && range.first.addr.addr4.s_addr == htonl(INADDR_ANY) &&
+        range.second.addr.addr4.s_addr == htonl(INADDR_BROADCAST);
+}
 
 void save(std::string_view filename, address_range_t const* ranges, size_t n_ranges)
 {
@@ -163,7 +174,7 @@ namespace ParseHelpers
     return addrpair;
 }
 
-// CIDR notation: "0.0.0.0/8", "::/64"
+// CIDR notation, IPv4 only: "0.0.0.0/8"
 // https://en.wikipedia.org/wiki/Classless_Inter-Domain_Routing#CIDR_notation
 // Example: `10.5.6.7/8` will block the range [10.0.0.0 .. 10.255.255.255]
 [[nodiscard]] std::optional<address_range_t> parseCidrLine(std::string_view line)
@@ -182,11 +193,12 @@ namespace ParseHelpers
     }
 
     auto const pflen = tr_num_parse<size_t>(line.substr(pos + 1));
-    if (!pflen) {
+    if (!pflen || *pflen > 32U) {
         return {};
     }
 
-    auto const mask = ~(~uint32_t{ 0 } >> *pflen);
+    // 64 bits, because shifting a uint32_t by 32 is undefined
+    auto const mask = static_cast<uint32_t>(~(uint64_t{ 0xFFFFFFFFU } >> *pflen));
     auto const ip_u = ntohl(addrpair.first.addr.addr4.s_addr);
     auto tmp = htonl(ip_u & mask);
     std::tie(addrpair.first, std::ignore) = tr_address::from_compact_ipv4(reinterpret_cast<std::byte*>(&tmp));
@@ -338,6 +350,7 @@ void Blocklists::Blocklist::ensureLoaded() const
 
     // check to see if the file is usable
     bool supported_file = true;
+    bool is_v3 = false;
     if (file_info->size < std::size(BinContentsPrefix)) // too small
     {
         supported_file = false;
@@ -347,14 +360,16 @@ void Blocklists::Blocklist::ensureLoaded() const
     } else {
         auto tmp = std::array<char, std::size(BinContentsPrefix)>{};
         in.read(std::data(tmp), std::size(tmp));
-        supported_file = BinContentsPrefix == std::string_view{ std::data(tmp), std::size(tmp) };
+        auto const prefix = std::string_view{ std::data(tmp), std::size(tmp) };
+        supported_file = prefix == BinContentsPrefix;
+        is_v3 = prefix == BinContentsPrefixV3;
     }
 
     if (!supported_file) {
         // bad binary file; try to rebuild it
-        in.close();
         if (auto const sz_src_file = std::string{ std::data(bin_file_), std::size(bin_file_) - std::size(BinFileSuffix) };
             tr_sys_path_exists(sz_src_file)) {
+            in.close();
             if (auto rules = parseFile(sz_src_file)) {
                 rules_ = std::move(*rules);
             }
@@ -367,14 +382,33 @@ void Blocklists::Blocklist::ensureLoaded() const
                     "Rewriting old blocklist file {path} to new format",
                     fmt::arg("path", tr_sys_path_basename(bin_file_))));
             save(bin_file_, std::data(*rules_), std::size(*rules_));
+            return;
         }
-        return;
+
+        if (!is_v3) {
+            tr_logAddWarn(
+                fmt::format(
+                    "Couldn't load blocklist '{path}': unsupported format, and no source file to rebuild it from",
+                    fmt::arg("path", bin_file_)));
+            return;
+        }
+
+        // a v3 file without its source file: its rules can still be read
     }
 
     auto range = address_range_t{};
     rules_->reserve((file_info->size - std::size(BinContentsPrefix)) / sizeof(address_range_t));
     while (in.read(reinterpret_cast<char*>(&range), sizeof(range))) {
         rules_->emplace_back(range);
+    }
+
+    // A v3 file's all-IPv4 rule is most likely what a "/32" line became. The file stays v3 on disk:
+    // Transmission can share the folder and, without a source file, loads only v3.
+    if (is_v3 && std::erase_if(*rules_, isAllOfIpv4) != 0U) {
+        tr_logAddWarn(
+            fmt::format(
+                "Ignoring a rule that blocks all of IPv4 in '{path}': old format, and no source file to rebuild it from",
+                fmt::arg("path", bin_file_)));
     }
 
     tr_logAddInfo(
