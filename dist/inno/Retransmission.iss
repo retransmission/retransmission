@@ -84,6 +84,10 @@ Type: files; Name: "{app}\retransmission-create.exe"; Components: not cli
 Type: files; Name: "{app}\retransmission-edit.exe"; Components: not cli
 Type: files; Name: "{app}\retransmission-show.exe"; Components: not cli
 
+[Dirs]
+; Setup processes this before [Files], so everything it installs inherits the permissions
+Name: "{app}"; AfterInstall: SetAppDirPermissions
+
 [Files]
 ; a signed installer must not contain an unsigned program
 #define ProgramFlags "ignoreversion" + (Defined(Signed) ? " signcheck" : "")
@@ -255,6 +259,32 @@ begin
     SuppressibleMsgBox('{#AppName} requires the Windows Universal C Runtime (KB2999226). Install available Windows Updates and try again.', mbCriticalError, MB_OK, IDOK);
 end;
 #endif
+
+procedure RunAndLog(const Filename, Params: String);
+var
+  ResultCode: Integer;
+begin
+  // without SW_HIDE, the console window shows unless Setup is logging
+  if not ExecAndLogOutput(ExpandConstant('{sys}\') + Filename, ExpandConstant(Params), '', SW_HIDE, ewWaitUntilTerminated, ResultCode, nil) or (ResultCode <> 0) then
+    Log(Format('%s %s failed (%d)', [Filename, Params, ResultCode]));
+end;
+
+// Set fixed permissions, because inherited ones vary with the install location
+procedure SetAppDirPermissions();
+begin
+  // a folder that already existed can have its own owner and permissions
+  RunAndLog('takeown.exe', '/f "{app}" /a');
+  // on an upgrade, this would briefly undo what the last install set
+  if CompareText(WizardForm.PrevAppDir, ExpandConstant('{app}')) <> 0 then
+    RunAndLog('icacls.exe', '"{app}" /reset');
+  RunAndLog('icacls.exe', '"{app}" /inheritance:r /grant:r' +
+    ' *S-1-5-18:(OI)(CI)F' + // SYSTEM
+    ' *S-1-5-32-544:(OI)(CI)F' + // Administrators
+    ' *S-1-5-32-545:(OI)(CI)RX' + // Users
+    // Program Files gives its subfolders the next two, and sandboxed apps have no access without them
+    ' *S-1-15-2-1:(OI)(CI)RX' + // ALL APPLICATION PACKAGES
+    ' *S-1-15-2-2:(OI)(CI)RX'); // ALL RESTRICTED APPLICATION PACKAGES
+end;
 
 function StopDaemonService(const RemoveService: Boolean): Boolean;
 var
