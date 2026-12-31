@@ -5,6 +5,7 @@
 @import Foundation;
 
 @class Torrent;
+@class TorrentGroup;
 @class TorrentTableView;
 
 @interface TorrentTableUpdater : NSObject
@@ -12,6 +13,7 @@
 @property(nonatomic, readonly) NSMutableArray* rows;
 
 - (instancetype)initWithTableView:(TorrentTableView*)tableView defaults:(NSUserDefaults*)defaults;
+- (void)moveTorrents:(NSArray<Torrent*>*)torrents toGroup:(TorrentGroup*)group afterTorrent:(Torrent*)preceding;
 - (void)markTorrentForInsertion:(Torrent*)torrent;
 - (void)sortIncludingQueueOrder:(BOOL)includeQueueOrder;
 

@@ -24,6 +24,7 @@
 #import "CocoaCompatibility.h"
 
 #import "Controller.h"
+#import "TorrentQueueController.h"
 #import "TorrentTableDataSource.h"
 #import "TorrentDropController.h"
 #import "TorrentSharingController.h"
@@ -61,7 +62,6 @@
 #import "BonjourController.h"
 #import "Badger.h"
 #import "NSImageAdditions.h"
-#import "NSMutableArrayAdditions.h"
 #import "NSStringAdditions.h"
 #import "ExpandedPathToPathTransformer.h"
 #import "ExpandedPathToIconTransformer.h"
@@ -251,6 +251,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic, readonly) TorrentSharingController* fSharingController;
 @property(nonatomic, readonly) TorrentDropController* fDropController;
 @property(nonatomic, readonly) TorrentTableDataSource* fTableDataSource;
+@property(nonatomic, readonly) TorrentQueueController* fQueueController;
 @property(nonatomic, readonly) TorrentTableUpdater* fTableUpdater;
 
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
@@ -283,8 +284,6 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic) NSView* fPositioningView;
 
 @property(nonatomic) BOOL fQueueOrderRefreshPending;
-
-- (void)sortTorrentsByQueuePosition;
 
 @end
 
@@ -681,6 +680,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         _fTorrents = [[NSMutableArray alloc] init];
         _fTableUpdater = [[TorrentTableUpdater alloc] initWithTableView:self.fTableView defaults:_fDefaults];
+        _fQueueController = [[TorrentQueueController alloc] initWithTorrents:_fTorrents tableUpdater:_fTableUpdater];
         _fTableDataSource = [[TorrentTableDataSource alloc] initWithTableUpdater:_fTableUpdater defaults:_fDefaults delegate:self];
         self.fTableView.dataSource = _fTableDataSource;
 
@@ -818,7 +818,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         Torrent* torrent = [[Torrent alloc] initWithTorrentStruct:tor location:location lib:self.fLib];
         [self.fTorrents addObject:torrent];
     }
-    [self sortTorrentsByQueuePosition];
+    [self.fQueueController sortByQueuePosition];
 
     [self.fHistory restoreTorrents:self.fTorrents forcePause:self.fPauseOnLaunch];
 
@@ -1453,7 +1453,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     auto const updateTorrentResult = [Torrent updateTorrents:torrents fromStats:std::move(stats)];
     if (updateTorrentResult & UpdateTorrentsQueuePositionChanged) {
-        [self sortTorrentsByQueuePosition];
+        [self.fQueueController sortByQueuePosition];
         self.fQueueOrderRefreshPending = YES;
     }
     // the "active" filter depends on `transmitting`
@@ -1836,70 +1836,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)moveTorrents:(NSArray<Torrent*>*)movingTorrents toGroup:(TorrentGroup*)group childIndex:(NSInteger)newRow
 {
-    if (group) {
-        NSInteger const groupIndex = group.groupIndex;
-
-        for (Torrent* torrent in movingTorrents) {
-            [torrent setGroupValue:groupIndex determinationType:TorrentDeterminationUserSpecified];
-        }
-    }
-
-    //reorder queue order
-    if (newRow != NSOutlineViewDropOnItemIndex) {
-        NSArray* groupTorrents = group ? group.torrents : self.fTableUpdater.rows;
-        Torrent* topTorrent = nil;
-        for (NSInteger i = newRow - 1; i >= 0; i--) {
-            Torrent* tempTorrent = groupTorrents[i];
-            if (![movingTorrents containsObject:tempTorrent]) {
-                topTorrent = tempTorrent;
-                break;
-            }
-        }
-
-        //remove objects to reinsert
-        [self.fTorrents removeObjectsInArray:movingTorrents];
-
-        //insert objects at new location
-        NSUInteger const insertIndex = topTorrent ? [self.fTorrents indexOfObject:topTorrent] + 1 : 0;
-        NSIndexSet* insertIndexes = [NSIndexSet indexSetWithIndexesInRange:NSMakeRange(insertIndex, movingTorrents.count)];
-        [self.fTorrents insertObjects:movingTorrents atIndexes:insertIndexes];
-
-        //we need to make sure the queue order is updated in the Torrent object before we sort - safest to just reset all queue positions
-        NSUInteger i = 0;
-        for (Torrent* torrent in self.fTorrents) {
-            torrent.queuePosition = i++;
-        }
-
-        //do the drag animation here so that the dragged torrents are the ones that are animated as moving, and not the torrents around them
-        [self.fTableView beginUpdates];
-
-        NSUInteger insertDisplayIndex = topTorrent ? [groupTorrents indexOfObject:topTorrent] + 1 : 0;
-
-        for (Torrent* torrent in movingTorrents) {
-            TorrentGroup* oldParent = group ? [self.fTableView parentForItem:torrent] : nil;
-            NSMutableArray* oldTorrents = oldParent ? oldParent.torrents : self.fTableUpdater.rows;
-            NSUInteger const oldIndex = [oldTorrents indexOfObject:torrent];
-
-            if (group == oldParent) {
-                if (oldIndex < insertDisplayIndex) {
-                    --insertDisplayIndex;
-                }
-                [oldTorrents moveObjectAtIndex:oldIndex toIndex:insertDisplayIndex];
-            } else {
-                NSAssert(group && oldParent, @"Expected to be dragging between group rows");
-
-                NSMutableArray* newTorrents = group.torrents;
-                [newTorrents insertObject:torrent atIndex:insertDisplayIndex];
-                [oldTorrents removeObjectAtIndex:oldIndex];
-            }
-
-            [self.fTableView moveItemAtIndex:oldIndex inParent:oldParent toIndex:insertDisplayIndex inParent:group];
-
-            ++insertDisplayIndex;
-        }
-
-        [self.fTableView endUpdates];
-    }
+    [self.fQueueController moveTorrents:movingTorrents toGroup:group childIndex:newRow];
 
     // sorting reads the queue positions from the stats
     [self requestStats:^{
@@ -2501,12 +2438,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 {
     self.fQuitRequested = YES;
     [NSApp terminate:self];
-}
-
-- (void)sortTorrentsByQueuePosition
-{
-    NSSortDescriptor* descriptor = [NSSortDescriptor sortDescriptorWithKey:@"queuePosition" ascending:YES];
-    [self.fTorrents sortUsingDescriptors:@[ descriptor ]];
 }
 
 @end
