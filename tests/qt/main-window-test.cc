@@ -12,7 +12,6 @@
 #include <QAbstractButton>
 #include <QAbstractItemView>
 #include <QApplication>
-#include <QCloseEvent>
 #include <QDragEnterEvent>
 #include <QDropEvent>
 #include <QLabel>
@@ -179,13 +178,12 @@ void MainWindowTest::closingQuitsWhenNoTrayShowsTheIcon()
     client->prefs.set(TR_KEY_show_notification_area_icon, true);
     QVERIFY(!QApplication::quitOnLastWindowClosed());
 
-    // the event that close() sends, without the hide that follows
-    auto event = QCloseEvent{};
-    QApplication::sendEvent(&client->window, &event);
-    QVERIFY(event.isAccepted());
-    QVERIFY(QApplication::quitOnLastWindowClosed());
-
-    QApplication::setQuitOnLastWindowClosed(false);
+    // even with another window open
+    auto other = QWidget{};
+    other.show();
+    QTimer::singleShot(0, &client->window, [&client] { QVERIFY(client->window.close()); });
+    QTimer::singleShot(2000, &client->window, [] { QCoreApplication::exit(1); });
+    QCOMPARE(QApplication::exec(), 0);
 }
 
 // The Wayland backend takes the token from this environment variable during

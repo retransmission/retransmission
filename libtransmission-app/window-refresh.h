@@ -62,6 +62,9 @@ public:
     // Fires `refresh` with every part now, for a window the client has just built.
     void refresh_all();
 
+    // Fires `refresh` now for the changes that wait for the next turn, e.g. before a menu opens.
+    void flush();
+
     // Fires on the UI loop's next turn after a change, once for a burst of changes, with
     // every part they touched. Never fires once the Session is shutting down.
     sigslot::signal<WindowParts> refresh;
@@ -85,7 +88,6 @@ public:
 
 private:
     void schedule(WindowParts parts);
-    void flush();
 
     Session& session_;
     Selection const selected_;

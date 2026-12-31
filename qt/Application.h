@@ -92,8 +92,11 @@ private:
     void beginShutdown();
     void loadTranslations();
     void showNotice(tr::app::Notice const& notice);
+    void showTrayNotice(tr::app::Notice const& notice, QString const& title);
 #ifdef QT_DBUS_LIB
-    // Sends `notice` to the desktop's notification service. Returns false if none took it.
+    void askNoticeService(); // fills `notice_service_` once the service answers
+    // Sends `notice` to the desktop's notification service, or to the tray icon if the service refuses it.
+    // Returns false if there is no session bus.
     [[nodiscard]] bool sendDBusNotice(tr::app::Notice const& notice, QString const& title);
 #endif
 
@@ -117,6 +120,7 @@ private:
     std::optional<tr::app::NoticeService> notice_service_;
 #endif
 
+    sigslot::scoped_connection source_changed_connection_;
     sigslot::scoped_connection torrents_connection_;
     sigslot::scoped_connection close_requested_connection_;
     sigslot::scoped_connection add_prompt_connection_;

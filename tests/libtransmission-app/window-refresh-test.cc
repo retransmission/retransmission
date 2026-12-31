@@ -101,6 +101,17 @@ TEST_F(AppWindowRefreshTest, nothingRefreshesUntilSomethingChanges)
     EXPECT_EQ(std::nullopt, next_turn());
 }
 
+TEST_F(AppWindowRefreshTest, flushRefreshesWhatWaitsForTheNextTurn)
+{
+    auto refreshed = std::vector<WindowParts>{};
+    auto const tag = refresh_.refresh.connect_scoped([&refreshed](WindowParts const parts) { refreshed.push_back(parts); });
+    refresh_.selection_changed();
+    refresh_.flush();
+    refresh_.flush();
+    flush_timer().fire();
+    EXPECT_EQ((std::vector{ WindowParts{ WindowPart::Actions } }), refreshed);
+}
+
 TEST_F(AppWindowRefreshTest, refreshAllRefreshesEveryPartAtOnce)
 {
     list_torrents({ 1, 2 });
