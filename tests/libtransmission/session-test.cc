@@ -433,9 +433,13 @@ TEST_F(SessionTest, reloadKeepsSettingsIfTheFileCanNotBeLoaded)
 {
     auto const filename = tr_sessionGetSettingsFilename(sandboxDir());
     auto const app_defaults = tr_sessionGetSettings(session_);
+    // The limit in the settings that a reload returns, if it returns any.
+    // The session's own limit must match it, or still be 11 if the reload returns none.
     auto const reload = [this, &app_defaults] {
-        tr_sessionReloadSettings(session_, app_defaults);
-        return tr_sessionGetPeerLimitPerTorrent(session_);
+        auto const settings = tr_sessionReloadSettings(session_, app_defaults);
+        auto const limit = settings ? settings->value_if<int64_t>(TR_KEY_peer_limit_per_torrent) : std::nullopt;
+        EXPECT_EQ(limit.value_or(11), tr_sessionGetPeerLimitPerTorrent(session_));
+        return limit;
     };
     auto const n_logged = [&filename](auto const& func) {
         tr_logClearQueue();
@@ -449,34 +453,39 @@ TEST_F(SessionTest, reloadKeepsSettingsIfTheFileCanNotBeLoaded)
 
     // control case
     createFileWithContents(filename, "{ \"peer_limit_per_torrent\": 11 }\n"sv);
-    EXPECT_EQ(11U, reload());
+    EXPECT_EQ(11, reload());
 
     // empty, truncated, then closed too early
     for (auto const contents : { ""sv, R"({ "peer_limit_per_torrent": 22, )"sv, R"({ }, "peer_limit_per_torrent": 22 })"sv }) {
         createFileWithContents(filename, contents);
-        EXPECT_EQ(11U, reload()) << contents;
+        EXPECT_FALSE(reload()) << contents;
     }
 
     // missing, which is a failure only on a reload
     EXPECT_TRUE(tr_sys_path_remove(filename));
-    EXPECT_EQ(1, n_logged([&reload] { EXPECT_EQ(11U, reload()); }));
+    EXPECT_EQ(1, n_logged([&reload] { EXPECT_FALSE(reload()); }));
     EXPECT_EQ(0, n_logged([this] { EXPECT_FALSE(std::empty(tr_sessionLoadSettings(sandboxDir()))); }));
 
     // can't be read
     EXPECT_TRUE(tr_sys_dir_create(filename, 0, 0777));
-    EXPECT_EQ(1, n_logged([&reload] { EXPECT_EQ(11U, reload()); }));
+    EXPECT_EQ(1, n_logged([&reload] { EXPECT_FALSE(reload()); }));
     EXPECT_TRUE(tr_sys_path_remove(filename));
 
 #ifndef _WIN32
     // can't be looked up: a symlink to itself
     EXPECT_EQ(0, symlink(filename.c_str(), filename.c_str()));
-    EXPECT_EQ(1, n_logged([&reload] { EXPECT_EQ(11U, reload()); }));
+    EXPECT_EQ(1, n_logged([&reload] { EXPECT_FALSE(reload()); }));
     EXPECT_EQ(1, n_logged([this] { EXPECT_FALSE(std::empty(tr_sessionLoadSettings(sandboxDir()))); }));
     EXPECT_TRUE(tr_sys_path_remove(filename));
 #endif
 
-    createFileWithContents(filename, R"({ "peer_limit_per_torrent": 22 })"sv);
-    EXPECT_EQ(22U, reload());
+    createFileWithContents(filename, R"({ "peer_limit_per_torrent": 22, "watch_dir": "w" })"sv);
+    EXPECT_EQ(22, reload());
+
+    // the settings that a reload returns include those that the session doesn't hold
+    auto const settings = tr_sessionReloadSettings(session_, app_defaults);
+    ASSERT_TRUE(settings);
+    EXPECT_EQ("w"sv, settings->value_if<std::string_view>(TR_KEY_watch_dir));
 }
 
 TEST_F(SessionTest, loadsSettingsUpToAStrayBrace)

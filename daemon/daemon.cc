@@ -942,7 +942,9 @@ void tr_daemon::reconfigure()
     auto const config_dir = tr_sessionGetConfigDir(my_session_);
     tr_logAddInfo(fmt::format("Reloading settings from '{path}'", fmt::arg("path", config_dir)));
 
-    tr_sessionReloadSettings(my_session_, get_default_settings());
+    if (auto settings = tr_sessionReloadSettings(my_session_, get_default_settings())) {
+        settings_ = std::move(*settings);
+    }
     tr_sessionReloadBlocklists(my_session_);
 
     sd_notify(0, "STATUS=Reload complete.\nREADY=1\n");
@@ -1023,7 +1025,8 @@ int tr_daemon::start([[maybe_unused]] bool foreground)
 
     auto const& map = settings_;
     auto pidfile_created = false;
-    auto const pid_filename = map.value_if<std::string_view>(TR_KEY_pidfile).value_or(""sv);
+    // a copy: a reload replaces `settings_` before the pidfile is removed at exit
+    auto const pid_filename = std::string{ map.value_if<std::string_view>(TR_KEY_pidfile).value_or(""sv) };
     if (!std::empty(pid_filename)) {
         auto error = tr_error{};
         tr_sys_file_t fp = tr_sys_file_open(

@@ -860,16 +860,17 @@ tr::Settings tr_sessionLoadSettings(std::string_view const config_dir, tr::Setti
     return load_settings(config_dir, app_defaults);
 }
 
-void tr_sessionReloadSettings(tr_session* const session, tr::Settings const& app_defaults)
+std::optional<tr::Settings> tr_sessionReloadSettings(tr_session* const session, tr::Settings const& app_defaults)
 {
     auto error = tr_error{};
-    auto const settings = load_settings(session->configDir(), app_defaults, &error);
+    auto settings = load_settings(session->configDir(), app_defaults, &error);
     if (error) { // already logged
         tr_logAddError("Couldn't reload settings. Keeping the current ones.");
-        return;
+        return {};
     }
 
     tr_sessionSet(session, settings);
+    return settings;
 }
 
 void tr_sessionSaveSettings(tr_session* session, std::string_view const config_dir, tr::Settings const& app_settings)
