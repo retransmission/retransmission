@@ -4,19 +4,16 @@
 
 @import AppKit;
 
-@class Controller;
-@class Torrent;
+#import "TorrentAddWindow.h"
 
-@interface AddWindowController : NSWindowController
-
-@property(nonatomic, readonly) Torrent* torrent;
+@interface AddWindowController : NSWindowController<TorrentAddWindow>
 
 // if canToggleDelete is NO, we will also not delete the file regardless of the delete check's state
 // (this is so it can be disabled and checked for a downloaded torrent, where the file's already deleted)
 - (instancetype)initWithTorrent:(Torrent*)torrent
                           destination:(NSString*)path
                       lockDestination:(BOOL)lockDestination
-                           controller:(Controller*)controller
+                             delegate:(id<TorrentAddWindowDelegate>)delegate
                           torrentFile:(NSString*)torrentFile
     deleteTorrentCheckEnableInitially:(BOOL)deleteTorrent
                       canToggleDelete:(BOOL)canToggleDelete;

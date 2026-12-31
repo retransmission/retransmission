@@ -4,8 +4,6 @@
 
 @import AppKit;
 
-@class AddMagnetWindowController;
-@class AddWindowController;
 @class MessageWindowController;
 @class PrefsController;
 @class Torrent;
@@ -26,10 +24,6 @@ struct tr_session;
 
 // In MessageWindowController
 @property(nonatomic, readonly) MessageWindowController* messageWindowController;
-
-// In AddWindowController/AddMagnetWindowController
-- (void)askOpenConfirmed:(AddWindowController*)addController add:(BOOL)add;
-- (void)askOpenMagnetConfirmed:(AddMagnetWindowController*)addController add:(BOOL)add;
 
 // In TorrentTableView
 - (void)openPasteboard;
