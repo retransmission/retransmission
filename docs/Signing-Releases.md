@@ -80,3 +80,28 @@ Store the API credentials in `macos-notarization`. Leave required reviewers off 
 | `APPLE_API_ISSUER_ID` | Issuer ID from App Store Connect |
 
 Use the same Apple Developer team for the certificate and the API key.
+
+## Sparkle updates for macOS
+
+**Prepare Sparkle update** creates a `sparkle-update` Actions artifact. It does not publish to the update server.
+[Issue #1207](https://github.com/retransmission/retransmission/issues/1207) tracks hosting and deployment.
+
+### One-time setup
+
+1. Generate a Retransmission key pair with Sparkle's [generate_keys](https://sparkle-project.org/documentation/). Back up the private key securely. Ship the public key in `SUPublicEDKey` before the first release.
+2. Restrict the `sparkle` environment to `main` and require maintainer approval. Set the `APPLE_TEAM_ID` variable to the ten-character Developer ID team identifier. Set the `SPARKLE_PRIVATE_KEY` secret to the text exported by `generate_keys -x`.
+3. Keep each release's final `Retransmission-macos-universal.zip` available at its original GitHub release URL. Sparkle verifies the exact bytes of that archive.
+
+### Prepare an update
+
+1. Publish the release on GitHub with its stapled ZIP and Markdown release notes. The tag must match the app version, optionally prefixed with `v`. Mark beta tags such as `4.3.0-beta.1` as prereleases. Nightly and development builds are excluded.
+2. Run **Actions > Prepare Sparkle update** from `main` with that tag. For `previous`, enter one of the following.
+   - `initial` starts an empty history. Use it only for the first feed.
+   - A workflow run ID loads that run's signed feed. Choose the last feed you distributed, or the previous test run when rehearsing an upgrade. Actions artifacts expire.
+   - `live` loads the signed feed from `https://update.retransmission.org/appcast.xml` once hosting is available.
+3. Leave `deltas` enabled to let Sparkle generate patches from up to three earlier releases. Stable releases use stable bases. Beta releases can also use earlier betas. Disable it for a full ZIP update if old archives are unavailable.
+4. Check the release and previous feed before approving the run. Download `sparkle-update` and inspect the new entry in `appcast.xml`.
+
+The artifact contains the signed feed and only the new patches. Keep older patches referenced by the feed.
+When hosting is ready, serve the new `.delta` files at the root of `https://update.retransmission.org/` before replacing `appcast.xml`.
+Verify the downloads first. Preserve the signed XML byte for byte.
