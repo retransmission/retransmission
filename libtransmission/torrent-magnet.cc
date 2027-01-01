@@ -361,12 +361,12 @@ void tr_torrent::set_metadata_piece(int64_t const size, int64_t const piece, voi
         return {};
     }
 
-    std::erase_if(metadata_downloads_, [size, now](auto const& item) {
+    auto const n_dropped = std::erase_if(metadata_downloads_, [size, now](auto const& item) {
         return item.first != size && item.second.last_asked_at() + MaxUnaskedSecs <= now;
     });
 
     auto const [iter, is_new] = metadata_downloads_.try_emplace(size, name(), size);
-    if (is_new) {
+    if (is_new || n_dropped != 0U) {
         mark_changed(); // the metadata size is known now
     }
     return iter->second.get_next_metadata_request(now);
