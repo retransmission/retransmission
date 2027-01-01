@@ -95,6 +95,12 @@ public:
     tr_handshake& operator=(tr_handshake const&) = delete;
     tr_handshake& operator=(tr_handshake&&) = delete;
 
+    // whether the peer has answered, on this connection or on one that a retry replaced
+    [[nodiscard]] auto was_answered() const noexcept
+    {
+        return was_answered_ || peer_io_->is_connected();
+    }
+
     // bittorrent handshake constants
     // https://www.bittorrent.org/beps/bep_0003.html#peer-protocol
     // https://wiki.theory.org/BitTorrentSpecification#Handshake
@@ -248,6 +254,9 @@ private:
     bool fire_done(bool is_connected);
     void fire_timer();
 
+    void start_connect_timer();
+    void on_connect_timeout();
+
     static constexpr auto DhPoolMaxSize = size_t{ 32 };
     static inline auto dh_pool = small::max_size_vector<DH, DhPoolMaxSize>{};
     static inline auto dh_pool_mutex = std::mutex{};
@@ -303,6 +312,17 @@ private:
 
     static auto constexpr HandshakeTimeoutSec = std::chrono::seconds{ 30 };
 
+    // How long each transport of an outgoing handshake may take to connect.
+    // A dial to a host that never answers holds a socket this long, so it is far below
+    // HandshakeTimeoutSec. A peer that answers still gets through after lost SYNs:
+    // Linux and libutp both resend a SYN at 1, 3 and 7 s,
+    // and peers' round trips are under a second (50–700 ms on a busy seeding session).
+    static auto constexpr ConnectTimeout = std::chrono::seconds{ 10 };
+
+    // How long µTP may take if the dial can still go on to TCP.
+    // Peers without µTP never answer, so a dial to one of them always waits this long.
+    static auto constexpr UtpFallbackTimeout = std::chrono::seconds{ 3 };
+
     DoneFunc on_done_;
 
     std::optional<tr_peer_id_t> peer_id_;
@@ -310,6 +330,7 @@ private:
     std::shared_ptr<tr_peerIo> peer_io_;
 
     std::unique_ptr<tr::Timer> timeout_timer_;
+    std::unique_ptr<tr::Timer> connect_timer_;
 
     Mediator* mediator_ = nullptr;
 
@@ -332,6 +353,10 @@ private:
     uint16_t ia_len_ = {};
 
     bool have_read_anything_from_peer_ = false;
+
+    // set when a connection that the peer answered fails, so that a retry's new connection still
+    // counts as answered
+    bool was_answered_ = false;
 
     bool have_sent_bittorrent_handshake_ = false;
 };

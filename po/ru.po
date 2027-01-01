@@ -34,7 +34,7 @@ msgstr "Нет"
 
 #: ../cli/cli.cc:99
 msgid "Inf"
-msgstr "Инф."
+msgstr "∞"
 
 #: ../daemon/daemon.cc:243 ../gtk/Session.cc:869 ../gtk/Utils.cc:280 ../libtransmission/watchdir.cc:92
 msgid "Couldn't add torrent file '{path}'"
@@ -203,19 +203,19 @@ msgstr "{current_size} ({percent_done} %)"
 #: ../gtk/DetailsDialog.cc:903
 #, no-c-format
 msgid "{current_size} ({percent_done}% of {percent_available}% available)"
-msgstr "{current_size} (доступно {percent_done} % из {percent_available} %)"
+msgstr "{current_size} ({percent_done}% из доступных {percent_available}%)"
 
 #: ../gtk/DetailsDialog.cc:913
 msgid "{current_size} ({percent_done}% of {percent_available}% available; {unverified_size} unverified)"
-msgstr "{current_size} (доступно {percent_done} % из {percent_available} %; не проверено {unverified_size})"
+msgstr "{current_size} ({percent_done}% из доступных {percent_available}%; не проверено {unverified_size})"
 
 #: ../gtk/DetailsDialog.cc:947
 msgid "{downloaded_size} (+{discarded_size} discarded after failed checksum)"
-msgstr "{downloaded_size} (+{discarded_size} отменено после проверки контрольной суммы)"
+msgstr "{downloaded_size} (+{discarded_size} отброшено из-за ошибки контрольной суммы)"
 
 #: ../gtk/DetailsDialog.cc:977
 msgid "{uploaded_size} (Ratio: {ratio})"
-msgstr "{uploaded_size} (Соотношение: {ratio})"
+msgstr "{uploaded_size} (Рейтинг: {ratio})"
 
 #: ../gtk/DetailsDialog.cc:1018
 msgid "No errors"
@@ -231,7 +231,7 @@ msgstr "Активен сейчас"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
-msgstr "Загрузка сейчас начнётся"
+msgstr "Оптимистичная разблокировка"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
@@ -288,7 +288,7 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Входящие запросы"
+msgstr "Запросы на загрузку"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
@@ -448,15 +448,15 @@ msgstr[3] "Удалить {count:L} торрентов?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this torrent's downloaded files?"
-msgstr "Удалить эти загруженные файлы торрента?"
+msgstr "Удалить загруженные файлы этого торрента?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
 msgid_plural "Delete these {count:L} torrents' downloaded files?"
 msgstr[0] "Удалить загруженные файлы этого {count:L} торрента?"
-msgstr[1] "Удалить эти {count:L} загруженных файла торрента?"
-msgstr[2] "Удалить эти {count:L} загруженных файлов торрента?"
-msgstr[3] "Удалить эти {count:L} загруженных файлов торрента?"
+msgstr[1] "Удалить загруженные файлы этих {count:L} торрентов?"
+msgstr[2] "Удалить загруженные файлы этих {count:L} торрентов?"
+msgstr[3] "Удалить загруженные файлы этих {count:L} торрентов?"
 
 #: ../gtk/Dialogs.cc:68
 msgid "Once removed, continuing the transfer will require the torrent file or magnet link."
@@ -578,7 +578,7 @@ msgstr "{disk_space} свободно"
 #: ../gtk/MainWindow.cc:377
 msgid "Showing {visible_count:L} of {count:L} torrent"
 msgid_plural "Showing {visible_count:L} of {count:L} torrents"
-msgstr[0] "Отображается {visible_count:L} из {count:L} торрентов"
+msgstr[0] "Отображается {visible_count:L} из {count:L} торрента"
 msgstr[1] "Отображается {visible_count:L} из {count:L} торрентов"
 msgstr[2] "Отображается {visible_count:L} из {count:L} торрентов"
 msgstr[3] "Отображается {visible_count:L} из {count:L} торрентов"
@@ -601,7 +601,7 @@ msgstr ""
 
 #: ../gtk/MainWindow.cc:438
 msgid "Unlimited"
-msgstr "Неограничено"
+msgstr "Не ограничено"
 
 #: ../gtk/MainWindow.cc:501
 msgid "Seed Forever"
@@ -888,7 +888,7 @@ msgstr "Эти статистические данные исключитель�
 #: ../gtk/Torrent.cc:442
 #, no-c-format
 msgid "Verifying local data ({percent_done}% tested)"
-msgstr "Проверка данных (проверено {percent_done})"
+msgstr "Проверка данных (проверено {percent_done}%)"
 
 #: ../gtk/Torrent.cc:469
 msgid "{current_size} of {complete_size} ({percent_done}%)"
@@ -908,7 +908,7 @@ msgstr "{complete_size}, отдано {uploaded_size} (Рейтинг: {ratio}, 
 
 #: ../gtk/Torrent.cc:512
 msgid "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio})"
-msgstr "{complete_size}, отдано {uploaded_size} (Цель: {ratio})"
+msgstr "{complete_size}, отдано {uploaded_size} (Рейтинг: {ratio})"
 
 #: ../gtk/Torrent.cc:525
 msgid "Remaining time unknown"
@@ -974,34 +974,34 @@ msgstr[3] "Раздаётся {active_count:L} из {connected_count:L} подк
 #: ../gtk/Utils.cc:135
 msgid "{days_from_now:L} day from now"
 msgid_plural "{days_from_now:L} days from now"
-msgstr[0] "{days_from_now:L} день с текущего момента"
-msgstr[1] "{days_from_now:L} дня с текущего момента"
-msgstr[2] "{days_from_now:L} дней с текущего момента"
-msgstr[3] "{days_from_now:L} дней с текущего момента"
+msgstr[0] "через {days_from_now:L} день"
+msgstr[1] "через {days_from_now:L} дня"
+msgstr[2] "через {days_from_now:L} дней"
+msgstr[3] "через {days_from_now:L} дней"
 
 #: ../gtk/Utils.cc:142
 msgid "{hours_from_now:L} hour from now"
 msgid_plural "{hours_from_now:L} hours from now"
-msgstr[0] "{hours_from_now:L} час с текущего момента"
-msgstr[1] "{hours_from_now:L} часа с текущего момента"
-msgstr[2] "{hours_from_now:L} часов с текущего момента"
-msgstr[3] "{hours_from_now:L} часов с текущего момента"
+msgstr[0] "через {hours_from_now:L} час"
+msgstr[1] "через {hours_from_now:L} часа"
+msgstr[2] "через {hours_from_now:L} часов"
+msgstr[3] "через {hours_from_now:L} часов"
 
 #: ../gtk/Utils.cc:150
 msgid "{minutes_from_now:L} minute from now"
 msgid_plural "{minutes_from_now:L} minutes from now"
-msgstr[0] "{minutes_from_now:L} минуту с текущего момента"
-msgstr[1] "{minutes_from_now:L} минуты с текущего момента"
-msgstr[2] "{minutes_from_now:L} минут с текущего момента"
-msgstr[3] "{minutes_from_now:L} минут с текущего момента"
+msgstr[0] "через {minutes_from_now:L} минуту"
+msgstr[1] "через {minutes_from_now:L} минуты"
+msgstr[2] "через {minutes_from_now:L} минут"
+msgstr[3] "через {minutes_from_now:L} минут"
 
 #: ../gtk/Utils.cc:158
 msgid "{seconds_from_now:L} second from now"
 msgid_plural "{seconds_from_now:L} seconds from now"
-msgstr[0] "{seconds_from_now:L} секунду с текущего момента"
-msgstr[1] "{seconds_from_now:L} секунды с текущего момента"
-msgstr[2] "{seconds_from_now:L} секунд с текущего момента"
-msgstr[3] "{seconds_from_now:L} секунд с текущего момента"
+msgstr[0] "через {seconds_from_now:L} секунду"
+msgstr[1] "через {seconds_from_now:L} секунды"
+msgstr[2] "через {seconds_from_now:L} секунд"
+msgstr[3] "через {seconds_from_now:L} секунд"
 
 #: ../gtk/Utils.cc:162 ../gtk/Utils.cc:195 ../gtk/Utils.cc:226 ../gtk/Utils.cc:259
 msgid "now"
@@ -1392,7 +1392,7 @@ msgstr "Упорядочивать по о_черёдности"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"
-msgstr "Упорядочивать по соо_тношению"
+msgstr "Упорядочива_ть по рейтингу"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"
@@ -1580,7 +1580,7 @@ msgstr "_Рейтинг:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1027 ../gtk/ui/gtk4/DetailsDialog.ui:773
 msgid "_Idle:"
-msgstr "_Ожидание:"
+msgstr "Пр_остой:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1125 ../gtk/ui/gtk4/DetailsDialog.ui:831
 msgid "Peer Connections"
@@ -1798,11 +1798,11 @@ msgstr "Ма_ксимум активных загрузок:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "Загружать данные о раздаче за последние N минут _активности:"
+msgstr "Считать _активными загрузки, передававшие данные за последние N минут:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"
-msgstr "Процесс загрузки"
+msgstr "Незавершённые"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:650 ../gtk/ui/gtk4/PrefsDialog.ui:463
 msgid "Append \"._part\" to incomplete files' names"

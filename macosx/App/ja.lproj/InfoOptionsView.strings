@@ -2,7 +2,7 @@
 "Speed" = "転送帯域幅";
 "KB/s" = "KB/秒";
 "Ratio:" = "共有比:";
-"Peer Connections" = "高度";
+"Peer Connections" = "ピア接続";
 "Maximum peers:" = "最大接続数:";
 "Unlimited" = "制限なし";
 "Use Global Settings" = "全体設定";

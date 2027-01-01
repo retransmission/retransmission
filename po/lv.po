@@ -225,7 +225,7 @@ msgstr "Nekad"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
-msgstr "Aktivizēt tagad"
+msgstr "Aktīvs tagad"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
@@ -253,7 +253,7 @@ msgstr "Dalībnieks ir mūs atsvabinājis, bet mēs neesam ieinteresēti"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Mēs atsvabinājām dalībnieku, bet viņus tas neinteresē"
+msgstr "Mēs atsvabinājām dalībnieku, bet viņu tas neinteresē"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -286,11 +286,11 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Augšup piepr"
+msgstr "Lejup piepr"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
-msgstr "Lejup piepr"
+msgstr "Augšup piepr"
 
 #: ../gtk/DetailsDialog.cc:1608
 msgid "Dn Blocks"
@@ -1240,7 +1240,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:84 ../gtk/transmission.ui:295 ../gtk/ui/gtk3/MainWindow.ui:92 ../gtk/ui/gtk4/MainWindow.ui:78
 msgid "Torrent properties"
-msgstr "Torena īpašības"
+msgstr "Torenta īpašības"
 
 #: ../gtk/transmission.ui:89 ../gtk/transmission.ui:300
 msgid "Open Fold_er"
@@ -1264,7 +1264,7 @@ msgstr "Sākt torentu tagad"
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "_Jautāt sekotājam papildu devējus"
+msgstr "Lūgt sekotā_jam vēl dalībniekus"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
@@ -1552,7 +1552,7 @@ msgstr "Opcijas"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:20
 msgid "Tracker Announce URLs"
-msgstr "Sekotāja Announce URLs"
+msgstr "Sekotāja paziņošanas URL"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:83 ../gtk/ui/gtk3/MakeDialog.ui:294 ../gtk/ui/gtk4/EditTrackersDialog.ui:32 ../gtk/ui/gtk4/MakeDialog.ui:193
 msgid ""
@@ -1696,7 +1696,7 @@ msgstr "Alternatīvie ātruma ierobežojumi"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
-msgstr "Aizstāt normālo ātrumu pašrocīgi vai ieplānotajā laikā"
+msgstr "Aizstāt normālos ātruma ierobežojumus pašrocīgi vai ieplānotajā laikā"
 
 #. Labels a spinbutton for alternate upload speed limits
 #: ../gtk/ui/gtk3/PrefsDialog.ui:216 ../gtk/ui/gtk4/PrefsDialog.ui:130
@@ -1882,7 +1882,7 @@ msgstr "Izmantot “_lokālo dalībnieku atklāšanu”, lai atrastu vairāk dal
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."
-msgstr "LPD ir rīks, vairāk dalībnieku atrašanai lokālajā tīkla."
+msgstr "LPD ir rīks dalībnieku atrašanai lokālajā tīklā."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1429 ../gtk/ui/gtk4/PrefsDialog.ui:1051
 msgid "Default Public Trackers"
@@ -1926,7 +1926,7 @@ msgstr "Rādīt paziņojumu, kad torenti pa_beidz"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1620 ../gtk/ui/gtk4/PrefsDialog.ui:1198
 msgid "Play a _sound when torrents finish"
-msgstr "Atskaņot _skaņu, kad torenti beidzās"
+msgstr "Atskaņot _skaņu, kad torenti ir pabeigti"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1675 ../gtk/ui/gtk4/PrefsDialog.ui:1235
 msgid "Remote Control"

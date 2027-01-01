@@ -3,8 +3,11 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm>
+#include <cstdint>
 #include <filesystem>
 #include <ranges>
+#include <span>
 #include <string>
 #include <string_view>
 #include <system_error>
@@ -16,6 +19,7 @@
 
 #include "libtransmission/error.h"
 #include "libtransmission/file.h"
+#include "libtransmission/tr-assert.h"
 
 namespace
 {
@@ -247,4 +251,46 @@ std::string tr_sys_dir_get_current(tr_error* error)
 
     maybe_set_error(error, ec);
     return {};
+}
+
+bool tr_sys_file_write_at_v_by_copy(
+    tr_sys_file_t const handle,
+    std::span<std::span<uint8_t const> const> const bufs,
+    uint64_t const offset,
+    uint64_t* const bytes_written,
+    tr_error* const error)
+{
+    TR_ASSERT(handle != TR_BAD_SYS_FILE);
+
+    auto const first = std::ranges::find_if_not(bufs, [](auto const buf) { return std::empty(buf); });
+    auto const nonempty = bufs.subspan(first - std::begin(bufs));
+    if (std::empty(nonempty)) {
+        if (bytes_written != nullptr) {
+            *bytes_written = 0U;
+        }
+        return true;
+    }
+
+    // Copying keeps the writes few while the buffer stays small.
+    static auto constexpr MaxCopyBytes = size_t{ 1024U * 1024U };
+    auto n_bufs = size_t{ 1U };
+    auto n_bytes = std::size(nonempty.front());
+    while (n_bufs < std::size(nonempty) && n_bytes <= MaxCopyBytes && std::size(nonempty[n_bufs]) <= MaxCopyBytes - n_bytes) {
+        n_bytes += std::size(nonempty[n_bufs]);
+        ++n_bufs;
+    }
+
+    if (n_bytes == std::size(nonempty.front())) {
+        return tr_sys_file_write_at(handle, std::data(nonempty.front()), n_bytes, offset, bytes_written, error);
+    }
+
+    // Disk workers make most of these calls, so each keeps its buffer.
+    thread_local auto scratch = std::vector<uint8_t>{};
+    scratch.resize(n_bytes);
+    auto* out = std::data(scratch);
+    for (auto const buf : nonempty.first(n_bufs)) {
+        out = std::ranges::copy(buf, out).out;
+    }
+
+    return tr_sys_file_write_at(handle, std::data(scratch), n_bytes, offset, bytes_written, error);
 }

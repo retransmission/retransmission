@@ -264,7 +264,7 @@ msgstr "Le pair est une connexion entrante"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"
-msgstr "Le pair connecté par µTP"
+msgstr "Le pair est connecté par µTP"
 
 #: ../gtk/DetailsDialog.cc:1570
 msgid "Address"
@@ -277,11 +277,11 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Demandes amont"
+msgstr "Demandes aval"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
-msgstr "Demandes aval"
+msgstr "Demandes amont"
 
 #: ../gtk/DetailsDialog.cc:1608
 msgid "Dn Blocks"
@@ -773,7 +773,7 @@ msgstr ""
 
 #: ../gtk/PrefsDialog.cc:595
 msgid "Getting new blocklist…"
-msgstr "Obtention de la nouvelle de blocage…"
+msgstr "Obtention de la nouvelle liste de blocage…"
 
 #: ../gtk/PrefsDialog.cc:954
 msgctxt "Port test status"
@@ -843,7 +843,7 @@ msgstr[2] ""
 
 #: ../gtk/StatsDialog.cc:107
 msgid "Reset your statistics?"
-msgstr "Réinitaliser vos statistiques à zéro?"
+msgstr "Réinitialiser vos statistiques?"
 
 #: ../gtk/StatsDialog.cc:113 ../gtk/ui/gtk3/StatsDialog.ui:21 ../gtk/ui/gtk4/StatsDialog.ui:276
 msgid "_Reset"
@@ -851,7 +851,7 @@ msgstr "_Réinitialiser"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "Ces statistiques sont uniquement vos informations. Les réinitialiser n'affecte pas les statistiques journalisées par vos traqueurs BitTorrent."
+msgstr "Ces statistiques sont fournies uniquement à titre d'information. Les réinitialiser n'affecte pas les statistiques journalisées par vos traqueurs BitTorrent."
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format
@@ -1705,7 +1705,7 @@ msgstr "_Heures programmées"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:260 ../gtk/ui/gtk4/PrefsDialog.ui:167
 msgid "_On days:"
-msgstr "_Quels _jours :"
+msgstr "_Quels jours :"
 
 #. Label goes between two time selectors, e.g. "limit speeds from [time] to [time]"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:317 ../gtk/ui/gtk4/PrefsDialog.ui:210

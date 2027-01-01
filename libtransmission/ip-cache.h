@@ -22,6 +22,7 @@
 
 #include "libtransmission/net.h"
 #include "libtransmission/timer.h"
+#include "libtransmission/tr-assert.h"
 #include "libtransmission/web.h"
 
 /**
@@ -85,21 +86,24 @@ public:
 
     bool try_shutdown() noexcept;
 
-    [[nodiscard]] std::optional<tr_address> global_addr(tr_address_type type) const noexcept
+    [[nodiscard]] std::optional<tr_address> global_addr(tr_address_type const type) const noexcept
     {
+        TR_ASSERT(tr_address::is_valid(type));
         auto const lock = std::shared_lock{ global_addr_mutex_[type] };
         return global_addr_[type];
     }
 
-    [[nodiscard]] std::optional<tr_address> source_addr(tr_address_type type) const noexcept
+    [[nodiscard]] std::optional<tr_address> source_addr(tr_address_type const type) const noexcept
     {
+        TR_ASSERT(tr_address::is_valid(type));
         auto const lock = std::shared_lock{ source_addr_mutex_[type] };
         return source_addr_[type];
     }
 
     // source_addr(type).has_value(), without the lock: cheap enough for every packet
-    [[nodiscard]] bool has_source_addr(tr_address_type type) const noexcept
+    [[nodiscard]] bool has_source_addr(tr_address_type const type) const noexcept
     {
+        TR_ASSERT(tr_address::is_valid(type));
         return has_source_addr_[type].load(std::memory_order_relaxed);
     }
 
@@ -121,8 +125,9 @@ public:
     // invalidated generation is ignored.
     void on_response_ip_query(tr_address_type type, uint8_t generation, tr_web::FetchResponse const& response);
 
-    [[nodiscard]] constexpr auto has_ip_protocol(tr_address_type type) const noexcept
+    [[nodiscard]] constexpr auto has_ip_protocol(tr_address_type const type) const noexcept
     {
+        TR_ASSERT(tr_address::is_valid(type));
         return has_ip_protocol_[type];
     }
 

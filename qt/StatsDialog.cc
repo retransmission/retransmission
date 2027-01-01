@@ -12,20 +12,17 @@
 
 #include <libtransmission-app/session.h>
 
-#include "ColumnResizer.h"
 #include "Formatter.h"
 #include "TrFormat.h"
+#include "Utils.h"
 
 StatsDialog::StatsDialog(tr::app::Session& session, QWidget* parent)
-    : BaseDialog{ parent }
+    : QDialog{ parent }
     , session_{ session }
 {
     ui_.setupUi(this);
 
-    auto* cr = new ColumnResizer{ this };
-    cr->addLayout(ui_.currentSessionSectionLayout);
-    cr->addLayout(ui_.totalSectionLayout);
-    cr->update();
+    Utils::alignFirstColumns({ ui_.currentSessionSectionLayout, ui_.totalSectionLayout });
 
     ui_.dialogButtons->button(QDialogButtonBox::Close)->setDefault(true);
     connect(ui_.dialogButtons->button(QDialogButtonBox::Reset), &QAbstractButton::clicked, this, &StatsDialog::confirmReset);
@@ -83,5 +80,5 @@ void StatsDialog::updateStats()
     ui_.totalDurationValueLabel->setText(Formatter::timeToString(total.secondsActive));
 
     ui_.startCountLabel->setText(
-        TR_FORMAT_N("Started {count:L} time(s)", static_cast<int>(total.sessionCount), fmt::arg("count", total.sessionCount)));
+        TR_FORMAT_N("Started {count:L} time(s)", total.sessionCount, fmt::arg("count", total.sessionCount)));
 }

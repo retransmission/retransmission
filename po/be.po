@@ -211,7 +211,7 @@ msgstr ""
 #: ../gtk/DetailsDialog.cc:903
 #, no-c-format
 msgid "{current_size} ({percent_done}% of {percent_available}% available)"
-msgstr "{current_size} (даступна {percent_done}% з {percent_available}%)"
+msgstr "{current_size} ({percent_done}% з даступных {percent_available}%)"
 
 #: ../gtk/DetailsDialog.cc:913
 msgid "{current_size} ({percent_done}% of {percent_available}% available; {unverified_size} unverified)"
@@ -239,7 +239,7 @@ msgstr "Цяпер актыўны"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
-msgstr "Хутка пачнецца спампоўванне"
+msgstr "Аптымістычнае разблакаванне"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
@@ -279,7 +279,7 @@ msgstr "Вузел быў знойдзены праз DHT"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
-msgstr "Вузел працуе ў рэжыме прыёму"
+msgstr "Уваходнае злучэнне ад вузла"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"
@@ -296,11 +296,11 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Уваходныя запыты"
+msgstr "Запыты на спампоўванне"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
-msgstr "Адпраўленыя запыты"
+msgstr "Запыты на раздачу"
 
 #: ../gtk/DetailsDialog.cc:1608
 msgid "Dn Blocks"
@@ -449,7 +449,7 @@ msgstr "Выдаліць торэнт?"
 #: ../gtk/Dialogs.cc:57
 msgid "Remove {count:L} torrent?"
 msgid_plural "Remove {count:L} torrents?"
-msgstr[0] "Выдаліць торэнт?"
+msgstr[0] "Выдаліць {count:L} торэнт?"
 msgstr[1] "Выдаліць {count:L} торэнты?"
 msgstr[2] "Выдаліць {count:L} торэнтаў?"
 msgstr[3] "Выдаліць {count:L} торэнтаў?"
@@ -1344,7 +1344,7 @@ msgstr "Скапіяваць magnet-_спасылку ў буфер абмену
 
 #: ../gtk/transmission.ui:166 ../gtk/transmission.ui:435 ../gtk/ui/gtk3/MainWindow.ui:67 ../gtk/ui/gtk3/MainWindow.ui:69 ../gtk/ui/gtk4/MainWindow.ui:62 ../gtk/ui/gtk4/MainWindow.ui:64
 msgid "Remove torrent"
-msgstr "В_ыдаліць торэнт"
+msgstr "Выдаліць торэнт"
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
@@ -1792,7 +1792,7 @@ msgstr "_Максімум адначасовых спамповак:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "Спампоўваць даныя пра раздачу за апошнія _N хвілін актыўнасці:"
+msgstr "Спампоўванні лічацца актыўнымі, калі абменьваліся данымі за апошнія _N хвілін:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"
@@ -1862,7 +1862,7 @@ msgstr "_Абнавіць"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1106 ../gtk/ui/gtk4/PrefsDialog.ui:801
 msgid "Listening Port"
-msgstr "Назіранне за портам"
+msgstr "Порт для ўваходных злучэнняў"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1122 ../gtk/ui/gtk4/PrefsDialog.ui:813
 msgid "_Port used for incoming connections:"
@@ -2006,7 +2006,7 @@ msgstr "Адрасы:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1928 ../gtk/ui/gtk4/PrefsDialog.ui:1433
 msgid "IP addresses may use wildcards, such as 192.168.*.*"
-msgstr "IP адрас можа ўтрымліваць адвольныя значэнні, напрыклад 178.121.*.*"
+msgstr "IP-адрасы могуць утрымліваць шаблоны, напрыклад 192.168.*.*"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1959 ../gtk/ui/gtk4/PrefsDialog.ui:1454
 msgid "Remote"

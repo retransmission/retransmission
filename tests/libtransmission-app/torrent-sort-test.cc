@@ -61,26 +61,26 @@ TEST_F(AppTorrentSortTest, byNameIsLeftToTheCaller)
 {
     auto const a = make(1, kv(TR_KEY_name, "alpha"sv));
     auto const b = make(2, kv(TR_KEY_name, "beta"sv));
-    EXPECT_EQ(compare_torrents(a, b, SortMode::SortByName), std::partial_ordering::equivalent);
+    EXPECT_EQ(compare_torrents(a, b, SortMode::SortByName), std::weak_ordering::equivalent);
 }
 
 TEST_F(AppTorrentSortTest, byQueueOrdersLaterPositionsFirst)
 {
     auto const a = make(1, kv(TR_KEY_queue_position, 1));
     auto const b = make(2, kv(TR_KEY_queue_position, 2));
-    EXPECT_EQ(compare_torrents(a, b, SortMode::SortByQueue), std::partial_ordering::greater);
-    EXPECT_EQ(compare_torrents(b, a, SortMode::SortByQueue), std::partial_ordering::less);
-    EXPECT_EQ(compare_torrents(a, a, SortMode::SortByQueue), std::partial_ordering::equivalent);
+    EXPECT_EQ(compare_torrents(a, b, SortMode::SortByQueue), std::weak_ordering::greater);
+    EXPECT_EQ(compare_torrents(b, a, SortMode::SortByQueue), std::weak_ordering::less);
+    EXPECT_EQ(compare_torrents(a, a, SortMode::SortByQueue), std::weak_ordering::equivalent);
 }
 
 TEST_F(AppTorrentSortTest, bySizeAgeAndIdAreAscending)
 {
     auto const a = make(1, kv(TR_KEY_size_when_done, 100), kv(TR_KEY_added_date, 1000));
     auto const b = make(2, kv(TR_KEY_size_when_done, 200), kv(TR_KEY_added_date, 2000));
-    EXPECT_EQ(compare_torrents(a, b, SortMode::SortBySize), std::partial_ordering::less);
-    EXPECT_EQ(compare_torrents(a, b, SortMode::SortByAge), std::partial_ordering::less);
-    EXPECT_EQ(compare_torrents(a, b, SortMode::SortById), std::partial_ordering::less);
-    EXPECT_EQ(compare_torrents(b, a, SortMode::SortById), std::partial_ordering::greater);
+    EXPECT_EQ(compare_torrents(a, b, SortMode::SortBySize), std::weak_ordering::less);
+    EXPECT_EQ(compare_torrents(a, b, SortMode::SortByAge), std::weak_ordering::less);
+    EXPECT_EQ(compare_torrents(a, b, SortMode::SortById), std::weak_ordering::less);
+    EXPECT_EQ(compare_torrents(b, a, SortMode::SortById), std::weak_ordering::greater);
 }
 
 TEST_F(AppTorrentSortTest, byActivityComparesSpeedsThenPeersThenState)
@@ -88,17 +88,17 @@ TEST_F(AppTorrentSortTest, byActivityComparesSpeedsThenPeersThenState)
     // total speed first
     auto const fast = make(1, kv(TR_KEY_rate_download, 100), kv(TR_KEY_rate_upload, 0));
     auto const slow = make(2, kv(TR_KEY_rate_download, 50), kv(TR_KEY_rate_upload, 20));
-    EXPECT_EQ(compare_torrents(fast, slow, SortMode::SortByActivity), std::partial_ordering::greater);
+    EXPECT_EQ(compare_torrents(fast, slow, SortMode::SortByActivity), std::weak_ordering::greater);
 
     // then the peers we upload to and the web seeds we download from
     auto const busy = make(3, kv(TR_KEY_peers_getting_from_us, 2));
     auto const idle = make(4, kv(TR_KEY_webseeds_sending_to_us, 1));
-    EXPECT_EQ(compare_torrents(busy, idle, SortMode::SortByActivity), std::partial_ordering::greater);
+    EXPECT_EQ(compare_torrents(busy, idle, SortMode::SortByActivity), std::weak_ordering::greater);
 
     // then the state chain: a paused torrent sorts before a running one
     auto const paused = make(5, kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_STOPPED)));
     auto const running = make(6, kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_DOWNLOAD)));
-    EXPECT_EQ(compare_torrents(paused, running, SortMode::SortByActivity), std::partial_ordering::less);
+    EXPECT_EQ(compare_torrents(paused, running, SortMode::SortByActivity), std::weak_ordering::less);
 }
 
 TEST_F(AppTorrentSortTest, byStateComparesPauseThenActivityThenQueueThenError)
@@ -106,8 +106,8 @@ TEST_F(AppTorrentSortTest, byStateComparesPauseThenActivityThenQueueThenError)
     auto const paused = make(1, kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_STOPPED)));
     auto const seeding = make(2, kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_SEED)));
     auto const downloading = make(3, kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_DOWNLOAD)), kv(TR_KEY_queue_position, 1));
-    EXPECT_EQ(compare_torrents(paused, seeding, SortMode::SortByState), std::partial_ordering::less);
-    EXPECT_EQ(compare_torrents(downloading, seeding, SortMode::SortByState), std::partial_ordering::less);
+    EXPECT_EQ(compare_torrents(paused, seeding, SortMode::SortByState), std::weak_ordering::less);
+    EXPECT_EQ(compare_torrents(downloading, seeding, SortMode::SortByState), std::weak_ordering::less);
 
     // same activity: later queue positions first, then torrents with an error
     auto const queued_later = make(
@@ -115,14 +115,14 @@ TEST_F(AppTorrentSortTest, byStateComparesPauseThenActivityThenQueueThenError)
         kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_DOWNLOAD)),
         kv(TR_KEY_queue_position, 2),
         kv(TR_KEY_error, static_cast<int64_t>(tr_stat::Error::LocalError)));
-    EXPECT_EQ(compare_torrents(downloading, queued_later, SortMode::SortByState), std::partial_ordering::greater);
+    EXPECT_EQ(compare_torrents(downloading, queued_later, SortMode::SortByState), std::weak_ordering::greater);
 
     auto const same_queue_with_error = make(
         5,
         kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_DOWNLOAD)),
         kv(TR_KEY_queue_position, 1),
         kv(TR_KEY_error, static_cast<int64_t>(tr_stat::Error::LocalError)));
-    EXPECT_EQ(compare_torrents(downloading, same_queue_with_error, SortMode::SortByState), std::partial_ordering::less);
+    EXPECT_EQ(compare_torrents(downloading, same_queue_with_error, SortMode::SortByState), std::weak_ordering::less);
 }
 
 TEST_F(AppTorrentSortTest, byProgressComparesMetadataThenCompletionThenSeedProgress)
@@ -134,7 +134,7 @@ TEST_F(AppTorrentSortTest, byProgressComparesMetadataThenCompletionThenSeedProgr
         kv(TR_KEY_metadata_percent_complete, 1.0),
         kv(TR_KEY_total_size, 100),
         kv(TR_KEY_have_valid, 50));
-    EXPECT_EQ(compare_torrents(magnet, complete, SortMode::SortByProgress), std::partial_ordering::less);
+    EXPECT_EQ(compare_torrents(magnet, complete, SortMode::SortByProgress), std::weak_ordering::less);
 
     // then how much of the torrent is here
     auto const half = make(3, kv(TR_KEY_metadata_percent_complete, 1.0), kv(TR_KEY_total_size, 100), kv(TR_KEY_have_valid, 50));
@@ -143,7 +143,7 @@ TEST_F(AppTorrentSortTest, byProgressComparesMetadataThenCompletionThenSeedProgr
         kv(TR_KEY_metadata_percent_complete, 1.0),
         kv(TR_KEY_total_size, 100),
         kv(TR_KEY_have_valid, 100));
-    EXPECT_EQ(compare_torrents(half, whole, SortMode::SortByProgress), std::partial_ordering::less);
+    EXPECT_EQ(compare_torrents(half, whole, SortMode::SortByProgress), std::weak_ordering::less);
 
     // then progress toward the seed ratio: 1.0 of 2.0 is behind 0.9 of 1.0
     auto const seed_a = make(
@@ -162,7 +162,7 @@ TEST_F(AppTorrentSortTest, byProgressComparesMetadataThenCompletionThenSeedProgr
         kv(TR_KEY_seed_ratio_mode, static_cast<int64_t>(TR_RATIOLIMIT_SINGLE)),
         kv(TR_KEY_seed_ratio_limit, 1.0),
         kv(TR_KEY_upload_ratio, 0.9));
-    EXPECT_EQ(compare_torrents(seed_a, seed_b, SortMode::SortByProgress), std::partial_ordering::less);
+    EXPECT_EQ(compare_torrents(seed_a, seed_b, SortMode::SortByProgress), std::weak_ordering::less);
 
     // a torrent with no ratio to reach sorts after one still working toward its own
     auto const unlimited = make(
@@ -172,7 +172,28 @@ TEST_F(AppTorrentSortTest, byProgressComparesMetadataThenCompletionThenSeedProgr
         kv(TR_KEY_have_valid, 100),
         kv(TR_KEY_seed_ratio_mode, static_cast<int64_t>(TR_RATIOLIMIT_UNLIMITED)),
         kv(TR_KEY_upload_ratio, 5.0));
-    EXPECT_EQ(compare_torrents(unlimited, seed_b, SortMode::SortByProgress), std::partial_ordering::greater);
+    EXPECT_EQ(compare_torrents(unlimited, seed_b, SortMode::SortByProgress), std::weak_ordering::greater);
+
+    // and before one that reached it, or whose ratio to reach is 0
+    auto const seeded = make(
+        8,
+        kv(TR_KEY_metadata_percent_complete, 1.0),
+        kv(TR_KEY_total_size, 100),
+        kv(TR_KEY_have_valid, 100),
+        kv(TR_KEY_seed_ratio_mode, static_cast<int64_t>(TR_RATIOLIMIT_SINGLE)),
+        kv(TR_KEY_seed_ratio_limit, 1.0),
+        kv(TR_KEY_upload_ratio, 2.0));
+    auto const zero_limit = make(
+        9,
+        kv(TR_KEY_metadata_percent_complete, 1.0),
+        kv(TR_KEY_total_size, 100),
+        kv(TR_KEY_have_valid, 100),
+        kv(TR_KEY_seed_ratio_mode, static_cast<int64_t>(TR_RATIOLIMIT_SINGLE)),
+        kv(TR_KEY_seed_ratio_limit, 0.0),
+        kv(TR_KEY_upload_ratio, -1.0));
+    EXPECT_EQ(compare_torrents(unlimited, seeded, SortMode::SortByProgress), std::weak_ordering::less);
+    EXPECT_EQ(compare_torrents(seeded, zero_limit, SortMode::SortByProgress), std::weak_ordering::less);
+    EXPECT_EQ(compare_torrents(unlimited, zero_limit, SortMode::SortByProgress), std::weak_ordering::less);
 }
 
 TEST_F(AppTorrentSortTest, byRatioOrdersNoneBelowNumbersBelowInfinite)
@@ -182,10 +203,10 @@ TEST_F(AppTorrentSortTest, byRatioOrdersNoneBelowNumbersBelowInfinite)
     auto const high = make(3, kv(TR_KEY_upload_ratio, 2.0));
     auto const infinite = make(4, kv(TR_KEY_upload_ratio, -2.0));
 
-    EXPECT_EQ(compare_torrents(none, low, SortMode::SortByRatio), std::partial_ordering::less);
-    EXPECT_EQ(compare_torrents(low, high, SortMode::SortByRatio), std::partial_ordering::less);
-    EXPECT_EQ(compare_torrents(high, infinite, SortMode::SortByRatio), std::partial_ordering::less);
-    EXPECT_EQ(compare_torrents(infinite, none, SortMode::SortByRatio), std::partial_ordering::greater);
+    EXPECT_EQ(compare_torrents(none, low, SortMode::SortByRatio), std::weak_ordering::less);
+    EXPECT_EQ(compare_torrents(low, high, SortMode::SortByRatio), std::weak_ordering::less);
+    EXPECT_EQ(compare_torrents(high, infinite, SortMode::SortByRatio), std::weak_ordering::less);
+    EXPECT_EQ(compare_torrents(infinite, none, SortMode::SortByRatio), std::weak_ordering::greater);
 }
 
 TEST_F(AppTorrentSortTest, byEtaPutsTorrentsWithoutOneFirst)
@@ -194,14 +215,14 @@ TEST_F(AppTorrentSortTest, byEtaPutsTorrentsWithoutOneFirst)
     auto const soon = make(2, kv(TR_KEY_eta, 100));
     auto const later = make(3, kv(TR_KEY_eta, 200));
 
-    EXPECT_EQ(compare_torrents(not_available, soon, SortMode::SortByEta), std::partial_ordering::less);
-    EXPECT_EQ(compare_torrents(soon, later, SortMode::SortByEta), std::partial_ordering::less);
-    EXPECT_EQ(compare_torrents(later, not_available, SortMode::SortByEta), std::partial_ordering::greater);
-    EXPECT_EQ(compare_torrents(not_available, not_available, SortMode::SortByEta), std::partial_ordering::equivalent);
+    EXPECT_EQ(compare_torrents(not_available, soon, SortMode::SortByEta), std::weak_ordering::less);
+    EXPECT_EQ(compare_torrents(soon, later, SortMode::SortByEta), std::weak_ordering::less);
+    EXPECT_EQ(compare_torrents(later, not_available, SortMode::SortByEta), std::weak_ordering::greater);
+    EXPECT_EQ(compare_torrents(not_available, not_available, SortMode::SortByEta), std::weak_ordering::equivalent);
 
     // every ETA without a duration sorts the same
     auto const unknown = make(4, kv(TR_KEY_eta, static_cast<int64_t>(TR_ETA_UNKNOWN)));
-    EXPECT_EQ(compare_torrents(not_available, unknown, SortMode::SortByEta), std::partial_ordering::equivalent);
+    EXPECT_EQ(compare_torrents(not_available, unknown, SortMode::SortByEta), std::weak_ordering::equivalent);
 }
 
 TEST_F(AppTorrentSortTest, sortModeFieldsNameWhatTheComparatorReads)

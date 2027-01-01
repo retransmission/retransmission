@@ -441,7 +441,7 @@
 "got %lu peers" = "het %lu eweknieë";
 
 /* Tracker last announce */
-"got 1 peer" = "het 1 eweknie";
+"got 1 peer" = "1 eweknie ontvang";
 
 /* Groups -> Name */
 "Gray" = "Grys";
@@ -450,7 +450,7 @@
 "Green" = "Groen";
 
 /* Groups -> Button */
-"Group" = "Groepeer";
+"Group" = "Groep";
 
 /* Preferences -> toolbar item title */
 "Groups" = "Groepe";
@@ -616,13 +616,13 @@
 "Once removed, continuing the transfers will require the torrent files or magnet links." = "Sodra dit verwyder word sal die torrentlêers of magneetskakels vir voortsetting nodig wees.";
 
 /* Remove trackers alert -> message */
-"Once removed, %@ will no longer attempt to contact it. This cannot be undone." = "Sodra dit verwyder is sal %@ nie meer poog om dit te kontak nie. Dit kan nie ontdaan word nie.";
+"Once removed, %@ will no longer attempt to contact it. This cannot be undone." = "Sodra dit verwyder is sal %@ nie meer poog om dit te kontak nie. Dit kan nie ongedaan gemaak word nie.";
 
 /* Remove trackers alert -> message */
-"Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Sodra dit verwyder is sal %@ nie meer poog om dit te kontak nie. Dit kan nie ontdaan word nie.";
+"Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Sodra dit verwyder is sal %@ nie meer poog om dit te kontak nie. Dit kan nie ongedaan gemaak word nie.";
 
 /* File Outline -> Menu */
-"Only Check Selected" = "Gaan Slegs Gekose Na";
+"Only Check Selected" = "Merk Slegs Gekose";
 
 /* Open toolbar item -> label
    URL sheet button */
@@ -878,7 +878,7 @@
 "Share torrent file" = "Deel torrentlêer";
 
 /* Main window -> 1st bottom left button (action) tooltip */
-"Shortcuts for changing global settings." = "Snelsleutels om globale instellings te verander.";
+"Shortcuts for changing global settings." = "Kortpaaie om globale instellings te verander.";
 
 /* notification button */
 "Show" = "Toon";
@@ -915,7 +915,7 @@
 "Speed Limit overrides the total bandwidth limits with its own limits." = "Spoedlimiet wys die totale bandwydte, binne sy eie perke, van die hand.";
 
 /* Torrent -> status string */
-"Stalled" = "Gestaak";
+"Stalled" = "Stilstaande";
 
 /* Stats window -> title */
 "Statistics" = "Statistieke";
@@ -1086,7 +1086,7 @@
 "UL to %lu" = "OL na %lu";
 
 /* File Outline -> Menu */
-"Uncheck Selected" = "Onmerk gekose";
+"Uncheck Selected" = "Ontmerk gekose";
 
 /* Status Bar -> speed tooltip */
 "unlimited" = "onbeperk";

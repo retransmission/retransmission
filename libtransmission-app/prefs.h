@@ -6,10 +6,10 @@
 #pragma once
 
 #include <array>
-#include <cassert>
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <string>
 #include <string_view>
 #include <tuple>
@@ -23,7 +23,6 @@
 #include "libtransmission/macros.h"
 #include "libtransmission/quark.h"
 #include "libtransmission/serializer.h"
-#include "libtransmission/transmission.h"
 #include "libtransmission/types.h"
 #include "libtransmission/values.h"
 #include "libtransmission/variant.h"
@@ -33,17 +32,19 @@
 
 namespace tr::app
 {
+
+using tr::serializer::Field;
+
 // this client's own prefs, meaningful whether the session is embedded or remote
 struct AppPrefs {
-    template<auto MemberPtr>
-    using Field = tr::serializer::Field<MemberPtr>;
+    AppPrefs();
 
     // sorted in descending-alignment order to minimize struct padding.
-    std::string dir_watch_ = tr::platform::get_download_dir();
+    std::string dir_watch_; // defaults to the download dir
     std::string filter_text_;
     std::string filter_trackers_;
     std::string new_torrent_dialog_folder_; // see `TorrentCreator::destination_dir()`
-    std::string open_dialog_folder_ = tr::platform::get_home_dir();
+    std::string open_dialog_folder_; // defaults to the home dir
     std::string session_remote_host_ = "localhost";
     std::string session_remote_password_;
     std::string session_remote_url_base_path_ = TR_PROJ_WEB_SERVER_BASE_PATH;
@@ -79,6 +80,7 @@ struct AppPrefs {
     bool start_minimized_ = false;
     bool statusbar_ = true;
     bool toolbar_ = true;
+    bool trash_original_ = false;
 
     static constexpr auto Fields = std::make_tuple(
         Field<&AppPrefs::compact_view_>{ TR_KEY_compact_view },
@@ -120,14 +122,12 @@ struct AppPrefs {
         Field<&AppPrefs::start_minimized_>{ TR_KEY_start_minimized },
         Field<&AppPrefs::statusbar_>{ TR_KEY_show_statusbar },
         Field<&AppPrefs::statusbar_stats_>{ TR_KEY_statusbar_stats },
-        Field<&AppPrefs::toolbar_>{ TR_KEY_show_toolbar });
+        Field<&AppPrefs::toolbar_>{ TR_KEY_show_toolbar },
+        Field<&AppPrefs::trash_original_>{ TR_KEY_trash_original_torrent_files });
 };
 
-// mirrors of the session's settings, held here while connected to a remote session
+// mirrors of the session's settings, embedded or remote
 struct SessionPrefs {
-    template<auto MemberPtr>
-    using Field = tr::serializer::Field<MemberPtr>;
-
     SessionPrefs();
 
     // empty defaults for the linter; the ctor sets the real ones, from libtransmission's
@@ -178,7 +178,6 @@ struct SessionPrefs {
     bool script_torrent_done_seeding_enabled_ = {};
     bool start_ = {};
     bool torrent_complete_verify_enabled_ = {};
-    bool trash_original_ = {};
     bool uspeed_enabled_ = {};
     bool utp_enabled_ = {};
 
@@ -229,7 +228,6 @@ struct SessionPrefs {
         Field<&SessionPrefs::script_torrent_done_seeding_filename_>{ TR_KEY_script_torrent_done_seeding_filename },
         Field<&SessionPrefs::start_>{ TR_KEY_start_added_torrents },
         Field<&SessionPrefs::torrent_complete_verify_enabled_>{ TR_KEY_torrent_complete_verify_enabled },
-        Field<&SessionPrefs::trash_original_>{ TR_KEY_trash_original_torrent_files },
         Field<&SessionPrefs::uspeed_>{ TR_KEY_speed_limit_up },
         Field<&SessionPrefs::uspeed_enabled_>{ TR_KEY_speed_limit_up_enabled },
         Field<&SessionPrefs::utp_enabled_>{ TR_KEY_utp_enabled });
@@ -243,7 +241,7 @@ struct SessionPrefs {
     };
 };
 
-[[nodiscard]] constexpr bool prefs_is_core(tr_quark const key)
+[[nodiscard]] constexpr bool prefs_is_core(tr_quark const key) noexcept
 {
     return tr::serializer::has_key<SessionPrefs>(key);
 }
@@ -267,14 +265,7 @@ public:
     template<typename T>
     bool set(tr_quark const key, T const& val)
     {
-        warn_if_unregistered(key);
-
-        auto const changed = tr::serializer::set(key, val, app_prefs_, session_prefs_);
-        if (changed) {
-            changed_(key);
-        }
-
-        return changed;
+        return set(key, tr::serializer::to_variant(val));
     }
 
     template<typename T>

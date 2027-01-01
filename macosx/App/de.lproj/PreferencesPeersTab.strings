@@ -11,5 +11,5 @@
 "Require encryption" = "Teilnehmer ohne verschlüsselte Verbindung ignorieren";
 "Automatically update weekly" = "Blockliste wöchentlich aktualisieren";
 "Use DHT to find more peers for public torrents" = "Verteilte Hashtabelle verwenden (DHT)";
-"Use Local Peer Discovery to find more peers for public torrents" = "auch mit Teilnehmern im lokalen Netzwerk";
+"Use Local Peer Discovery to find more peers for public torrents" = "Teilnehmer für öffentliche Torrents auch im lokalen Netzwerk suchen";
 "URL:" = "URL:";

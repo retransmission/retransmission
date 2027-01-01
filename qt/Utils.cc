@@ -5,28 +5,28 @@
 
 #include "Utils.h"
 
+#include <algorithm>
 #include <string>
 #include <string_view>
+#include <utility>
 
 #include <QtCore/QCoreApplication>
-#include <QtCore/QDataStream>
-#include <QtCore/QFileInfo>
-#include <QtCore/QMimeDatabase>
-#include <QtCore/QMimeType>
 #include <QtCore/QObject>
 #include <QtCore/QRect>
 
 #include <QtGui/QColor>
-#include <QtGui/QIcon>
+#include <QtGui/QFont>
 #include <QtGui/QTextCursor>
 
-#include <QtWidgets/QAbstractItemView>
-#include <QtWidgets/QApplication>
+#include <QtWidgets/QGridLayout>
 #include <QtWidgets/QHeaderView>
+#include <QtWidgets/QLabel>
 #include <QtWidgets/QMessageBox>
 #include <QtWidgets/QPlainTextEdit>
 #include <QtWidgets/QSpinBox>
+#include <QtWidgets/QStackedWidget>
 #include <QtWidgets/QStyle>
+#include <QtWidgets/QTreeView>
 
 #include <libtransmission/announce-list.h>
 #include <libtransmission/macros.h>
@@ -42,32 +42,67 @@ namespace
     return c == QLatin1Char('/') || c == QLatin1Char('\\');
 }
 
-} // namespace
-
-QIcon Utils::getIconFromIndex(QModelIndex const& index)
+[[nodiscard]] int measureViewItem(QTreeView const* const view, QString const& text)
 {
-    QVariant const variant = index.data(Qt::DecorationRole);
+    QStyleOptionViewItem option;
+    option.initFrom(view);
+    option.features = QStyleOptionViewItem::HasDisplay;
+    option.text = text;
+    option.textElideMode = Qt::ElideNone;
+    option.font = view->font();
 
-#if QT_VERSION >= QT_VERSION_CHECK(6, 2, 0)
-    switch (variant.typeId())
-#else
-    switch (variant.userType())
-#endif
-    {
-    case QMetaType::QIcon:
-        return qvariant_cast<QIcon>(variant);
-
-    case QMetaType::QPixmap:
-        return qvariant_cast<QPixmap>(variant);
-
-    default:
-        return {};
-    }
+    return view->style()
+        ->sizeFromContents(QStyle::CT_ItemViewItem, &option, QSize{ QWIDGETSIZE_MAX, QWIDGETSIZE_MAX }, view)
+        .width();
 }
+
+[[nodiscard]] int measureHeaderItem(QHeaderView const* const view, QString const& text)
+{
+    QStyleOptionHeader option;
+    option.initFrom(view);
+    option.text = text;
+    option.sortIndicator = view->isSortIndicatorShown() ? QStyleOptionHeader::SortDown : QStyleOptionHeader::None;
+
+    return view->style()->sizeFromContents(QStyle::CT_HeaderSection, &option, QSize{}, view).width();
+}
+
+} // namespace
 
 QString Utils::qstringFromUtf8(std::string_view const str)
 {
-    return QString::fromUtf8(str.data(), static_cast<QtrSizeArgType>(str.size()));
+    return QString::fromUtf8(str.data(), static_cast<IF_QT6(qsizetype, int)>(str.size()));
+}
+
+void Utils::showStackPage(QStackedWidget* const stack, QWidget* const page, QLabel* const buddy)
+{
+    stack->setCurrentWidget(page);
+    stack->setFixedHeight(page->sizeHint().height());
+    if (buddy != nullptr) {
+        buddy->setBuddy(page);
+    }
+}
+
+void Utils::alignFirstColumns(std::initializer_list<QGridLayout*> const layouts)
+{
+    int max_width = 0;
+
+    for (QGridLayout const* const layout : layouts) {
+        for (int i = 0, n = layout->count(); i < n; ++i) {
+            int row = {};
+            int column = {};
+            int row_span = {};
+            int column_span = {};
+            layout->getItemPosition(i, &row, &column, &row_span, &column_span);
+
+            if (column == 0 && column_span == 1) {
+                max_width = std::max(max_width, layout->itemAt(i)->sizeHint().width());
+            }
+        }
+    }
+
+    for (QGridLayout* const layout : layouts) {
+        layout->setColumnMinimumWidth(0, max_width);
+    }
 }
 
 QString Utils::withAppName(QString text)
@@ -86,28 +121,16 @@ QString Utils::removeTrailingDirSeparator(QString const& path)
     return path.left(i);
 }
 
-int Utils::measureViewItem(QAbstractItemView const* view, QString const& text)
+void Utils::fitColumn(QTreeView* const view, int const column, QStringList const& samples)
 {
-    QStyleOptionViewItem option;
-    option.initFrom(view);
-    option.features = QStyleOptionViewItem::HasDisplay;
-    option.text = text;
-    option.textElideMode = Qt::ElideNone;
-    option.font = view->font();
+    // applies the fonts that the platform or a style sheet sets for the view and its header
+    view->ensurePolished();
 
-    return view->style()
-        ->sizeFromContents(QStyle::CT_ItemViewItem, &option, QSize{ QWIDGETSIZE_MAX, QWIDGETSIZE_MAX }, view)
-        .width();
-}
-
-int Utils::measureHeaderItem(QHeaderView const* view, QString const& text)
-{
-    QStyleOptionHeader option;
-    option.initFrom(view);
-    option.text = text;
-    option.sortIndicator = view->isSortIndicatorShown() ? QStyleOptionHeader::SortDown : QStyleOptionHeader::None;
-
-    return view->style()->sizeFromContents(QStyle::CT_HeaderSection, &option, QSize{}, view).width();
+    auto width = measureHeaderItem(view->header(), view->model()->headerData(column, Qt::Horizontal).toString());
+    for (auto const& sample : samples) {
+        width = std::max(width, measureViewItem(view, sample));
+    }
+    view->setColumnWidth(column, width);
 }
 
 QColor Utils::getFadedColor(QColor const& color)
@@ -117,25 +140,45 @@ QColor Utils::getFadedColor(QColor const& color)
     return faded_color;
 }
 
-void Utils::updateSpinBoxFormat(QSpinBox* spinBox, char const* context, char const* format, std::string_view const field)
+QFont Utils::scaledFont(QFont font, double const scale)
 {
-    auto const [units_prefix, units_suffix] = trqt::splitAtField(
-        QCoreApplication::translate(context, format, nullptr, spinBox->value()),
-        format,
-        field);
+    if (font.pixelSize() > 0) {
+        font.setPixelSize(std::max(1, static_cast<int>(font.pixelSize() * scale)));
+    } else {
+        font.setPointSize(static_cast<int>(font.pointSize() * scale));
+    }
 
-    if (spinBox->prefix() != units_prefix) {
-        spinBox->setPrefix(units_prefix);
-    }
-    if (spinBox->suffix() != units_suffix) {
-        spinBox->setSuffix(units_suffix);
-    }
+    return font;
 }
 
-void Utils::narrowRect(QRect& rect, int dx1, int dx2, Qt::LayoutDirection direction)
+void Utils::bindSpinBoxFormat(
+    QSpinBox* const spin_box,
+    char const* const context,
+    char const* const format,
+    std::string_view const field)
+{
+    auto const update = [spin_box, context, format, field] {
+        auto const [units_prefix, units_suffix] = trqt::splitAtField(
+            QCoreApplication::translate(context, format, nullptr, spin_box->value()),
+            format,
+            field);
+
+        if (spin_box->prefix() != units_prefix) {
+            spin_box->setPrefix(units_prefix);
+        }
+        if (spin_box->suffix() != units_suffix) {
+            spin_box->setSuffix(units_suffix);
+        }
+    };
+
+    QObject::connect(spin_box, qOverload<int>(&QSpinBox::valueChanged), spin_box, update);
+    update();
+}
+
+void Utils::narrowRect(QRect& rect, int dx1, int dx2, Qt::LayoutDirection const direction)
 {
     if (direction == Qt::RightToLeft) {
-        qSwap(dx1, dx2);
+        std::swap(dx1, dx2);
     }
 
     rect.adjust(dx1, 0, -dx2, 0);
@@ -149,7 +192,7 @@ void Utils::showTrackerTextError(QPlainTextEdit* const edit, tr_announce_list::P
 
     // the URL's UTF-8 bytes in the parsed text, as positions in the edit's UTF-16
     auto const utf8 = edit->toPlainText().toStdString();
-    auto const start = QString::fromUtf8(std::data(utf8), static_cast<QtrSizeArgType>(error.offset)).size();
+    auto const start = qstringFromUtf8(std::string_view{ utf8 }.substr(0, error.offset)).size();
     auto const end = start + qstringFromUtf8(error.url).size();
 
     auto cursor = edit->textCursor();
@@ -166,6 +209,10 @@ void Utils::showError(QWidget* const parent, QString const& text, QString const&
     auto* const box = new QMessageBox{ QMessageBox::Warning, tr("Error"), text, QMessageBox::Ok, parent };
     box->setTextFormat(Qt::PlainText);
     box->setInformativeText(detail);
+    // before Qt 6.8, that format applies to `text` alone, and markup in `detail` would render
+    if (auto* const label = box->findChild<QLabel*>(QStringLiteral("qt_msgbox_informativelabel")); label != nullptr) {
+        label->setTextFormat(Qt::PlainText);
+    }
     box->setAttribute(Qt::WA_DeleteOnClose);
     box->open();
 }

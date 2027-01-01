@@ -5,7 +5,6 @@
 
 #include <cstddef> // size_t
 #include <cstdint> // int64_t, uint64_t
-#include <ctime> // time_t
 #include <initializer_list>
 #include <iterator>
 #include <map>
@@ -40,6 +39,7 @@ using Phrase = StatusbarStats::Phrase;
 namespace tr::app
 {
 // so failures print the stats instead of their bytes
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(StatusbarStats const& stats, std::ostream* os)
 {
     *os << "{ phrase " << static_cast<int>(stats.phrase) << ", ratio " << stats.ratio.to_string() << ", downloaded "
@@ -95,7 +95,7 @@ TEST_F(AppTransferStatsTest, addsUpEveryTorrent)
             kv(TR_KEY_peers_sending_to_us, int64_t{ 1 }),
             kv(TR_KEY_peers_getting_from_us, int64_t{ 1 }))));
     auto list = tr::app::TorrentList{ prefs_ };
-    list.update(args, tr::app::TorrentList::Coverage::Complete, time_t{ 1 });
+    list.update(args, tr::app::TorrentList::Coverage::Complete);
 
     auto const stats = tr::app::transfer_stats(list);
     EXPECT_EQ(bytes_per_second(1'500U), stats.speed_down);
@@ -109,7 +109,7 @@ TEST_F(AppTransferStatsTest, showsOnlyTheUploadSpeedWhileOnlyUploading)
     auto const args = make_args(
         make_list(make_row(1, kv(TR_KEY_metadata_percent_complete, 1.0), kv(TR_KEY_peers_getting_from_us, int64_t{ 1 }))));
     auto list = tr::app::TorrentList{ prefs_ };
-    list.update(args, tr::app::TorrentList::Coverage::Complete, time_t{ 1 });
+    list.update(args, tr::app::TorrentList::Coverage::Complete);
 
     auto const stats = tr::app::transfer_stats(list);
     EXPECT_FALSE(stats.shows_speed_down);
@@ -121,7 +121,7 @@ TEST_F(AppTransferStatsTest, showsSpeedsWhileDownloadingFromAWebseed)
     auto const args = make_args(
         make_list(make_row(1, kv(TR_KEY_metadata_percent_complete, 1.0), kv(TR_KEY_webseeds_sending_to_us, int64_t{ 1 }))));
     auto list = tr::app::TorrentList{ prefs_ };
-    list.update(args, tr::app::TorrentList::Coverage::Complete, time_t{ 1 });
+    list.update(args, tr::app::TorrentList::Coverage::Complete);
 
     auto const stats = tr::app::transfer_stats(list);
     EXPECT_TRUE(stats.shows_speed_down);
@@ -134,7 +134,7 @@ TEST_F(AppTransferStatsTest, showsNoSpeedForATorrentWithoutMetadata)
     auto const args = make_args(
         make_list(make_row(1, kv(TR_KEY_peers_sending_to_us, int64_t{ 2 }), kv(TR_KEY_peers_getting_from_us, int64_t{ 1 }))));
     auto list = tr::app::TorrentList{ prefs_ };
-    list.update(args, tr::app::TorrentList::Coverage::Complete, time_t{ 1 });
+    list.update(args, tr::app::TorrentList::Coverage::Complete);
 
     auto const stats = tr::app::transfer_stats(list);
     EXPECT_FALSE(stats.shows_speed_down);
@@ -231,7 +231,7 @@ TEST(AppSpeedLabelWidthSamplesTest, noSpeedTextIsWiderThanItsSample)
 
     // every thousandth of a unit around the roundings near 100 and 1,000 of that unit
     for (auto unit = uint64_t{ 1'000U }; unit <= 1'000'000'000'000U; unit *= 1'000U) {
-        for (auto const [first, last] : { std::pair{ 99'900U, 100'100U }, std::pair{ 999'000U, 1'001'000U } }) {
+        for (auto const& [first, last] : { std::pair{ 99'900U, 100'100U }, std::pair{ 999'000U, 1'001'000U } }) {
             for (auto thousandths = uint64_t{ first }; thousandths <= last; ++thousandths) {
                 quantities.push_back(thousandths * (unit / 1'000U));
             }

@@ -5,7 +5,6 @@
 
 #include <array>
 #include <cstdint> // int64_t
-#include <ctime> // time_t
 #include <initializer_list>
 #include <iterator> // std::size()
 #include <optional>
@@ -24,7 +23,7 @@
 #include "libtransmission-app/torrent-list.h"
 
 #include "mock-rpc-session-test.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 #include "torrent-get-helpers.h"
 
 using tr::app::Session;
@@ -34,6 +33,7 @@ using tr::app::TorrentActions;
 namespace tr::app
 {
 // so failures name the actions that are on instead of printing bytes
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(TorrentActions const& actions, std::ostream* os)
 {
     static auto constexpr Names = std::to_array<char const*>({
@@ -56,14 +56,11 @@ void PrintTo(TorrentActions const& actions, std::ostream* os)
 namespace
 {
 
-auto constexpr Now = time_t{ 1'000'000 };
-
 // a torrent in the list
 struct Spec {
     tr_torrent_id_t id = 0;
     tr_torrent_activity status = TR_STATUS_STOPPED;
     bool has_metadata = true;
-    time_t manual_announce_time = 0;
 };
 
 // lists `specs` in `session.torrents()`, as a complete fetch would
@@ -74,10 +71,9 @@ void list_torrents(Session& session, std::initializer_list<Spec> const specs)
         rows.emplace_back(make_row(
             spec.id,
             kv(TR_KEY_status, static_cast<int64_t>(spec.status)),
-            kv(TR_KEY_metadata_percent_complete, spec.has_metadata ? 1.0 : 0.0),
-            kv(TR_KEY_manual_announce_time, static_cast<int64_t>(spec.manual_announce_time))));
+            kv(TR_KEY_metadata_percent_complete, spec.has_metadata ? 1.0 : 0.0)));
     }
-    session.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Complete, Now);
+    session.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Complete);
 }
 
 class AppTorrentActionsTest
@@ -97,7 +93,7 @@ protected:
 
     [[nodiscard]] TorrentActions actions(std::vector<tr_torrent_id_t> const& selected) const
     {
-        return tr::app::torrent_actions(session_, selected, Now);
+        return tr::app::torrent_actions(session_, selected);
     }
 
     // the ids `action` handed the client, or nullopt if it didn't run there
@@ -106,7 +102,7 @@ protected:
         std::vector<tr_torrent_id_t> const& selected)
     {
         auto handed = std::optional<Session::Ids>{};
-        auto const ran = tr::app::run_torrent_action(session_, action, selected, Now, [&handed](Session::Ids ids) {
+        auto const ran = tr::app::run_torrent_action(session_, action, selected, [&handed](Session::Ids ids) {
             handed = std::move(ids);
         });
         EXPECT_EQ(ran, handed.has_value());
@@ -206,19 +202,13 @@ TEST_F(AppTorrentActionsTest, verifyNeedsMetadata)
     EXPECT_TRUE(actions({ 1, 2 }).contains(TorrentAction::Verify));
 }
 
-TEST_F(AppTorrentActionsTest, reannounceNeedsOneTorrentThatCanAnnounceNow)
+TEST_F(AppTorrentActionsTest, reannounceNeedsARunningTorrent)
 {
-    set_torrents(
-        {
-            { .id = 1, .status = TR_STATUS_SEED, .manual_announce_time = Now },
-            { .id = 2, .status = TR_STATUS_SEED, .manual_announce_time = Now + 1 },
-            { .id = 3, .status = TR_STATUS_STOPPED, .manual_announce_time = 0 },
-        });
+    set_torrents({ { .id = 1, .status = TR_STATUS_SEED }, { .id = 2, .status = TR_STATUS_STOPPED } });
 
     EXPECT_TRUE(actions({ 1 }).contains(TorrentAction::Reannounce));
-    EXPECT_FALSE(actions({ 2 }).contains(TorrentAction::Reannounce)); // too soon
-    EXPECT_FALSE(actions({ 3 }).contains(TorrentAction::Reannounce)); // paused
-    EXPECT_TRUE(actions({ 1, 2, 3 }).contains(TorrentAction::Reannounce));
+    EXPECT_FALSE(actions({ 2 }).contains(TorrentAction::Reannounce));
+    EXPECT_TRUE(actions({ 1, 2 }).contains(TorrentAction::Reannounce));
 }
 
 TEST_F(AppTorrentActionsTest, openFolderAndCopyMagnetLinkNeedExactlyOneTorrent)
@@ -277,17 +267,20 @@ TEST_F(AppTorrentActionsTest, aDisabledClientActionDoesNotRun)
     EXPECT_EQ(std::nullopt, run_in_client(TorrentAction::Properties, { 9 }));
 }
 
+namespace
+{
 class AppRunTorrentActionTest : public MockRpcSessionTest
 {
 protected:
     // whether `action` ran; fails if it went to the client
     [[nodiscard]] bool run(TorrentAction const action, std::vector<tr_torrent_id_t> const& selected)
     {
-        return tr::app::run_torrent_action(session_, action, selected, Now, [](Session::Ids const& /*ids*/) {
+        return tr::app::run_torrent_action(session_, action, selected, [](Session::Ids const& /*ids*/) {
             ADD_FAILURE() << "a session verb went to the client";
         });
     }
 };
+} // namespace
 
 TEST_F(AppRunTorrentActionTest, aVerbRunsOnTheListedSelection)
 {

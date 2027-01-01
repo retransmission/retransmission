@@ -239,7 +239,7 @@
 "Bandwidth" = "Bandbreedte";
 
 /* notification description */
-"Bandwidth settings changed" = "Bandbreedteinstellingen veranderd";
+"Bandwidth settings changed" = "Bandbreedte-instellingen veranderd";
 
 /* Groups -> Name */
 "Blue" = "Blauw";
@@ -269,7 +269,7 @@
 "Clear" = "Wissen";
 
 /* inspector -> peer table -> header */
-"Client" = "Cliënt";
+"Client" = "Client";
 
 /* View menu -> Quick Look */
 "Close Quick Look" = "Quick Look sluiten";
@@ -899,7 +899,7 @@
 "Show the data file in Finder" = "Toon gegevensbestand in Finder";
 
 /* View menu -> Toolbar */
-"Show Toolbar" = "Werkbalk weergeven ";
+"Show Toolbar" = "Toon knoppenbalk";
 
 /* Dock item
    Status Bar -> speed tooltip */
@@ -955,7 +955,7 @@
 "The torrent file cannot be opened because it contains invalid data." = "Het torrentbestand kan niet geopend worden omdat het ongeldige gegevens bevat.";
 
 /* Create torrent -> zero size -> title */
-"The total file size is zero bytes." = "De totale bestandgrootte is nul bytes.";
+"The total file size is zero bytes." = "De totale bestandsgrootte is nul bytes.";
 
 /* Open duplicate alert -> message */
 "The transfer cannot be added because it is a duplicate of an already existing transfer." = "De overdracht kan niet worden toegevoegd omdat het een duplicaat is van een bestaande overdracht.";
@@ -1012,16 +1012,16 @@
 "Tier %ld" = "Tier %ld";
 
 /* Filter toolbar item -> palette label */
-"Toggle Filter" = "Schakel filter";
+"Toggle Filter" = "Toon/verberg filter";
 
 /* Inspector toolbar item -> palette label */
 "Toggle Inspector" = "Schakel infovenster";
 
 /* Filter toolbar item -> tooltip */
-"Toggle the filter bar" = "Schakel de filterbalk";
+"Toggle the filter bar" = "Toon/verberg de filterbalk";
 
 /* Inspector toolbar item -> tooltip */
-"Toggle the torrent inspector" = "Schakel het infovenster";
+"Toggle the torrent inspector" = "Toon/verberg het infovenster";
 
 /* Download not a torrent -> title
    Torrent download error -> title */
@@ -1040,7 +1040,7 @@
 "Total N/A" = "Totaal N/B";
 
 /* Status Bar -> status menu */
-"Total Ratio" = "Totaal ratio";
+"Total Ratio" = "Totale ratio";
 
 /* Status Bar -> status menu */
 "Total Transfer" = "Totale overdracht";

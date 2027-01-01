@@ -13,7 +13,7 @@ const ctx = await esbuild.context({
     '.svg': 'dataurl',
   },
   minify: true,
-  outfile: './public_html/transmission-app.js',
+  outfile: './public_html/app.js',
   sourcemap: true,
   // the oldest browsers the bundle needs to run in. esbuild transpiles
   // newer JS syntax and flattens native CSS nesting to fit these targets.

@@ -173,6 +173,15 @@ public:
     [[nodiscard]] Edit set_wanted(std::span<tr_file_index_t const> files, bool wanted);
     [[nodiscard]] Edit set_priority(std::span<tr_file_index_t const> files, tr_priority_t priority);
 
+    struct WantOnlyEdit {
+        std::vector<tr_file_index_t> wanted;
+        std::vector<tr_file_index_t> unwanted;
+        std::vector<Id> rows;
+    };
+
+    // Wants the files at or below `rows`, and no others; changes nothing if `rows` covers no files.
+    [[nodiscard]] WantOnlyEdit want_only(std::span<Id const> rows);
+
     // what a click on a row's wanted check box or priority edits:
     // `files`, to the clicked row's next `wanted` or `priority`
     struct Click {
@@ -190,6 +199,9 @@ private:
 
     // whether `that`'s rows are this tree's, under any names
     [[nodiscard]] bool has_rows_of(FileTree const& that) const noexcept;
+
+    template<typename Val>
+    [[nodiscard]] Edit set(std::span<tr_file_index_t const> files, Val TorrentFile::* member, Val val);
 
     // recomputes every folder from `files_`; returns the rows whose values changed
     std::vector<Id> roll_up();

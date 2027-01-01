@@ -1,4 +1,4 @@
-"HTTP port:" = "Порт очікування:";
+"HTTP port:" = "Порт HTTP:";
 "Allow remote access" = "Включити віддалений доступ";
 "Use authentication" = "Необхідна автентифікація";
 "Address" = "IP Адреси";

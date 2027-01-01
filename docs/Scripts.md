@@ -1,6 +1,6 @@
 # Retransmission scripts
 ## Introduction
-Thanks to the powerful [RPC](./rpc-spec.md), `transmission-remote` can talk to any client that has the RPC enabled. This means that a script written using `transmission-remote` or [RPC](./rpc-spec.md) can, without rewrite, communicate with all the Retransmission clients: Mac, Linux, Windows, and headless.
+Thanks to the powerful [RPC](./rpc-spec.md), `retransmission-remote` can talk to any client that has the RPC enabled. This means that a script written using `retransmission-remote` or [RPC](./rpc-spec.md) can, without rewrite, communicate with all the Retransmission clients: Mac, Linux, Windows, and headless.
 
 macOS users may wonder whether there will be AppleScript scripts, the answer is ''no''. Although AppleScript is a nice technology, it's a pain to implement. However, macOS is a Unix after all, so any script you find here will also work on macOS. Even from within AppleScript, you can run these scripts by typing: `do shell script "path/to/script"`.
 
@@ -46,10 +46,10 @@ Scripts which have not yet been ported and may not work with the latest version:
  * https://github.com/jaboto/Transmission-script - (cron)script set network limits according to the number of clients in the network
 
 ## Security with systemd
-`transmission-daemon`'s packaging has many permissions disabled as a standard safety measure. If your script needs more permissions than are provided by the default, users have [reported](https://github.com/transmission/transmission/issues/1951) that it can be resolved by changing to `NoNewPrivileges=false` using a systemd unit override.
+`retransmission-daemon`'s packaging has many permissions disabled as a standard safety measure. If your script needs more permissions than are provided by the default, users have [reported](https://github.com/transmission/transmission/issues/1951) that it can be resolved by changing to `NoNewPrivileges=false` using a systemd unit override.
 
 ```
-$ sudo systemctl edit transmission-daemon.service
+$ sudo systemctl edit retransmission-daemon.service
 ```
 
 and add the following content to the override:

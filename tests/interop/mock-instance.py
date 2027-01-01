@@ -30,10 +30,6 @@ The ways to be reachable, matching the ones a client has:
                 one, as a record from before a reboot does once the bus has
                 restarted. A launcher must pass it over without a call: the
                 name it holds may be anyone's by now.
-  --legacy      own the shared bus name like --well-known, but answer
-                neither ConfigDir nor PresentWindowWithToken, the way a
-                release older than both methods does. A launcher must treat
-                the missing answers as "too old" and hand off anyway.
   --silent      like --old-record, but answer no call at all. This is the
                 record a release from before the bus ID leaves behind once the
                 bus has restarted and reissued its name to an unrelated
@@ -83,15 +79,7 @@ FOREIGN_OBJECT_PATH = "/org/example/OtherClient"
 OTHER_BUS_ID = "0123456789abcdef0123456789abcdef"
 
 
-def introspection_xml(interface: str, modern: bool) -> str:
-    """GDBus rejects calls to methods missing from this, so leaving out ConfigDir and
-    PresentWindowWithToken makes the mock answer exactly as a release predating both
-    methods does."""
-    modern_methods = (
-        f"<method name='{CONFIG_DIR}'><arg type='s' direction='out'/></method>"
-        f"<method name='{PRESENT_WINDOW_WITH_TOKEN}'>"
-        f"<arg type='s' direction='in'/><arg type='b' direction='out'/></method>"
-    ) if modern else ""
+def introspection_xml(interface: str) -> str:
     return f"""
 <node>
   <interface name='{interface}'>
@@ -99,7 +87,10 @@ def introspection_xml(interface: str, modern: bool) -> str:
       <arg type='s' direction='in'/><arg type='b' direction='out'/>
     </method>
     <method name='{PRESENT_WINDOW}'><arg type='b' direction='out'/></method>
-    {modern_methods}
+    <method name='{PRESENT_WINDOW_WITH_TOKEN}'>
+      <arg type='s' direction='in'/><arg type='b' direction='out'/>
+    </method>
+    <method name='{CONFIG_DIR}'><arg type='s' direction='out'/></method>
   </interface>
 </node>
 """
@@ -135,7 +126,6 @@ def bus_id(conn: Gio.DBusConnection) -> str:
 def main() -> None:
     mode, config_dir, log_path = sys.argv[1], sys.argv[2], sys.argv[3]
     foreign = mode in ("--foreign", "--old-record", "--other-bus", "--silent")
-    legacy = mode == "--legacy"
     silent = mode == "--silent"
 
     service = FOREIGN_SERVICE_NAME if foreign else SERVICE_NAME
@@ -166,7 +156,7 @@ def main() -> None:
             log(CONFIG_DIR)
             invocation.return_value(GLib.Variant("(s)", (config_dir,)))
 
-    node = Gio.DBusNodeInfo.new_for_xml(introspection_xml(interface, modern=not legacy))
+    node = Gio.DBusNodeInfo.new_for_xml(introspection_xml(interface))
     conn = Gio.bus_get_sync(Gio.BusType.SESSION, None)
     conn.register_object(path, node.interfaces[0], on_call, None, None)
 

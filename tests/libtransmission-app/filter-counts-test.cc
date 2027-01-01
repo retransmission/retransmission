@@ -6,7 +6,6 @@
 #include <array>
 #include <cstddef> // size_t
 #include <cstdint>
-#include <ctime> // time_t
 #include <initializer_list>
 #include <iterator>
 #include <optional>
@@ -116,7 +115,7 @@ protected:
     template<typename... Rows>
     void update(Rows&&... rows)
     {
-        list_.update(make_args(make_list(std::forward<Rows>(rows)...)), TorrentList::Coverage::Complete, now_++);
+        list_.update(make_args(make_list(std::forward<Rows>(rows)...)), TorrentList::Coverage::Complete);
     }
 
     [[nodiscard]] std::string filter_trackers() const
@@ -138,7 +137,6 @@ protected:
     tr::app::Prefs prefs_;
     TorrentList list_{ prefs_ };
     tr::test::FakeTimerMaker timer_maker_;
-    time_t now_ = 1;
 };
 
 [[nodiscard]] int count(FilterCounts const& counts, ShowMode const mode)
@@ -152,7 +150,7 @@ TEST_F(AppFilterCountsTest, countsWhatIsListedWhenConstructed)
 {
     update(
         make_torrent(1, TR_STATUS_STOPPED, { "a.example"sv }),
-        make_torrent(2, TR_STATUS_DOWNLOAD, { "a.example"sv, "b.example"sv }),
+        make_torrent(2, TR_STATUS_DOWNLOAD, { "a.example"sv, "a.example"sv, "b.example"sv }), // counts once per site
         make_torrent(3, TR_STATUS_SEED));
 
     auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
@@ -210,7 +208,7 @@ TEST_F(AppFilterCountsTest, recountsOncePerUpdate)
         make_torrent(5, TR_STATUS_STOPPED));
     auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto recounts = 0;
-    auto const tag = counts.mode_counts_changed.connect_scoped([&recounts]() { ++recounts; });
+    auto const tag = counts.mode_counts_changed.connect_scoped([&recounts] { ++recounts; });
 
     // removes three runs of rows and inserts one
     update(make_torrent(2, TR_STATUS_STOPPED), make_torrent(4, TR_STATUS_STOPPED), make_torrent(6, TR_STATUS_SEED));
@@ -227,16 +225,15 @@ TEST_F(AppFilterCountsTest, recountsWhenAFieldTheCountsReadChanges)
     auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto const mirror = SiteMirror{ counts };
     auto recounts = 0;
-    auto const tag = counts.mode_counts_changed.connect_scoped([&recounts]() { ++recounts; });
+    auto const tag = counts.mode_counts_changed.connect_scoped([&recounts] { ++recounts; });
 
-    list_.update(make_args(make_list(make_row(1, kv(TR_KEY_comment, "edited"sv)))), TorrentList::Coverage::Partial, now_++);
+    list_.update(make_args(make_list(make_row(1, kv(TR_KEY_comment, "edited"sv)))), TorrentList::Coverage::Partial);
     EXPECT_EQ(0, recounts);
     EXPECT_TRUE(std::empty(mirror.log()));
 
     list_.update(
         make_args(make_list(make_row(1, kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_DOWNLOAD))))),
-        TorrentList::Coverage::Partial,
-        now_++);
+        TorrentList::Coverage::Partial);
     EXPECT_EQ(1, recounts);
     EXPECT_EQ(1, count(counts, ShowMode::ShowDownloading));
     EXPECT_TRUE(std::empty(mirror.log()));
@@ -247,7 +244,7 @@ TEST_F(AppFilterCountsTest, waitsForTheTrackerFilterSiteToBeListed)
     prefs_.set(TR_KEY_filter_trackers, "b.example"s);
     auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto moves = 0;
-    auto const tag = counts.selected_site_changed.connect_scoped([&moves]() { ++moves; });
+    auto const tag = counts.selected_site_changed.connect_scoped([&moves] { ++moves; });
 
     // nothing is listed yet, so the torrents may not have loaded
     EXPECT_EQ("b.example"s, filter_trackers());
@@ -259,17 +256,44 @@ TEST_F(AppFilterCountsTest, waitsForTheTrackerFilterSiteToBeListed)
     EXPECT_EQ("b.example"s, filter_trackers());
 }
 
+// a remote session's poll can be answered before the whole list is
+TEST_F(AppFilterCountsTest, keepsTheTrackerFilterUntilTheWholeListLoads)
+{
+    prefs_.set(TR_KEY_filter_trackers, "b.example"s);
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
+
+    list_.update(make_args(make_list(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }))), TorrentList::Coverage::Partial);
+    EXPECT_EQ("b.example"s, filter_trackers());
+
+    // the whole list has no more sites
+    update(make_torrent(1, TR_STATUS_STOPPED, { "a.example"sv }));
+    EXPECT_EQ(""s, filter_trackers());
+}
+
 TEST_F(AppFilterCountsTest, clearsATrackerFilterThatOtherSitesAreListedWithout)
 {
     prefs_.set(TR_KEY_filter_trackers, "gone.example"s);
     auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto moves = 0;
-    auto const tag = counts.selected_site_changed.connect_scoped([&moves]() { ++moves; });
+    auto const tag = counts.selected_site_changed.connect_scoped([&moves] { ++moves; });
 
     update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }));
     EXPECT_EQ(1, moves);
     EXPECT_EQ(""s, filter_trackers());
     EXPECT_EQ(FilterCounts::AllRow, counts.selected_tracker_row());
+}
+
+// e.g. the first torrent that the user adds after removing them all
+TEST_F(AppFilterCountsTest, clearsTheTrackerFilterWhenAnEmptySessionGetsATorrent)
+{
+    prefs_.set(TR_KEY_filter_trackers, "gone.example"s);
+    auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
+
+    update();
+    EXPECT_EQ("gone.example"s, filter_trackers());
+
+    list_.update(make_args(make_list(make_torrent(1, TR_STATUS_SEED, { "a.example"sv }))), TorrentList::Coverage::Partial);
+    EXPECT_EQ(""s, filter_trackers());
 }
 
 TEST_F(AppFilterCountsTest, clearsTheTrackerFilterWhenItsSiteGoes)
@@ -300,7 +324,7 @@ TEST_F(AppFilterCountsTest, waitsForTheTorrentsInfoBeforeClearingTheTrackerFilte
     prefs_.set(TR_KEY_filter_trackers, "a.example"s);
     auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto moves = 0;
-    auto const tag = counts.selected_site_changed.connect_scoped([&moves]() { ++moves; });
+    auto const tag = counts.selected_site_changed.connect_scoped([&moves] { ++moves; });
 
     // a stats-only row: without its info, its trackers aren't known
     update(make_row(1, kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_SEED))));
@@ -320,9 +344,8 @@ TEST_F(AppFilterCountsTest, keepsTheTrackerFilterWhenTheListEmpties)
     auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto const mirror = SiteMirror{ counts };
     auto recounts = 0;
-    auto const tag = counts.mode_counts_changed.connect_scoped([&recounts]() { ++recounts; });
+    auto const tag = counts.mode_counts_changed.connect_scoped([&recounts] { ++recounts; });
 
-    // `clear()` sends only row signals, e.g. when a remote session disconnects
     list_.clear();
     EXPECT_EQ(1, recounts);
     EXPECT_EQ(0, count(counts, ShowMode::ShowAll));
@@ -339,7 +362,7 @@ TEST_F(AppFilterCountsTest, followsTheTrackerFilter)
     update(make_torrent(1, TR_STATUS_SEED, { "a.example"sv, "b.example"sv }));
     auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto moves = 0;
-    auto const tag = counts.selected_site_changed.connect_scoped([&moves]() { ++moves; });
+    auto const tag = counts.selected_site_changed.connect_scoped([&moves] { ++moves; });
 
     prefs_.set(TR_KEY_filter_trackers, "b.example"s);
     EXPECT_EQ(1, moves);
@@ -373,7 +396,7 @@ TEST_F(AppFilterCountsTest, ignoresAChoiceEchoedFromItsOwnSignals)
     }
 
     // a combo box that is still between rows reports none picked
-    auto const tag = counts.selected_site_changed.connect_scoped([&counts]() { counts.select_tracker_row(-1); });
+    auto const tag = counts.selected_site_changed.connect_scoped([&counts] { counts.select_tracker_row(-1); });
     prefs_.set(TR_KEY_filter_trackers, "c.example"s);
     EXPECT_EQ("c.example"s, filter_trackers());
 }
@@ -397,11 +420,11 @@ TEST_F(AppFilterCountsTest, selectsASiteByRow)
 
 TEST_F(AppFilterCountsTest, listsTheShowModesWithASeparatorAfterAll)
 {
-    auto expected = std::vector<std::optional<ShowMode>>{ std::begin(tr::app::ShowModes), std::end(tr::app::ShowModes) };
-    expected.insert(std::begin(expected) + 1, std::nullopt);
-    EXPECT_EQ(
-        expected,
-        (std::vector<std::optional<ShowMode>>{ std::begin(FilterCounts::ModeRows), std::end(FilterCounts::ModeRows) }));
+    EXPECT_EQ(std::optional{ ShowMode::ShowAll }, FilterCounts::ModeRows[0]);
+    EXPECT_EQ(std::nullopt, FilterCounts::ModeRows[1]);
+    for (size_t i = 1U; i < tr::app::ShowModeCount; ++i) {
+        EXPECT_EQ(std::optional{ static_cast<ShowMode>(i) }, FilterCounts::ModeRows[i + 1U]);
+    }
 }
 
 TEST_F(AppFilterCountsTest, selectsAShowModeByRow)
@@ -428,7 +451,7 @@ TEST_F(AppFilterCountsTest, followsTheShowMode)
     auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto moves = 0;
     // a combo box reports the row its view just picked
-    auto const tag = counts.selected_mode_changed.connect_scoped([&counts, &moves]() {
+    auto const tag = counts.selected_mode_changed.connect_scoped([&counts, &moves] {
         ++moves;
         counts.select_mode_row(0);
     });
@@ -446,7 +469,7 @@ TEST_F(AppFilterCountsTest, takesTheSearchTextAfterTheFirstChangeOfABurst)
 {
     auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto changes = 0;
-    auto const tag = counts.text_changed.connect_scoped([&changes]() { ++changes; });
+    auto const tag = counts.text_changed.connect_scoped([&changes] { ++changes; });
 
     counts.set_text("a"sv);
     EXPECT_EQ(""s, filter_text());
@@ -510,9 +533,9 @@ TEST_F(AppFilterCountsTest, clearsEveryFilter)
 
     auto log = std::vector<std::string>{};
     auto const tags = std::array{
-        counts.selected_mode_changed.connect_scoped([&log]() { log.emplace_back("mode"); }),
-        counts.selected_site_changed.connect_scoped([&log]() { log.emplace_back("site"); }),
-        counts.text_changed.connect_scoped([&log]() { log.emplace_back("text"); }),
+        counts.selected_mode_changed.connect_scoped([&log] { log.emplace_back("mode"); }),
+        counts.selected_site_changed.connect_scoped([&log] { log.emplace_back("site"); }),
+        counts.text_changed.connect_scoped([&log] { log.emplace_back("text"); }),
     };
 
     counts.clear_filters();
@@ -530,7 +553,7 @@ TEST_F(AppFilterCountsTest, clearsSearchTextThatTheTextFilterHasntTaken)
 {
     auto counts = FilterCounts{ list_, prefs_, timer_maker_ };
     auto changes = 0;
-    auto const tag = counts.text_changed.connect_scoped([&changes]() { ++changes; });
+    auto const tag = counts.text_changed.connect_scoped([&changes] { ++changes; });
 
     counts.set_text("alpha"sv);
     counts.clear_filters();

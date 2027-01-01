@@ -5,15 +5,17 @@
 
 #include "TorrentDelegate.h"
 
+#include <algorithm>
 #include <utility>
 
 #include <QtCore/QModelIndex>
+#include <QtCore/QRect>
 
+#include <QtGui/QColor>
 #include <QtGui/QFont>
 #include <QtGui/QFontMetrics>
 #include <QtGui/QIcon>
 #include <QtGui/QPainter>
-#include <QtGui/QPixmap>
 
 #include <QtWidgets/QApplication>
 #include <QtWidgets/QStyleOptionProgressBar>
@@ -38,8 +40,11 @@ using tr::app::TorrentStatus;
 
 namespace
 {
+constexpr auto Margin = QSize{ 4, 4 };
 constexpr auto GuiPad = 6;
-constexpr auto BarHeight = 12;
+constexpr auto FullBarHeight = 12;
+constexpr auto CompactBarWidth = 50;
+constexpr auto CompactBarHeight = 16;
 
 struct BarColors {
     QColor fill;
@@ -66,111 +71,128 @@ struct BarColors {
     return Silver;
 }
 
-class ItemLayout
-{
-private:
-    QString name_text_;
-    QString status_text_;
-    QString progress_text_;
+// how a row paints, from its torrent's look and the view's state
+struct PaintState {
+    QIcon::Mode icon_mode = QIcon::Normal;
+    QIcon::State icon_state = QIcon::On;
+    QIcon emblem; // the error emblem, or null
+    QIcon::Mode emblem_mode = QIcon::Normal;
+    QColor text_color;
+    QStyleOptionProgressBar bar; // all but its rect and label
 
-public:
-    QFont name_font;
-    QFont status_font;
-    QFont progress_font;
-
-    QRect icon_rect;
-    QRect emblem_rect;
-    QRect name_rect;
-    QRect status_rect;
-    QRect bar_rect;
-    QRect progress_rect;
-
-    ItemLayout(
-        QString name_text,
-        QString status_text,
-        QString progress_text,
-        QIcon const& emblem_icon,
-        QFont const& base_font,
-        Qt::LayoutDirection direction,
-        QPoint const& top_left,
-        int width);
-
-    [[nodiscard]] QSize size() const
+    void paintIcon(QPainter& painter, QIcon const& icon, QRect const& icon_rect) const
     {
-        return (icon_rect | name_rect | status_rect | bar_rect | progress_rect).size();
-    }
+        icon.paint(&painter, icon_rect, Qt::AlignCenter, icon_mode, icon_state);
 
-    [[nodiscard]] QString nameText() const
-    {
-        return elidedText(name_font, name_text_, name_rect.width());
-    }
-
-    [[nodiscard]] QString statusText() const
-    {
-        return elidedText(status_font, status_text_, status_rect.width());
-    }
-
-    [[nodiscard]] QString progressText() const
-    {
-        return elidedText(progress_font, progress_text_, progress_rect.width());
-    }
-
-private:
-    [[nodiscard]] QString elidedText(QFont const& font, QString const& text, int width) const
-    {
-        return QFontMetrics{ font }.elidedText(text, Qt::ElideRight, width);
+        if (!emblem.isNull()) {
+            auto const emblem_rect = QStyle::alignedRect(
+                bar.direction,
+                Qt::AlignRight | Qt::AlignBottom,
+                emblem.actualSize(icon_rect.size() * tr::app::ErrorEmblemScale, QIcon::Normal, QIcon::On),
+                icon_rect);
+            emblem.paint(&painter, emblem_rect, Qt::AlignCenter, emblem_mode, icon_state);
+        }
     }
 };
 
-ItemLayout::ItemLayout(
-    QString name_text,
-    QString status_text,
-    QString progress_text,
-    QIcon const& emblem_icon,
-    QFont const& base_font,
-    Qt::LayoutDirection direction,
-    QPoint const& top_left,
-    int width)
-    : name_text_{ std::move(name_text) }
-    , status_text_{ std::move(status_text) }
-    , progress_text_{ std::move(progress_text) }
-    , name_font{ base_font }
-    , status_font{ base_font }
-    , progress_font{ base_font }
+// Fills a selected row's background, and returns how the rest of the row paints.
+[[nodiscard]] PaintState beginPaint(
+    QPainter& painter,
+    QStyleOptionViewItem const& option,
+    RowLook const& look,
+    QIcon const& warning_emblem)
 {
-    QStyle const* style = QApplication::style();
-    int const icon_size(style->pixelMetric(QStyle::PM_LargeIconSize));
+    bool const is_item_selected = (option.state & QStyle::State_Selected) != 0;
+    bool const is_item_enabled = (option.state & QStyle::State_Enabled) != 0;
+    bool const is_item_active = (option.state & QStyle::State_Active) != 0;
+    bool const is_dimmed = look.dimmed || !is_item_enabled;
+    auto const color_group = is_item_active ? QPalette::Normal : QPalette::Inactive;
 
-    name_font.setWeight(QFont::Bold);
-    auto const name_fm = QFontMetrics{ name_font };
-    auto const name_size = name_fm.size(0, name_text_);
+    if (is_item_selected) {
+        painter.fillRect(
+            option.rect,
+            option.palette.brush(is_item_enabled ? color_group : QPalette::Disabled, QPalette::Highlight));
+    }
 
-    status_font.setPointSize(static_cast<int>(status_font.pointSize() * 0.9));
-    auto const status_fm = QFontMetrics{ status_font };
-    auto const status_size = status_fm.size(0, status_text_);
+    auto state = PaintState{};
+    state.icon_mode = look.dimmed ? QIcon::Disabled : StyleHelper::getIconMode(option.state);
+    state.icon_state = look.dimmed ? QIcon::Off : QIcon::On;
 
-    progress_font.setPointSize(static_cast<int>(progress_font.pointSize() * 0.9));
-    auto const progress_fm = QFontMetrics{ progress_font };
-    auto const progress_size = progress_fm.size(0, progress_text_);
+    if (look.error) {
+        state.emblem = warning_emblem;
+        // Native icons draw QIcon::Selected in the active HighlightedText, which inactive selections don't use.
+        state.emblem_mode = is_item_selected && is_item_active ? QIcon::Selected : QIcon::Normal;
+    }
 
-    auto base_rect = QRect{ top_left, QSize{ width, 0 } };
-    Utils::narrowRect(base_rect, icon_size + GuiPad, 0, direction);
+    auto const color_role = is_item_selected ? QPalette::HighlightedText : QPalette::Text;
+    auto const dim = [is_dimmed](QColor const& color) {
+        return is_dimmed ? Utils::getFadedColor(color) : color;
+    };
 
-    name_rect = base_rect.adjusted(0, 0, 0, name_size.height());
-    status_rect = name_rect.adjusted(0, name_rect.height() + 1, 0, status_size.height() + 1);
-    bar_rect = status_rect.adjusted(0, status_rect.height() + 1, 0, BarHeight + 1);
-    progress_rect = bar_rect.adjusted(0, bar_rect.height() + 1, 0, progress_size.height() + 1);
-    icon_rect = QStyle::alignedRect(
-        direction,
-        Qt::AlignLeft | Qt::AlignVCenter,
-        QSize{ icon_size, icon_size },
-        QRect{ top_left, QSize{ width, progress_rect.bottom() - name_rect.top() } });
-    emblem_rect = QStyle::alignedRect(
-        direction,
-        Qt::AlignRight | Qt::AlignBottom,
-        emblem_icon.actualSize(icon_rect.size() * tr::app::ErrorEmblemScale, QIcon::Normal, QIcon::On),
-        icon_rect);
+    state.text_color = dim(
+        look.error && !is_item_selected ? QColor{ Qt::GlobalColor::red } : option.palette.color(color_group, color_role));
+
+    auto const& colors = barColors(look.tone);
+    auto const back = dim(colors.back);
+    state.bar.palette.setBrush(QPalette::Highlight, dim(colors.fill));
+    state.bar.palette.setColor(QPalette::Base, back);
+    state.bar.palette.setColor(QPalette::Window, back);
+    if (is_dimmed) {
+        state.bar.palette.setColor(QPalette::WindowText, dim(state.bar.palette.color(QPalette::WindowText)));
+    }
+    state.bar.direction = option.direction;
+    state.bar.maximum = 1000;
+    state.bar.progress = static_cast<int>(look.bar.to_fraction() * state.bar.maximum);
+
+    return state;
 }
+
+// draws one line of text, elided to fit `rect`
+void drawLine(QPainter& painter, QFont const& font, QRect const& rect, QString const& text)
+{
+    painter.setFont(font);
+    // A name or a tracker's message can hold a newline, or a script whose glyphs are taller than the font's lines.
+    painter.drawText(
+        rect,
+        Qt::AlignLeft | Qt::AlignVCenter | Qt::TextSingleLine | Qt::TextDontClip,
+        painter.fontMetrics().elidedText(text, Qt::ElideRight, rect.width()));
+}
+
+// where a full row's parts go, which depends on its font metrics but not on its text
+struct FullLayout {
+    FullLayout(
+        int icon_size,
+        int name_height,
+        int small_height,
+        Qt::LayoutDirection direction,
+        QPoint const& top_left,
+        int width)
+    {
+        auto base_rect = QRect{ top_left, QSize{ width, 0 } };
+        Utils::narrowRect(base_rect, icon_size + GuiPad, 0, direction);
+
+        name_rect = base_rect.adjusted(0, 0, 0, name_height);
+        progress_rect = name_rect.adjusted(0, name_rect.height() + 1, 0, small_height + 1);
+        bar_rect = progress_rect.adjusted(0, progress_rect.height() + 1, 0, FullBarHeight + 1);
+        status_rect = bar_rect.adjusted(0, bar_rect.height() + 1, 0, small_height + 1);
+        icon_rect = QStyle::alignedRect(
+            direction,
+            Qt::AlignLeft | Qt::AlignVCenter,
+            QSize{ icon_size, icon_size },
+            QRect{ top_left, QSize{ width, status_rect.bottom() - name_rect.top() } });
+    }
+
+    [[nodiscard]] int height() const
+    {
+        return (icon_rect | name_rect | status_rect).height();
+    }
+
+    QRect icon_rect;
+    QRect name_rect;
+    QRect progress_rect;
+    QRect bar_rect;
+    QRect status_rect;
+};
 
 } // namespace
 
@@ -179,23 +201,14 @@ TorrentDelegate::TorrentDelegate(QObject* parent)
 {
 }
 
-/***
-****
-***/
-
-TorrentDelegate::Item TorrentDelegate::item(QModelIndex const& index)
+void TorrentDelegate::setCompact(bool const compact)
 {
-    return { .torrent = *index.data(TorrentModel::TorrentRole).value<Torrent const*>(),
-             .name = index.data(Qt::DisplayRole).toString(),
-             .icon = index.data(Qt::DecorationRole).value<QIcon>() };
+    compact_ = compact;
+    metrics_.reset();
 }
 
 QString TorrentDelegate::statusText(TorrentStatus const& status)
 {
-    auto const active_count = static_cast<int>(status.active_count);
-    auto const connected_count = static_cast<int>(status.connected_count);
-    auto const plural_count = static_cast<int>(status.plural_count());
-
     switch (status.phrase) {
     case TorrentStatus::Phrase::Paused:
         return tr("Paused");
@@ -227,36 +240,36 @@ QString TorrentDelegate::statusText(TorrentStatus const& status)
     case TorrentStatus::Phrase::DownloadingMetadata:
         return TR_FORMAT_N(
             "Downloading metadata from {active_count:L} connected peer(s) ({percent_done}% done)",
-            plural_count,
-            fmt::arg("active_count", active_count),
+            status.plural_count(),
+            fmt::arg("active_count", status.active_count),
             fmt::arg("percent_done", status.percent.to_string()));
 
     case TorrentStatus::Phrase::DownloadingFromPeers:
         return TR_FORMAT_N(
             "Downloading from {active_count:L} of {connected_count:L} connected peer(s)",
-            plural_count,
-            fmt::arg("active_count", active_count),
-            fmt::arg("connected_count", connected_count));
+            status.plural_count(),
+            fmt::arg("active_count", status.active_count),
+            fmt::arg("connected_count", status.connected_count));
 
     case TorrentStatus::Phrase::DownloadingFromWebseeds:
         return TR_FORMAT_N(
             "Downloading from {active_count:L} webseed(s)",
-            plural_count,
-            fmt::arg("active_count", active_count));
+            status.plural_count(),
+            fmt::arg("active_count", status.active_count));
 
     case TorrentStatus::Phrase::DownloadingFromPeersAndWebseeds:
         return TR_FORMAT_N(
             "Downloading from {active_count:L} of {connected_count:L} connected peer(s) and webseed(s)",
-            plural_count,
-            fmt::arg("active_count", active_count),
-            fmt::arg("connected_count", connected_count));
+            status.plural_count(),
+            fmt::arg("active_count", status.active_count),
+            fmt::arg("connected_count", status.connected_count));
 
     case TorrentStatus::Phrase::SeedingToPeers:
         return TR_FORMAT_N(
             "Seeding to {active_count:L} of {connected_count:L} connected peer(s)",
-            plural_count,
-            fmt::arg("active_count", active_count),
-            fmt::arg("connected_count", connected_count));
+            status.plural_count(),
+            fmt::arg("active_count", status.active_count),
+            fmt::arg("connected_count", status.connected_count));
 
     case TorrentStatus::Phrase::Ratio:
         return TR_FORMAT("Ratio: {ratio}", fmt::arg("ratio", status.ratio.to_string()));
@@ -276,10 +289,6 @@ QString TorrentDelegate::statusText(TorrentStatus const& status)
 
 QString TorrentDelegate::progressText(TorrentProgress const& progress)
 {
-    auto const storage = [](tr::Values::Storage const& size) {
-        return Formatter::storageToString(size.base_quantity());
-    };
-
     switch (progress.phrase) {
     case TorrentProgress::Phrase::Metadata:
         //: {percent_done} is the percentage of torrent metadata downloaded
@@ -293,8 +302,8 @@ QString TorrentDelegate::progressText(TorrentProgress const& progress)
         //: {percent_done} is a percentage of the two
         return TR_FORMAT(
             "{current_size} of {complete_size} ({percent_done}%)",
-            fmt::arg("current_size", storage(progress.have)),
-            fmt::arg("complete_size", storage(progress.size)),
+            fmt::arg("current_size", Formatter::storageToString(progress.have)),
+            fmt::arg("complete_size", Formatter::storageToString(progress.size)),
             fmt::arg("percent_done", progress.percent.to_string()));
 
     case TorrentProgress::Phrase::PartialSeed:
@@ -305,10 +314,10 @@ QString TorrentDelegate::progressText(TorrentProgress const& progress)
         //: {ratio} is our upload-to-download ratio
         return TR_FORMAT(
             "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio})",
-            fmt::arg("current_size", storage(progress.have)),
-            fmt::arg("complete_size", storage(progress.size)),
+            fmt::arg("current_size", Formatter::storageToString(progress.have)),
+            fmt::arg("complete_size", Formatter::storageToString(progress.size)),
             fmt::arg("percent_complete", progress.percent.to_string()),
-            fmt::arg("uploaded_size", storage(progress.uploaded)),
+            fmt::arg("uploaded_size", Formatter::storageToString(progress.uploaded)),
             fmt::arg("ratio", progress.ratio.to_string()));
 
     case TorrentProgress::Phrase::PartialSeedWithGoal:
@@ -320,10 +329,10 @@ QString TorrentDelegate::progressText(TorrentProgress const& progress)
         //: {seed_ratio} is the ratio we want to reach before we stop uploading
         return TR_FORMAT(
             "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})",
-            fmt::arg("current_size", storage(progress.have)),
-            fmt::arg("complete_size", storage(progress.size)),
+            fmt::arg("current_size", Formatter::storageToString(progress.have)),
+            fmt::arg("complete_size", Formatter::storageToString(progress.size)),
             fmt::arg("percent_complete", progress.percent.to_string()),
-            fmt::arg("uploaded_size", storage(progress.uploaded)),
+            fmt::arg("uploaded_size", Formatter::storageToString(progress.uploaded)),
             fmt::arg("ratio", progress.ratio.to_string()),
             fmt::arg("seed_ratio", progress.seed_ratio.to_string()));
 
@@ -333,8 +342,8 @@ QString TorrentDelegate::progressText(TorrentProgress const& progress)
         //: {ratio} is our upload-to-download ratio
         return TR_FORMAT(
             "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio})",
-            fmt::arg("complete_size", storage(progress.size)),
-            fmt::arg("uploaded_size", storage(progress.uploaded)),
+            fmt::arg("complete_size", Formatter::storageToString(progress.size)),
+            fmt::arg("uploaded_size", Formatter::storageToString(progress.uploaded)),
             fmt::arg("ratio", progress.ratio.to_string()));
 
     case TorrentProgress::Phrase::SeedWithGoal:
@@ -344,8 +353,8 @@ QString TorrentDelegate::progressText(TorrentProgress const& progress)
         //: {seed_ratio} is the ratio we want to reach before we stop uploading
         return TR_FORMAT(
             "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})",
-            fmt::arg("complete_size", storage(progress.size)),
-            fmt::arg("uploaded_size", storage(progress.uploaded)),
+            fmt::arg("complete_size", Formatter::storageToString(progress.size)),
+            fmt::arg("uploaded_size", Formatter::storageToString(progress.uploaded)),
             fmt::arg("ratio", progress.ratio.to_string()),
             fmt::arg("seed_ratio", progress.seed_ratio.to_string()));
     }
@@ -372,18 +381,14 @@ QString TorrentDelegate::transferText(Torrent const& tor)
     return {};
 }
 
-QString TorrentDelegate::timeLeftText(tr::app::RemainingTime const& remaining)
+QString TorrentDelegate::timeLeftText(std::optional<time_t> const eta)
 {
-    switch (remaining.phrase) {
-    case tr::app::RemainingTime::Phrase::Duration:
-        //: {time_span} is a duration
-        return TR_FORMAT("{time_span} left", fmt::arg("time_span", Formatter::timeToString(remaining.seconds)));
-
-    case tr::app::RemainingTime::Phrase::Unknown:
-        break;
+    if (!eta) {
+        return tr("Remaining time unknown");
     }
 
-    return tr("Remaining time unknown");
+    //: {time_span} is a duration
+    return TR_FORMAT("{time_span} left", fmt::arg("time_span", Formatter::timeToString(*eta)));
 }
 
 QString TorrentDelegate::partText(tr::app::RowPart const part, Torrent const& tor)
@@ -402,19 +407,19 @@ QString TorrentDelegate::partText(tr::app::RowPart const part, Torrent const& to
         return transferText(tor);
 
     case tr::app::RowPart::TimeLeft:
-        return timeLeftText(tr::app::remaining_time(tor));
+        return timeLeftText(tor.eta());
     }
 
     return {};
 }
 
-QString TorrentDelegate::lineText(tr::app::RowParts const& parts, Torrent const& tor)
+QString TorrentDelegate::lineText(tr::app::RowParts const& parts, Torrent const& tor, QString const& separator)
 {
     auto text = QString{};
 
     for (auto const part : parts) {
         if (!text.isEmpty()) {
-            text += tr(" - ");
+            text += separator;
         }
 
         text += partText(part, tor);
@@ -425,147 +430,117 @@ QString TorrentDelegate::lineText(tr::app::RowParts const& parts, Torrent const&
 
 QString TorrentDelegate::progressString(Torrent const& tor)
 {
-    return lineText(tr::app::progress_line(tor), tor);
+    return lineText(tr::app::progress_line(tor), tor, tr(" - "));
 }
 
 QString TorrentDelegate::shortStatusString(Torrent const& tor)
 {
-    return lineText(tr::app::compact_line(tor), tor);
+    return lineText(tr::app::compact_line(tor), tor, Utils::qstringFromUtf8(tr::app::CompactLineSeparator));
 }
 
 QString TorrentDelegate::statusString(Torrent const& tor)
 {
-    return lineText(tr::app::status_line(tor), tor);
+    return lineText(tr::app::status_line(tor), tor, tr(" - "));
 }
 
-QSize TorrentDelegate::itemSizeHint(QStyleOptionViewItem const& option, Item const& item) const
+TorrentDelegate::Metrics const& TorrentDelegate::metrics(QFont const& base_font) const
 {
-    auto const m = Margin;
-    auto const layout = ItemLayout{ item.name,
-                                    progressString(item.torrent),
-                                    statusString(item.torrent),
-                                    QIcon{},
-                                    option.font,
-                                    option.direction,
-                                    QPoint{ 0, 0 },
-                                    option.rect.width() - (m.width() * 2) };
-    return layout.size() + m * 2;
-}
+    int const icon_size = QApplication::style()->pixelMetric(compact_ ? QStyle::PM_SmallIconSize : QStyle::PM_LargeIconSize);
 
-QSize TorrentDelegate::sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const
-{
-    if (height_font_ != option.font) {
-        height_font_ = option.font;
-        height_hint_.reset();
+    if (!metrics_ || metrics_->base_font != base_font || metrics_->icon_size != icon_size) {
+        auto name_font = base_font;
+        if (!compact_) {
+            name_font.setWeight(QFont::Bold);
+        }
+        auto const small_font = Utils::scaledFont(base_font, compact_ ? 0.85 : 0.9);
+
+        int const name_height = QFontMetrics{ name_font }.height();
+        int const small_height = QFontMetrics{ small_font }.height();
+        int const content_height = compact_ ?
+            std::max({ icon_size, name_height, small_height, CompactBarHeight }) :
+            FullLayout{ icon_size, name_height, small_height, Qt::LeftToRight, QPoint{}, 0 }.height();
+
+        metrics_ = Metrics{
+            .base_font = base_font,
+            .name_font = name_font,
+            .small_font = small_font,
+            .name_height = name_height,
+            .small_height = small_height,
+            .icon_size = icon_size,
+            .row_height = content_height + (Margin.height() * 2),
+        };
     }
 
-    if (!height_hint_) {
-        height_hint_ = itemSizeHint(option, item(index)).height();
-    }
-
-    return { option.rect.width(), *height_hint_ };
+    return *metrics_;
 }
 
-void TorrentDelegate::paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const
+QSize TorrentDelegate::sizeHint(QStyleOptionViewItem const& option, QModelIndex const& /*index*/) const
+{
+    return { option.rect.width(), metrics(option.font).row_height };
+}
+
+void TorrentDelegate::paint(QPainter* const painter, QStyleOptionViewItem const& option, QModelIndex const& index) const
 {
     painter->save();
     painter->setClipRect(option.rect);
-    drawTorrent(painter, option, item(index));
+    if (compact_) {
+        drawCompactTorrent(*painter, option, index);
+    } else {
+        drawFullTorrent(*painter, option, index);
+    }
     painter->restore();
 }
 
-void TorrentDelegate::PaintState::paintIcon(
-    QPainter& painter,
-    QIcon const& icon,
-    QRect const& icon_rect,
-    QRect const& emblem_rect) const
+void TorrentDelegate::drawFullTorrent(QPainter& painter, QStyleOptionViewItem const& option, QModelIndex const& index) const
 {
-    icon.paint(&painter, icon_rect, Qt::AlignCenter, icon_mode, icon_state);
+    auto const& tor = *index.data(TorrentModel::TorrentRole).value<Torrent const*>();
+    auto const& m = metrics(option.font);
+    auto state = beginPaint(painter, option, tr::app::row_look(tor), warning_emblem_);
 
-    if (!emblem.isNull()) {
-        emblem.paint(&painter, emblem_rect, Qt::AlignCenter, emblem_mode, icon_state);
-    }
-}
+    auto const content_rect = QRect{ option.rect.adjusted(Margin.width(), Margin.height(), -Margin.width(), -Margin.height()) };
+    auto const layout = FullLayout{ m.icon_size,      m.name_height,          m.small_height,
+                                    option.direction, content_rect.topLeft(), content_rect.width() };
 
-TorrentDelegate::PaintState TorrentDelegate::beginPaint(
-    QPainter& painter,
-    QStyleOptionViewItem const& option,
-    RowLook const& look) const
-{
-    bool const is_item_selected = (option.state & QStyle::State_Selected) != 0;
-    bool const is_item_enabled = (option.state & QStyle::State_Enabled) != 0;
-    bool const is_item_active = (option.state & QStyle::State_Active) != 0;
-    bool const is_dimmed = look.dimmed || !is_item_enabled;
-
-    if (is_item_selected) {
-        auto color_group = is_item_enabled ? QPalette::Normal : QPalette::Disabled;
-
-        if (color_group == QPalette::Normal && !is_item_active) {
-            color_group = QPalette::Inactive;
-        }
-
-        painter.fillRect(option.rect, option.palette.brush(color_group, QPalette::Highlight));
-    }
-
-    auto state = PaintState{};
-
-    if (is_dimmed) {
-        state.icon_mode = QIcon::Disabled;
-    } else if (is_item_selected) {
-        state.icon_mode = QIcon::Selected;
-    }
-
-    state.icon_state = look.dimmed ? QIcon::Off : QIcon::On;
-
-    if (look.error) {
-        state.emblem = warning_emblem_;
-        // Native icons draw QIcon::Selected in the active HighlightedText, which inactive selections don't use.
-        state.emblem_mode = is_item_selected && is_item_active ? QIcon::Selected : QIcon::Normal;
-    }
-
-    auto const color_group = is_item_active ? QPalette::Normal : QPalette::Inactive;
-    auto const color_role = is_item_selected ? QPalette::HighlightedText : QPalette::Text;
-    auto const dim = [is_dimmed](QColor const& color) {
-        return is_dimmed ? Utils::getFadedColor(color) : color;
-    };
-
-    state.text_color = dim(
-        look.error && !is_item_selected ? QColor{ Qt::GlobalColor::red } : option.palette.color(color_group, color_role));
-
-    auto const& colors = barColors(look.tone);
-    auto const back = dim(colors.back);
-    state.bar.palette.setBrush(QPalette::Highlight, dim(colors.fill));
-    state.bar.palette.setColor(QPalette::Base, back);
-    state.bar.palette.setColor(QPalette::Window, back);
-    if (is_dimmed) {
-        state.bar.palette.setColor(QPalette::WindowText, dim(state.bar.palette.color(QPalette::WindowText)));
-    }
-    state.bar.direction = option.direction;
-    state.bar.maximum = 1000;
-    state.bar.progress = static_cast<int>(look.bar.to_fraction() * state.bar.maximum);
-
-    return state;
-}
-
-void TorrentDelegate::drawTorrent(QPainter* painter, QStyleOptionViewItem const& option, Item const& item) const
-{
-    auto const& tor = item.torrent;
-    auto state = beginPaint(*painter, option, tr::app::row_look(tor));
-
-    // layout
-    auto const m = Margin;
-    auto const content_rect = QRect{ option.rect.adjusted(m.width(), m.height(), -m.width(), -m.height()) };
-    auto const layout = ItemLayout{ item.name,   progressString(tor), statusString(tor),      state.emblem,
-                                    option.font, option.direction,    content_rect.topLeft(), content_rect.width() };
-
-    painter->setPen(state.text_color);
-    state.paintIcon(*painter, item.icon, layout.icon_rect, layout.emblem_rect);
-    painter->setFont(layout.name_font);
-    painter->drawText(layout.name_rect, Qt::AlignLeft | Qt::AlignVCenter, layout.nameText());
-    painter->setFont(layout.status_font);
-    painter->drawText(layout.status_rect, Qt::AlignLeft | Qt::AlignVCenter, layout.statusText());
-    painter->setFont(layout.progress_font);
-    painter->drawText(layout.progress_rect, Qt::AlignLeft | Qt::AlignVCenter, layout.progressText());
+    painter.setPen(state.text_color);
+    state.paintIcon(painter, index.data(Qt::DecorationRole).value<QIcon>(), layout.icon_rect);
+    drawLine(painter, m.name_font, layout.name_rect, index.data(Qt::DisplayRole).toString());
+    drawLine(painter, m.small_font, layout.progress_rect, progressString(tor));
+    drawLine(painter, m.small_font, layout.status_rect, statusString(tor));
     state.bar.rect = layout.bar_rect;
-    StyleHelper::drawProgressBar(*painter, state.bar);
+    StyleHelper::drawProgressBar(painter, state.bar, m.small_font);
+}
+
+// +---------+-----------------------------------------------+
+// |  Icon   |   Title      shortStatusString [Progressbar]  |
+// +---------+-----------------------------------------------+
+void TorrentDelegate::drawCompactTorrent(QPainter& painter, QStyleOptionViewItem const& option, QModelIndex const& index) const
+{
+    auto const& tor = *index.data(TorrentModel::TorrentRole).value<Torrent const*>();
+    auto const look = tr::app::row_look(tor);
+    auto const& m = metrics(option.font);
+    auto state = beginPaint(painter, option, look, warning_emblem_);
+    auto const status = shortStatusString(tor);
+
+    // the icon goes at one end, the bar and then the status at the other, and the name gets what's left
+    auto rect = QRect{ option.rect.adjusted(Margin.width(), Margin.height(), -Margin.width(), -Margin.height()) };
+    auto const leading = Qt::AlignLeft | Qt::AlignVCenter;
+    auto const trailing = Qt::AlignRight | Qt::AlignVCenter;
+    auto const icon_rect = QStyle::alignedRect(option.direction, leading, QSize{ m.icon_size, m.icon_size }, rect);
+    auto const bar_rect = QStyle::alignedRect(option.direction, trailing, QSize{ CompactBarWidth, CompactBarHeight }, rect);
+    Utils::narrowRect(rect, m.icon_size + GuiPad, CompactBarWidth + GuiPad, option.direction);
+
+    auto const status_fm = QFontMetrics{ m.small_font, painter.device() };
+    auto const status_width = std::min(status_fm.size(Qt::TextSingleLine, status).width(), rect.width());
+    auto const status_rect = QStyle::alignedRect(option.direction, trailing, QSize{ status_width, rect.height() }, rect);
+    Utils::narrowRect(rect, 0, status_width + GuiPad, option.direction);
+
+    painter.setPen(state.text_color);
+    state.paintIcon(painter, index.data(Qt::DecorationRole).value<QIcon>(), icon_rect);
+    drawLine(painter, m.small_font, status_rect, status);
+    drawLine(painter, m.name_font, rect, index.data(Qt::DisplayRole).toString());
+    state.bar.rect = bar_rect;
+    state.bar.text = Formatter::percentToString(look.bar);
+    state.bar.textVisible = true;
+    state.bar.textAlignment = Qt::AlignCenter;
+    StyleHelper::drawProgressBar(painter, state.bar, m.small_font);
 }

@@ -31,15 +31,6 @@ size_t tr_peer_socket::try_read(InBuf& buf, size_t max, tr_error* error)
     return try_read_impl(buf, max, error);
 }
 
-size_t tr_peer_socket::try_write(OutBuf& buf, size_t max, tr_error* error)
-{
-    if (max == size_t{}) {
-        return {};
-    }
-
-    return try_write_impl(buf, max, error);
-}
-
 bool tr_peer_socket::limit_reached(tr_session const* const session) noexcept
 {
     return open_count() >= session->peerLimit();

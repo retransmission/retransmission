@@ -21,7 +21,7 @@ msgstr ""
 
 #: ../cli/cli.cc:94 ../gtk/Utils.cc:114 ../gtk/Utils.cc:119
 msgid "None"
-msgstr "ဢမ်လိူၵ်ႈသင်"
+msgstr "ဢမ်ႇလိူၵ်ႈသင်"
 
 #: ../cli/cli.cc:99
 msgid "Inf"
@@ -1628,7 +1628,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:22 ../gtk/ui/gtk4/PrefsDialog.ui:1471
 msgid "_Help"
-msgstr "ၵၼ်ၸွႆႈထႅမ်"
+msgstr "ၵၢၼ်ၸွႆႈထႅမ်"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:76 ../gtk/ui/gtk4/PrefsDialog.ui:29
 msgid "Speed Limits"

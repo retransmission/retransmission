@@ -6,12 +6,12 @@
 #include <algorithm>
 #include <cstddef> // ptrdiff_t, size_t
 #include <iterator> // std::empty(), std::size()
+#include <map>
 #include <optional>
 #include <span>
 #include <string>
 #include <string_view>
 #include <tuple>
-#include <unordered_map>
 #include <utility>
 #include <variant>
 #include <vector>
@@ -33,57 +33,17 @@ namespace tr::app
 namespace
 {
 
-// A `MainStats`-only row carries `hash_string` before `MainAll` brings `name` and trackers.
-[[nodiscard]] bool has_trackers_loaded(Torrent const& torrent) noexcept
-{
-    return torrent.has_name() || !std::empty(torrent.tracker_list().sv()) || !std::empty(torrent.tracker_stats());
-}
-
 // `torrent`'s trackers as the session last reported them; nullopt if they can't be edited
 [[nodiscard]] std::optional<tr_announce_list> reported_list(Torrent const& torrent)
 {
-    if (!has_trackers_loaded(torrent)) {
-        return {};
-    }
-
-    // a torrent with no trackers has an empty list, which the session reports or not
-    auto const text = torrent.tracker_list().sv();
-    if (std::empty(text) && !std::empty(torrent.tracker_stats())) {
-        return {};
-    }
-
     // a set would replace the whole list, so one this client can't read can't be edited
     auto list = tr_announce_list{};
-    if (!list.parse(text)) {
+    if (!torrent.has_tracker_list() || !list.parse(torrent.tracker_list().sv())) {
         return {};
     }
 
     return list;
 }
-
-// gathers torrents that end up with the same list into one set, in the order each list first appears
-class SetBuilder
-{
-public:
-    void add(tr_torrent_id_t const id, std::string tracker_list)
-    {
-        auto const [iter, added] = index_.try_emplace(tracker_list, std::size(sets_));
-        if (added) {
-            sets_.push_back({ .ids = { id }, .tracker_list = std::move(tracker_list) });
-        } else {
-            sets_[iter->second].ids.push_back(id);
-        }
-    }
-
-    [[nodiscard]] std::vector<TrackerListSet> take() && noexcept
-    {
-        return std::move(sets_);
-    }
-
-private:
-    std::vector<TrackerListSet> sets_;
-    std::unordered_map<std::string, size_t> index_;
-};
 
 // `TrackerRows::rows()`'s order
 [[nodiscard]] bool row_less(TrackerRow const& lhs, TrackerRow const& rhs)
@@ -109,7 +69,7 @@ TrackerEdit plan_tracker_add(std::span<Torrent const* const> const torrents, std
         return { .sets = {}, .error = std::move(error) };
     }
 
-    auto sets = SetBuilder{};
+    auto edit = TrackerEdit{};
     for (auto const* const torrent : torrents) {
         auto list = reported_list(*torrent);
         if (!list) {
@@ -123,11 +83,11 @@ TrackerEdit plan_tracker_add(std::span<Torrent const* const> const torrents, std
         }
 
         if (changed) {
-            sets.add(torrent->id(), list->to_string());
+            edit.sets[list->to_string()].push_back(torrent->id());
         }
     }
 
-    return { .sets = std::move(sets).take(), .error = {} };
+    return edit;
 }
 
 TrackerEdit plan_tracker_replace(Torrent const& torrent, std::string_view const text)
@@ -143,25 +103,20 @@ TrackerEdit plan_tracker_replace(Torrent const& torrent, std::string_view const 
     }
 
     if (auto after = wanted.to_string(); after != list->to_string()) {
-        return { .sets = { { .ids = { torrent.id() }, .tracker_list = std::move(after) } }, .error = {} };
+        return { .sets = { { std::move(after), { torrent.id() } } }, .error = {} };
     }
 
     return {};
 }
 
-std::vector<TrackerListSet> plan_tracker_remove(TorrentList const& list, std::span<TrackerRef const> const trackers)
+TrackerListSets plan_tracker_remove(TorrentList const& list, std::span<TrackerRef const> const trackers)
 {
-    // each torrent's announce URLs to remove, in the order the torrents first appear
-    auto by_torrent = std::vector<std::pair<tr_torrent_id_t, std::vector<std::string_view>>>{};
+    auto by_torrent = std::map<tr_torrent_id_t, std::vector<std::string_view>>{};
     for (auto const& [torrent_id, announce] : trackers) {
-        auto const iter = std::ranges::find(by_torrent, torrent_id, [](auto const& entry) { return entry.first; });
-        auto& announces = iter != std::end(by_torrent) ?
-            iter->second :
-            by_torrent.emplace_back(torrent_id, std::vector<std::string_view>{}).second;
-        announces.push_back(announce);
+        by_torrent[torrent_id].push_back(announce);
     }
 
-    auto sets = SetBuilder{};
+    auto sets = TrackerListSets{};
     for (auto const& [torrent_id, announces] : by_torrent) {
         auto const* const torrent = list.find(torrent_id);
         if (torrent == nullptr) {
@@ -179,11 +134,11 @@ std::vector<TrackerListSet> plan_tracker_remove(TorrentList const& list, std::sp
         }
 
         if (removed) {
-            sets.add(torrent_id, trackers_left->to_string());
+            sets[trackers_left->to_string()].push_back(torrent_id);
         }
     }
 
-    return std::move(sets).take();
+    return sets;
 }
 
 TrackerActions tracker_actions(
@@ -195,7 +150,12 @@ TrackerActions tracker_actions(
         return {};
     }
 
-    auto const find_shown = [shown](tr_torrent_id_t const id) -> Torrent const* {
+    auto const is_sorted = std::ranges::is_sorted(shown, {}, &Torrent::id);
+    auto const find_shown = [shown, is_sorted](tr_torrent_id_t const id) -> Torrent const* {
+        if (is_sorted) {
+            auto const iter = std::ranges::lower_bound(shown, id, {}, &Torrent::id);
+            return iter != std::end(shown) && (*iter)->id() == id ? *iter : nullptr;
+        }
         auto const iter = std::ranges::find(shown, id, &Torrent::id);
         return iter != std::end(shown) ? *iter : nullptr;
     };
@@ -205,7 +165,15 @@ TrackerActions tracker_actions(
 
     auto actions = TrackerActions{};
     actions.add = std::ranges::any_of(shown, editable);
-    actions.remove = std::ranges::any_of(selected, [&](TrackerRef const& ref) { return editable(find_shown(ref.torrent_id)); });
+    actions.remove = std::ranges::any_of(selected, [&](TrackerRef const& ref) {
+        // thousands of rows may be selected, so look in `trackers()` before parsing the list
+        auto const* const torrent = find_shown(ref.torrent_id);
+        return torrent != nullptr &&
+            std::ranges::any_of(
+                   torrent->trackers(),
+                   [&ref](Tracker const& tracker) { return tracker.announce.sv() == ref.announce; }) &&
+            can_edit_trackers(*torrent);
+    });
 
     if (std::size(shown) == 1U && editable(shown.front())) {
         actions.edit = shown.front();
@@ -229,13 +197,19 @@ TrackerEditor::TrackerEditor(Session& session)
 {
 }
 
-bool TrackerEditor::send(std::span<TrackerListSet const> const sets)
+bool TrackerEditor::send(TrackerListSets const& sets)
 {
     auto sent = false;
 
-    for (auto const& [ids, tracker_list] : sets) {
+    for (auto const& [tracker_list, ids] : sets) {
         // 0 names no set: one of no torrents sends nothing
-        if (auto const tag = session_.set_torrents(ids, TR_KEY_tracker_list, tracker_list); tag != Session::Tag{}) {
+        if (auto const tag = session_.set_torrents(
+                ids,
+                TR_KEY_tracker_list,
+                tracker_list,
+                TorrentKeySet::DetailPollTrackers,
+                Session::RefusalReport::Caller);
+            tag != Session::Tag{}) {
             pending_.push_back(tag);
             sent = true;
         }
@@ -276,26 +250,10 @@ TrackerTextForm::TrackerTextForm(Session& session, Mode const mode, std::span<To
 std::variant<TrackerTextForm::Submitted, tr_announce_list::ParseError> TrackerTextForm::submit(std::string_view const text)
 {
     auto const& list = session_.torrents();
-    auto torrents = std::vector<Torrent const*>{};
-    for (auto const& hash : hashes_) {
-        if (hash == tr_sha1_digest_t{}) {
-            continue;
-        }
+    auto const torrents = list.find(list.ids_of(hashes_));
 
-        auto const* const torrent = list.find(hash);
-        if (torrent == nullptr) {
-            continue;
-        }
-
-        // `plan_tracker_*` or `continue` would silently skip this torrent (or report `NothingNew`/`Unchanged`) instead of waiting.
-        if (!has_trackers_loaded(*torrent)) {
-            return Submitted::NotListed;
-        }
-
-        torrents.push_back(torrent);
-    }
-
-    if (std::empty(torrents)) {
+    // `plan_tracker_*` would silently skip a torrent whose trackers aren't known yet
+    if (std::empty(torrents) || !std::ranges::all_of(torrents, &Torrent::has_tracker_list)) {
         return Submitted::NotListed;
     }
 
@@ -328,14 +286,16 @@ void TrackerRows::refresh()
 {
     auto const show_backups = prefs_.get<bool>(TR_KEY_show_backup_trackers);
     auto fresh = std::vector<TrackerRow>{};
+    fresh.reserve(std::size(rows_));
     for (auto const* const torrent : details_.torrents()) {
+        auto const slice_begin = std::size(fresh);
         for (auto const& tracker : torrent->tracker_stats()) {
             if (show_backups || !tracker.is_backup) {
                 fresh.push_back({ .torrent_id = torrent->id(), .tracker = tracker });
             }
         }
+        std::ranges::sort(std::begin(fresh) + static_cast<std::ptrdiff_t>(slice_begin), std::end(fresh), row_less);
     }
-    std::ranges::sort(fresh, row_less);
 
     // both are sorted, so one pass pairs them up
     auto row = size_t{};
@@ -358,12 +318,12 @@ void TrackerRows::refresh()
 
 TrackerActions TrackerRows::actions(std::span<size_t const> const selected) const
 {
-    return tracker_actions(details_.torrents(), refs(selected), editor_.pending());
+    return editor_.pending() ? TrackerActions{} : tracker_actions(details_.torrents(), refs(selected), false);
 }
 
 bool TrackerRows::remove(std::span<size_t const> const selected)
 {
-    return actions(selected).remove && editor_.send(plan_tracker_remove(session_.torrents(), refs(selected)));
+    return !editor_.pending() && editor_.send(plan_tracker_remove(session_.torrents(), refs(selected)));
 }
 
 std::vector<TrackerRef> TrackerRows::refs(std::span<size_t const> const selected) const
@@ -373,7 +333,7 @@ std::vector<TrackerRef> TrackerRows::refs(std::span<size_t const> const selected
     for (auto const row : selected) {
         if (row < std::size(rows_)) {
             auto const& [torrent_id, tracker] = rows_[row];
-            refs.push_back({ .torrent_id = torrent_id, .announce = std::string{ tracker.announce.sv() } });
+            refs.push_back({ .torrent_id = torrent_id, .announce = tracker.announce.sv() });
         }
     }
     return refs;

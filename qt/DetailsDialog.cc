@@ -5,12 +5,10 @@
 
 #include "DetailsDialog.h"
 
-#include <algorithm>
 #include <array>
 #include <cassert>
 #include <ctime>
 #include <initializer_list>
-#include <limits>
 #include <optional>
 #include <span>
 #include <string>
@@ -22,7 +20,6 @@
 #include <fmt/format.h>
 
 #include <QtCore/QCoreApplication> // Q_DECLARE_TR_FUNCTIONS
-#include <QtCore/QDateTime>
 #include <QtCore/QItemSelectionModel>
 #include <QtCore/QList>
 #include <QtCore/QSignalBlocker>
@@ -33,12 +30,11 @@
 #include <QtGui/QFontMetrics>
 #include <QtGui/QResizeEvent>
 
+#include <QtWidgets/QDialog>
 #include <QtWidgets/QDialogButtonBox>
-#include <QtWidgets/QHeaderView>
 #include <QtWidgets/QLabel>
 #include <QtWidgets/QLineEdit>
 #include <QtWidgets/QPlainTextEdit>
-#include <QtWidgets/QStyle>
 #include <QtWidgets/QTreeWidgetItem>
 
 #include <libtransmission/announce-list.h>
@@ -46,7 +42,6 @@
 #include <libtransmission/types.h>
 #include <libtransmission/values.h>
 
-#include <libtransmission-app/option-field.h>
 #include <libtransmission-app/peer-list.h>
 #include <libtransmission-app/prefs.h>
 #include <libtransmission-app/rpc-client.h>
@@ -55,13 +50,10 @@
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/tracker-edits.h>
 
-#include "BaseDialog.h"
-#include "ColumnResizer.h"
 #include "Formatter.h"
 #include "NativeIcon.h"
 #include "OptionSpinBox.h"
 #include "SessionErrors.h"
-#include "Speed.h"
 #include "SqueezeLabel.h"
 #include "TorrentDelegate.h"
 #include "TrackerDelegate.h"
@@ -74,14 +66,21 @@ using tr::app::PeerColumn;
 using tr::app::PeerFlag;
 using tr::app::PeerListItem;
 using tr::app::Torrent;
+using tr::Values::Speed;
 
 namespace
 {
 
 using tr::app::TrackerTextForm;
 
+// a title's "[*]" marks where a modified window shows '*'; "[*][*]" shows "[*]"
+[[nodiscard]] QString escapeTitle(QString title)
+{
+    return title.replace(QStringLiteral("[*]"), QStringLiteral("[*][*]"));
+}
+
 // stays open until the session takes the edit, so a bad line or a refused edit can be fixed
-class TrackersDialog : public BaseDialog
+class TrackersDialog : public QDialog
 {
     // its words are the details dialog's
     Q_DECLARE_TR_FUNCTIONS(DetailsDialog)
@@ -93,7 +92,7 @@ public:
         TrackerTextForm::Mode const mode,
         std::span<tr::app::Torrent const* const> const torrents,
         QWidget* const parent)
-        : BaseDialog{ parent }
+        : QDialog{ parent }
         , form_{ session, mode, torrents }
         , done_connection_{ form_.done().connect_scoped(&TrackersDialog::onDone, this) }
         , stopped_connection_{ session.stopped.connect_scoped([this] { close(); }) }
@@ -103,7 +102,7 @@ public:
 
         if (mode == TrackerTextForm::Mode::Edit) {
             auto const& torrent = *torrents.front();
-            setWindowTitle(TR_FORMAT("{torrent_name} - Edit Trackers", fmt::arg("torrent_name", torrent.name())));
+            setWindowTitle(escapeTitle(TR_FORMAT("{torrent_name} - Edit Trackers", fmt::arg("torrent_name", torrent.name()))));
             ui_.trackerList->setPlainText(Utils::qstringFromUtf8(torrent.tracker_list().sv()));
         } else {
             setWindowTitle(tr("Add URL(s)"));
@@ -172,40 +171,18 @@ int constexpr DebounceIntervalMSec = 100;
     return static_cast<int>(column);
 }
 
-[[nodiscard]] int measureViewItem(QTreeWidget const* view, int column, QString const& text)
+// selects nothing while the torrents differ, and sends nothing
+template<typename T>
+void setCombo(QComboBox* const combo, std::optional<T> const& value)
 {
-    auto const item_width = Utils::measureViewItem(view, text);
-    auto const header_width = Utils::measureHeaderItem(view->header(), view->headerItem()->text(column));
-
-    return std::max(item_width, header_width);
-}
-
-// unless the user is editing it, and without echoing the value back through its signals
-void setIfIdle(QComboBox* const box, int const index)
-{
-    if (!box->hasFocus()) {
-        auto const blocker = QSignalBlocker{ box };
-        box->setCurrentIndex(index);
-    }
-}
-
-// A spin box sends only what its `commit()` returns, so it needs no blocker.
-template<typename SpinBox>
-void setIfIdle(SpinBox* const spin, tr::app::OptionNumber<typename SpinBox::Value> const& number)
-{
-    if (!spin->hasFocus()) {
-        spin->setNumber(number);
-    }
+    auto const blocker = QSignalBlocker{ combo };
+    combo->setCurrentIndex(value ? combo->findData(*value) : -1);
 }
 
 // a limit check's `spin` is editable only while the check is checked
 void setCheck(QCheckBox* const check, std::optional<bool> const value, OptionSpinBox* const spin = nullptr)
 {
-    auto state = Qt::PartiallyChecked;
-    if (value) {
-        state = *value ? Qt::Checked : Qt::Unchecked;
-    }
-    check->setCheckState(state);
+    check->setCheckState(Utils::checkState(value));
     check->setTristate(!value); // so a click never cycles back to partly checked
 
     if (spin != nullptr) {
@@ -266,29 +243,15 @@ void setCheck(QCheckBox* const check, std::optional<bool> const value, OptionSpi
 // One line per known flag, e.g. "D: Downloading from this peer"
 [[nodiscard]] QString peerFlagsTooltip(std::string_view const flag_str)
 {
-    auto const flags = tr::app::peer_flags(flag_str);
     auto lines = QStringList{};
 
     for (auto const& [flag, letter] : tr::app::PeerFlagLetters) {
-        if (flags.contains(flag)) {
+        if (flag_str.contains(letter)) {
             lines << QStringLiteral("%1: %2").arg(QLatin1Char{ letter }).arg(peerFlagDescription(flag));
         }
     }
 
     return lines.join(QLatin1Char('\n'));
-}
-
-// `t` as a local date and time, or nullopt for 0 or a time that QDateTime cannot hold.
-// Qt 5's `fromSecsSinceEpoch()` multiplies by 1000 unchecked, so huge times are rejected first.
-[[nodiscard]] std::optional<QString> dateTimeString(time_t const t)
-{
-    if (t > 0 && std::cmp_less_equal(t, std::numeric_limits<qint64>::max() / 1000)) {
-        if (auto const dt = QDateTime::fromSecsSinceEpoch(t); dt.isValid()) {
-            return dt.toString();
-        }
-    }
-
-    return {};
 }
 
 } // namespace
@@ -311,22 +274,25 @@ public:
         }
 
         auto const& peer = item_.peer();
-        setIcon(col(PeerColumn::Encrypted), peer.is_encrypted ? encrypted_icon : QIcon{});
-        setToolTip(col(PeerColumn::Encrypted), peer.is_encrypted ? DetailsDialog::tr("Encrypted connection") : QString{});
+        setEncrypted(peer.is_encrypted, encrypted_icon);
         setText(col(PeerColumn::Address), Utils::qstringFromUtf8(peer.address));
-        setText(col(PeerColumn::Client), Utils::qstringFromUtf8(peer.client_name.sv()));
         setToolTip(col(PeerColumn::Flags), peerFlagsTooltip(peer.flags));
         refreshCells();
     }
 
     // `item` has this row's key
-    void refresh(PeerListItem item)
+    void refresh(PeerListItem item, QIcon const& encrypted_icon)
     {
-        if (item.peer().flags != item_.peer().flags) {
-            setToolTip(col(PeerColumn::Flags), peerFlagsTooltip(item.peer().flags));
+        auto const old = std::exchange(item_, std::move(item));
+
+        if (auto const is_encrypted = item_.peer().is_encrypted; is_encrypted != old.peer().is_encrypted) {
+            setEncrypted(is_encrypted, encrypted_icon);
         }
 
-        item_ = std::move(item);
+        if (auto const& flags = item_.peer().flags; flags != old.peer().flags) {
+            setToolTip(col(PeerColumn::Flags), peerFlagsTooltip(flags));
+        }
+
         refreshCells();
     }
 
@@ -342,11 +308,17 @@ public:
     }
 
 private:
+    void setEncrypted(bool const encrypted, QIcon const& icon)
+    {
+        setIcon(col(PeerColumn::Encrypted), encrypted ? icon : QIcon{});
+        setToolTip(col(PeerColumn::Encrypted), encrypted ? DetailsDialog::tr("Encrypted connection") : QString{});
+    }
+
     void refreshCells()
     {
         auto const cells = item_.cells();
-        auto const speed_text = [](std::optional<tr::Values::Speed> const& speed) {
-            return speed ? Speed{ *speed }.toQstring() : QString{};
+        auto const speed_text = [](std::optional<Speed> const& speed) {
+            return speed ? QString::fromStdString(speed->to_string()) : QString{};
         };
         auto const count_text = [](std::optional<size_t> const count) {
             return count ? QString::number(*count) : QString{};
@@ -358,6 +330,8 @@ private:
         setText(col(PeerColumn::DownloadRequests), count_text(cells.download_requests));
         setText(col(PeerColumn::Progress), cells.progress ? Formatter::percentToString(*cells.progress) : QString{});
         setText(col(PeerColumn::Flags), Utils::qstringFromUtf8(item_.peer().flags));
+        // a guess from the peer id until the peer's extended handshake names it
+        setText(col(PeerColumn::Client), Utils::qstringFromUtf8(item_.peer().client_name.sv()));
     }
 };
 
@@ -394,7 +368,7 @@ namespace
 int DetailsDialog::prev_tab_index = 0;
 
 DetailsDialog::DetailsDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent)
-    : BaseDialog{ parent }
+    : QDialog{ parent }
     , session_{ session }
     , prefs_{ prefs }
 {
@@ -443,7 +417,7 @@ DetailsDialog::~DetailsDialog()
 
 void DetailsDialog::resizeEvent(QResizeEvent* event)
 {
-    BaseDialog::resizeEvent(event);
+    QDialog::resizeEvent(event);
 
     auto const rect = geometry();
     prefs_.set(TR_KEY_details_window_width, rect.width());
@@ -452,7 +426,7 @@ void DetailsDialog::resizeEvent(QResizeEvent* event)
 
 void DetailsDialog::setIds(tr::app::TorrentList::Ids ids)
 {
-    details_.set_ids(std::move(ids), labels_field_, ui_.labelsLineEdit->text().toStdString());
+    details_.set_ids(std::move(ids), ui_.labelsLineEdit->text().toStdString());
 }
 
 void DetailsDialog::resetUI()
@@ -461,24 +435,19 @@ void DetailsDialog::resetUI()
     ui_debounce_timer_.stop();
     pending_parts_ = {};
 
-    refreshLabels();
     comment_text_.reset();
+    // The typed text was for the torrents shown before. Drop it before the refresh, which disables the Options tab
+    // when no torrent is shown: that takes focus from a spin box, which would then read the text and keep it.
+    dropSpinTyping();
 
-    refreshUI(tr::app::AllDetailsParts, /*reset=*/true);
+    refreshUI(tr::app::AllDetailsParts);
 }
 
 void DetailsDialog::refreshPref(tr_quark const key)
 {
     if (key == TR_KEY_show_tracker_scrapes) {
         tracker_delegate_->setShowMore(prefs_.get<bool>(key));
-
-        // `reset()` re-lays out the rows for their new height, and clears the selection
-        auto* const selection_model = ui_.trackersView->selectionModel();
-        auto const selection = selection_model->selection();
-        auto const current = selection_model->currentIndex();
-        ui_.trackersView->reset();
-        selection_model->select(selection, QItemSelectionModel::Select);
-        selection_model->setCurrentIndex(current, QItemSelectionModel::NoUpdate);
+        ui_.trackersView->doItemsLayout();
     } else if (key == TR_KEY_show_extra_peer_details) {
         bool const show = prefs_.get<bool>(key);
         for (auto const column : tr::app::PeerColumns) {
@@ -521,23 +490,26 @@ void DetailsDialog::scheduleRefreshUI(tr::app::DetailsParts const& parts)
 
 void DetailsDialog::commitLabels()
 {
-    details_.set_labels(labels_field_, ui_.labelsLineEdit->text().toStdString());
+    details_.set_labels(ui_.labelsLineEdit->text().toStdString());
+    refreshLabels(); // the typed text may have held back a redraw
 }
 
-// Filled when the torrents are first shown, so no poll overwrites what the user types.
 void DetailsDialog::refreshLabels()
 {
-    auto const mixed = tr("Mixed");
+    if (!details_.show_labels(ui_.labelsLineEdit->text().toStdString())) {
+        return;
+    }
 
-    labels_field_.show(details_.labels());
-    ui_.labelsLineEdit->setText(Utils::qstringFromUtf8(labels_field_.text()));
-    ui_.labelsLineEdit->setPlaceholderText(labels_field_.mixed() ? mixed : tr("None"));
-    ui_.labelsLineEdit->setAccessibleDescription(labels_field_.mixed() ? mixed : QString{});
-    ui_.labelsLineEdit->setReadOnly(!labels_field_.editable());
-    ui_.labelsLineEdit->setEnabled(!labels_field_.mixed());
+    auto const& field = details_.labels_field();
+    auto const mixed = tr("Mixed");
+    ui_.labelsLineEdit->setText(Utils::qstringFromUtf8(field.text()));
+    ui_.labelsLineEdit->setPlaceholderText(field.mixed() ? mixed : tr("None"));
+    ui_.labelsLineEdit->setAccessibleDescription(field.mixed() ? mixed : QString{});
+    ui_.labelsLineEdit->setReadOnly(!field.editable());
+    ui_.labelsLineEdit->setEnabled(!field.mixed());
 }
 
-void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts, bool const reset)
+void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts)
 {
     using tr::app::DetailsPart;
 
@@ -547,12 +519,16 @@ void DetailsDialog::refreshUI(tr::app::DetailsParts const& parts, bool const res
         refreshTitle(torrents);
     }
 
+    if (parts.contains(DetailsPart::Labels)) {
+        refreshLabels();
+    }
+
     if (parts.contains(DetailsPart::Info)) {
         refreshInfo(torrents);
     }
 
     if (parts.contains(DetailsPart::Options)) {
-        refreshOptions(torrents, reset);
+        refreshOptions(torrents);
     }
 
     if (parts.contains(DetailsPart::Trackers)) {
@@ -574,53 +550,26 @@ void DetailsDialog::dropSpinTyping()
     ui_.peerLimitSpin->dropTyping();
 }
 
-void DetailsDialog::refreshOptions(std::vector<Torrent const*> const& torrents, bool const reset)
+void DetailsDialog::refreshOptions(std::vector<Torrent const*> const& torrents)
 {
-    // With no torrent shown, e.g. after the session stops, an edit would go to none. Each spin box first
-    // drops text typed for the torrents shown before: disabling the tab takes focus from the spin box,
-    // which would then read that text and keep showing it, though no torrent gets it.
-    if (std::empty(torrents)) {
-        if (ui_.optionsTab->isEnabled()) {
-            dropSpinTyping();
-            ui_.optionsTab->setEnabled(false);
-        }
-        return;
-    }
-    ui_.optionsTab->setEnabled(true);
+    // with no torrent shown, e.g. after the session stops, an edit would go to none
+    ui_.optionsTab->setEnabled(!std::empty(torrents));
 
     if (auto const opts = details_.options()) {
-        // Update checks, combos, and spin visibility first: `setCheck()` and `refreshSeedLimitSpins()`
-        // drop typed text before disabling or hiding a focused spin, and the now-unfocused spin then
-        // takes the refreshed value below.
         setCheck(ui_.sessionLimitCheck, opts->honors_session_limits);
         setCheck(ui_.singleDownCheck, opts->download_limited, ui_.singleDownSpin);
         setCheck(ui_.singleUpCheck, opts->upload_limited, ui_.singleUpSpin);
 
-        auto const& priority = opts->bandwidth_priority;
-        setIfIdle(ui_.bandwidthPriorityCombo, priority ? ui_.bandwidthPriorityCombo->findData(*priority) : -1);
-
-        auto const& ratio_mode = opts->seed_ratio_mode;
-        setIfIdle(ui_.ratioCombo, ratio_mode ? ui_.ratioCombo->findData(*ratio_mode) : -1);
-
-        auto const& idle_mode = opts->seed_idle_mode;
-        setIfIdle(ui_.idleCombo, idle_mode ? ui_.idleCombo->findData(*idle_mode) : -1);
-
+        setCombo(ui_.bandwidthPriorityCombo, opts->bandwidth_priority);
+        setCombo(ui_.ratioCombo, opts->seed_ratio_mode);
+        setCombo(ui_.idleCombo, opts->seed_idle_mode);
         refreshSeedLimitSpins();
 
-        auto const set_spin = [reset](auto* const spin, auto const& number) {
-            if (reset) {
-                spin->setNumber(number);
-            } else {
-                setIfIdle(spin, number);
-            }
-        };
-
-        set_spin(ui_.singleDownSpin, opts->download_limit);
-        set_spin(ui_.singleUpSpin, opts->upload_limit);
-        set_spin(ui_.peerLimitSpin, opts->peer_limit);
-        set_spin(ui_.ratioSpin, opts->seed_ratio_limit);
-        set_spin(ui_.idleSpin, opts->seed_idle_limit);
-        onIdleLimitChanged();
+        ui_.singleDownSpin->setNumber(opts->download_limit);
+        ui_.singleUpSpin->setNumber(opts->upload_limit);
+        ui_.peerLimitSpin->setNumber(opts->peer_limit);
+        ui_.ratioSpin->setNumber(opts->seed_ratio_limit);
+        ui_.idleSpin->setNumber(opts->seed_idle_limit);
     }
 }
 
@@ -628,6 +577,7 @@ void DetailsDialog::refreshPeers(std::vector<Torrent const*> const& torrents)
 {
     auto new_items = QList<QTreeWidgetItem*>{};
 
+    ui_.peersView->setSortingEnabled(false);
     tr::app::refresh_peer_rows(
         peers_,
         torrents,
@@ -636,9 +586,10 @@ void DetailsDialog::refreshPeers(std::vector<Torrent const*> const& torrents)
             new_items << row;
             return row;
         },
-        [](PeerItem* const row, PeerListItem item) { row->refresh(std::move(item)); },
+        [this](PeerItem* const row, PeerListItem item) { row->refresh(std::move(item), icon_encrypted_); },
         [](PeerItem* const row) { delete row; }); // ~QTreeWidgetItem removes it from the view
     ui_.peersView->addTopLevelItems(new_items);
+    ui_.peersView->setSortingEnabled(true);
 }
 
 void DetailsDialog::refreshTitle(std::vector<Torrent const*> const& torrents)
@@ -646,9 +597,7 @@ void DetailsDialog::refreshTitle(std::vector<Torrent const*> const& torrents)
     if (torrents.empty()) {
         setWindowTitle(tr("Torrent Properties"));
     } else if (torrents.size() == 1U) {
-        // a title's "[*]" marks where a modified window shows '*'; "[*][*]" shows "[*]"
-        auto title = TR_FORMAT("{torrent_name} Properties", fmt::arg("torrent_name", torrents.front()->name()));
-        setWindowTitle(title.replace(QStringLiteral("[*]"), QStringLiteral("[*][*]")));
+        setWindowTitle(escapeTitle(TR_FORMAT("{torrent_name} Properties", fmt::arg("torrent_name", torrents.front()->name()))));
     } else {
         setWindowTitle(TR_FORMAT_N(
             "Properties - {torrent_count:L} Torrent(s)",
@@ -704,18 +653,18 @@ void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
         ui_.availabilityValueLabel->setText(TR_FORMAT("{percent}%", fmt::arg("percent", info->have->available.to_string())));
     }
 
-    if (auto const downloaded = Formatter::storageToString(info->downloaded.base_quantity()); info->discarded.is_zero()) {
+    if (auto const downloaded = Formatter::storageToString(info->downloaded); info->discarded.is_zero()) {
         ui_.downloadedValueLabel->setText(downloaded);
     } else {
         ui_.downloadedValueLabel->setText(TR_FORMAT(
             "{downloaded_size} (+{discarded_size} discarded after failed checksum)",
             fmt::arg("downloaded_size", downloaded),
-            fmt::arg("discarded_size", Formatter::storageToString(info->discarded.base_quantity()))));
+            fmt::arg("discarded_size", Formatter::storageToString(info->discarded))));
     }
 
     ui_.uploadedValueLabel->setText(TR_FORMAT(
         "{uploaded_size} (Ratio: {ratio})",
-        fmt::arg("uploaded_size", Formatter::storageToString(info->uploaded.base_quantity())),
+        fmt::arg("uploaded_size", Formatter::storageToString(info->uploaded)),
         fmt::arg("ratio", info->ratio.to_string())));
 
     if (auto const& running = info->running_time; !running) {
@@ -726,12 +675,10 @@ void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
         ui_.runningTimeValueLabel->setText(Formatter::timeToString(running->seconds));
     }
 
-    if (auto const& remaining = info->remaining_time; !remaining) {
+    if (auto const& eta = info->eta; !eta) {
         ui_.remainingTimeValueLabel->setText(mixed);
-    } else if (remaining->phrase == tr::app::RemainingTime::Phrase::Unknown) {
-        ui_.remainingTimeValueLabel->setText(unknown);
     } else {
-        ui_.remainingTimeValueLabel->setText(Formatter::timeToString(remaining->seconds));
+        ui_.remainingTimeValueLabel->setText(*eta ? Formatter::timeToString(**eta) : unknown);
     }
 
     ui_.lastActivityValueLabel->setText(lastActivityString(info->last_activity));
@@ -760,7 +707,7 @@ void DetailsDialog::refreshInfo(std::vector<Torrent const*> const& torrents)
     ui_.originValueLabel->setText(info->origin ? originString(*info->origin) : mixed);
     ui_.locationValueLabel->setText(info->location ? Utils::qstringFromUtf8(*info->location) : mixed);
 
-    ui_.addedValueLabel->setText(info->added ? dateTimeString(*info->added).value_or(tr("N/A")) : mixed);
+    ui_.addedValueLabel->setText(info->added ? Formatter::dateTimeToString(*info->added).value_or(tr("N/A")) : mixed);
 }
 
 // `setPlainText()` resets the scroll position and the selection, and normalizes line
@@ -777,8 +724,8 @@ QString DetailsDialog::haveString(tr::app::TorrentInfo::Have const& have)
 {
     using Phrase = tr::app::TorrentInfo::Have::Phrase;
 
-    auto const current_size = Formatter::storageToString(have.have.base_quantity());
-    auto const complete_size = Formatter::storageToString(have.wanted.base_quantity());
+    auto const current_size = Formatter::storageToString(have.have);
+    auto const complete_size = Formatter::storageToString(have.wanted);
     auto const percent_done = have.done.to_string();
 
     switch (have.phrase) {
@@ -809,7 +756,7 @@ QString DetailsDialog::haveString(tr::app::TorrentInfo::Have const& have)
             fmt::arg("current_size", current_size),
             fmt::arg("complete_size", complete_size),
             fmt::arg("percent_done", percent_done),
-            fmt::arg("unverified_size", Formatter::storageToString(have.unverified.base_quantity())));
+            fmt::arg("unverified_size", Formatter::storageToString(have.unverified)));
     }
 
     return {};
@@ -817,7 +764,7 @@ QString DetailsDialog::haveString(tr::app::TorrentInfo::Have const& have)
 
 QString DetailsDialog::sizeString(tr::app::TorrentInfo::Size const& size)
 {
-    auto total = Formatter::storageToString(size.total.base_quantity());
+    auto total = Formatter::storageToString(size.total);
     if (size.total.is_zero()) {
         return total;
     }
@@ -846,26 +793,19 @@ QString DetailsDialog::sizeString(tr::app::TorrentInfo::Size const& size)
 
 QString DetailsDialog::originString(tr::app::TorrentInfo::Origin const& origin)
 {
-    using Phrase = tr::app::TorrentInfo::Origin::Phrase;
+    auto const has_creator = !std::empty(origin.creator);
+    auto const date = Formatter::dateTimeToString(origin.date);
 
-    switch (origin.phrase) {
-    case Phrase::CreatedByOn:
-        if (auto const date = dateTimeString(origin.date)) {
-            return TR_FORMAT("Created by {creator} on {date}", fmt::arg("creator", origin.creator), fmt::arg("date", *date));
-        }
-        [[fallthrough]];
+    if (has_creator && date) {
+        return TR_FORMAT("Created by {creator} on {date}", fmt::arg("creator", origin.creator), fmt::arg("date", *date));
+    }
 
-    case Phrase::CreatedBy:
+    if (has_creator) {
         return TR_FORMAT("Created by {creator}", fmt::arg("creator", origin.creator));
+    }
 
-    case Phrase::CreatedOn:
-        if (auto const date = dateTimeString(origin.date)) {
-            return TR_FORMAT("Created on {date}", fmt::arg("date", *date));
-        }
-        break;
-
-    case Phrase::Unknown:
-        break;
+    if (date) {
+        return TR_FORMAT("Created on {date}", fmt::arg("date", *date));
     }
 
     return tr("N/A");
@@ -896,10 +836,7 @@ void DetailsDialog::initInfoTab()
 
     refreshLabels();
 
-    auto* cr = new ColumnResizer{ this };
-    cr->addLayout(ui_.activitySectionLayout);
-    cr->addLayout(ui_.detailsSectionLayout);
-    cr->update();
+    Utils::alignFirstColumns({ ui_.activitySectionLayout, ui_.detailsSectionLayout });
 }
 
 // a pick shows or hides the spin at once: the refresh waits for the session to answer the edit
@@ -914,13 +851,6 @@ void DetailsDialog::refreshSeedLimitSpins()
 
     set_visible(ui_.ratioSpin, ui_.ratioCombo->currentData().toInt() == TR_RATIOLIMIT_SINGLE);
     set_visible(ui_.idleSpin, ui_.idleCombo->currentData().toInt() == TR_IDLELIMIT_SINGLE);
-}
-
-void DetailsDialog::onIdleLimitChanged()
-{
-    //: Spin box format, "Stop seeding if idle for: [ 5 minutes ]"
-    auto const* const units_format = QT_TRANSLATE_N_NOOP("DetailsDialog", "{minutes:L} minute(s)");
-    Utils::updateSpinBoxFormat(ui_.idleSpin, "DetailsDialog", units_format, "minutes");
 }
 
 std::vector<size_t> DetailsDialog::selectedTrackerRows() const
@@ -971,14 +901,12 @@ void DetailsDialog::onTrackersRemoved(std::optional<tr::app::RequestError> const
 
 void DetailsDialog::initOptionsTab()
 {
-    auto const speed_unit_suffix = QStringLiteral(" %1").arg(Speed::displayName(Speed::Units::KByps));
-    ui_.singleDownSpin->setSuffix(speed_unit_suffix);
-    ui_.singleUpSpin->setSuffix(speed_unit_suffix);
+    ui_.singleDownSpin->setSuffix(Formatter::speedSuffix());
+    ui_.singleUpSpin->setSuffix(Formatter::speedSuffix());
 
     Utils::setRange(ui_.singleDownSpin, tr::app::SpeedLimitRange);
     Utils::setRange(ui_.singleUpSpin, tr::app::SpeedLimitRange);
     Utils::setRange(ui_.ratioSpin, tr::app::SeedRatioLimitRange);
-    ui_.ratioSpin->setSingleStep(tr::app::SeedRatioLimitStep);
     Utils::setRange(ui_.idleSpin, tr::app::SeedIdleLimitRange);
     Utils::setRange(ui_.peerLimitSpin, tr::app::PeerLimitRange);
 
@@ -994,11 +922,7 @@ void DetailsDialog::initOptionsTab()
     ui_.idleCombo->addItem(tr("Seed regardless of activity"), TR_IDLELIMIT_UNLIMITED);
     ui_.idleCombo->addItem(tr("Stop seeding if idle for:"), TR_IDLELIMIT_SINGLE);
 
-    auto* cr = new ColumnResizer{ this };
-    cr->addLayout(ui_.speedSectionLayout);
-    cr->addLayout(ui_.seedingLimitsSectionLayout);
-    cr->addLayout(ui_.peerConnectionsSectionLayout);
-    cr->update();
+    Utils::alignFirstColumns({ ui_.speedSectionLayout, ui_.seedingLimitsSectionLayout, ui_.peerConnectionsSectionLayout });
 
     // a click on a partly checked box sets it for every torrent
     auto const bind_check = [this](QCheckBox* const check, tr_quark const key, OptionSpinBox* const spin = nullptr) {
@@ -1039,7 +963,12 @@ void DetailsDialog::initOptionsTab()
     bind_spin(ui_.idleSpin, TR_KEY_seed_idle_limit);
     bind_spin(ui_.peerLimitSpin, TR_KEY_peer_limit);
 
-    connect(ui_.idleSpin, qOverload<int>(&QSpinBox::valueChanged), this, &DetailsDialog::onIdleLimitChanged);
+    //: Spin box format, "Stop seeding if idle for: [ 5 minutes ]"
+    Utils::bindSpinBoxFormat(
+        ui_.idleSpin,
+        "DetailsDialog",
+        QT_TRANSLATE_N_NOOP("DetailsDialog", "{minutes:L} minute(s)"),
+        "minutes");
 }
 
 void DetailsDialog::initTrackerTab()
@@ -1071,7 +1000,7 @@ void DetailsDialog::initTrackerTab()
 
 void DetailsDialog::initPeersTab()
 {
-    auto const speed_width_str = Speed{ 1024U, Speed::Units::MByps }.toQstring();
+    auto const speed_width_str = QString::fromStdString(Speed{ 1024U, Speed::Units::MByps }.to_string());
 
     auto titles = QStringList{};
     for (auto const column : tr::app::PeerColumns) {
@@ -1081,7 +1010,7 @@ void DetailsDialog::initPeersTab()
     ui_.peersView->sortByColumn(col(tr::app::DefaultPeerSortColumn), Qt::AscendingOrder);
 
     auto const set_width = [this](PeerColumn const column, QString const& sample) {
-        ui_.peersView->setColumnWidth(col(column), measureViewItem(ui_.peersView, col(column), sample));
+        Utils::fitColumn(ui_.peersView, col(column), { sample });
     };
 
     ui_.peersView->setColumnWidth(col(PeerColumn::Encrypted), 20);

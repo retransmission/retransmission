@@ -14,6 +14,7 @@
 #include <ctime>
 #include <functional>
 #include <iterator>
+#include <map>
 #include <string_view>
 #include <utility>
 #include <vector>
@@ -50,7 +51,7 @@ public:
         return get(metainfo.info_hash());
     }
 
-    // O(n)}
+    // O(log n)
     [[nodiscard]] tr_torrent* find_from_obfuscated_hash(tr_sha1_digest_t const& obfuscated_hash) const;
 
     // These convenience functions use get(tr_sha1_digest_t const&)
@@ -123,6 +124,9 @@ public:
 
 private:
     std::vector<tr_torrent*> by_hash_;
+
+    // Keyed by what a peer sends for the info hash when it starts an encrypted handshake.
+    std::map<tr_sha1_digest_t, tr_torrent*> by_obfuscated_hash_;
 
     // This is a lookup table where by_id_[id]->id() == id.
     // There is a small tradeoff here -- lookup is O(1) at the cost

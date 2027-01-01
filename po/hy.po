@@ -1308,7 +1308,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"
-msgstr "Դասավորել ըստ արա_գության"
+msgstr "_Դասավորել ըստ հարաբերակցության"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"

@@ -1,26 +1,45 @@
 name: Finalize ccache
 description: >
-  Trim ccache, save a successful main-branch snapshot, verify it is visible,
-  then delete older snapshots from the same cache family.
-inputs:
-  trim-age:
-    description: Age passed to ccache --evict-older-than
-    default: 7d
+  Trim ccache to the entries this build used plus as much again of the most
+  recently used others. On main, also save the result as a snapshot, verify it
+  is visible, then delete older snapshots from the same cache family.
 runs:
   using: composite
   steps:
     - name: Validate ccache environment
-      if: ${{ github.ref == 'refs/heads/main' }}
       shell: bash
       run: |
         : "${CCACHE_KEY:?setup-ccache did not set CCACHE_KEY}"
         : "${CCACHE_DIR:?CCACHE_DIR is unset; workflow env or setup-ccache container mode must set it}"
     - name: Trim ccache
-      if: ${{ github.ref == 'refs/heads/main' }}
-      shell: bash
-      env:
-        TRIM_AGE: ${{ inputs.trim-age }}
-      run: ccache --evict-older-than "$TRIM_AGE"
+      # Pull requests never save, but trimming there tests this step before it
+      # reaches main and logs how much cache the job needs.
+      uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+      with:
+        script: |
+          const fs = require('node:fs');
+          const path = require('node:path');
+
+          // ccache touches each entry it reads or writes, so those newer than
+          // setup-ccache's --zero-stats are the ones this build used.
+          const stats = await exec.getExecOutput('ccache', ['--print-stats'], { silent: true });
+          const start = 1000 * stats.stdout.match(/^stats_zeroed_timestamp\t(\d+)$/m)[1];
+          const files = fs.readdirSync(process.env.CCACHE_DIR, { recursive: true })
+            .map(name => fs.statSync(path.join(process.env.CCACHE_DIR, name)))
+            .filter(file => file.isFile())
+            .sort((a, b) => b.mtimeMs - a.mtimeMs);
+          const sum = list => list.reduce((total, file) => total + file.size, 0);
+          const used = sum(files.filter(file => file.mtimeMs >= start));
+          const limit = 2 * used;
+          const mb = bytes => `${Math.round(bytes / 1e6)} MB`;
+          core.info(`this build used ${mb(used)} of the ${mb(sum(files))} in the cache; keeping up to ${mb(limit)}`);
+
+          let kept = 0;
+          const newestToEvict = files.find(file => (kept += file.size) > limit);
+          if (newestToEvict) {
+            const age = Math.floor((Date.now() - newestToEvict.mtimeMs) / 1000);
+            await exec.exec('ccache', ['--evict-older-than', `${age}s`]);
+          }
     - name: Save replacement snapshot
       if: ${{ github.ref == 'refs/heads/main' }}
       uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0

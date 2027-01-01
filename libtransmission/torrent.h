@@ -22,6 +22,7 @@
 #include <string>
 #include <string_view>
 #include <unordered_map>
+#include <unordered_set>
 #include <utility>
 #include <vector>
 
@@ -35,7 +36,6 @@
 #include "libtransmission/bitfield.h"
 #include "libtransmission/block-info.h"
 #include "libtransmission/completion.h"
-#include "libtransmission/crypto-utils.h" // tr_rand_obj()
 #include "libtransmission/file-piece-map.h"
 #include "libtransmission/local-data.h"
 #include "libtransmission/log.h"
@@ -52,6 +52,7 @@ class tr_swarm;
 struct tr_error;
 struct tr_torrent;
 struct tr_torrent_announcer;
+struct tr_tracker_event;
 
 namespace tr
 {
@@ -167,11 +168,7 @@ struct tr_torrent {
 
     // ---
 
-    explicit tr_torrent(tr_torrent_metainfo&& tm)
-        : metainfo_{ std::move(tm) }
-        , completion_{ this, &metainfo_.block_info() }
-    {
-    }
+    explicit tr_torrent(tr_torrent_metainfo&& tm);
 
     void set_location(std::string_view location, bool move_from_old_path, int volatile* setme_state);
 
@@ -359,7 +356,7 @@ struct tr_torrent {
     // tell whether they still need a block.
     [[nodiscard]] bool has_block_or_pending(tr_block_index_t const block) const
     {
-        return has_block(block) || blocks_pending_write_.test(block) || blocks_awaiting_hash_.contains(block);
+        return has_block(block) || blocks_pending_write_.contains(block) || blocks_awaiting_hash_.contains(block);
     }
 
     [[nodiscard]] auto has_blocks(tr_block_span_t span) const
@@ -702,10 +699,11 @@ struct tr_torrent {
         return is_queued_ && dir == queue_direction();
     }
 
-    void set_is_queued(bool queued = true) noexcept
+    void set_is_queued(bool const queued = true) noexcept
     {
         if (is_queued_ != queued) {
             is_queued_ = queued;
+            session->set_torrent_queued(queued);
             mark_changed();
             set_dirty();
         }
@@ -866,9 +864,10 @@ struct tr_torrent {
         return is_deleting_.load();
     }
 
-    constexpr void stop_soon() noexcept
+    void stop_soon()
     {
         is_stopping_ = true;
+        queue_idle_work();
     }
 
     void start(bool bypass_queue, std::optional<bool> has_any_local_data);
@@ -1012,6 +1011,14 @@ struct tr_torrent {
 
     // ---
 
+    // Has the session's next pulse call do_idle_work(). A torrent that is not in the session yet has no id.
+    void queue_idle_work() const
+    {
+        if (unique_id_ != tr_torrent_id_t{}) {
+            session->schedule_idle_work(unique_id_);
+        }
+    }
+
     void do_idle_work()
     {
         if (needs_completeness_check_) {
@@ -1059,11 +1066,6 @@ struct tr_torrent {
 
     void stop_if_seed_limit_reached();
 
-    [[nodiscard]] constexpr auto obfuscated_hash_equals(tr_sha1_digest_t const& test) const noexcept
-    {
-        return obfuscated_hash_ == test;
-    }
-
     // --- queue position
 
     [[nodiscard]] auto queue_position() const noexcept
@@ -1100,11 +1102,13 @@ struct tr_torrent {
     sigslot::signal<tr_torrent*, bool /*because_downloaded_last_piece*/> done_;
     sigslot::signal<tr_torrent*, tr_piece_index_t> got_bad_piece_;
     sigslot::signal<tr_torrent*, tr_piece_index_t> piece_completed_;
+    sigslot::signal<tr_torrent*, tr_piece_index_t> piece_lost_; // a completed piece is about to lose a block to a bad neighbor
     sigslot::signal<tr_torrent*> doomed_;
     sigslot::signal<tr_torrent*> got_metainfo_;
     sigslot::signal<tr_torrent*> started_;
     sigslot::signal<tr_torrent*> stopped_;
     sigslot::signal<tr_torrent*> swarm_is_all_upload_only_;
+    sigslot::signal<tr_torrent*> undone_; // is_done() became false
     sigslot::signal<tr_torrent*, std::span<tr_file_index_t const>, bool> files_wanted_changed_;
     sigslot::signal<tr_torrent*, std::span<tr_file_index_t const>, tr_priority_t> priority_changed_;
     sigslot::signal<tr_torrent*, bool> sequential_download_changed_;
@@ -1143,6 +1147,7 @@ private:
     friend void tr_torrentVerify(tr_torrent* tor);
 
     enum class VerifyState : uint8_t { None, Queued, Active };
+    enum class VerifyReason : uint8_t { Manual, NewTorrent, OnCompletion };
 
     // Tracks a torrent's error state, either local (e.g. file IO errors)
     // or tracker errors (e.g. warnings returned by a tracker).
@@ -1179,8 +1184,11 @@ private:
             return errmsg_;
         }
 
+        // A tracker's message doesn't replace a local error. One that stops
+        // the torrent also sends a "stopped" announce, whose reply comes later.
         void set_tracker_warning(tr::shared_string announce_url, std::string_view errmsg);
         void set_tracker_error(tr::shared_string announce_url, std::string_view errmsg);
+
         void set_local_error(std::string_view errmsg);
 
         void clear() noexcept;
@@ -1262,6 +1270,7 @@ private:
 
     // The blocks in `span` that are held back until a hash passes, in order.
     [[nodiscard]] auto blocks_awaiting_hash_in(tr_block_span_t span) const;
+    void maybe_end_write_hold();
 
     // True if each of the piece's blocks is written: counted, or held
     // back until the piece's hash passes.
@@ -1308,10 +1317,12 @@ private:
             return false;
         }
 
-        if (uses_speed_limit(direction) && speed_limit(direction).is_zero()) {
+        // the torrent's own limit, or its bandwidth group's
+        if (bandwidth().is_blocked(direction)) {
             return false;
         }
 
+        // the bandwidth tree takes a session limit of zero for no limit
         if (uses_session_limits()) {
             if (auto const limit = session->active_speed_limit(direction); limit && limit->is_zero()) {
                 return false;
@@ -1321,9 +1332,10 @@ private:
         return true;
     }
 
-    constexpr void set_needs_completeness_check() noexcept
+    void set_needs_completeness_check()
     {
         needs_completeness_check_ = true;
+        queue_idle_work();
     }
 
     void set_files_wanted(std::span<tr_file_index_t const> files, bool wanted, bool is_bootstrapping);
@@ -1394,7 +1406,8 @@ private:
     void on_piece_completed(tr_piece_index_t piece);
     void on_piece_failed(tr_piece_index_t piece);
 
-    using OnPieceChecked = std::function<void(bool ok)>;
+    // The error is EIO if the piece is corrupt or unreadable, or ECANCELED if the check doesn't say.
+    using OnPieceChecked = std::function<void(tr_error const& error)>;
 
     struct PieceCheckWaiters {
         uint64_t token = 0U;
@@ -1409,14 +1422,14 @@ private:
     void on_file_completed(tr_file_index_t file) const;
     void on_tracker_response(tr_tracker_event const* event);
 
-    void recheck_completeness();
+    void recheck_completeness(bool verified_on_completion = false);
 
     [[nodiscard]] bool use_new_metainfo(std::vector<char> const& metadata, tr_error* error);
 
     // With `clear_killed_move`, the move also clears the copies that an
     // earlier move, killed partway, left at the old location.
     void set_location_in_session_thread(
-        std::function<std::string()> path,
+        std::function<std::string()> get_path,
         bool move_from_old_path,
         int volatile* setme_state,
         bool clear_killed_move = false,
@@ -1454,18 +1467,19 @@ private:
     void start_in_session_thread(uint64_t token, std::optional<bool> has_any_local_data, StartUndo undo);
     void maybe_finish_stop_close();
 
-    // Stops the torrent and verifies it. With `new_torrent`, a torrent whose
-    // files all look complete hashes only its first piece, and is a seed if
-    // that passes, unless the session fully verifies added torrents.
-    // With `run_added_script`, it runs once the torrent's dir is known.
-    void queue_verify(bool new_torrent, bool run_added_script = false);
+    // Stops the torrent and verifies it. `NewTorrent` hashes only its first
+    // piece when the files already look complete, unless the session fully
+    // verifies added torrents. `OnCompletion` preserves running state for the
+    // completeness callback. With `run_added_script`, it runs once the
+    // torrent's dir is known.
+    void queue_verify(VerifyReason reason, bool run_added_script = false);
     void with_piece_hashes(std::function<void(bool)> then);
     [[nodiscard]] bool is_piece_hash(tr_piece_index_t piece, std::optional<tr_sha1_digest_t> const& hash) const noexcept;
     void maybe_drop_piece_hashes() noexcept;
     void on_piece_hashes_unreadable(tr_error const& read_error);
 
     void check_new_seed(uint64_t token, std::vector<time_t> mtimes);
-    void start_verifier(bool has_local_data, std::vector<time_t> mtimes);
+    void start_verifier(bool has_local_data, std::vector<time_t> mtimes, bool verify_on_completion = false);
 
     //tr_stat stats_ = {};
 
@@ -1478,7 +1492,9 @@ private:
 
     // blocks we've received and are writing to disk.
     // A block leaves this set when its write finishes.
-    tr_bitfield blocks_pending_write_ = tr_bitfield{ 0 };
+    // Not a tr_bitfield: each time that fills from empty, it reallocates and zeroes
+    // an array covering every block index up to the one set, up to hundreds of KB.
+    std::unordered_set<tr_block_index_t> blocks_pending_write_;
 
     // Written blocks that complete a piece whose hash hasn't passed.
     // completion_ counts them once no piece they belong to is being
@@ -1534,8 +1550,6 @@ private:
     // Will equal either download_dir or incomplete_dir
     tr::shared_string current_dir_;
 
-    tr_sha1_digest_t obfuscated_hash_ = {};
-
     mutable SimpleSmoothedSpeed eta_speed_;
 
     tr_files_wanted files_wanted_{ fpm_.get() };
@@ -1563,7 +1577,7 @@ private:
     tr_piece_index_t verify_checked_pieces_ = 0;
     double seed_ratio_ = 0.0;
 
-    tr_announce_key_t announce_key_ = tr_rand_obj<tr_announce_key_t>();
+    tr_announce_key_t announce_key_;
 
     tr_torrent_id_t unique_id_ = 0;
 

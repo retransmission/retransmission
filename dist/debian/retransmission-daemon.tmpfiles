@@ -1,0 +1,4 @@
+# ":" keeps the mode of an existing folder, so an administrator can change it.
+d /var/lib/retransmission-daemon         :0755 retransmission retransmission -
+# settings.json holds a hash of the RPC password.
+d /var/lib/retransmission-daemon/.config 0700  retransmission retransmission -

@@ -19,7 +19,7 @@
 # The Qt client stands in for both here: only Qt has an offscreen platform to
 # reach its windows without a display.
 #
-# Usage: busy-test.sh <transmission-daemon> <transmission-qt|-> <mock-instance.py>
+# Usage: busy-test.sh <retransmission-daemon> <retransmission-qt|-> <mock-instance.py>
 # Exits 77 (ctest SKIP) when the environment cannot run all of it. Without the mock's
 # prerequisites the bare round still runs, and a failure there still fails the test.
 

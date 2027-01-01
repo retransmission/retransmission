@@ -1,5 +1,5 @@
 "Automatically map port" = "Mapear puerto automáticamente";
-"NAT traversal uses either NAT-PMP or UPnP" = "NAT traversal o NAT-PMP o UPnP";
+"NAT traversal uses either NAT-PMP or UPnP" = "NAT traversal usa NAT-PMP o UPnP";
 "Peer communication:" = "Red:";
 "Prevent computer from sleeping with active torrents" = "Impedir reposo del Mac con tareas activas";
 "System sleep:" = "Modo reposo:";

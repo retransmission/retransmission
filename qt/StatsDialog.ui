@@ -34,20 +34,7 @@
        </widget>
       </item>
       <item row="0" column="1">
-       <widget class="SqueezeLabel" name="currentUploadedValueLabel">
-        <property name="focusPolicy">
-         <enum>Qt::StrongFocus</enum>
-        </property>
-        <property name="text">
-         <string notr="true">...</string>
-        </property>
-        <property name="textFormat">
-         <enum>Qt::PlainText</enum>
-        </property>
-        <property name="textInteractionFlags">
-         <set>Qt::LinksAccessibleByKeyboard|Qt::LinksAccessibleByMouse|Qt::TextBrowserInteraction|Qt::TextSelectableByKeyboard|Qt::TextSelectableByMouse</set>
-        </property>
-       </widget>
+       <widget class="SqueezeLabel" name="currentUploadedValueLabel"/>
       </item>
       <item row="1" column="0">
        <widget class="QLabel" name="currentDownloadedLabel">
@@ -60,20 +47,7 @@
        </widget>
       </item>
       <item row="1" column="1">
-       <widget class="SqueezeLabel" name="currentDownloadedValueLabel">
-        <property name="focusPolicy">
-         <enum>Qt::StrongFocus</enum>
-        </property>
-        <property name="text">
-         <string notr="true">...</string>
-        </property>
-        <property name="textFormat">
-         <enum>Qt::PlainText</enum>
-        </property>
-        <property name="textInteractionFlags">
-         <set>Qt::LinksAccessibleByKeyboard|Qt::LinksAccessibleByMouse|Qt::TextBrowserInteraction|Qt::TextSelectableByKeyboard|Qt::TextSelectableByMouse</set>
-        </property>
-       </widget>
+       <widget class="SqueezeLabel" name="currentDownloadedValueLabel"/>
       </item>
       <item row="2" column="0">
        <widget class="QLabel" name="currentRatioLabel">
@@ -86,20 +60,7 @@
        </widget>
       </item>
       <item row="2" column="1">
-       <widget class="SqueezeLabel" name="currentRatioValueLabel">
-        <property name="focusPolicy">
-         <enum>Qt::StrongFocus</enum>
-        </property>
-        <property name="text">
-         <string notr="true">...</string>
-        </property>
-        <property name="textFormat">
-         <enum>Qt::PlainText</enum>
-        </property>
-        <property name="textInteractionFlags">
-         <set>Qt::LinksAccessibleByKeyboard|Qt::LinksAccessibleByMouse|Qt::TextBrowserInteraction|Qt::TextSelectableByKeyboard|Qt::TextSelectableByMouse</set>
-        </property>
-       </widget>
+       <widget class="SqueezeLabel" name="currentRatioValueLabel"/>
       </item>
       <item row="3" column="0">
        <widget class="QLabel" name="currentDurationLabel">
@@ -112,20 +73,7 @@
        </widget>
       </item>
       <item row="3" column="1">
-       <widget class="SqueezeLabel" name="currentDurationValueLabel">
-        <property name="focusPolicy">
-         <enum>Qt::StrongFocus</enum>
-        </property>
-        <property name="text">
-         <string notr="true">...</string>
-        </property>
-        <property name="textFormat">
-         <enum>Qt::PlainText</enum>
-        </property>
-        <property name="textInteractionFlags">
-         <set>Qt::LinksAccessibleByKeyboard|Qt::LinksAccessibleByMouse|Qt::TextBrowserInteraction|Qt::TextSelectableByKeyboard|Qt::TextSelectableByMouse</set>
-        </property>
-       </widget>
+       <widget class="SqueezeLabel" name="currentDurationValueLabel"/>
       </item>
      </layout>
     </widget>
@@ -137,20 +85,7 @@
      </property>
      <layout class="QGridLayout" name="totalSectionLayout" columnstretch="0,1">
       <item row="0" column="0" colspan="2">
-       <widget class="SqueezeLabel" name="startCountLabel">
-        <property name="focusPolicy">
-         <enum>Qt::StrongFocus</enum>
-        </property>
-        <property name="text">
-         <string notr="true">...</string>
-        </property>
-        <property name="textFormat">
-         <enum>Qt::PlainText</enum>
-        </property>
-        <property name="textInteractionFlags">
-         <set>Qt::LinksAccessibleByKeyboard|Qt::LinksAccessibleByMouse|Qt::TextBrowserInteraction|Qt::TextSelectableByKeyboard|Qt::TextSelectableByMouse</set>
-        </property>
-       </widget>
+       <widget class="SqueezeLabel" name="startCountLabel"/>
       </item>
       <item row="1" column="0">
        <widget class="QLabel" name="totalUploadedLabel">
@@ -163,20 +98,7 @@
        </widget>
       </item>
       <item row="1" column="1">
-       <widget class="SqueezeLabel" name="totalUploadedValueLabel">
-        <property name="focusPolicy">
-         <enum>Qt::StrongFocus</enum>
-        </property>
-        <property name="text">
-         <string notr="true">...</string>
-        </property>
-        <property name="textFormat">
-         <enum>Qt::PlainText</enum>
-        </property>
-        <property name="textInteractionFlags">
-         <set>Qt::LinksAccessibleByKeyboard|Qt::LinksAccessibleByMouse|Qt::TextBrowserInteraction|Qt::TextSelectableByKeyboard|Qt::TextSelectableByMouse</set>
-        </property>
-       </widget>
+       <widget class="SqueezeLabel" name="totalUploadedValueLabel"/>
       </item>
       <item row="2" column="0">
        <widget class="QLabel" name="totalDownloadedLabel">
@@ -189,20 +111,7 @@
        </widget>
       </item>
       <item row="2" column="1">
-       <widget class="SqueezeLabel" name="totalDownloadedValueLabel">
-        <property name="focusPolicy">
-         <enum>Qt::StrongFocus</enum>
-        </property>
-        <property name="text">
-         <string notr="true">...</string>
-        </property>
-        <property name="textFormat">
-         <enum>Qt::PlainText</enum>
-        </property>
-        <property name="textInteractionFlags">
-         <set>Qt::LinksAccessibleByKeyboard|Qt::LinksAccessibleByMouse|Qt::TextBrowserInteraction|Qt::TextSelectableByKeyboard|Qt::TextSelectableByMouse</set>
-        </property>
-       </widget>
+       <widget class="SqueezeLabel" name="totalDownloadedValueLabel"/>
       </item>
       <item row="3" column="0">
        <widget class="QLabel" name="totalRatioLabel">
@@ -215,20 +124,7 @@
        </widget>
       </item>
       <item row="3" column="1">
-       <widget class="SqueezeLabel" name="totalRatioValueLabel">
-        <property name="focusPolicy">
-         <enum>Qt::StrongFocus</enum>
-        </property>
-        <property name="text">
-         <string notr="true">...</string>
-        </property>
-        <property name="textFormat">
-         <enum>Qt::PlainText</enum>
-        </property>
-        <property name="textInteractionFlags">
-         <set>Qt::LinksAccessibleByKeyboard|Qt::LinksAccessibleByMouse|Qt::TextBrowserInteraction|Qt::TextSelectableByKeyboard|Qt::TextSelectableByMouse</set>
-        </property>
-       </widget>
+       <widget class="SqueezeLabel" name="totalRatioValueLabel"/>
       </item>
       <item row="4" column="0">
        <widget class="QLabel" name="totalDurationLabel">
@@ -241,20 +137,7 @@
        </widget>
       </item>
       <item row="4" column="1">
-       <widget class="SqueezeLabel" name="totalDurationValueLabel">
-        <property name="focusPolicy">
-         <enum>Qt::StrongFocus</enum>
-        </property>
-        <property name="text">
-         <string notr="true">...</string>
-        </property>
-        <property name="textFormat">
-         <enum>Qt::PlainText</enum>
-        </property>
-        <property name="textInteractionFlags">
-         <set>Qt::LinksAccessibleByKeyboard|Qt::LinksAccessibleByMouse|Qt::TextBrowserInteraction|Qt::TextSelectableByKeyboard|Qt::TextSelectableByMouse</set>
-        </property>
-       </widget>
+       <widget class="SqueezeLabel" name="totalDurationValueLabel"/>
       </item>
      </layout>
     </widget>

@@ -5,7 +5,7 @@
 "Alternative speed limits:" = "Hız Sınırı kipi:";
 "Override normal speed limits manually or at scheduled times" = "Hız Sınırı, Genel Bant Genişliğini etkisiz kılar";
 "Scheduled times:" = "Hız Sınırını düzenli kıl:";
-"to" = "arası";
+"to" = "ila";
 "Every Day" = "Her gün";
 "Weekdays" = "Hafta içi";
 "Weekends" = "Hafta sonu";

@@ -4,7 +4,7 @@
 "%@ of %@" = "%1$@ de %2$@";
 
 /* Torrent -> progress string */
-"%@ of torrent metadata retrieved" = "%@ metadados do torrent recuperados";
+"%@ of torrent metadata retrieved" = "%@ dos metadados do torrent recuperados";
 
 /* Add torrent -> info
    Inspector -> Activity tab -> progress
@@ -31,7 +31,7 @@
 "%lu cache" = "%lu cache";
 
 /* Inspector -> Peers tab -> peers */
-"%lu Connected" = "%lu Conectado";
+"%lu Connected" = "%lu Conectados";
 
 /* Inspector -> Peers tab -> peers */
 "%lu DHT" = "%lu DHT";
@@ -50,7 +50,7 @@
 "%lu Files" = "%lu Arquivos";
 
 /* Inspector -> Peers tab -> peers */
-"%lu incoming" = "%lu a receber";
+"%lu incoming" = "%lu de entrada";
 
 /* Prefs -> blocklist -> message */
 "%lu IP address rules in list" = "%lu regras de endereços IP na lista";
@@ -115,7 +115,7 @@
 "1 minute" = "1 minuto";
 
 /* Create torrent -> info */
-"1 piece, %@" = "1 peça, %@";
+"1 piece, %@" = "1 pedaço, %@";
 
 /* stats window -> times opened */
 "1 time" = "1 vez";
@@ -164,7 +164,7 @@
 "Activity" = "Atividade";
 
 /* Add torrent -> same name -> button */
-"Add" = "Adicionado";
+"Add" = "Adicionar";
 
 /* Inspector view -> tracker buttons */
 "Add a tracker" = "Adicionar um rastreador";
@@ -181,7 +181,7 @@
 "All Groups" = "Todos os Grupos";
 
 /* Tracker last announce */
-"Announce error" = "Anúncio de erro";
+"Announce error" = "Erro de anúncio";
 
 /* Tracker next announce */
 "Announce in progress" = "Anúncio em andamento";
@@ -193,7 +193,7 @@
 "Announce not scheduled" = "Anúncio não programado";
 
 /* Tracker last announce */
-"Announce timed out" = "Anúncio no prazo";
+"Announce timed out" = "Tempo limite do anúncio esgotado";
 
 /* All toolbar item -> label */
 "Apply All" = "Aplicar Tudo";
@@ -260,7 +260,7 @@
 "Change transfer settings" = "Alterar configurações de transferência";
 
 /* File Outline -> Menu */
-"Check Selected" = "Verificar Selecionado";
+"Check Selected" = "Marcar Selecionado";
 
 /* Torrent -> status string */
 "Checking existing data" = "Verificando os dados existentes";
@@ -539,7 +539,7 @@
 "Message" = "Mensagem";
 
 /* Message window -> title */
-"Message Log" = "Mensagem de Registro";
+"Message Log" = "Registro de Mensagens";
 
 /* files tab -> tooltip */
 "Multiple Priorities" = "Múltiplas Prioridades";
@@ -576,7 +576,7 @@
 /* Groups -> Button
    Groups -> Menu
    inspector -> check all */
-"None" = "Nome";
+"None" = "Nenhum";
 
 /* File Outline -> Priority Menu */
 "Normal" = "Normal";
@@ -622,7 +622,7 @@
 "Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "Uma vez removido, o %@ não tentará mais contatá-los. Isto não pode ser desfeito.";
 
 /* File Outline -> Menu */
-"Only Check Selected" = "Verificar Apenas o Selecionado";
+"Only Check Selected" = "Marcar Apenas o Selecionado";
 
 /* Open toolbar item -> label
    URL sheet button */
@@ -725,7 +725,7 @@
 "Program Started" = "Programa Iniciado";
 
 /* Inspector -> Peers tab -> table row tooltip */
-"Progress: %@" = "Processo: %@";
+"Progress: %@" = "Progresso: %@";
 
 /* Inspector -> Peers tab -> table row tooltip */
 "Protocol: %@" = "Protocolo: %@";
@@ -821,7 +821,7 @@
 "Scrape error" = "Erro de raspagem";
 
 /* Tracker last scrape */
-"Scrape timed out" = "Raspagem programada";
+"Scrape timed out" = "Tempo limite da raspagem esgotado";
 
 /* tracker peer stat */
 "Seeders" = "Semeadores";
@@ -859,7 +859,7 @@
 "Select the name and location for the torrent file." = "Selecione o nome e o local para o arquivo de torrent.";
 
 /* Move torrent -> select destination folder */
-"Select the new folder for %lu data files." = "Seleccione a nova pasta para arquivos de dados %lu .";
+"Select the new folder for %lu data files." = "Selecione a nova pasta para %lu arquivos de dados.";
 
 /* Move torrent -> select destination folder */
 "Select the new folder for \"%@\"." = "Selecione a nova pasta para \"%@\".";
@@ -1009,10 +1009,10 @@
 "This will clear the global statistics displayed by Transmission. Individual transfer statistics will not be affected." = "Isso limpará as estatísticas globais exibidas pelo Transmission. As estatísticas de transferências individuais não serão afetadas.";
 
 /* Inspector -> tracker table */
-"Tier %ld" = "Fila %ld";
+"Tier %ld" = "Nível %ld";
 
 /* Filter toolbar item -> palette label */
-"Toggle Filter" = "Filtro de Alternância";
+"Toggle Filter" = "Alternar Filtro";
 
 /* Inspector toolbar item -> palette label */
 "Toggle Inspector" = "Inspetor de Alternância";
@@ -1034,7 +1034,7 @@
 "Torrent Inspector" = "Inspetor de Torrent";
 
 /* Torrent -> progress string */
-"torrent metadata needed" = "metadados de torrent necessário";
+"torrent metadata needed" = "metadados de torrent necessários";
 
 /* stats total */
 "Total N/A" = "Total N/D";

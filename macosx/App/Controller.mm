@@ -16,6 +16,7 @@
 
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/env.h>
 #include <libtransmission/error.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/string-utils.h>
@@ -27,14 +28,18 @@
 #import "CocoaCompatibility.h"
 
 #import "Controller.h"
+#import "AutoImportController.h"
 #import "Torrent.h"
 #import "TorrentGroup.h"
+#import "TorrentSortDescriptors.h"
 #import "TorrentTableView.h"
 #import "TorrentContextMenuProvider.h"
 #import "CreatorWindowController.h"
 #import "StatsWindowController.h"
 #import "InfoWindowController.h"
 #import "PrefsController.h"
+#import "QuickLookController.h"
+#import "RpcController.h"
 #import "PrefsRemoteTabViewController.h"
 #import "GroupsController.h"
 #import "AboutWindowController.h"
@@ -43,6 +48,7 @@
 #import "AddMagnetWindowController.h"
 #import "MessageWindowController.h"
 #import "GlobalOptionsPopoverViewController.h"
+#import "MainToolbarController.h"
 #import "StatusBarController.h"
 #import "FilterBarController.h"
 #import "FileRenameSheetController.h"
@@ -62,36 +68,6 @@
 #import "NSMenuAdditions.h"
 #import "TorrentMainWindow.h"
 #import "TorrentMainView.h"
-
-typedef NSString* ToolbarItemIdentifier NS_TYPED_EXTENSIBLE_ENUM;
-
-static ToolbarItemIdentifier const ToolbarItemIdentifierCreate = @"Toolbar Create";
-static ToolbarItemIdentifier const ToolbarItemIdentifierOpenFile = @"Toolbar Open";
-static ToolbarItemIdentifier const ToolbarItemIdentifierOpenWeb = @"Toolbar Open Web";
-static ToolbarItemIdentifier const ToolbarItemIdentifierRemove = @"Toolbar Remove";
-static ToolbarItemIdentifier const ToolbarItemIdentifierInfo = @"Toolbar Info";
-static ToolbarItemIdentifier const ToolbarItemIdentifierPauseResumeAll = @"Toolbar Pause / Resume All";
-static ToolbarItemIdentifier const ToolbarItemIdentifierPauseResumeSelected = @"Toolbar Pause / Resume Selected";
-static ToolbarItemIdentifier const ToolbarItemIdentifierFilter = @"Toolbar Toggle Filter";
-static ToolbarItemIdentifier const ToolbarItemIdentifierQuickLook = @"Toolbar QuickLook";
-static ToolbarItemIdentifier const ToolbarItemIdentifierShare = @"Toolbar Share";
-
-typedef NS_ENUM(NSUInteger, ToolbarGroupTag) { //
-    ToolbarGroupTagPause = 0,
-    ToolbarGroupTagResume = 1
-};
-
-typedef NSString* SortType NS_TYPED_EXTENSIBLE_ENUM;
-
-static SortType const SortTypeDate = @"Date";
-static SortType const SortTypeName = @"Name";
-static SortType const SortTypeState = @"State";
-static SortType const SortTypeProgress = @"Progress";
-static SortType const SortTypeTracker = @"Tracker";
-static SortType const SortTypeOrder = @"Order";
-static SortType const SortTypeActivity = @"Activity";
-static SortType const SortTypeSize = @"Size";
-static SortType const SortTypeETA = @"ETA";
 
 typedef NS_ENUM(NSUInteger, AddType) { //
     AddTypeManual,
@@ -129,9 +105,8 @@ static NSString* const kGithubURL = @TR_PROJ_URL_GIT;
 static NSString* const kDonateURL = @TR_PROJ_URL_DONATE;
 static NSString* const kHelpURL = @TR_PROJ_URL_HELP;
 
-// Upstream Transmission's bundle ID, and the app name it passes to get_default_config_dir().
+// Upstream Transmission's bundle ID.
 static NSString* const kTransmissionBundleIdentifier = @"org.m0k.transmission";
-static char const* const kTransmissionAppName = "Transmission";
 
 // Set once the first launch has offered the import from Transmission.
 static NSString* const kTransmissionImportOfferedKey = @"TransmissionImportOffered";
@@ -277,7 +252,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSSharingServicePickerToolbarItemDelegate, NSToolbarDelegate, NSToolbarItemValidation, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, QLPreviewPanelDataSource, QLPreviewPanelDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
+@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
 
 @property(nonatomic) NSLayoutConstraint* fMinHeightConstraint;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -291,16 +266,16 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic, readonly) NSTextField* fTotalTorrentsField;
 
 @property(nonatomic, readonly) tr_session* fLib;
+@property(nonatomic, readonly) RpcController* fRpcController;
 
 @property(nonatomic, readonly) NSMutableArray<Torrent*>* fTorrents;
 @property(nonatomic, readonly) NSMutableArray* fDisplayedTorrents;
 @property(nonatomic, readonly) NSMutableDictionary<NSString*, Torrent*>* fTorrentHashes;
-@property(nonatomic, readonly) NSArray<Torrent*>* selectedTorrents;
 
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
 @property(nonatomic) MessageWindowController* fMessageController;
 
-@property(nonatomic) dispatch_source_t fAutoImportSource;
+@property(nonatomic) AutoImportController* fAutoImportController;
 
 @property(nonatomic, readonly) NSUserDefaults* fDefaults;
 
@@ -311,20 +286,18 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic) NSTimer* fTimer;
 @property(nonatomic) BOOL fTimerStatsPending;
 
+@property(nonatomic) MainToolbarController* fToolbarController;
 @property(nonatomic) StatusBarController* fStatusBar;
 
 @property(nonatomic) FilterBarController* fFilterBar;
 
-@property(nonatomic) QLPreviewPanel* fPreviewPanel;
+@property(nonatomic) QuickLookController* fQuickLookController;
 @property(nonatomic) BOOL fQuitting;
 @property(nonatomic) BOOL fQuitRequested;
 @property(nonatomic) BOOL fQuitForTransmission;
 @property(nonatomic, readonly) BOOL fPauseOnLaunch;
 
 @property(nonatomic) Badger* fBadger;
-
-@property(nonatomic) NSMutableArray<NSString*>* fAutoImportedNames;
-@property(nonatomic) NSTimer* fAutoImportTimer;
 
 @property(nonatomic) NSURLSession* fSession;
 
@@ -352,9 +325,20 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 
 @end
 
-[[nodiscard]] static NSURL* configFolderURL(std::string_view const appname)
+[[nodiscard]] static NSURL* configFolderURL()
 {
-    return [NSURL fileURLWithPath:@(tr::platform::get_default_config_dir(appname).c_str()) isDirectory:YES];
+    return [NSURL fileURLWithPath:@(tr::platform::get_default_config_dir(TR_PROJ_APPNAME_TITLECASE).c_str()) isDirectory:YES];
+}
+
+// Transmission's support folder, found the way Transmission finds it.
+// get_default_config_dir() would answer with this app's folder when RETRANSMISSION_HOME is set.
+[[nodiscard]] static NSURL* transmissionFolderURL()
+{
+    auto dir = tr_env_get_string("TRANSMISSION_HOME");
+    if (std::empty(dir)) {
+        dir = tr::platform::get_home_dir() + "/Library/Application Support/Transmission";
+    }
+    return [NSURL fileURLWithPath:@(dir.c_str()) isDirectory:YES];
 }
 
 [[nodiscard]] static BOOL isTransmissionRunning()
@@ -383,8 +367,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 // they hold the same transfer, or both add the torrent files that appear in one watch folder.
 [[nodiscard]] static BOOL sharesDownloadsWithTransmission()
 {
-    if ([transferHashPrefixes(configFolderURL(TR_PROJ_APPNAME_TITLECASE))
-            intersectsSet:transferHashPrefixes(configFolderURL(kTransmissionAppName))]) {
+    if ([transferHashPrefixes(configFolderURL()) intersectsSet:transferHashPrefixes(transmissionFolderURL())]) {
         return YES;
     }
 
@@ -458,10 +441,17 @@ static void replaceImportedRPCPassword()
 // Returns NO and sets error if the copy fails, leaving no config folder.
 [[nodiscard]] static BOOL copyTransmissionFolder(NSURL* const transmissionFolder, NSURL* const configFolder, NSError** const error)
 {
-    // Builds the copy aside and moves it into place, so an interrupted copy never looks complete.
     NSFileManager* const fileManager = NSFileManager.defaultManager;
+
+    // RETRANSMISSION_HOME can name a folder whose parent doesn't exist yet.
+    NSURL* const parentFolder = configFolder.URLByDeletingLastPathComponent;
+    if (![fileManager createDirectoryAtURL:parentFolder withIntermediateDirectories:YES attributes:nil error:error]) {
+        return NO;
+    }
+
+    // Builds the copy aside and moves it into place, so an interrupted copy never looks complete.
     NSURL* const scratchFolder = [fileManager URLForDirectory:NSItemReplacementDirectory inDomain:NSUserDomainMask
-                                            appropriateForURL:configFolder.URLByDeletingLastPathComponent
+                                            appropriateForURL:parentFolder
                                                        create:YES
                                                         error:error];
     if (scratchFolder == nil) {
@@ -529,11 +519,11 @@ static void replaceImportedRPCPassword()
 // Transmission's own settings and folder are never changed.
 static void offerToImportFromTransmission()
 {
-    // Both folders come from one lookup, so when TRANSMISSION_HOME names a folder for both apps, nothing is copied.
-    NSURL* const transmissionFolder = configFolderURL(kTransmissionAppName);
-    NSURL* const configFolder = configFolderURL(TR_PROJ_APPNAME_TITLECASE);
+    // These are one folder when only TRANSMISSION_HOME is set, and then no transfers are copied.
+    NSURL* const transmissionFolder = transmissionFolderURL();
+    NSURL* const configFolder = configFolderURL();
 
-    // An existing config folder holds this app's own transfers, so it is never replaced.
+    // An existing config folder may hold this app's own transfers, so it is never replaced.
     BOOL const canCopyTransfers = [transmissionFolder checkResourceIsReachableAndReturnError:nil] &&
         ![configFolder checkResourceIsReachableAndReturnError:nil];
     NSUserDefaults* const defaults = NSUserDefaults.standardUserDefaults;
@@ -704,7 +694,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         tr_sessionSetIdleLimitHitCallback(_fLib, [controller = self](tr_torrent_id_t const tor_id) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                auto* const torrent = [controller torrentForId:tor_id];
+                auto* const torrent = [Torrent torrentForId:tor_id inTorrents:controller.fTorrents];
                 [torrent idleLimitHit];
             });
         });
@@ -720,19 +710,19 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         });
         tr_sessionSetRatioLimitHitCallback(_fLib, [controller = self](tr_torrent_id_t const tor_id) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                auto* const torrent = [controller torrentForId:tor_id];
+                auto* const torrent = [Torrent torrentForId:tor_id inTorrents:controller.fTorrents];
                 [torrent ratioLimitHit];
             });
         });
         tr_sessionSetMetadataCallback(_fLib, [controller = self](tr_torrent_id_t const tor_id) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                auto* const torrent = [controller torrentForId:tor_id];
+                auto* const torrent = [Torrent torrentForId:tor_id inTorrents:controller.fTorrents];
                 [torrent metadataRetrieved];
             });
         });
         tr_sessionSetCompletenessCallback(_fLib, [controller = self](tr_torrent_id_t const tor_id, tr_completeness const status, bool const was_running) {
             dispatch_async(dispatch_get_main_queue(), ^{
-                auto* const torrent = [controller torrentForId:tor_id];
+                auto* const torrent = [Torrent torrentForId:tor_id inTorrents:controller.fTorrents];
                 [torrent completenessChange:status wasRunning:was_running];
             });
         });
@@ -772,10 +762,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             [_fDefaults setBool:tr_sessionUsesAltSpeed(_fLib) forKey:@"SpeedLimit"];
         }
 
-        tr_sessionSetRPCCallback(_fLib, [controller = self](tr_rpc_callback_type const type, std::optional<tr_torrent_id_t> const tor_id) {
-            [controller rpcCallback:type forTorrentId:tor_id];
-            return TR_RPC_NOREMOVE; // we'll do the remove manually
-        });
+        _fRpcController = [[RpcController alloc] initWithLib:_fLib torrents:_fTorrents delegate:self];
 
         _fQuitRequested = NO;
 
@@ -961,13 +948,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)configureMainWindowLayout
 {
-    NSToolbar* toolbar = [[NSToolbar alloc] initWithIdentifier:@"TRMainToolbar"];
-    toolbar.delegate = self;
-    toolbar.allowsUserCustomization = YES;
-    toolbar.autosavesConfiguration = YES;
-    toolbar.displayMode = NSToolbarDisplayModeIconOnly;
-    self.fWindow.toolbar = toolbar;
-
+    self.fToolbarController = [[MainToolbarController alloc] initWithDelegate:self];
+    self.fWindow.toolbar = self.fToolbarController.toolbar;
     self.fWindow.toolbarStyle = NSWindowToolbarStyleUnified;
     self.fWindow.titleVisibility = NSWindowTitleHidden;
 
@@ -1082,16 +1064,11 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
                name:NSOutlineViewSelectionDidChangeNotification
              object:self.fTableView];
 
-    [nc addObserver:self selector:@selector(changeAutoImport) name:@"AutoImportSettingChange" object:nil];
-
     [nc addObserver:self selector:@selector(updateBottomCountText) name:@"OutlineExpandCollapse" object:nil];
 
     [nc addObserver:self selector:@selector(fullUpdateUI) name:@"UpdateTorrentsState" object:nil];
 
     [nc addObserver:self selector:@selector(applyFilter) name:@"ApplyFilter" object:nil];
-
-    //open newly created torrent file
-    [nc addObserver:self selector:@selector(beginCreateFile:) name:@"BeginCreateTorrentFile" object:nil];
 
     //open newly created torrent file
     [nc addObserver:self selector:@selector(openCreatedFile:) name:@"OpenCreatedTorrentFile" object:nil];
@@ -1166,8 +1143,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
                      }];
     }
 
-    //auto importing
-    [self changeAutoImport];
+    self.fAutoImportController = [[AutoImportController alloc] initWithDefaults:self.fDefaults delegate:self];
+    [self.fAutoImportController start];
 
     //registering the Web UI to Bonjour
     if ([self.fDefaults boolForKey:@"RPC"] && [self.fDefaults boolForKey:@"RPCWebDiscovery"]) {
@@ -1260,6 +1237,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 - (void)applicationWillTerminate:(NSNotification*)notification
 {
     self.fQuitting = YES;
+    [self.fRpcController invalidate];
 
     [PowerManager.shared stop];
 
@@ -1278,9 +1256,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     [self.fTimer invalidate];
 
-    if (self.fAutoImportTimer.valid) {
-        [self.fAutoImportTimer invalidate];
-    }
+    self.fAutoImportController = nil;
 
     //remove all torrent downloads
     [self.fSession invalidateAndCancel];
@@ -1303,8 +1279,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     //save history
     [self updateTorrentHistory];
     [self.fTableView saveCollapsedGroups];
-
-    [self stopAutoImportWatcher];
 
     //complete cleanup: this can take many seconds
     tr_sessionClose(self.fLib);
@@ -1521,10 +1495,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             continue;
         }
 
-        //change the location if the group calls for it (this has to wait until after the torrent is created)
-        if (!lockDestination && [GroupsController.groups usesCustomDownloadLocationForIndex:torrent.groupValue]) {
-            location = [GroupsController.groups customDownloadLocationForIndex:torrent.groupValue];
-            [torrent changeDownloadFolderBeforeUsing:location determinationType:TorrentDeterminationAutomatic];
+        if (!lockDestination) {
+            location = [torrent applyGroupDownloadLocation] ?: location;
         }
 
         //verify the data right away if it was newly created
@@ -1609,11 +1581,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         return;
     }
 
-    //change the location if the group calls for it (this has to wait until after the torrent is created)
-    if ([GroupsController.groups usesCustomDownloadLocationForIndex:torrent.groupValue]) {
-        location = [GroupsController.groups customDownloadLocationForIndex:torrent.groupValue];
-        [torrent changeDownloadFolderBeforeUsing:location determinationType:TorrentDeterminationAutomatic];
-    }
+    location = [torrent applyGroupDownloadLocation] ?: location;
 
     if ([self.fDefaults boolForKey:@"MagnetOpenAsk"] || !location) {
         AddMagnetWindowController* addController = [[AddMagnetWindowController alloc] initWithTorrent:torrent destination:location
@@ -1673,6 +1641,16 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)openShowSheet:(id)sender
 {
+    [self openShowSheetWithOptions:NO];
+}
+
+- (void)openWithOptionsShowSheet:(id)sender
+{
+    [self openShowSheetWithOptions:YES];
+}
+
+- (void)openShowSheetWithOptions:(BOOL)showOptions
+{
     NSOpenPanel* panel = [NSOpenPanel openPanel];
 
     panel.allowsMultipleSelection = YES;
@@ -1689,7 +1667,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
                 [filenames addObject:url.path];
             }
 
-            BOOL const showOptions = [sender isKindOfClass:[NSMenuItem class]] && [(NSMenuItem*)sender isOpenIgnoreDownloadFolderItem];
             AddType const addType = showOptions ? AddTypeShowOptions : AddTypeManual;
             dispatch_async(dispatch_get_main_queue(), ^{
                 [self openFiles:filenames addType:addType forcePath:nil];
@@ -2403,7 +2380,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         }
     }
 
-    [self.fWindow.toolbar validateVisibleItems];
+    [self.fToolbarController validate];
 }
 
 - (void)resetInfo
@@ -2415,13 +2392,14 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 }
 
-- (void)setInfoTab:(NSMenuItem*)sender
+- (void)selectNextInfoTab:(NSMenuItem*)sender
 {
-    if (sender.isNextInfoTabItem) {
-        [self.fInfoController setNextTab];
-    } else {
-        [self.fInfoController setPreviousTab];
-    }
+    [self.fInfoController setNextTab];
+}
+
+- (void)selectPreviousInfoTab:(NSMenuItem*)sender
+{
+    [self.fInfoController setPreviousTab];
 }
 
 - (MessageWindowController*)messageWindowController
@@ -2543,7 +2521,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 {
     [self requestStats:^{
         [self applyFilter];
-        [self.fWindow.toolbar validateVisibleItems];
+        [self.fToolbarController validate];
         [self updateTorrentHistory];
     }];
 }
@@ -2682,18 +2660,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     return torrent;
 }
 
-- (Torrent*)torrentForId:(tr_torrent_id_t)id
-{
-    __block Torrent* torrent = nil;
-    [self.fTorrents enumerateObjectsWithOptions:NSEnumerationConcurrent usingBlock:^(Torrent* obj, NSUInteger /*idx*/, BOOL* stop) {
-        if (obj.id == id) {
-            torrent = obj;
-            *stop = YES;
-        }
-    }];
-    return torrent;
-}
-
 - (void)torrentFinishedDownloading:(NSNotification*)notification
 {
     Torrent* torrent = notification.object;
@@ -2800,42 +2766,11 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [history writeToFile:historyFile atomically:YES];
 }
 
-- (void)setSort:(id)sender
+- (void)setSort:(NSMenuItem*)sender
 {
-    SortType sortType;
-    NSMenuItem* senderMenuItem = sender;
-    switch (senderMenuItem.tag) {
-    case SortTagOrder:
-        sortType = SortTypeOrder;
+    SortType const sortType = sender.identifier;
+    if ([sortType isEqualToString:SortTypeOrder]) {
         [self.fDefaults setBool:NO forKey:@"SortReverse"];
-        break;
-    case SortTagDate:
-        sortType = SortTypeDate;
-        break;
-    case SortTagName:
-        sortType = SortTypeName;
-        break;
-    case SortTagProgress:
-        sortType = SortTypeProgress;
-        break;
-    case SortTagState:
-        sortType = SortTypeState;
-        break;
-    case SortTagTracker:
-        sortType = SortTypeTracker;
-        break;
-    case SortTagActivity:
-        sortType = SortTypeActivity;
-        break;
-    case SortTagSize:
-        sortType = SortTypeSize;
-        break;
-    case SortTagETA:
-        sortType = SortTypeETA;
-        break;
-    default:
-        NSAssert1(NO, @"Unknown sort tag received: %ld", senderMenuItem.tag);
-        return;
     }
 
     [self.fDefaults setObject:sortType forKey:@"Sort"];
@@ -2851,86 +2786,41 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [self applyFilter];
 }
 
-- (void)setSortReverse:(id)sender
+- (void)setSortAscending:(id)sender
 {
-    BOOL const setReverse = ((NSMenuItem*)sender).tag == SortOrderTagDescending;
-    if (setReverse != [self.fDefaults boolForKey:@"SortReverse"]) {
-        [self.fDefaults setBool:setReverse forKey:@"SortReverse"];
+    [self setSortReverse:NO];
+}
+
+- (void)setSortDescending:(id)sender
+{
+    [self setSortReverse:YES];
+}
+
+- (void)setSortReverse:(BOOL)reverse
+{
+    if (reverse != [self.fDefaults boolForKey:@"SortReverse"]) {
+        [self.fDefaults setBool:reverse forKey:@"SortReverse"];
         [self sortTorrentsAndIncludeQueueOrder:NO];
     }
 }
 
 - (void)sortTorrentsAndIncludeQueueOrder:(BOOL)includeQueueOrder
 {
-    //actually sort
     [self sortTorrentsCallUpdates:YES includeQueueOrder:includeQueueOrder];
     self.fTableView.needsDisplay = YES;
 }
 
 - (void)sortTorrentsCallUpdates:(BOOL)callUpdates includeQueueOrder:(BOOL)includeQueueOrder
 {
-    BOOL const asc = ![self.fDefaults boolForKey:@"SortReverse"];
-
-    NSArray* descriptors;
-    NSSortDescriptor* nameDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"name" ascending:asc
-                                                                      selector:@selector(localizedStandardCompare:)];
-
-    NSString* sortType = [self.fDefaults stringForKey:@"Sort"];
-    if ([sortType isEqualToString:SortTypeState]) {
-        NSSortDescriptor* stateDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"stateSortKey" ascending:!asc];
-        NSSortDescriptor* progressDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"progressSortKey" ascending:!asc];
-        NSSortDescriptor* ratioDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"ratioSortKey" ascending:!asc];
-
-        descriptors = @[ stateDescriptor, progressDescriptor, ratioDescriptor, nameDescriptor ];
-    } else if ([sortType isEqualToString:SortTypeProgress]) {
-        NSSortDescriptor* progressDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"progressSortKey" ascending:asc];
-        NSSortDescriptor* ratioProgressDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"progressStopRatioSortKey" ascending:asc];
-        NSSortDescriptor* ratioDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"ratioSortKey" ascending:asc];
-
-        descriptors = @[ progressDescriptor, ratioProgressDescriptor, ratioDescriptor, nameDescriptor ];
-    } else if ([sortType isEqualToString:SortTypeETA]) {
-        NSSortDescriptor* etaDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"eta" ascending:asc];
-        // falling back on sort by progress
-        NSSortDescriptor* progressDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"progressSortKey" ascending:asc];
-        NSSortDescriptor* ratioProgressDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"progressStopRatioSortKey" ascending:asc];
-        NSSortDescriptor* ratioDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"ratioSortKey" ascending:asc];
-
-        descriptors = @[ etaDescriptor, progressDescriptor, ratioProgressDescriptor, ratioDescriptor, nameDescriptor ];
-    } else if ([sortType isEqualToString:SortTypeTracker]) {
-        NSSortDescriptor* trackerDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"trackerSortKey" ascending:asc
-                                                                             selector:@selector(localizedCaseInsensitiveCompare:)];
-
-        descriptors = @[ trackerDescriptor, nameDescriptor ];
-    } else if ([sortType isEqualToString:SortTypeActivity]) {
-        NSSortDescriptor* rateDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"totalRate" ascending:asc];
-        NSSortDescriptor* activityDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"dateActivityOrAdd" ascending:asc];
-
-        descriptors = @[ rateDescriptor, activityDescriptor, nameDescriptor ];
-    } else if ([sortType isEqualToString:SortTypeDate]) {
-        NSSortDescriptor* dateDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"dateAdded" ascending:asc];
-
-        descriptors = @[ dateDescriptor, nameDescriptor ];
-    } else if ([sortType isEqualToString:SortTypeSize]) {
-        NSSortDescriptor* sizeDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"totalSizeSelected" ascending:asc];
-
-        descriptors = @[ sizeDescriptor, nameDescriptor ];
-    } else if ([sortType isEqualToString:SortTypeName]) {
-        descriptors = @[ nameDescriptor ];
-    } else {
-        NSAssert1([sortType isEqualToString:SortTypeOrder], @"Unknown sort type received: %@", sortType);
-
-        if (!includeQueueOrder) {
-            return;
-        }
-
-        NSSortDescriptor* orderDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"queuePosition" ascending:asc];
-
-        descriptors = @[ orderDescriptor ];
+    SortType const sortType = [self.fDefaults stringForKey:@"Sort"];
+    BOOL const reverse = [self.fDefaults boolForKey:@"SortReverse"];
+    NSArray<NSSortDescriptor*>* descriptors = TorrentSortDescriptors(sortType, reverse, includeQueueOrder);
+    if (!descriptors) {
+        return;
     }
 
     BOOL beganTableUpdate = !callUpdates;
 
-    //actually sort
     if ([self.fDefaults boolForKey:@"SortByGroup"]) {
         for (TorrentGroup* group in self.fDisplayedTorrents) {
             [self rearrangeTorrentTableArray:group.torrents forParent:group withSortDescriptors:descriptors
@@ -3396,9 +3286,14 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 }
 
-- (void)switchFilter:(NSMenuItem*)sender
+- (void)selectNextFilter:(id)sender
 {
-    [self.fFilterBar switchFilter:sender.isNextFilterItem];
+    [self.fFilterBar switchFilter:YES];
+}
+
+- (void)selectPreviousFilter:(id)sender
+{
+    [self.fFilterBar switchFilter:NO];
 }
 
 - (void)showGlobalPopover:(id)sender
@@ -3505,178 +3400,9 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 }
 
-- (nullable NSString*)autoImportPath
+- (void)autoImportController:(AutoImportController*)controller openTorrentFile:(NSString*)path
 {
-    if (![self.fDefaults boolForKey:@"AutoImport"]) {
-        return nil;
-    }
-
-    NSString* path = [self.fDefaults stringForKey:@"AutoImportDirectory"];
-    return path.length > 0 ? path.stringByExpandingTildeInPath : nil;
-}
-
-- (void)stopAutoImportWatcher
-{
-    if (self.fAutoImportSource != nil) {
-        dispatch_source_cancel(self.fAutoImportSource);
-        self.fAutoImportSource = nil;
-    }
-}
-
-- (void)changeAutoImport
-{
-    if (self.fAutoImportTimer.valid) {
-        [self.fAutoImportTimer invalidate];
-    }
-
-    self.fAutoImportTimer = nil;
-    self.fAutoImportedNames = nil;
-
-    [self stopAutoImportWatcher];
-    [self startAutoImportWatcher];
-
-    [self checkAutoImportDirectory];
-}
-
-/// Watches the folder now at the auto-import path.
-/// Returns NO, keeping any current watcher, when no folder opens there.
-- (BOOL)startAutoImportWatcher
-{
-    NSString* const autoImportPath = [self autoImportPath];
-    if (autoImportPath == nil) {
-        return NO;
-    }
-
-    int const fd = open(autoImportPath.fileSystemRepresentation, O_EVTONLY);
-    if (fd < 0) {
-        return NO;
-    }
-
-    [self stopAutoImportWatcher];
-    dispatch_source_t const source = dispatch_source_create(
-        DISPATCH_SOURCE_TYPE_VNODE,
-        fd,
-        DISPATCH_VNODE_WRITE | DISPATCH_VNODE_DELETE | DISPATCH_VNODE_RENAME,
-        dispatch_get_main_queue());
-
-    __weak __auto_type weakSelf = self;
-    dispatch_source_set_event_handler(source, ^{
-        __strong __auto_type strongSelf = weakSelf;
-        if (strongSelf == nil) {
-            return;
-        }
-
-        // folder moved or deleted: watch the folder now at the path, if any;
-        // otherwise keep this source, so moving the folder back re-arms it
-        unsigned long const flags = dispatch_source_get_data(source);
-        if ((flags & (DISPATCH_VNODE_DELETE | DISPATCH_VNODE_RENAME)) != 0 && ![strongSelf startAutoImportWatcher]) {
-            return;
-        }
-
-        [strongSelf handleAutoImportDirectoryChange];
-    });
-
-    dispatch_source_set_cancel_handler(source, ^{
-        close(fd);
-    });
-
-    self.fAutoImportSource = source;
-    dispatch_resume(source);
-
-    return YES;
-}
-
-- (void)handleAutoImportDirectoryChange
-{
-    if ([self autoImportPath] == nil) {
-        return;
-    }
-
-    if (self.fAutoImportTimer.valid) {
-        [self.fAutoImportTimer invalidate];
-    }
-
-    // check again in 10 seconds in case torrent file wasn't complete
-    __weak __auto_type weakSelf = self;
-    self.fAutoImportTimer = [NSTimer scheduledTimerWithTimeInterval:10.0 repeats:NO block:^(NSTimer* _Nonnull) {
-        [weakSelf checkAutoImportDirectory];
-    }];
-
-    [self checkAutoImportDirectory];
-}
-
-- (void)checkAutoImportDirectory
-{
-    NSString* path = [self autoImportPath];
-    if (path == nil) {
-        return;
-    }
-
-    NSArray<NSString*>* importedNames;
-    if (!(importedNames = [NSFileManager.defaultManager contentsOfDirectoryAtPath:path error:NULL])) {
-        return;
-    }
-
-    //only check files that have not been checked yet
-    NSMutableArray* newNames = [importedNames mutableCopy];
-
-    if (self.fAutoImportedNames) {
-        [newNames removeObjectsInArray:self.fAutoImportedNames];
-    } else {
-        self.fAutoImportedNames = [[NSMutableArray alloc] init];
-    }
-    [self.fAutoImportedNames setArray:importedNames];
-
-    for (NSString* file in newNames) {
-        if ([file hasPrefix:@"."]) {
-            continue;
-        }
-
-        NSString* fullFile = [path stringByAppendingPathComponent:file];
-
-        if (![NSURL fileURLWithPath:fullFile].isTorrentFile) {
-            continue;
-        }
-
-        NSDictionary<NSFileAttributeKey, id>* fileAttributes = [NSFileManager.defaultManager attributesOfItemAtPath:fullFile
-                                                                                                              error:nil];
-        if (fileAttributes.fileSize == 0) {
-            // Workaround for Firefox downloads happening in two steps: first time being an empty file
-            [self.fAutoImportedNames removeObject:file];
-            continue;
-        }
-
-        auto metainfo = tr_torrent_metainfo{};
-        if (!metainfo.parse_torrent_file(fullFile.UTF8String)) {
-            continue;
-        }
-
-        [self openFiles:@[ fullFile ] addType:AddTypeAuto forcePath:nil];
-
-        NSString* notificationTitle = NSLocalizedString(@"Torrent Added", "notification title");
-
-        NSString* identifier = [@"Torrent File Auto Added " stringByAppendingString:file];
-        UNMutableNotificationContent* content = [UNMutableNotificationContent new];
-        content.title = notificationTitle;
-        content.body = file;
-
-        UNNotificationRequest* request = [UNNotificationRequest requestWithIdentifier:identifier content:content trigger:nil];
-        [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:request withCompletionHandler:nil];
-    }
-}
-
-- (void)beginCreateFile:(NSNotification*)notification
-{
-    NSString* path = [self autoImportPath];
-    if (path == nil) {
-        return;
-    }
-
-    NSString* location = ((NSURL*)notification.object).path;
-
-    if (location && [location.stringByDeletingLastPathComponent.stringByExpandingTildeInPath isEqualToString:path]) {
-        [self.fAutoImportedNames addObject:location.lastPathComponent];
-    }
+    [self openFiles:@[ path ] addType:AddTypeAuto forcePath:nil];
 }
 
 - (NSInteger)outlineView:(NSOutlineView*)outlineView numberOfChildrenOfItem:(id)item
@@ -3860,7 +3586,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 - (void)torrentTableViewSelectionDidChange:(NSNotification*)notification
 {
     [self resetInfo];
-    [self.fWindow.toolbar validateVisibleItems];
+    [self.fToolbarController validate];
 }
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info
@@ -4036,85 +3762,17 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)beginPreviewPanelControl:(QLPreviewPanel*)panel
 {
-    self.fPreviewPanel = panel;
-    self.fPreviewPanel.delegate = self;
-    self.fPreviewPanel.dataSource = self;
+    self.fQuickLookController = [[QuickLookController alloc] initWithTableView:self.fTableView infoController:self.fInfoController];
+    panel.delegate = self.fQuickLookController;
+    panel.dataSource = self.fQuickLookController;
 }
 
 - (void)endPreviewPanelControl:(QLPreviewPanel*)panel
 {
-    self.fPreviewPanel = nil;
-    [self.fWindow.toolbar validateVisibleItems];
-}
-
-- (NSArray<Torrent*>*)quickLookableTorrents
-{
-    NSArray* selectedTorrents = self.fTableView.selectedTorrents;
-    NSMutableArray* qlArray = [NSMutableArray arrayWithCapacity:selectedTorrents.count];
-
-    for (Torrent* torrent in selectedTorrents) {
-        if ((torrent.folder || torrent.complete) && torrent.dataLocation) {
-            [qlArray addObject:torrent];
-        }
-    }
-
-    return qlArray;
-}
-
-- (NSInteger)numberOfPreviewItemsInPreviewPanel:(QLPreviewPanel*)panel
-{
-    if (self.fInfoController.canQuickLook) {
-        return self.fInfoController.quickLookURLs.count;
-    } else {
-        return [self quickLookableTorrents].count;
-    }
-}
-
-- (id<QLPreviewItem>)previewPanel:(QLPreviewPanel*)panel previewItemAtIndex:(NSInteger)index
-{
-    if (self.fInfoController.canQuickLook) {
-        return self.fInfoController.quickLookURLs[index];
-    } else {
-        return [self quickLookableTorrents][index];
-    }
-}
-
-- (BOOL)previewPanel:(QLPreviewPanel*)panel handleEvent:(NSEvent*)event
-{
-    /*if ([event type] == NSKeyDown)
-    {
-        [super keyDown: event];
-        return YES;
-    }*/
-
-    return NO;
-}
-
-- (NSRect)previewPanel:(QLPreviewPanel*)panel sourceFrameOnScreenForPreviewItem:(id<QLPreviewItem>)item
-{
-    if (self.fInfoController.canQuickLook) {
-        return [self.fInfoController quickLookSourceFrameForPreviewItem:item];
-    } else {
-        if (!self.fWindow.visible) {
-            return NSZeroRect;
-        }
-
-        NSInteger const row = [self.fTableView rowForItem:item];
-        if (row == -1) {
-            return NSZeroRect;
-        }
-
-        NSRect frame = [self.fTableView iconRectForRow:row];
-
-        if (!NSIntersectsRect(self.fTableView.visibleRect, frame)) {
-            return NSZeroRect;
-        }
-
-        frame.origin = [self.fTableView convertPoint:frame.origin toView:nil];
-        frame = [self.fWindow convertRectToScreen:frame];
-        frame.origin.y -= frame.size.height;
-        return frame;
-    }
+    panel.dataSource = nil;
+    panel.delegate = nil;
+    self.fQuickLookController = nil;
+    [self.fToolbarController validate];
 }
 
 #pragma mark - Sharing
@@ -4180,322 +3838,39 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     return self.selectedTorrentFileURLs;
 }
 
-#pragma mark - Toolbar
+#pragma mark - MainToolbarControllerDelegate
 
-- (NSToolbarItem*)toolbarItemWithIdentifier:(NSString*)identifier
+- (NSArray<Torrent*>*)mainToolbarAllTorrents
 {
-    NSToolbarItem* item = [[NSToolbarItem alloc] initWithItemIdentifier:identifier];
-    return item;
+    return self.fTorrents;
 }
 
-- (NSImage*)toolbarSymbol:(NSString*)symbolName active:(BOOL)active
+- (BOOL)mainToolbarHasSelection
 {
-    NSImage* img = [NSImage imageWithSystemSymbolName:symbolName accessibilityDescription:nil];
-    if (active) {
-        NSImageSymbolConfiguration* config = [NSImageSymbolConfiguration configurationWithHierarchicalColor:[NSColor controlAccentColor]];
-        return [img imageWithSymbolConfiguration:config];
-    }
-    return img;
+    return self.fTableView.numberOfSelectedRows > 0;
 }
 
-- (NSToolbarItem*)toolbar:(NSToolbar*)toolbar itemForItemIdentifier:(NSString*)ident willBeInsertedIntoToolbar:(BOOL)flag
+- (BOOL)mainToolbarInfoVisible
 {
-    if ([ident isEqualToString:ToolbarItemIdentifierCreate]) {
-        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
-
-        item.label = NSLocalizedString(@"Create", "Create toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Create Torrent File", "Create toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Create a new torrent", "Create toolbar item -> tooltip");
-        item.image = [NSImage imageWithSystemSymbolName:@"doc.badge.plus" accessibilityDescription:nil];
-        item.target = self;
-        item.action = @selector(createFile:);
-        item.autovalidates = NO;
-
-        return item;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierOpenFile]) {
-        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
-
-        item.label = NSLocalizedString(@"Open", "Open toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Open Torrent Files", "Open toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Open a torrent", "Open toolbar item -> tooltip");
-        item.image = [NSImage imageWithSystemSymbolName:@"folder" accessibilityDescription:nil];
-        item.target = self;
-        item.action = @selector(openShowSheet:);
-        item.autovalidates = NO;
-
-        return item;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierOpenWeb]) {
-        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
-
-        item.label = NSLocalizedString(@"Open URL", "Open address toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Open URL", "Open address toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Open torrent from URL", "Open address toolbar item -> tooltip");
-        item.image = [NSImage imageWithSystemSymbolName:@"globe" accessibilityDescription:nil];
-        item.target = self;
-        item.action = @selector(openURLShowSheet:);
-        item.autovalidates = NO;
-
-        return item;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierRemove]) {
-        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
-
-        item.label = NSLocalizedString(@"Remove", "Remove toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Remove Selected", "Remove toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Remove torrent", "Remove toolbar item -> tooltip");
-        item.image = [NSImage imageWithSystemSymbolName:@"nosign" accessibilityDescription:nil];
-        item.target = self;
-        item.action = @selector(removeNoDelete:);
-        item.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
-
-        return item;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierInfo]) {
-        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
-
-        item.label = NSLocalizedString(@"Inspector", "Inspector toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Inspector", "Inspector toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Toggle the torrent inspector", "Inspector toolbar item -> tooltip");
-        item.image = [NSImage imageWithSystemSymbolName:@"info.circle" accessibilityDescription:nil];
-        item.target = self;
-        item.action = @selector(showInfo:);
-
-        return item;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierPauseResumeAll]) {
-        NSArray* images = @[
-            [NSImage imageWithSystemSymbolName:@"pause.circle.fill" accessibilityDescription:nil],
-            [NSImage imageWithSystemSymbolName:@"arrow.clockwise.circle.fill" accessibilityDescription:nil]
-        ];
-
-        NSArray* labels = @[
-            NSLocalizedString(@"Pause all torrents", "All toolbar item -> segment label"),
-            NSLocalizedString(@"Start all torrents", "All toolbar item -> segment label")
-        ];
-
-        NSToolbarItemGroup* groupItem = [NSToolbarItemGroup groupWithItemIdentifier:ident images:images
-                                                                      selectionMode:NSToolbarItemGroupSelectionModeMomentary
-                                                                             labels:labels
-                                                                             target:self
-                                                                             action:@selector(allToolbarClicked:)];
-
-        groupItem.controlRepresentation = NSToolbarItemGroupControlRepresentationExpanded;
-
-        groupItem.label = NSLocalizedString(@"Apply All", "All toolbar item -> label");
-        groupItem.paletteLabel = NSLocalizedString(@"Pause / Resume All", "All toolbar item -> palette label");
-        groupItem.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
-        groupItem.subitems[ToolbarGroupTagPause].autovalidates = NO;
-        groupItem.subitems[ToolbarGroupTagResume].autovalidates = NO;
-        groupItem.subitems[ToolbarGroupTagPause].toolTip = labels[ToolbarGroupTagPause];
-        groupItem.subitems[ToolbarGroupTagResume].toolTip = labels[ToolbarGroupTagResume];
-
-        return groupItem;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierPauseResumeSelected]) {
-        NSArray* images = @[
-            [NSImage imageWithSystemSymbolName:@"pause" accessibilityDescription:nil],
-            [NSImage imageWithSystemSymbolName:@"arrow.clockwise" accessibilityDescription:nil]
-        ];
-
-        NSArray* labels = @[
-            NSLocalizedString(@"Pause torrent", "Selected toolbar item -> segment label"),
-            NSLocalizedString(@"Start torrent", "Selected toolbar item -> segment label")
-        ];
-
-        NSToolbarItemGroup* groupItem = [NSToolbarItemGroup groupWithItemIdentifier:ident images:images
-                                                                      selectionMode:NSToolbarItemGroupSelectionModeMomentary
-                                                                             labels:labels
-                                                                             target:self
-                                                                             action:@selector(selectedToolbarClicked:)];
-
-        groupItem.controlRepresentation = NSToolbarItemGroupControlRepresentationExpanded;
-
-        groupItem.label = NSLocalizedString(@"Apply Selected", "Selected toolbar item -> label");
-        groupItem.paletteLabel = NSLocalizedString(@"Pause / Resume Selected", "Selected toolbar item -> palette label");
-        groupItem.visibilityPriority = NSToolbarItemVisibilityPriorityHigh;
-        groupItem.subitems[ToolbarGroupTagPause].autovalidates = NO;
-        groupItem.subitems[ToolbarGroupTagResume].autovalidates = NO;
-        groupItem.subitems[ToolbarGroupTagPause].toolTip = labels[ToolbarGroupTagPause];
-        groupItem.subitems[ToolbarGroupTagResume].toolTip = labels[ToolbarGroupTagResume];
-
-        return groupItem;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierFilter]) {
-        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
-
-        item.label = NSLocalizedString(@"Filter", "Filter toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Toggle Filter", "Filter toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Toggle the filter bar", "Filter toolbar item -> tooltip");
-        item.image = [NSImage imageWithSystemSymbolName:@"magnifyingglass" accessibilityDescription:nil];
-        item.target = self;
-        item.action = @selector(toggleFilterBar:);
-
-        return item;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierQuickLook]) {
-        NSToolbarItem* item = [self toolbarItemWithIdentifier:ident];
-
-        item.label = NSLocalizedString(@"Quick Look", "QuickLook toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Quick Look", "QuickLook toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Quick Look", "QuickLook toolbar item -> tooltip");
-        item.image = [NSImage imageWithSystemSymbolName:@"eye" accessibilityDescription:nil];
-        item.target = self;
-        item.action = @selector(toggleQuickLook:);
-        item.visibilityPriority = NSToolbarItemVisibilityPriorityLow;
-
-        return item;
-    } else if ([ident isEqualToString:ToolbarItemIdentifierShare]) {
-        NSSharingServicePickerToolbarItem* item = [[NSSharingServicePickerToolbarItem alloc] initWithItemIdentifier:ident];
-
-        item.delegate = self;
-
-        item.label = NSLocalizedString(@"Share", "Share toolbar item -> label");
-        item.paletteLabel = NSLocalizedString(@"Share", "Share toolbar item -> palette label");
-        item.toolTip = NSLocalizedString(@"Share torrent file", "Share toolbar item -> tooltip");
-        item.visibilityPriority = NSToolbarItemVisibilityPriorityLow;
-
-        return item;
-    } else {
-        return nil;
-    }
+    return self.fInfoController.window.visible;
 }
 
-- (void)allToolbarClicked:(NSToolbarItemGroup*)sender
+- (BOOL)mainToolbarFilterBarVisible
 {
-    NSInteger segment = sender.selectedIndex;
-    switch (segment) {
-    case ToolbarGroupTagPause:
-        [self stopAllTorrents:sender];
-        break;
-    case ToolbarGroupTagResume:
-        [self resumeAllTorrents:sender];
-        break;
-    }
+    return !(self.fFilterBar == nil || self.fFilterBar.isHidden);
 }
 
-- (void)selectedToolbarClicked:(NSToolbarItemGroup*)sender
+- (BOOL)mainToolbarQuickLookVisible
 {
-    NSInteger segment = sender.selectedIndex;
-    switch (segment) {
-    case ToolbarGroupTagPause:
-        [self stopSelectedTorrents:sender];
-        break;
-    case ToolbarGroupTagResume:
-        [self resumeSelectedTorrents:sender];
-        break;
-    }
-}
-
-- (NSArray*)toolbarAllowedItemIdentifiers:(NSToolbar*)toolbar
-{
-    return @[
-        ToolbarItemIdentifierCreate,
-        ToolbarItemIdentifierOpenFile,
-        ToolbarItemIdentifierOpenWeb,
-        ToolbarItemIdentifierRemove,
-        ToolbarItemIdentifierPauseResumeSelected,
-        ToolbarItemIdentifierPauseResumeAll,
-        ToolbarItemIdentifierShare,
-        ToolbarItemIdentifierQuickLook,
-        ToolbarItemIdentifierFilter,
-        ToolbarItemIdentifierInfo,
-        NSToolbarSpaceItemIdentifier,
-        NSToolbarFlexibleSpaceItemIdentifier
-    ];
-}
-
-- (NSArray*)toolbarDefaultItemIdentifiers:(NSToolbar*)toolbar
-{
-    return @[
-        ToolbarItemIdentifierCreate,
-        ToolbarItemIdentifierOpenFile,
-        ToolbarItemIdentifierRemove,
-        NSToolbarSpaceItemIdentifier,
-        ToolbarItemIdentifierPauseResumeAll,
-        NSToolbarFlexibleSpaceItemIdentifier,
-        ToolbarItemIdentifierShare,
-        ToolbarItemIdentifierQuickLook,
-        ToolbarItemIdentifierFilter,
-        ToolbarItemIdentifierInfo,
-    ];
+    return self.fQuickLookController != nil;
 }
 
 - (BOOL)validateToolbarItem:(NSToolbarItem*)toolbarItem
 {
-    NSString* ident = toolbarItem.itemIdentifier;
-
-    //enable remove item
-    if ([ident isEqualToString:ToolbarItemIdentifierRemove]) {
-        return self.fTableView.numberOfSelectedRows > 0;
-    }
-
-    // enable all torrents pause/resume segment
-    if ([ident isEqualToString:ToolbarItemIdentifierPauseResumeAll]) {
-        NSToolbarItemGroup* group = (NSToolbarItemGroup*)toolbarItem;
-
-        BOOL canPauseAll = NO;
-        for (Torrent* torrent in self.fTorrents) {
-            if (torrent.active || torrent.waitingToStart) {
-                canPauseAll = YES;
-                break;
-            }
-        }
-
-        BOOL canResumeAll = NO;
-        for (Torrent* torrent in self.fTorrents) {
-            if (!torrent.active && !torrent.waitingToStart && !torrent.finishedSeeding) {
-                canResumeAll = YES;
-                break;
-            }
-        }
-
-        group.subitems[ToolbarGroupTagPause].enabled = canPauseAll;
-        group.subitems[ToolbarGroupTagResume].enabled = canResumeAll;
-
-        return canPauseAll || canResumeAll;
-    }
-
-    // enable selected torrents pause/resume segment
-    if ([ident isEqualToString:ToolbarItemIdentifierPauseResumeSelected]) {
-        NSToolbarItemGroup* group = (NSToolbarItemGroup*)toolbarItem;
-
-        BOOL canPauseSelected = NO;
-        for (Torrent* torrent in self.fTableView.selectedTorrents) {
-            if (torrent.active || torrent.waitingToStart) {
-                canPauseSelected = YES;
-                break;
-            }
-        }
-
-        BOOL canResumeSelected = NO;
-        for (Torrent* torrent in self.fTableView.selectedTorrents) {
-            if (!torrent.active && !torrent.waitingToStart) {
-                canResumeSelected = YES;
-                break;
-            }
-        }
-
-        group.subitems[ToolbarGroupTagPause].enabled = canPauseSelected;
-        group.subitems[ToolbarGroupTagResume].enabled = canResumeSelected;
-
-        return canPauseSelected || canResumeSelected;
-    }
-
-    //set info item
-    if ([ident isEqualToString:ToolbarItemIdentifierInfo]) {
-        toolbarItem.image = [self toolbarSymbol:@"info.circle" active:self.fInfoController.window.visible];
-        return YES;
-    }
-
-    //set filter item
-    if ([ident isEqualToString:ToolbarItemIdentifierFilter]) {
-        BOOL shown = !(self.fFilterBar == nil || self.fFilterBar.isHidden);
-        toolbarItem.image = [self toolbarSymbol:@"magnifyingglass" active:shown];
-        return YES;
-    }
-
-    //set quick look item
-    if ([ident isEqualToString:ToolbarItemIdentifierQuickLook]) {
-        toolbarItem.image = [self toolbarSymbol:@"eye" active:(self.fPreviewPanel != nil)];
-        return self.fTableView.numberOfSelectedRows > 0;
-    }
-
-    return YES;
+    return [self.fToolbarController validateToolbarItem:toolbarItem];
 }
+
+#pragma mark - NSMenuItemValidation
 
 - (BOOL)validateMenuItem:(NSMenuItem*)menuItem
 {
@@ -4510,47 +3885,14 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     BOOL canUseTable = self.fWindow.keyWindow || menuItem.menu.supermenu != NSApp.mainMenu;
 
     //enable open items
-    if (action == @selector(openShowSheet:) || action == @selector(openURLShowSheet:)) {
+    if (action == @selector(openShowSheet:) || action == @selector(openWithOptionsShowSheet:) || action == @selector(openURLShowSheet:)) {
         return self.fWindow.attachedSheet == nil;
     }
 
     //enable sort options
     if (action == @selector(setSort:)) {
-        SortType sortType;
-        switch (menuItem.tag) {
-        case SortTagOrder:
-            sortType = SortTypeOrder;
-            break;
-        case SortTagDate:
-            sortType = SortTypeDate;
-            break;
-        case SortTagName:
-            sortType = SortTypeName;
-            break;
-        case SortTagProgress:
-            sortType = SortTypeProgress;
-            break;
-        case SortTagState:
-            sortType = SortTypeState;
-            break;
-        case SortTagTracker:
-            sortType = SortTypeTracker;
-            break;
-        case SortTagActivity:
-            sortType = SortTypeActivity;
-            break;
-        case SortTagSize:
-            sortType = SortTypeSize;
-            break;
-        case SortTagETA:
-            sortType = SortTypeETA;
-            break;
-        default:
-            NSAssert1(NO, @"Unknown sort tag received: %ld", [menuItem tag]);
-            sortType = SortTypeOrder;
-        }
-
-        menuItem.state = [sortType isEqualToString:[self.fDefaults stringForKey:@"Sort"]] ? NSControlStateValueOn : NSControlStateValueOff;
+        BOOL const selected = [menuItem.identifier isEqualToString:[self.fDefaults stringForKey:@"Sort"]];
+        menuItem.state = selected ? NSControlStateValueOn : NSControlStateValueOff;
         return self.fWindow.visible;
     }
 
@@ -4594,7 +3936,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 
     //enable prev/next inspector tab
-    if (action == @selector(setInfoTab:)) {
+    if (action == @selector(selectNextInfoTab:) || action == @selector(selectPreviousInfoTab:)) {
         return self.fInfoController.window.visible;
     }
 
@@ -4628,7 +3970,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 
     //enable prev/next filter button
-    if (action == @selector(switchFilter:)) {
+    if (action == @selector(selectNextFilter:) || action == @selector(selectPreviousFilter:)) {
         return self.fWindow.visible && filterBarVisible;
     }
 
@@ -4825,9 +4167,9 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 
     //enable reverse sort item
-    if (action == @selector(setSortReverse:)) {
-        BOOL const isReverse = menuItem.tag == SortOrderTagDescending;
-        menuItem.state = (isReverse == [self.fDefaults boolForKey:@"SortReverse"]) ? NSControlStateValueOn : NSControlStateValueOff;
+    if (action == @selector(setSortAscending:) || action == @selector(setSortDescending:)) {
+        BOOL const isDescending = (action == @selector(setSortDescending:));
+        menuItem.state = (isDescending == [self.fDefaults boolForKey:@"SortReverse"]) ? NSControlStateValueOn : NSControlStateValueOff;
         return ![[self.fDefaults stringForKey:@"Sort"] isEqualToString:SortTypeOrder];
     }
 
@@ -5009,85 +4351,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [NSWorkspace.sharedWorkspace openURL:[NSURL URLWithString:kHelpURL]];
 }
 
-- (void)rpcCallback:(tr_rpc_callback_type)type forTorrentId:(std::optional<tr_torrent_id_t>)torrentId
+- (void)rpcController:(RpcController*)controller didAddTorrent:(Torrent*)torrent
 {
-    @autoreleasepool {
-        dispatch_async(dispatch_get_main_queue(), ^{
-            //get the torrent
-            Torrent* torrent = nil;
-            if (torrentId.has_value() && (type != TR_RPC_TORRENT_ADDED && type != TR_RPC_SESSION_CHANGED && type != TR_RPC_SESSION_CLOSE)) {
-                torrent = [self torrentForId:*torrentId];
-
-                if (!torrent) {
-                    NSLog(@"No torrent found matching the given torrent id from the RPC callback!");
-                    return;
-                }
-            }
-
-            switch (type) {
-            case TR_RPC_TORRENT_ADDED:
-                if (torrentId.has_value()) {
-                    if (auto* const torrentStruct = tr_torrentFindFromId(self.fLib, *torrentId); torrentStruct != nullptr) {
-                        [self rpcAddTorrentStruct:torrentStruct];
-                    }
-                }
-                break;
-
-            case TR_RPC_TORRENT_STARTED:
-            case TR_RPC_TORRENT_STOPPED:
-                [self rpcStartedStoppedTorrent:torrent];
-                break;
-
-            case TR_RPC_TORRENT_REMOVING:
-                [self rpcRemoveTorrent:torrent deleteData:NO];
-                break;
-
-            case TR_RPC_TORRENT_TRASHING:
-                [self rpcRemoveTorrent:torrent deleteData:YES];
-                break;
-
-            case TR_RPC_TORRENT_CHANGED:
-                [self rpcChangedTorrent:torrent];
-                break;
-
-            case TR_RPC_TORRENT_MOVED:
-                [self rpcMovedTorrent:torrent];
-                break;
-
-            case TR_RPC_SESSION_QUEUE_POSITIONS_CHANGED:
-                [self rpcUpdateQueue];
-                break;
-
-            case TR_RPC_SESSION_CHANGED:
-                [self.prefsController rpcUpdatePrefs];
-                break;
-
-            case TR_RPC_SESSION_CLOSE:
-                self.fQuitRequested = YES;
-                [NSApp terminate:self];
-                break;
-
-            default:
-                NSAssert1(NO, @"Unknown RPC command received: %d", type);
-            }
-        });
-    }
-}
-
-- (void)rpcAddTorrentStruct:(struct tr_torrent*)torrentStruct
-{
-    NSString* location = tr_strv_to_utf8_nsstring(tr_torrentGetDownloadDir(torrentStruct));
-
-    Torrent* torrent = [[Torrent alloc] initWithTorrentStruct:torrentStruct location:location lib:self.fLib];
-
-    //change the location if the group calls for it (this has to wait until after the torrent is created)
-    if ([GroupsController.groups usesCustomDownloadLocationForIndex:torrent.groupValue]) {
-        location = [GroupsController.groups customDownloadLocationForIndex:torrent.groupValue];
-        [torrent changeDownloadFolderBeforeUsing:location determinationType:TorrentDeterminationAutomatic];
-    }
-
-    [self.fTorrents addObject:torrent];
-
     if (!self.fAddingTransfers) {
         self.fAddingTransfers = [[NSMutableSet alloc] init];
     }
@@ -5096,17 +4361,17 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [self fullUpdateUI];
 }
 
-- (void)rpcRemoveTorrent:(Torrent*)torrent deleteData:(BOOL)deleteData
+- (void)rpcController:(RpcController*)controller removeTorrent:(Torrent*)torrent deleteData:(BOOL)deleteData
 {
     [self confirmRemoveTorrents:@[ torrent ] deleteData:deleteData];
 }
 
-- (void)rpcStartedStoppedTorrent:(Torrent*)torrent
+- (void)rpcController:(RpcController*)controller didStartOrStopTorrent:(Torrent*)torrent
 {
     [self fullUpdateUI];
 }
 
-- (void)rpcChangedTorrent:(Torrent*)torrent
+- (void)rpcController:(RpcController*)controller didChangeTorrent:(Torrent*)torrent
 {
     [self requestStats:^{
         if ([self.fTableView.selectedTorrents containsObject:torrent]) {
@@ -5116,7 +4381,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }];
 }
 
-- (void)rpcMovedTorrent:(Torrent*)torrent
+- (void)rpcController:(RpcController*)controller didMoveTorrent:(Torrent*)torrent
 {
     [torrent updateTimeMachineExclude];
 
@@ -5125,9 +4390,20 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 }
 
-- (void)rpcUpdateQueue
+- (void)rpcControllerDidUpdateQueue:(RpcController*)controller
 {
     [self requestStats:nil];
+}
+
+- (void)rpcControllerDidChangeSession:(RpcController*)controller
+{
+    [self.prefsController rpcUpdatePrefs];
+}
+
+- (void)rpcControllerDidRequestSessionClose:(RpcController*)controller
+{
+    self.fQuitRequested = YES;
+    [NSApp terminate:self];
 }
 
 - (void)sortTorrentsByQueuePosition

@@ -2,7 +2,7 @@
 "Speed" = "Ширина канала";
 "KB/s" = "КБ/с";
 "Ratio:" = "Для рейтинга:";
-"Peer Connections" = "Дополнительно";
+"Peer Connections" = "Соединения с участниками";
 "Maximum peers:" = "Максимум подключений:";
 "Unlimited" = "Неограниченно";
 "Use Global Settings" = "Общие настройки";

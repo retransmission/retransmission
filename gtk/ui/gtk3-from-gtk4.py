@@ -10,6 +10,9 @@
 # What GTK 3 needs and GTK 4 lacks goes in a comment, which GtkBuilder ignores:
 #   <!-- gtk3: <property name="ypad">6</property> -->
 # The comment's XML is added where the comment is, after the conversion.
+#
+# A comment can also put its object in another one, e.g. a label in one that gets clicks:
+#   <!-- gtk3-parent: GtkEventBox -->
 
 import sys
 import xml.etree.ElementTree as ET
@@ -186,6 +189,17 @@ def convert_object(obj, parent_child, radio_groups):
     for c in obj.findall('child'):
         for sub in c.findall('object'):
             convert_object(sub, c, radio_groups)
+            wrap_in_gtk3_parent(sub, c)
+
+
+def wrap_in_gtk3_parent(obj, parent_child):
+    prefix = 'gtk3-parent:'
+    for e in obj:
+        if e.tag is ET.Comment and e.text.strip().startswith(prefix):
+            parent = ET.Element('object', {'class': e.text.strip().removeprefix(prefix).strip()})
+            parent.extend([prop('visible', 'True'), child(obj)])
+            replace(parent_child, obj, [parent])
+            return
 
 
 def apply_gtk3_comments(element):

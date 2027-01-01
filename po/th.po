@@ -105,7 +105,7 @@ msgstr "seed โดยไม่คำนึงถึงกิจกรรม"
 
 #: ../gtk/DetailsDialog.cc:496
 msgid "Stop seeding if idle for N minutes:"
-msgstr "หยุดการ seed ถ้าว่างกิจกรรมเป็นเวลา"
+msgstr "หยุดการ seed ถ้าไม่มีกิจกรรมเป็นเวลา N นาที:"
 
 #: ../gtk/DetailsDialog.cc:527 ../gtk/Torrent.cc:431
 msgid "Queued for verification"
@@ -210,15 +210,15 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1018
 msgid "No errors"
-msgstr "ไม่พบข้อพิดพลาด"
+msgstr "ไม่พบข้อผิดพลาด"
 
 #: ../gtk/DetailsDialog.cc:1038
 msgid "Never"
-msgstr "ไม่ต้อง"
+msgstr "ไม่เคย"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
-msgstr "เริ่มทำงานเดี๋ยวนี้"
+msgstr "กำลังทำงานอยู่ตอนนี้"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
@@ -629,7 +629,7 @@ msgstr ""
 
 #: ../gtk/MakeDialog.cc:386 ../gtk/MakeDialog.cc:552 ../gtk/ui/gtk3/MakeDialog.ui:172 ../gtk/ui/gtk4/MakeDialog.ui:100
 msgid "No source selected"
-msgstr "ไม่ได้เลือกแหล่งข้อมูลที่ไว้"
+msgstr "ไม่ได้เลือกแหล่งข้อมูลไว้"
 
 #: ../gtk/MessageLogWindow.cc:104
 msgctxt "Logging level"
@@ -726,7 +726,7 @@ msgstr ""
 
 #: ../gtk/PrefsDialog.cc:315
 msgid "Prefer encryption"
-msgstr "ใช้การเข้ารหัส"
+msgstr "เลือกใช้การเข้ารหัสก่อน"
 
 #: ../gtk/PrefsDialog.cc:316
 msgid "Require encryption"
@@ -1177,7 +1177,7 @@ msgstr "คุณสมบัติทอร์เรนต์"
 
 #: ../gtk/transmission.ui:89 ../gtk/transmission.ui:300
 msgid "Open Fold_er"
-msgstr "เปิดโพลเ_ดอร์"
+msgstr "เปิดโฟลเ_ดอร์"
 
 #: ../gtk/transmission.ui:97 ../gtk/transmission.ui:366 ../gtk/ui/gtk3/MainWindow.ui:39 ../gtk/ui/gtk4/MainWindow.ui:44
 msgid "_Start"
@@ -1233,7 +1233,7 @@ msgstr "ตรวจสอบข้อมูลในเครื่อง"
 
 #: ../gtk/transmission.ui:159 ../gtk/transmission.ui:428
 msgid "Copy _Magnet Link to Clipboard"
-msgstr "คัดลองลิงก์แม่เ_หล็กไปยังคลิปบอร์ด"
+msgstr "คัดลอกลิงก์แม่เ_หล็กไปยังคลิปบอร์ด"
 
 #: ../gtk/transmission.ui:166 ../gtk/transmission.ui:435 ../gtk/ui/gtk3/MainWindow.ui:67 ../gtk/ui/gtk3/MainWindow.ui:69 ../gtk/ui/gtk4/MainWindow.ui:62 ../gtk/ui/gtk4/MainWindow.ui:64
 msgid "Remove torrent"
@@ -1253,7 +1253,7 @@ msgstr "แถบเครื่องมือ"
 
 #: ../gtk/transmission.ui:193
 msgid "_Filterbar"
-msgstr "แถบมุมมอง"
+msgstr "แถบตัวกรอง"
 
 #: ../gtk/transmission.ui:197
 msgid "_Statusbar"
@@ -1445,7 +1445,7 @@ msgstr "อัตราเร็ว"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:887 ../gtk/ui/gtk4/DetailsDialog.ui:663
 msgid "Honor global _limits"
-msgstr "ขอบข่ายสากลที่มีชื่อเสียง"
+msgstr "ทำตามขีดจำกัดหลัก"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:903 ../gtk/ui/gtk4/DetailsDialog.ui:676
 msgid "Limit _download speed ({speed_units}):"
@@ -1547,7 +1547,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:366 ../gtk/ui/gtk4/MakeDialog.ui:252
 msgid "_Private torrent"
-msgstr "ทอร์เรนส่วนตัว"
+msgstr "ทอร์เรนต์ส่วนตัว"
 
 #: ../gtk/ui/gtk3/MakeProgressDialog.ui:81 ../gtk/ui/gtk4/MakeProgressDialog.ui:19
 msgid "Creating torrent…"
@@ -1899,7 +1899,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1928 ../gtk/ui/gtk4/PrefsDialog.ui:1433
 msgid "IP addresses may use wildcards, such as 192.168.*.*"
-msgstr "IP addresse อาจจะใช้เครื่องหมายไม่จำเพาะ อย่าเช่น 192.168.*.*"
+msgstr "ที่อยู่ IP อาจจะใช้เครื่องหมายไม่จำเพาะ อย่างเช่น 192.168.*.*"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1959 ../gtk/ui/gtk4/PrefsDialog.ui:1454
 msgid "Remote"
@@ -1915,7 +1915,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:69 ../gtk/ui/gtk4/RelocateDialog.ui:20
 msgid "Location"
-msgstr "ที่อยู่"
+msgstr "ตำแหน่ง"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:86 ../gtk/ui/gtk4/RelocateDialog.ui:33
 msgid "Torrent _location:"
@@ -1927,7 +1927,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:128 ../gtk/ui/gtk4/RelocateDialog.ui:68
 msgid "Local data is _already there"
-msgstr "เมื่อข้อมูลเ_สร็จให้นำมาตั้งไว้ที่นี่"
+msgstr "_ข้อมูลในเครื่องอยู่ที่นั่นแล้ว"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:70 ../gtk/ui/gtk4/StatsDialog.ui:20
 msgid "Current Session"

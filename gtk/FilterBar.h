@@ -59,6 +59,9 @@ public:
 
     [[nodiscard]] Glib::RefPtr<Model> get_filter_model() const;
 
+    // shows every torrent
+    void clear();
+
     // with the number of torrents that pass the filter, when that or the total may have changed
     [[nodiscard]] sigc::signal<void(guint)>& signal_visible_count_changed();
 

@@ -4,7 +4,9 @@
 // License text can be found in the licenses/ folder.
 
 #include <array>
+#include <cstddef>
 #include <string_view>
+#include <utility>
 
 #include <gtest/gtest.h>
 
@@ -24,7 +26,7 @@ using tr::serializer::to_variant;
 namespace
 {
 template<typename T, size_t N>
-void testModeRoundtrip(std::array<std::pair<std::string_view, T>, N> const& items)
+void test_mode_roundtrip(std::array<std::pair<std::string_view, T>, N> const& items)
 {
     for (auto const& [key, mode] : items) {
         auto const var = to_variant(mode);
@@ -53,7 +55,7 @@ TEST_F(ConverterTest, showModeStringsRoundtrip)
     });
     static_assert(Items.size() == tr::app::ShowModeCount);
 
-    testModeRoundtrip(Items);
+    test_mode_roundtrip(Items);
 }
 
 TEST_F(ConverterTest, sortModeStringsRoundtrip)
@@ -72,7 +74,7 @@ TEST_F(ConverterTest, sortModeStringsRoundtrip)
     });
     static_assert(Items.size() == tr::app::SortModeCount);
 
-    testModeRoundtrip(Items);
+    test_mode_roundtrip(Items);
 }
 
 TEST_F(ConverterTest, statsModeStringsRoundtrip)
@@ -85,5 +87,5 @@ TEST_F(ConverterTest, statsModeStringsRoundtrip)
     });
     static_assert(Items.size() == tr::app::StatsModeCount);
 
-    testModeRoundtrip(Items);
+    test_mode_roundtrip(Items);
 }

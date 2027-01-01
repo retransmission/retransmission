@@ -11,10 +11,10 @@
 
 #include <small/vector.hpp>
 
-#include "libtransmission-app/torrent.h"
-
 namespace tr::app
 {
+
+struct TrackerStat;
 
 // each client maps `phrase` to its own sentence, filled from the fields that phrase names
 struct TrackerStatusLine {

@@ -1,6 +1,6 @@
 "Pieces:" = "Parti:";
 "N/A" = "N/D";
-"Privacy:" = "Sicurezza:";
+"Privacy:" = "Privacy:";
 "Location:" = "File dati:";
 "Location" = "Posizione";
 "Creator:" = "Creatore:";
@@ -8,4 +8,4 @@
 "Comment:" = "Commento:";
 "Hash:" = "Hash:";
 "Details" = "Informazioni torrent";
-"Was:" = "Was:";
+"Was:" = "Era:";

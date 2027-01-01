@@ -1,0 +1,98 @@
+.Dd June 26, 2010
+.Dt RETRANSMISSION-QT 1
+.Sh NAME
+.Nm retransmission-qt
+.Nd a bittorrent client
+.Sh SYNOPSIS
+.Nm retransmission-qt
+.Fl h
+.Nm
+.Op Nm options
+.Op Fl -
+.Op Ar torrent ...
+.Op Fl \-\- Ar Qt options ...
+.Sh DESCRIPTION
+.Nm
+is a fast and easy BitTorrent client.
+.Pp
+BitTorrent is a peer-to-peer file transfer protocol which uses a
+metainfo file (usually with the .torrent file extension) and a central
+tracker to distribute file data amongst a group of peers. For more
+information on the BitTorrent protocol see http://www.bittorrent.org/
+.Sh OPTIONS
+.Bl -tag -width Ds
+.It Fl h Fl -help
+Show help options
+.It Fl g Fl -config-dir Ar directory
+Where to look for configuration files. This can be used to swap between using the cli, daemon, gtk, and qt clients.
+See https://github.com/retransmission/retransmission/blob/main/docs/Configuration-Files.md for more information.
+.It Fl m Fl -minimized
+Start minimized in notification area.
+This needs the notification area icon; without it the window opens normally.
+.It Fl p Fl -port Ar port
+Port to use when connecting to an existing session
+.It Fl r Fl -remote Ar host
+Connect to an existing session at the specified hostname
+.It Fl u Fl -username Ar username
+Username to use when connecting to an existing session
+.It Fl v Fl -version
+Show version number and exit
+.It Fl w Fl -password Ar password
+Password to use when connecting to an existing session
+.El
+.Pp
+Each
+.Ar torrent
+to add is a .torrent file, a URL or a magnet link.
+.Pp
+Any client already running on the same config dir takes over the launch: it receives the
+torrents you named, or comes to the front when you named none, and no second client starts.
+The exceptions are
+.Fl p ,
+.Fl r ,
+.Fl u
+and
+.Fl w ,
+which always start a client for the session they name.
+.Sh ENVIRONMENT
+.Bl -tag -width Fl
+.It Ev RETRANSMISSION_HOME
+Sets the default config-dir.
+If it is set but empty, the built-in default is used and
+.Ev TRANSMISSION_HOME
+is ignored.
+.It Ev TRANSMISSION_HOME
+Sets the default config-dir if
+.Ev RETRANSMISSION_HOME
+is not set.
+.El
+.Sh FILES
+.Bl -tag -width Ds -compact
+.It ~/.config/transmission
+The config-dir used unless
+.Op Fl g ,
+.Op Ev RETRANSMISSION_HOME ,
+or
+.Op Ev TRANSMISSION_HOME
+selects another.
+.El
+.Sh AUTHORS
+.An -nosplit
+.Nm
+was written by
+.An Charles Kerr ,
+.An Josh Elsasser ,
+.An Eric Petit ,
+.An Mitchell Livingston ,
+and
+.An Mike Gelfand .
+.Sh SEE ALSO
+.Xr retransmission-create 1 ,
+.Xr retransmission-daemon 1 ,
+.Xr retransmission-edit 1 ,
+.Xr retransmission-gtk 1 ,
+.Xr retransmission-qt 1 ,
+.Xr retransmission-remote 1 ,
+.Xr retransmission-show 1
+.Pp
+https://retransmission.org/

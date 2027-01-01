@@ -7,7 +7,6 @@
 
 #include <chrono>
 #include <memory>
-#include <optional>
 
 #include <sigslot/signal.hpp>
 
@@ -25,9 +24,11 @@ struct PollIntervals {
 
 // Keeps a `Session`'s torrents, stats and info fresh: every `tick` refreshes the
 // recently active torrents, the stats and the info; once per `full_list` the
-// torrent poll asks for every torrent instead, so the list also learns of
-// removals and of torrents that never showed activity. A stopped session pauses the
-// timer, and a new session source, a reconnect or a renumbering gets `refresh_now()`.
+// torrent poll asks for every torrent instead, for what `recently_active` misses:
+// removals and changes older than its window or from before a daemon restart, and
+// changes the daemon doesn't count as activity, e.g. tracker errors and peer counts.
+// A new session source, a reconnect or a renumbering gets `refresh_now()`, which also
+// starts the ticks. A stopped session stops them.
 // Each `Session` owns one.
 class SessionPoller
 {
@@ -40,30 +41,19 @@ public:
     SessionPoller& operator=(SessionPoller&&) = delete;
     SessionPoller& operator=(SessionPoller const&) = delete;
 
-    // Idempotent; the first tick, one interval away, is a full poll.
-    // Ticks before the session is reachable are answered as network errors and change nothing.
-    void start();
-
-    // Disarms the timer. Requests already in flight still land in the session.
-    void stop();
-
     // Fetches everything now: every torrent with `MainAll`, the stats, the info.
-    // Counts as the full poll, and while running restarts the tick so the next one
-    // is a whole interval away.
+    // Counts as the full poll, and the next tick is a whole interval away.
     void refresh_now();
 
 private:
-    friend class Session;
-
     void tick();
 
     Session& session_;
     PollIntervals const intervals_;
     std::unique_ptr<tr::Timer> const timer_;
 
-    // when the list was last fetched whole; empty until then, so the first tick is a full poll
-    std::optional<std::chrono::steady_clock::time_point> last_full_;
-    bool running_ = false;
+    // when the list was last fetched whole
+    std::chrono::steady_clock::time_point last_full_;
 
     sigslot::scoped_connection source_changed_connection_;
     sigslot::scoped_connection reconnected_connection_;

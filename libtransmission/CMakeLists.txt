@@ -110,6 +110,7 @@ target_sources(${TR_NAME}
         net.h
         open-files.cc
         open-files.h
+        parsed-url.h
         peer-common.h
         peer-io.cc
         peer-io.h
@@ -157,6 +158,8 @@ target_sources(${TR_NAME}
         session.h
         shared-string.cc
         shared-string.h
+        siphash.cc
+        siphash.h
         stats.cc
         stats.h
         storage-descriptor.cc
@@ -284,6 +287,7 @@ tr_target_compile_definitions_for_functions(${TR_NAME}
         ntohll
         posix_fadvise
         posix_fallocate
+        pwritev
         sendfile64)
 
 target_include_directories(${TR_NAME}
@@ -312,9 +316,9 @@ target_link_libraries(${TR_NAME}
         ${LIBM_LIBRARY}
         ${LIBQUOTA_LIBRARY}
         ${TR_NETWORK_LIBRARIES}
-        RapidJSON
         simdutf::simdutf
         wildmat
+        transmission::yyjson
         MadlerCrcany
         $<$<BOOL:${WIN32}>:crypt32>
         $<$<BOOL:${WIN32}>:shlwapi>

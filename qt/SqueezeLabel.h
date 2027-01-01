@@ -43,6 +43,7 @@
 
 #include <QtWidgets/QLabel>
 
+// a selectable plain-text label that elides its text when there's no room for all of it
 class SqueezeLabel : public QLabel
 {
     Q_OBJECT
@@ -56,11 +57,7 @@ protected:
 private:
 #if QT_CONFIG(accessibility)
     void updateAccessibilityIfNeeded();
-#endif
 
-private:
-#if QT_CONFIG(accessibility)
     QString old_text_;
-    int old_position_ = -1;
 #endif
 };

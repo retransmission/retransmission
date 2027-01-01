@@ -1,13 +1,13 @@
 # Headless Usage
 
-Retransmission can be run in headless mode as a daemon. The daemon, `transmission-daemon`, runs in the background. It communicates with the world via the usual TCP and UDP bittorrent ports, as well as through TCP port 9091. It's on this last port that the daemon accepts commands from `transmission-remote`. These commands are called Remote Procedure Calls, or RPCs. There are RPCs for all of the interactions between a user and a bittorrent client, including adding and removing torrents, displaying global stats, checking torrent download progress, and shutting down the daemon. Each command completes in a finite amount of time and prints the result to stdout.
+Retransmission can be run in headless mode as a daemon. The daemon, `retransmission-daemon`, runs in the background. It communicates with the world via the usual TCP and UDP bittorrent ports, as well as through TCP port 9091. It's on this last port that the daemon accepts commands from `retransmission-remote`. These commands are called Remote Procedure Calls, or RPCs. There are RPCs for all of the interactions between a user and a bittorrent client, including adding and removing torrents, displaying global stats, checking torrent download progress, and shutting down the daemon. Each command completes in a finite amount of time and prints the result to stdout.
 
 ## Setup
 
 First, the daemon must be started:
 ```
 > mkdir -p ~/.local/log
-> transmission-daemon --logfile ~/.local/log/transmission.log
+> retransmission-daemon --logfile ~/.local/log/transmission.log
 > cat ~/.local/log/transmission.log
 [2022-05-02 17:28:13.652] Transmission 3.00 (bb6b5a062e) started (session.c:769)
 [2022-05-02 17:28:13.652] RPC Server Adding address to whitelist: 127.0.0.1 (rpc-server.c:956)
@@ -36,7 +36,7 @@ The daemon forks into the background immediately.
 
 The daemon automatically makes a config file at `.config/transmission-daemon/settings.json`. It can be edited, but the daemon needs to be stopped first, because the daemon automatically overwrites this file when it exits. To stop the daemon:
 ```
-> transmission-remote --exit
+> retransmission-remote --exit
 localhost:9091/transmission/rpc/ responded: "success"
 > 
 ```
@@ -70,7 +70,7 @@ Now, the config file can be edited. Some settings to draw your attention to:
 
 Once the daemon is configured to your liking, start it back up.
 ```
-> transmission-daemon --logfile ~/.local/log/transmission.log
+> retransmission-daemon --logfile ~/.local/log/transmission.log
 > 
 ```
 Headless Retransmission is now configured.
@@ -78,21 +78,21 @@ Headless Retransmission is now configured.
 ## Usage
 To add a torrent:
 ```
-> transmission-remote --add 'magnet:?xt=urn:btih:ff30c7c268f33f35248f05c1c4ffed6752393157&dn=archl
+> retransmission-remote --add 'magnet:?xt=urn:btih:ff30c7c268f33f35248f05c1c4ffed6752393157&dn=archl
 inux-2022.04.05-x86_64.iso'
 localhost:9091/transmission/rpc/ responded: "success"
 > 
 ```
 To list all torrents:
 ```
-> transmission-remote --list
+> retransmission-remote --list
     ID   Done       Have  ETA           Up    Down  Ratio  Status       Name
      1    41%   359.8 MB  3 min        0.0  2796.0    0.0  Downloading  archlinux-2022.04.05-x86_64.iso
 Sum:            359.8 MB  
 ```
 For session info:
 ```
-> transmission-remote --session-info
+> retransmission-remote --session-info
 VERSION
   Daemon version: 3.00 (bb6b5a062e)
   RPC version: 16
@@ -123,7 +123,7 @@ MISC
 ```
 For session stats:
 ```
-> transmission-remote --session-stats
+> retransmission-remote --session-stats
 
 CURRENT SESSION
   Uploaded:   None
@@ -143,28 +143,28 @@ TOTAL
 ### Selecting torrents
 RPCs like `--remove` and `--stop` require a torrent to be specified with `--torrent <ID>`, where `<ID>` refers to a torrent ID in the output of the `--list` RPC. Here's an example of pausing, resuming, and removing a torrent.
 ```
-> transmission-remote --list
+> retransmission-remote --list
     ID   Done       Have  ETA           Up    Down  Ratio  Status       Name
      1   100%   959.4 MB  Done         0.0     0.0    9.4  Idle         Warp Records - Artificial Intelligence (The Series)
      2   100%   864.4 MB  Done         0.0     0.0    0.7  Idle         archlinux-2022.04.05-x86_64.iso
 Sum:             1.82 GB               0.0     0.0
-> transmission-remote --torrent 2 --stop
+> retransmission-remote --torrent 2 --stop
 localhost:9091/transmission/rpc/ responded: "success"
-> transmission-remote --list
+> retransmission-remote --list
     ID   Done       Have  ETA           Up    Down  Ratio  Status       Name
      1   100%   959.4 MB  Done         0.0     0.0    9.4  Idle         Warp Records - Artificial Intelligence (The Series)
      2   100%   864.4 MB  Done         0.0     0.0    0.7  Stopped      archlinux-2022.04.05-x86_64.iso
 Sum:             1.82 GB               0.0     0.0
-> transmission-remote --torrent 2 --start
+> retransmission-remote --torrent 2 --start
 localhost:9091/transmission/rpc/ responded: "success"
-> transmission-remote --list
+> retransmission-remote --list
     ID   Done       Have  ETA           Up    Down  Ratio  Status       Name
      1   100%   959.4 MB  Done         0.0     0.0    9.4  Idle         Warp Records - Artificial Intelligence (The Series)
      2   100%   864.4 MB  Done         0.0     0.0    0.7  Idle         archlinux-2022.04.05-x86_64.iso
 Sum:             1.82 GB               0.0     0.0
-> transmission-remote --torrent 2 --remove
+> retransmission-remote --torrent 2 --remove
 localhost:9091/transmission/rpc/ responded: "success"
-> transmission-remote --list
+> retransmission-remote --list
     ID   Done       Have  ETA           Up    Down  Ratio  Status       Name
      1   100%   959.4 MB  Done         0.0     0.0    9.4  Idle         Warp Records - Artificial Intelligence (The Series)
 Sum:            959.4 MB               0.0     0.0
@@ -172,4 +172,4 @@ Sum:            959.4 MB               0.0     0.0
 ```
 
 ### Everything else
-For all other RPCs, see the [RPC Specification](rpc-spec.md) page. For more daemon options, see `transmission-daemon`'s man page. For instructions on autostart, i.e. system integration, see your distro's documentation. For most linux distributions, you'll probably want to see systemd's documentation.
+For all other RPCs, see the [RPC Specification](rpc-spec.md) page. For more daemon options, see `retransmission-daemon`'s man page. For instructions on autostart, i.e. system integration, see your distro's documentation. For most linux distributions, you'll probably want to see systemd's documentation.

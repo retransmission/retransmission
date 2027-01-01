@@ -8,16 +8,17 @@
 #include <algorithm>
 #include <cstdint>
 #include <ctime> // time_t
+#include <functional> // std::invoke()
 #include <iterator> // std::back_inserter(), std::empty(), std::size()
 #include <optional>
 #include <span>
 #include <string_view>
+#include <type_traits>
 #include <vector>
 
 #include "libtransmission/string-utils.h" // tr_strv_strip()
 
 #include "libtransmission-app/duration.h"
-#include "libtransmission-app/sum.h"
 #include "libtransmission-app/torrent-status.h"
 #include "libtransmission-app/torrent.h"
 #include "libtransmission-app/uniform-value.h"
@@ -28,6 +29,16 @@ namespace
 {
 
 using Torrents = std::span<Torrent const* const>;
+
+template<typename Getter>
+[[nodiscard]] auto sum(Torrents const torrents, Getter const getter) noexcept
+{
+    auto total = std::remove_cvref_t<std::invoke_result_t<Getter, Torrent const&>>{};
+    for (auto const* const tor : torrents) {
+        total += std::invoke(getter, *tor);
+    }
+    return total;
+}
 
 [[nodiscard]] std::optional<TorrentInfo::RunningTime> running_time(Torrents const torrents, time_t const now) noexcept
 {
@@ -126,27 +137,6 @@ using Torrents = std::span<Torrent const* const>;
     };
 }
 
-[[nodiscard]] TorrentInfo::Origin origin(Torrent const& tor) noexcept
-{
-    using Phrase = TorrentInfo::Origin::Phrase;
-
-    auto const creator = tr_strv_strip(tor.creator().sv());
-    auto const date = std::max(tor.date_created(), time_t{});
-    auto const has_creator = !std::empty(creator);
-    auto const has_date = date > 0;
-
-    auto phrase = Phrase::Unknown;
-    if (has_creator && has_date) {
-        phrase = Phrase::CreatedByOn;
-    } else if (has_creator) {
-        phrase = Phrase::CreatedBy;
-    } else if (has_date) {
-        phrase = Phrase::CreatedOn;
-    }
-
-    return { .phrase = phrase, .creator = creator, .date = date };
-}
-
 } // namespace
 
 std::optional<TorrentInfo> torrent_info(Torrents const torrents, time_t const now)
@@ -168,7 +158,7 @@ std::optional<TorrentInfo> torrent_info(Torrents const torrents, time_t const no
 
     info.state = activity_status(torrents);
     info.running_time = running_time(torrents, now);
-    info.remaining_time = uniform_value(torrents, [](Torrent const& tor) { return remaining_time(tor); });
+    info.eta = uniform_value(torrents, &Torrent::eta);
     info.last_activity = last_activity(torrents, now);
     info.error = uniform_value(torrents, [](Torrent const& tor) { return TorrentInfo::Error{ .status = error_status(tor) }; });
 
@@ -188,7 +178,10 @@ std::optional<TorrentInfo> torrent_info(Torrents const torrents, time_t const no
     }
     info.hash = uniform_value(torrents, &Torrent::hash_string);
     info.is_private = uniform_value(torrents, &Torrent::is_private);
-    info.origin = uniform_value(torrents, [](Torrent const& tor) { return origin(tor); });
+    info.origin = uniform_value(torrents, [](Torrent const& tor) {
+        return TorrentInfo::Origin{ .creator = tr_strv_strip(tor.creator().sv()),
+                                    .date = std::max(tor.date_created(), time_t{}) };
+    });
     info.added = uniform_value(torrents, [](Torrent const& tor) { return std::max(tor.added_date(), time_t{}); });
     if (auto const comment = uniform_value(torrents, &Torrent::comment)) {
         info.comment = comment->sv();

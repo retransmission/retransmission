@@ -30,7 +30,9 @@ private:
     static void onRenameFailed(tr::app::Session::RenameError const& error);
     static void onLocationFailed(tr::app::Session::LocationError const& error);
     static void onStatsResetFailed(tr::app::RequestError const& error);
+    static void onSessionSetFailed(tr::app::RequestError const& error);
+    static void onTorrentEditFailed(tr::app::RequestError const& error);
     static void onAddReport(tr::app::Session::AddReport const& report);
 
-    std::array<sigslot::scoped_connection, 4U> connections_;
+    std::array<sigslot::scoped_connection, 6U> connections_;
 };

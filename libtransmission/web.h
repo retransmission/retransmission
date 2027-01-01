@@ -20,27 +20,37 @@
 #include "libtransmission/constants.h"
 #include "libtransmission/types.h"
 
+// The response struct passed to the user's tr_web::FetchDoneFunc callback
+// when a fetch() finishes.
+struct tr_web_fetch_response {
+    // which failure `errmsg` describes, if it's one that a caller may have its own words for
+    enum class Failure : uint8_t {
+        Other, // or no failure
+        CouldNotConnect,
+        ConnectionLost, // before the whole response came
+    };
+
+    std::string request_url;
+    std::optional<std::string> errmsg; // empty if no error
+
+    long status = 0; // http server response, e.g. 200
+    std::map<std::string, std::string> headers; // keys are lowercased
+    std::string body;
+    std::string primary_ip;
+    bool did_connect = false;
+    bool did_timeout = false;
+    Failure failure = Failure::Other;
+
+    void* user_data = nullptr; // from tr_web::FetchOptions::done_func_user_data
+
+    // Case-insensitive lookup of a response header value.
+    [[nodiscard]] std::optional<std::string_view> header(std::string_view name) const;
+};
+
 class tr_web
 {
 public:
-    // The response struct passed to the user's FetchDoneFunc callback
-    // when a fetch() finishes.
-    struct FetchResponse {
-        std::string request_url;
-        std::optional<std::string> errmsg; // empty if no error
-
-        long status = 0; // http server response, e.g. 200
-        std::map<std::string, std::string> headers; // keys are lowercased
-        std::string body;
-        std::string primary_ip;
-        bool did_connect = false;
-        bool did_timeout = false;
-
-        void* user_data = nullptr; // from FetchOptions::done_func_user_data
-
-        // Case-insensitive lookup of a response header value.
-        [[nodiscard]] std::optional<std::string_view> header(std::string_view name) const;
-    };
+    using FetchResponse = tr_web_fetch_response;
 
     // Callback to invoke when fetch() is done
     using FetchDoneFunc = std::function<void(FetchResponse const&)>;
@@ -172,7 +182,8 @@ public:
         static auto constexpr DefaultTimeoutSecs = std::chrono::seconds{ 120 };
     };
 
-    // Fetches beyond either limit wait for a connection.
+    // Fetches beyond either limit wait for a connection, each host's in the
+    // order they were made. Hosts with fetches waiting take turns.
     // The wait counts toward their timeout.
     // Through an HTTP proxy, all plain-http fetches share the proxy's host limit.
     static auto constexpr MaxTotalConnections = size_t{ 96 };
@@ -256,7 +267,7 @@ public:
             return byte_count;
         }
 
-        // Return the preferred proxy url
+        // Called synchronously by fetch(); unset leaves the proxy to curl's env vars.
         [[nodiscard]] virtual std::optional<std::string> proxyUrl() const
         {
             return std::nullopt;
@@ -285,4 +296,6 @@ private:
     explicit tr_web(Mediator& mediator);
 };
 
+// Fetches through `session`'s proxy and bind addresses, without making the caller wait for the session.
+// `options.done_func` runs on the session thread.
 void tr_sessionFetch(struct tr_session* session, tr_web::FetchOptions&& options);

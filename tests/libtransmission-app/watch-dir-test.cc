@@ -5,7 +5,6 @@
 
 #include <chrono>
 #include <cstddef> // size_t
-#include <filesystem>
 #include <functional>
 #include <memory>
 #include <string>
@@ -28,7 +27,7 @@
 #include "libtransmission-app/watch-dir.h"
 
 #include "../libtransmission/fake-timer.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 namespace
 {
@@ -149,6 +148,14 @@ protected:
         coalesce_timer()->fire();
     }
 
+    // Writes a test asset over `path`. drop() can't: a copy onto an existing file fails on macOS.
+    static void overwrite(std::string const& path, std::string_view const asset)
+    {
+        auto contents = std::vector<char>{};
+        EXPECT_TRUE(tr_file_read(fmt::format("{:s}/{:s}", LIBTRANSMISSION_TEST_ASSETS_DIR, asset), contents));
+        EXPECT_TRUE(tr_file_save(path, std::string_view{ std::data(contents), std::size(contents) }));
+    }
+
     // Waits until the session has renamed the watch dir's `path` as added.
     [[nodiscard]] bool wait_until_added(std::string const& path)
     {
@@ -207,8 +214,10 @@ TEST_F(AppWatchDirTest, addsTorrentsThereBeforeAndAfterItStarts)
     EXPECT_TRUE(wait_until_added(before));
 
     auto const after = drop(Debian, "after.TORRENT"sv);
+    auto const other = drop(Debian, "other.torrent.old"sv);
     rescan();
     EXPECT_TRUE(wait_until_added(after));
+    EXPECT_TRUE(tr_sys_path_exists(other));
 
     EXPECT_EQ(2U, torrent_count());
 }
@@ -259,17 +268,28 @@ TEST_F(AppWatchDirTest, forgetsAPendingScanWhenItStopsWatching)
     EXPECT_EQ(0U, torrent_count());
 }
 
-// A file that doesn't parse yet but has just changed may still be being written.
 TEST_F(AppWatchDirTest, addsAFileOnceItsWriteFinishes)
 {
     auto const path = fmt::format("{:s}/slow.torrent", dir_);
     EXPECT_TRUE(tr_file_save(path, "d8:announce"sv)); // the start of a torrent
     start_session();
 
-    // the rest of the write; drop() can't, since a copy onto an existing file fails on macOS
-    auto contents = std::vector<char>{};
-    EXPECT_TRUE(tr_file_read(fmt::format("{:s}/{:s}", LIBTRANSMISSION_TEST_ASSETS_DIR, Arch), contents));
-    EXPECT_TRUE(tr_file_save(path, std::string_view{ std::data(contents), std::size(contents) }));
+    overwrite(path, Arch); // the rest of the write
+    rescan();
+    EXPECT_TRUE(wait_until_added(path));
+}
+
+// e.g. a browser's empty placeholder, or a tracker's login page saved as the torrent
+TEST_F(AppWatchDirTest, addsATorrentSavedOverAFileItGaveUpOn)
+{
+    auto const path = fmt::format("{:s}/arch.torrent", dir_);
+    EXPECT_TRUE(tr_file_save(path, ""sv));
+    start_session();
+    for (int i = 0; i < 10; ++i) {
+        timer_maker_.timers().at(2)->fire(); // the retry timer, the third one the watch dir makes
+    }
+
+    overwrite(path, Arch);
     rescan();
     EXPECT_TRUE(wait_until_added(path));
 }
@@ -279,10 +299,8 @@ TEST_F(AppWatchDirTest, leavesFilesItCanNotAdd)
     // a torrent without the suffix
     auto const txt = drop(Arch, "arch.txt"sv);
 
-    // junk that has stopped changing, so it isn't a torrent still being written
     auto const junk = fmt::format("{:s}/junk.torrent", dir_);
     EXPECT_TRUE(tr_file_save(junk, "this is not a torrent"sv));
-    std::filesystem::last_write_time(junk, std::filesystem::file_time_type::clock::now() - 1h);
 
     auto n_failed = size_t{};
     auto const tag = session_.torrent_add_report.connect_scoped(

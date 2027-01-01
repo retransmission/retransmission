@@ -6,16 +6,13 @@
 #include "libtransmission-app/favicon-cache.h"
 
 #include <array>
-#include <cstddef> // size_t
 #include <deque>
-#include <fstream>
 #include <functional>
-#include <map>
 #include <memory>
 #include <set>
 #include <string>
 #include <string_view>
-#include <utility> // std::move(), std::pair
+#include <utility> // std::move()
 #include <vector>
 
 #include <fmt/format.h>
@@ -27,246 +24,175 @@
 #include <libtransmission/web-utils.h>
 #include <libtransmission/web.h>
 
+#include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
 
+using namespace std::literals;
+
 namespace tr::app::detail
 {
-
-class FaviconFetcher::Impl
+namespace
 {
-public:
-    Impl(FaviconFetcher& owner, TorrentList& torrents, Options options)
-        : owner_{ owner }
-        , options_{ std::move(options) }
-        , cache_dir_{ fmt::format("{:s}/{:s}", options_.user_cache_dir, TR_PROJ_APPNAME) }
-        , icons_dir_{ fmt::format("{:s}/{:s}", cache_dir_, "favicons") }
-        , scraped_sitenames_filename_{ fmt::format("{:s}/favicons-scraped.txt", cache_dir_) }
-        , torrents_{ torrents }
-    {
-        scan_file_cache();
 
-        for (auto const& tor : torrents_.torrents()) {
-            fetch_sites(tor);
-        }
+// Sites asked at once. They share a `tr_web` with the session's announces, or with a daemon's RPCs,
+// so they leave half the connections it allows an HTTP proxy.
+constexpr auto MaxSites = tr_web::MaxHostConnections / 2U;
 
-        torrents_connection_ = torrents.changed.connect_scoped(&Impl::on_torrents_changed, this);
-    }
+constexpr auto Suffixes = std::to_array<std::string_view>({ "ico", "png", "gif", "jpg" });
 
-    Impl(Impl&&) = delete;
-    Impl(Impl const&) = delete;
-    Impl& operator=(Impl&&) = delete;
-    Impl& operator=(Impl const&) = delete;
-    ~Impl() = default;
+} // namespace
 
-    [[nodiscard]] std::string read_icon(std::string_view const sitename) const
-    {
-        auto contents = std::vector<char>{};
-        if (!on_disk_.contains(sitename) || !tr_file_read(fmt::format("{:s}/{:s}", icons_dir_, sitename), contents)) {
-            return {};
-        }
-
-        return { std::data(contents), std::size(contents) };
-    }
-
-private:
-    struct WaitingFetch {
-        std::string sitename;
-        std::string url;
-    };
-
-    void on_torrents_changed(TorrentList::Changes const& changes)
-    {
-        for (auto const row : changes.inserted) {
-            fetch_sites(torrents_[row]);
-        }
-
-        for (auto const& change : changes.changed) {
-            if ((change.fields & Torrent::fields<TR_KEY_trackers>()).any()) {
-                fetch_sites(torrents_[change.row]);
-            }
-        }
-    }
-
-    void fetch_sites(Torrent const& tor)
-    {
-        for (auto const& tracker : tor.tracker_stats()) {
-            // The sitename names a file, so parse it here rather than trust the session's.
-            if (auto const url = tr_urlParse(tracker.announce.sv()); url && !known_.contains(url->sitename)) {
-                fetch(std::string{ url->sitename }, url->host, url->port);
-            }
-        }
-    }
-
-    void fetch(std::string const& sitename, std::string_view const host, int const port)
-    {
-        known_.emplace(sitename);
-
-        auto n_ports = 0;
-        auto ports = std::array<int, 2>{};
-        ports[n_ports++] = 80;
-        if (port != 80) {
-            ports[n_ports++] = port;
-        }
-
-        auto& n_unanswered = in_flight_[sitename];
-        auto const queues = std::array{ std::pair{ "http", &waiting_http_ }, std::pair{ "https", &waiting_https_ } };
-        for (auto i = 0; i < n_ports; ++i) {
-            for (auto const& [scheme, waiting] : queues) {
-                for (auto const* const suffix : { "ico", "png", "gif", "jpg" }) {
-                    waiting->emplace_back(
-                        sitename,
-                        fmt::format("{:s}://{:s}:{:d}/favicon.{:s}", scheme, host, ports[i], suffix));
-                    ++n_unanswered;
-                }
-            }
-        }
-
-        // tr_web starts a thread, so create it on first use
-        if (!web_) {
-            web_ = tr_web::create(mediator_);
-        }
-
-        fetch_waiting();
-    }
-
-    void scan_file_cache()
-    {
-        tr_sys_dir_create(cache_dir_, TR_SYS_DIR_CREATE_PARENTS, 0700);
-        tr_sys_dir_create(icons_dir_, TR_SYS_DIR_CREATE_PARENTS, 0700);
-
-        // sites already asked, so they aren't re-asked every launch
-        if (auto ifs = std::ifstream{ scraped_sitenames_filename_ }; ifs.is_open()) {
-            auto sitename = std::string{};
-            while (std::getline(ifs, sitename)) {
-                known_.emplace(sitename);
-            }
-        }
-
-        // the icons are read and decoded when a view asks for one
-        for (auto& sitename : tr_sys_dir_get_files(icons_dir_)) {
-            known_.emplace(sitename);
-            on_disk_.emplace(std::move(sitename));
-        }
-    }
-
-    void mark_site_as_scraped(std::string_view sitename) const
-    {
-        if (auto ofs = std::ofstream{ scraped_sitenames_filename_, std::ios_base::out | std::ios_base::app }; ofs.is_open()) {
-            ofs << sitename << '\n';
-        }
-    }
-
-    // returns false if the response isn't an icon
-    [[nodiscard]] bool cache_icon(std::string const& sitename, std::string const& contents, long const code)
-    {
-        if (std::empty(contents) || code < 200 || code >= 300 || !options_.accept(sitename, contents)) {
-            return false;
-        }
-
-        if (tr_file_save(fmt::format("{:s}/{:s}", icons_dir_, sitename), contents)) {
-            on_disk_.emplace(sitename);
-        }
-
-        return true;
-    }
-
-    void fetch_waiting()
-    {
-        while (n_fetches_ < tr_web::MaxTotalConnections) {
-            // plain http may all go through one HTTP proxy, which curl can take from the environment
-            auto const is_http = !std::empty(waiting_http_) && n_http_fetches_ < tr_web::MaxHostConnections;
-            auto& waiting = is_http ? waiting_http_ : waiting_https_;
-            if (std::empty(waiting)) {
-                return;
-            }
-
-            auto fetch = std::move(waiting.front());
-            waiting.pop_front();
-            if (!in_flight_.contains(fetch.sitename)) { // already answered
-                continue;
-            }
-
-            ++n_fetches_;
-            if (is_http) {
-                ++n_http_fetches_;
-            }
-
-            auto on_fetch_response =
-                [this, alive = std::weak_ptr{ alive_ }, sitename = std::move(fetch.sitename), is_http](auto const& response) {
-                    options_.run_on_ui_thread([this, alive, sitename, is_http, body = response.body, code = response.status] {
-                        if (!alive.expired()) {
-                            check_response(sitename, is_http, body, code);
-                        }
-                    });
-                };
-            web_->fetch({ std::move(fetch.url), std::move(on_fetch_response), nullptr, options_.fetch_timeout });
-        }
-    }
-
-    void check_response(std::string const& sitename, bool const is_http, std::string const& contents, long const code)
-    {
-        --n_fetches_;
-        if (is_http) {
-            --n_http_fetches_;
-        }
-
-        auto answered = false;
-        if (auto const iter = in_flight_.find(sitename); iter != std::end(in_flight_)) { // not yet answered
-            auto& n_unanswered = iter->second;
-            --n_unanswered;
-            if (cache_icon(sitename, contents, code) || n_unanswered == 0U) {
-                mark_site_as_scraped(sitename);
-                in_flight_.erase(iter);
-                answered = true;
-            }
-        }
-
-        fetch_waiting();
-
-        if (answered) {
-            owner_.site_answered(sitename);
-        }
-    }
-
-    FaviconFetcher& owner_;
-    Options const options_;
-    std::string const cache_dir_;
-    std::string const icons_dir_;
-    std::string const scraped_sitenames_filename_;
-
-    TorrentList const& torrents_;
-    sigslot::scoped_connection torrents_connection_;
-
-    std::set<std::string, std::less<>> known_; // the sites answered, or being fetched
-    std::set<std::string, std::less<>> on_disk_; // the sites with an icon file
-
-    std::map<std::string /*sitename*/, size_t /*n_unanswered*/, std::less<>> in_flight_;
-    // fetches wait here for a free tr_web connection: in curl's queue they would spend their timeout
-    std::deque<WaitingFetch> waiting_http_;
-    std::deque<WaitingFetch> waiting_https_;
-    size_t n_fetches_ = 0; // in tr_web, including those of answered sites
-    size_t n_http_fetches_ = 0; // the plain-http part of n_fetches_
-
-    // expires with the fetcher, which UI tasks can outlive
-    std::shared_ptr<bool> const alive_ = std::make_shared<bool>();
-
-    tr_web::Mediator mediator_;
-
-    // ~tr_web() joins its curl thread, so fetch callbacks must not own it
-    std::unique_ptr<tr_web> web_;
-};
-
-FaviconFetcher::FaviconFetcher(TorrentList& torrents, Options options)
-    : impl_{ std::make_unique<Impl>(*this, torrents, std::move(options)) }
+FaviconFetcher::FaviconFetcher(
+    Session& session,
+    std::string_view const user_cache_dir,
+    Keep keep,
+    std::chrono::seconds const fetch_timeout)
+    : session_{ session }
+    , icons_dir_{ fmt::format("{:s}/{:s}/favicons", user_cache_dir, TR_PROJ_APPNAME) }
+    , keep_{ std::move(keep) }
+    , fetch_timeout_{ fetch_timeout }
 {
+    tr_sys_dir_create(icons_dir_, TR_SYS_DIR_CREATE_PARENTS, 0700);
+
+    // Each site that answered has a file: its icon, or an empty file if it has none.
+    // An icon is read and decoded when a view asks for it.
+    for (auto& sitename : tr_sys_dir_get_files(icons_dir_)) {
+        known_.emplace(std::move(sitename));
+    }
+
+    for (auto const& tor : session_.torrents().torrents()) {
+        ask_sites(tor, Torrent::all_fields());
+    }
+
+    torrents_connection_ = session_.torrents().changed.connect_scoped(&FaviconFetcher::on_torrents_changed, this);
+    stopped_connection_ = session_.stopped.connect_scoped([this] {
+        // no fetch in flight gets an answer now; the next session's torrents ask these sites again
+        asking_.clear();
+        waiting_.clear();
+    });
 }
-
-FaviconFetcher::~FaviconFetcher() = default;
 
 std::string FaviconFetcher::read_icon(std::string_view const sitename) const
 {
-    return impl_->read_icon(sitename);
+    auto contents = std::vector<char>{};
+    if (!known_.contains(sitename) || !tr_file_read_optional(filename_of(sitename), contents)) {
+        return {};
+    }
+
+    return { std::data(contents), std::size(contents) };
+}
+
+void FaviconFetcher::on_torrents_changed(TorrentList::Changes const& changes)
+{
+    auto const& torrents = session_.torrents();
+
+    for (auto const row : changes.inserted) {
+        ask_sites(torrents[row], Torrent::all_fields());
+    }
+
+    if ((changes.changed_fields & Torrent::fields<TR_KEY_trackers, TR_KEY_tracker_stats>()).any()) {
+        for (auto const& change : changes.changed) {
+            ask_sites(torrents[change.row], change.fields);
+        }
+    }
+}
+
+void FaviconFetcher::ask_sites(Torrent const& tor, TorrentFieldSet const& fields)
+{
+    auto const ask_each = [this](auto const& trackers) {
+        for (auto const& tracker : trackers) {
+            if (is_known(tracker.sitename.sv())) {
+                continue;
+            }
+
+            // The sitename names a file, so parse it here rather than trust the session's.
+            if (auto const url = tr_urlParse(tracker.announce.sv());
+                url && !std::empty(url->sitename) && !is_known(url->sitename)) {
+                ask(*url);
+            }
+        }
+    };
+
+    // the filter bar's icons
+    if ((fields & Torrent::fields<TR_KEY_trackers>()).any()) {
+        ask_each(tor.trackers());
+    }
+
+    // the Trackers tab's, e.g. for the session's default trackers
+    if ((fields & Torrent::fields<TR_KEY_tracker_stats>()).any()) {
+        ask_each(tor.tracker_stats());
+    }
+}
+
+void FaviconFetcher::ask(tr_url_parsed_t const& url)
+{
+    asking_.emplace(url.sitename);
+
+    auto& origins = waiting_.emplace_back(std::string{ url.sitename }).origins;
+    auto const add_origins = [&origins, &url](int const https_port, int const http_port) {
+        origins.push_back(fmt::format("https://{:s}:{:d}", url.host, https_port));
+        if (url.scheme == "http"sv) { // the site's announces use plain http too
+            origins.push_back(fmt::format("http://{:s}:{:d}", url.host, http_port));
+        }
+    };
+    add_origins(443, 80);
+    if (url.port != 80 && url.port != 443) {
+        add_origins(url.port, url.port);
+    }
+
+    ask_waiting();
+}
+
+std::string FaviconFetcher::filename_of(std::string_view const sitename) const
+{
+    return fmt::format("{:s}/{:s}", icons_dir_, sitename);
+}
+
+void FaviconFetcher::ask_waiting()
+{
+    while (!std::empty(waiting_) && std::size(asking_) - std::size(waiting_) < MaxSites) {
+        auto site = std::move(waiting_.front());
+        waiting_.pop_front();
+
+        auto url = fmt::format("{:s}/favicon.{:s}", site.origins.front(), Suffixes[site.suffix]);
+        session_.fetch(
+            std::move(url),
+            fetch_timeout_,
+            [this, alive = std::weak_ptr{ alive_ }, site = std::move(site)](tr_web::FetchResponse const& response) mutable {
+                if (!alive.expired()) {
+                    on_response(std::move(site), response);
+                }
+            });
+    }
+}
+
+void FaviconFetcher::on_response(Site site, tr_web::FetchResponse const& response)
+{
+    site.replied |= !response.errmsg && response.status < 500; // a proxy that can't reach the site says 5xx
+
+    auto const has_icon = !std::empty(response.body) && response.status >= 200 && response.status < 300 &&
+        keep_(site.name, response.body);
+    if (!has_icon) {
+        // an origin that fails for one suffix, e.g. since no server is there, would fail for the others
+        if (response.errmsg || ++site.suffix == std::size(Suffixes)) {
+            site.origins.erase(std::begin(site.origins));
+            site.suffix = 0U;
+        }
+
+        if (!std::empty(site.origins)) {
+            waiting_.push_back(std::move(site)); // so a silent site holds up no other for long
+            ask_waiting();
+            return;
+        }
+    }
+
+    if (site.replied) { // else the next launch asks again: this one may have had no network
+        tr_file_save(filename_of(site.name), has_icon ? std::string_view{ response.body } : ""sv);
+    }
+    known_.insert(asking_.extract(site.name));
+    ask_waiting();
+    site_answered(site.name);
 }
 
 } // namespace tr::app::detail

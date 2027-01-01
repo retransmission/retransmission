@@ -2,7 +2,7 @@
 "About Retransmission" = "Oor Retransmission";
 "Open…" = "Open torrentlêer…";
 "Close Window" = "Sluit venster";
-"File" = "Argief";
+"File" = "Lêer";
 "Help" = "Help";
 "Preferences…" = "Voorkeure…";
 "Services" = "Dienste";
@@ -66,7 +66,7 @@
 "Availability" = "Beskikbaarheid";
 "Statistics" = "Statistieke";
 "Activity" = "Aktiwiteit";
-"Group" = "Groepeer";
+"Group" = "Groep";
 "Use Groups" = "Gebruik groepe";
 "Quick Look" = "Kitskyk";
 "Support & Development" = "Ondersteuning & ontwikkeling";

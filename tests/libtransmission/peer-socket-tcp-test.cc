@@ -7,6 +7,7 @@
 #include <cstddef>
 #include <memory>
 #include <optional>
+#include <span>
 #include <string_view>
 #include <tuple>
 #include <utility>
@@ -17,6 +18,8 @@
 #include <ifaddrs.h>
 #include <net/if.h> // IFF_LOOPBACK, IFF_POINTOPOINT, IFF_UP
 #include <sys/socket.h>
+#include <netinet/in.h> // IPPROTO_TCP
+#include <netinet/tcp.h> // TCP_NODELAY
 #endif
 
 #include <event2/util.h>
@@ -29,7 +32,7 @@
 #include <libtransmission/peer-socket-tcp.h>
 #include <libtransmission/session.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using namespace std::literals;
 
@@ -94,12 +97,22 @@ protected:
         return waitForInSessionThread(
             [this, &outbuf] {
                 auto error = tr_error{};
-                auto const n_written = peer_socket_->try_write(outbuf, outbuf.size(), &error);
+                auto const n_written = peer_socket_->try_write(std::span{ outbuf }, false, &error);
+                outbuf.drain(n_written);
                 EXPECT_TRUE(!error || error.is_transient()) << error;
                 return n_written > 0 && outbuf.empty();
             },
             5000);
     }
+
+    void sendFromRemote(std::string_view const msg) const
+    {
+        ASSERT_EQ(msg.size(), send(remote_sock_, msg.data(), TR_IF_WIN32(static_cast<int>(msg.size()), msg.size()), 0));
+    }
+
+    // Written by read callbacks. Members, not test locals, so they outlive peer_socket_.
+    tr_peer_socket::PeerBuffer inbuf_;
+    size_t n_read_callbacks_ = 0;
 
     tr_socket_t endpoint_sock_ = TR_BAD_SOCKET;
     tr_socket_t remote_sock_ = TR_BAD_SOCKET;
@@ -132,7 +145,7 @@ TEST_F(PeerSocketTcpTest, pendingConnectionPreservesBuffersAndReportsFailure)
         auto outbuf = tr_peer_socket::PeerBuffer{ "outgoing"sv };
         auto inbuf = tr_peer_socket::PeerBuffer{ "buffered input"sv };
         auto error = tr_error{};
-        EXPECT_EQ(0U, peer_socket_->try_write(outbuf, 100, &error));
+        EXPECT_EQ(0U, peer_socket_->try_write(std::span{ outbuf }, false, &error));
         EXPECT_EQ(EWOULDBLOCK, error.code());
         EXPECT_TRUE(error.is_transient());
         EXPECT_EQ("outgoing"sv, outbuf.to_string_view());
@@ -143,7 +156,7 @@ TEST_F(PeerSocketTcpTest, pendingConnectionPreservesBuffersAndReportsFailure)
         EXPECT_TRUE(error.is_transient());
         EXPECT_EQ("buffered input"sv, inbuf.to_string_view());
 
-        EXPECT_EQ(0U, peer_socket_->try_write(outbuf, 100, nullptr));
+        EXPECT_EQ(0U, peer_socket_->try_write(std::span{ outbuf }, false, nullptr));
         EXPECT_EQ(0U, peer_socket_->try_read(inbuf, 100, nullptr));
         EXPECT_EQ("outgoing"sv, outbuf.to_string_view());
         EXPECT_EQ("buffered input"sv, inbuf.to_string_view());
@@ -204,10 +217,8 @@ TEST_F(PeerSocketTcpTest, completesWithoutPayloadPollingAndAcceptedSocketIsReady
         EXPECT_FALSE(error) << error;
         EXPECT_EQ(Outgoing, inbuf.to_string_view());
 
-        auto reply = tr_peer_socket::PeerBuffer{ Incoming };
-        EXPECT_EQ(Incoming.size(), accepted->try_write(reply, reply.size(), &error));
+        EXPECT_EQ(Incoming.size(), accepted->try_write(std::as_bytes(std::span{ Incoming }), false, &error));
         EXPECT_FALSE(error) << error;
-        EXPECT_TRUE(reply.empty());
     });
 
     auto inbuf = tr_peer_socket::PeerBuffer{};
@@ -220,6 +231,37 @@ TEST_F(PeerSocketTcpTest, completesWithoutPayloadPollingAndAcceptedSocketIsReady
         },
         5000));
     EXPECT_EQ(Incoming, inbuf.to_string_view());
+}
+
+// The end of the output goes out at once, or a reply can end one round trip late. With more output
+// queued, a segment that is not full may wait for it: under an upload limit that saves many packets.
+TEST_F(PeerSocketTcpTest, lastSegmentWaitsOnlyIfMoreIsQueued)
+{
+    ASSERT_EQ(0, listen(endpoint_sock_, 1));
+    blockingRunInSessionThread([this] {
+        peer_socket_ = tr_peer_socket_tcp::create(*session_, endpoint_, false);
+        ASSERT_TRUE(peer_socket_);
+    });
+    ASSERT_TRUE(acceptPeer());
+
+    blockingRunInSessionThread([this] {
+        auto const sock = std::exchange(remote_sock_, TR_BAD_SOCKET);
+        auto const accepted = tr_peer_socket_tcp::create(*session_, endpoint_, sock);
+        auto const is_nodelay = [sock] {
+            auto val = int{};
+            auto len = socklen_t{ sizeof(val) };
+            EXPECT_EQ(0, getsockopt(sock, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char*>(&val), &len));
+            return val != 0;
+        };
+
+        static auto constexpr Payload = "payload"sv;
+        for (auto const more_queued : { true, false, true, false }) {
+            auto error = tr_error{};
+            EXPECT_EQ(Payload.size(), accepted->try_write(std::as_bytes(std::span{ Payload }), more_queued, &error));
+            EXPECT_FALSE(error) << error;
+            EXPECT_EQ(!more_queued, is_nodelay());
+        }
+    });
 }
 
 TEST_F(PeerSocketTcpTest, reportsTransportStatsOnceConnected)
@@ -362,6 +404,177 @@ TEST_F(PeerSocketTcpTest, readIgnoresLowWatermarkOnNetworkCard)
 }
 #endif
 
+TEST_F(PeerSocketTcpTest, readPollingStaysOnUntilDisabled)
+{
+    ASSERT_EQ(0, listen(endpoint_sock_, 1));
+
+    // The read callback only reads; reads stay enabled until set_read_enabled(false).
+    blockingRunInSessionThread([this] {
+        peer_socket_ = tr_peer_socket_tcp::create(*session_, endpoint_, false);
+        ASSERT_TRUE(peer_socket_);
+        peer_socket_->set_read_cb([this] {
+            ++n_read_callbacks_;
+            auto error = tr_error{};
+            std::ignore = peer_socket_->try_read(inbuf_, 100, &error);
+        });
+        peer_socket_->set_read_enabled(true);
+    });
+    ASSERT_TRUE(acceptPeer());
+
+    ASSERT_NO_FATAL_FAILURE(sendFromRemote("first"sv));
+    ASSERT_TRUE(waitForInSessionThread([this] { return inbuf_.to_string_view() == "first"sv; }, 5000));
+
+    ASSERT_NO_FATAL_FAILURE(sendFromRemote("second"sv));
+    ASSERT_TRUE(waitForInSessionThread([this] { return inbuf_.to_string_view() == "firstsecond"sv; }, 5000));
+
+    auto n_callbacks_when_disabled = size_t{};
+    blockingRunInSessionThread([this, &n_callbacks_when_disabled] {
+        EXPECT_TRUE(peer_socket_->is_read_enabled());
+        peer_socket_->set_read_enabled(false);
+        n_callbacks_when_disabled = n_read_callbacks_;
+    });
+
+    ASSERT_NO_FATAL_FAILURE(sendFromRemote("third"sv));
+    EXPECT_FALSE(waitForInSessionThread(
+        [this, n_callbacks_when_disabled] { return n_read_callbacks_ != n_callbacks_when_disabled; },
+        200));
+    blockingRunInSessionThread([this] { EXPECT_EQ("firstsecond"sv, inbuf_.to_string_view()); });
+
+    // "third" was waiting in the socket all along: re-enabling delivers it.
+    blockingRunInSessionThread([this] { peer_socket_->set_read_enabled(true); });
+    EXPECT_TRUE(waitForInSessionThread([this] { return inbuf_.to_string_view() == "firstsecondthird"sv; }, 5000));
+}
+
+TEST_F(PeerSocketTcpTest, readPollingStopsWithoutReadCallback)
+{
+    ASSERT_EQ(0, listen(endpoint_sock_, 1));
+    blockingRunInSessionThread([this] {
+        peer_socket_ = tr_peer_socket_tcp::create(*session_, endpoint_, false);
+        ASSERT_TRUE(peer_socket_);
+        peer_socket_->set_read_enabled(true);
+    });
+    ASSERT_TRUE(acceptPeer());
+
+    ASSERT_NO_FATAL_FAILURE(sendFromRemote("unread"sv));
+    EXPECT_TRUE(waitForInSessionThread([this] { return !peer_socket_->is_read_enabled(); }, 5000));
+}
+
+TEST_F(PeerSocketTcpTest, readPollingStopsWithoutPeerIo)
+{
+    ASSERT_EQ(0, listen(endpoint_sock_, 1));
+    blockingRunInSessionThread([this] {
+        peer_socket_ = tr_peer_socket_tcp::create(*session_, endpoint_, false);
+        ASSERT_TRUE(peer_socket_);
+        peer_io_ = tr_peerIo::new_incoming(session_, &quota_, peer_socket_);
+        ASSERT_TRUE(peer_io_);
+        peer_io_->set_enabled(tr_direction::Down, true);
+        peer_io_.reset();
+        EXPECT_TRUE(peer_socket_->is_read_enabled());
+    });
+    ASSERT_TRUE(acceptPeer());
+
+    ASSERT_NO_FATAL_FAILURE(sendFromRemote("unread"sv));
+    EXPECT_TRUE(waitForInSessionThread([this] { return !peer_socket_->is_read_enabled(); }, 5000));
+}
+
+TEST_F(PeerSocketTcpTest, readPollingStopsOnSocketPeerIoReplaced)
+{
+    ASSERT_EQ(0, listen(endpoint_sock_, 2));
+    blockingRunInSessionThread([this] {
+        peer_socket_ = tr_peer_socket_tcp::create(*session_, endpoint_, false);
+        ASSERT_TRUE(peer_socket_);
+        peer_io_ = tr_peerIo::new_incoming(session_, &quota_, peer_socket_);
+        ASSERT_TRUE(peer_io_);
+        peer_io_->set_enabled(tr_direction::Down, true);
+        peer_io_->set_socket(tr_peer_socket_tcp::create(*session_, endpoint_, false));
+        EXPECT_TRUE(peer_socket_->is_read_enabled());
+    });
+    ASSERT_TRUE(acceptPeer());
+    auto const first_remote = remote_sock_;
+    ASSERT_TRUE(acceptPeer());
+
+    // The accept order is not known, so send to both remotes.
+    auto const second_remote = remote_sock_;
+    ASSERT_NO_FATAL_FAILURE(sendFromRemote("unread"sv));
+    remote_sock_ = first_remote;
+    tr_net_close_socket(second_remote);
+    ASSERT_NO_FATAL_FAILURE(sendFromRemote("unread"sv));
+    EXPECT_TRUE(waitForInSessionThread([this] { return !peer_socket_->is_read_enabled(); }, 5000));
+}
+
+TEST_F(PeerSocketTcpTest, peerIoDestroysSocketItReplaces)
+{
+    using Self = std::remove_pointer_t<decltype(this)>;
+    auto replaced = std::weak_ptr<tr_peer_socket>{};
+
+    ASSERT_EQ(0, listen(endpoint_sock_, 2));
+    blockingRunInSessionThread([this, &replaced] {
+        auto socket = tr_peer_socket_tcp::create(*session_, endpoint_, false);
+        ASSERT_TRUE(socket);
+        replaced = socket;
+        peer_io_ = tr_peerIo::new_incoming(session_, &quota_, std::move(socket));
+        ASSERT_TRUE(peer_io_);
+        // Replace the socket from inside a read, as a handshake redial does.
+        peer_io_->set_callbacks(
+            [](tr_peerIo* io, void* vself, size_t* /*piece*/) {
+                auto const* const self = static_cast<Self*>(vself);
+                io->set_socket(tr_peer_socket_tcp::create(*self->session_, self->endpoint_, false));
+                return ReadState::Break;
+            },
+            nullptr,
+            nullptr,
+            this);
+        peer_io_->set_enabled(tr_direction::Down, true);
+    });
+    ASSERT_TRUE(acceptPeer());
+
+    ASSERT_NO_FATAL_FAILURE(sendFromRemote("unread"sv));
+    EXPECT_TRUE(waitForInSessionThread([&replaced] { return replaced.expired(); }, 5000));
+}
+
+TEST_F(PeerSocketTcpTest, peerIoStopsReadingWithoutDownloadQuota)
+{
+    ASSERT_EQ(0, listen(endpoint_sock_, 1));
+    blockingRunInSessionThread([this] {
+        quota_.set_limited(tr_direction::Down, true);
+        quota_.set_desired_speed(tr_direction::Down, {});
+        peer_socket_ = tr_peer_socket_tcp::create(*session_, endpoint_, false);
+        ASSERT_TRUE(peer_socket_);
+        peer_io_ = tr_peerIo::new_incoming(session_, &quota_, peer_socket_);
+        ASSERT_TRUE(peer_io_);
+        peer_io_->bandwidth().honor_parent_limits(tr_direction::Down, true); // as for a peer that we ask for blocks
+        EXPECT_FALSE(peer_io_->has_bandwidth_left(tr_direction::Down));
+        peer_io_->set_enabled(tr_direction::Down, true);
+    });
+    ASSERT_TRUE(acceptPeer());
+
+    ASSERT_NO_FATAL_FAILURE(sendFromRemote("unread"sv));
+    EXPECT_TRUE(waitForInSessionThread([this] { return !peer_socket_->is_read_enabled(); }, 5000));
+    blockingRunInSessionThread([this] { EXPECT_EQ(0U, peer_io_->read_buffer_size()); });
+}
+
+TEST_F(PeerSocketTcpTest, peerIoStopsReadingAtEof)
+{
+    ASSERT_EQ(0, listen(endpoint_sock_, 1));
+    blockingRunInSessionThread([this] {
+        peer_socket_ = tr_peer_socket_tcp::create(*session_, endpoint_, false);
+        ASSERT_TRUE(peer_socket_);
+        peer_io_ = tr_peerIo::new_incoming(session_, &quota_, peer_socket_);
+        ASSERT_TRUE(peer_io_);
+        peer_io_->set_callbacks(
+            nullptr,
+            nullptr,
+            [](tr_peerIo*, tr_error const& error, void* context) { *static_cast<tr_error*>(context) = error; },
+            &connect_error_);
+        peer_io_->set_enabled(tr_direction::Down, true);
+    });
+    ASSERT_TRUE(acceptPeer());
+
+    tr_net_close_socket(std::exchange(remote_sock_, TR_BAD_SOCKET));
+    EXPECT_TRUE(waitForInSessionThread([this] { return !peer_socket_->is_read_enabled(); }, 5000));
+    blockingRunInSessionThread([this] { EXPECT_TRUE(connect_error_); });
+}
+
 TEST_F(PeerSocketTcpTest, completesWithExhaustedUploadQuota)
 {
     ASSERT_EQ(0, listen(endpoint_sock_, 1));
@@ -383,9 +596,7 @@ TEST_F(PeerSocketTcpTest, completesWithExhaustedUploadQuota)
         peer_io_->set_enabled(tr_direction::Down, true);
     });
     ASSERT_TRUE(acceptPeer());
-    ASSERT_EQ(
-        Incoming.size(),
-        send(remote_sock_, Incoming.data(), TR_IF_WIN32(static_cast<int>(Incoming.size()), Incoming.size()), 0));
+    ASSERT_NO_FATAL_FAILURE(sendFromRemote(Incoming));
     ASSERT_TRUE(
         waitForInSessionThread([this] { return connect_error_ || peer_io_->read_buffer_size() == Incoming.size(); }, 5000));
     blockingRunInSessionThread([this] {

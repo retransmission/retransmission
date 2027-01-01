@@ -192,7 +192,7 @@ msgstr "En cola para verificación"
 
 #: ../gtk/DetailsDialog.cc:530
 msgid "Verifying local data"
-msgstr "Verificar datos locales"
+msgstr "Verificando datos locales"
 
 #: ../gtk/DetailsDialog.cc:533 ../gtk/Torrent.cc:434
 msgid "Queued for download"
@@ -305,7 +305,7 @@ msgstr "Activa ahora"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
-msgstr "Desahogado optimista"
+msgstr "Desahogo optimista"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
@@ -329,7 +329,7 @@ msgstr "El par nos ha desahogado, pero no estamos interesados"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Desahogaríamos a este par, pero él no está interesado"
+msgstr "Hemos desahogado a este par, pero no está interesado"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -427,7 +427,7 @@ msgstr "No hay actualizaciones programadas"
 
 #: ../gtk/DetailsDialog.cc:1815
 msgid "Asking for more peers {time_span_from_now}"
-msgstr "Solicitando más pares en {time_span_from_now}"
+msgstr "Se solicitarán más pares {time_span_from_now}"
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
@@ -511,13 +511,13 @@ msgstr "¿Quitar torrent?"
 #: ../gtk/Dialogs.cc:57
 msgid "Remove {count:L} torrent?"
 msgid_plural "Remove {count:L} torrents?"
-msgstr[0] "¿Remover {count:L} torrent?"
+msgstr[0] "¿Quitar {count:L} torrent?"
 msgstr[1] "¿Quitar {count:L} torrents?"
 msgstr[2] "¿Quitar {count:L} torrents?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this torrent's downloaded files?"
-msgstr "¿Eliminar el archivo descargado de este torrent?"
+msgstr "¿Eliminar los archivos descargados de este torrent?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
@@ -624,7 +624,7 @@ msgstr "Activo"
 #: ../gtk/FilterBar.cc:481
 msgctxt "Verb"
 msgid "Verifying"
-msgstr "Verificado"
+msgstr "Verificando"
 
 #: ../gtk/FilterBar.cc:482 ../gtk/FreeSpaceLabel.cc:58
 msgid "Error"
@@ -707,7 +707,7 @@ msgstr "Transferencia de la sesión"
 
 #: ../gtk/MainWindow.cc:767 ../gtk/MainWindow.cc:788 ../gtk/Torrent.cc:450
 msgid "Ratio: {ratio}"
-msgstr "Proporcion: {ratio}"
+msgstr "Proporción: {ratio}"
 
 #: ../gtk/MainWindow.cc:773
 msgctxt "current session totals"
@@ -818,7 +818,7 @@ msgstr "_Abrir"
 
 #: ../gtk/OptionsDialog.cc:383
 msgid "Show options dialog"
-msgstr "Mostrar opciones de diálogo"
+msgstr "Mostrar diálogo de opciones"
 
 #: ../gtk/PathButton.cc:152
 msgid "Select a File"
@@ -861,11 +861,11 @@ msgstr[2] "La lista de bloqueos tiene {count:L} apuntes"
 
 #: ../gtk/PrefsDialog.cc:583
 msgid "Blocklist updated!"
-msgstr "Lista de bloqueos actualizada!"
+msgstr "¡Lista de bloqueos actualizada!"
 
 #: ../gtk/PrefsDialog.cc:583
 msgid "Couldn't update blocklist"
-msgstr "No se pudo actualizar la lista de blqueos"
+msgstr "No se pudo actualizar la lista de bloqueos"
 
 #: ../gtk/PrefsDialog.cc:595
 msgid "Getting new blocklist…"
@@ -960,7 +960,7 @@ msgstr "{current_size} de {complete_size} ({percent_done}%)"
 
 #: ../gtk/Torrent.cc:480
 msgid "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})"
-msgstr "{current_size} de {complete_size} ({percent_complete}%), subido {uploaded_size} (Proporcion: {ratio}, Objetivo: {seed_ratio})"
+msgstr "{current_size} de {complete_size} ({percent_complete}%), subido {uploaded_size} (Proporción: {ratio}, Objetivo: {seed_ratio})"
 
 #: ../gtk/Torrent.cc:493
 msgid "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio})"
@@ -992,7 +992,7 @@ msgstr "Error de rastreador: «{error}»"
 
 #: ../gtk/Torrent.cc:651
 msgid "Local error: '{error}'"
-msgstr "Error de local: «{error}»"
+msgstr "Error local: «{error}»"
 
 #: ../gtk/Torrent.cc:675
 #, no-c-format
@@ -1012,9 +1012,9 @@ msgstr[2] "Descargando metadatos desde {active_count:L} de {connected_count:L} p
 #: ../gtk/Torrent.cc:697
 msgid "Downloading from {active_count:L} webseed"
 msgid_plural "Downloading from {active_count:L} webseeds"
-msgstr[0] "Descargando desde {active_count:L} sembrador"
-msgstr[1] "Descargando desde {active_count:L} sembradores"
-msgstr[2] "Descargando desde {active_count:L} sembradores"
+msgstr[0] "Descargando desde {active_count:L} semilla web"
+msgstr[1] "Descargando desde {active_count:L} semillas web"
+msgstr[2] "Descargando desde {active_count:L} semillas web"
 
 #: ../gtk/Torrent.cc:705
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer"
@@ -1026,7 +1026,7 @@ msgstr[2] "Descargando desde {active_count:L} de {connected_count:L} pares conec
 #: ../gtk/Torrent.cc:714
 msgid "Seeding to {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Seeding to {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "Sembrando a {active_count:L} de {connected_count:L} pares conectados"
+msgstr[0] "Sembrando a {active_count:L} de {connected_count:L} par conectado"
 msgstr[1] "Sembrando a {active_count:L} de {connected_count:L} pares conectados"
 msgstr[2] "Sembrando a {active_count:L} de {connected_count:L} pares conectados"
 
@@ -1073,7 +1073,7 @@ msgstr[2] "hace {days_ago:L} días"
 msgid "{hours_ago:L} hour ago"
 msgid_plural "{hours_ago:L} hours ago"
 msgstr[0] "hace {hours_ago:L} hora"
-msgstr[1] "hace {hours_ago:L} hora"
+msgstr[1] "hace {hours_ago:L} horas"
 msgstr[2] "hace {hours_ago:L} horas"
 
 #: ../gtk/Utils.cc:184
@@ -1094,7 +1094,7 @@ msgstr[2] "hace {seconds_ago:L} segundos"
 msgid "{days:L} day"
 msgid_plural "{days:L} days"
 msgstr[0] "{days:L} día"
-msgstr[1] "{days:L} dias"
+msgstr[1] "{days:L} días"
 msgstr[2] "{days:L} días"
 
 #: ../gtk/Utils.cc:209
@@ -1194,9 +1194,7 @@ msgstr "[archivos torrent o url]"
 
 #: ../gtk/main.cc:106
 msgid "Run '{program} --help' to see a full list of available command line options.\n"
-msgstr ""
-"%s\n"
-"Ejecute «{program} --help» para ver una lista completa de las opciones de línea de órdenes disponibles.\n"
+msgstr "Ejecute «{program} --help» para ver una lista completa de las opciones de línea de órdenes disponibles.\n"
 
 #: ../gtk/main.cc:120
 msgid "B/s"
@@ -1648,8 +1646,8 @@ msgid ""
 "To add a backup URL, add it on the next line after a primary URL.\n"
 "To add a new primary URL, add it after a blank line."
 msgstr ""
-"Para añadir una copia de seguridad de URL, añádala en la siguiente línea después de la URL primaria.\n"
-"Para añadir una nueva URL primaria, añádala después de una línea en blanco. "
+"Para añadir una URL de respaldo, añádala en la línea siguiente a la URL primaria.\n"
+"Para añadir una nueva URL primaria, añádala después de una línea en blanco."
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:118 ../gtk/ui/gtk4/EditTrackersDialog.ui:63
 msgid "Also see Default Public Trackers in Edit > Preferences > Network"
@@ -1801,7 +1799,7 @@ msgstr "Des_carga ({speed_units}):"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:242 ../gtk/ui/gtk4/PrefsDialog.ui:154
 msgid "_Scheduled times:"
-msgstr "_Horas de programación:"
+msgstr "_Horas programadas:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:260 ../gtk/ui/gtk4/PrefsDialog.ui:167
 msgid "_On days:"
@@ -1827,7 +1825,7 @@ msgstr "Mostrar el diálogo de _opciones"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:441 ../gtk/ui/gtk4/PrefsDialog.ui:300
 msgid "_Start added torrents"
-msgstr "Iniciar todos los torrents"
+msgstr "Iniciar los torrents añadidos"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:477 ../gtk/ui/gtk4/PrefsDialog.ui:328
 msgid "Save to _Location:"
@@ -1843,7 +1841,7 @@ msgstr "Máximas _descargas activas:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "Descargas compartiendo datos activas en los últimos N minutos:"
+msgstr "Las descargas que han compartido datos en los últimos N minutos están activas:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"
@@ -1986,10 +1984,10 @@ msgid ""
 "To add a backup URL, add it on the next line after a primary URL.\n"
 "To add a new primary URL, add it after a blank line."
 msgstr ""
-"Rrastreadores a usar para todos los torrents públicos.\n"
+"Rastreadores a usar para todos los torrents públicos.\n"
 "\n"
-"Para añadir una copia de seguridad de URL, añádala en la siguiente línea después de la URL primaria.\n"
-"Para añadir una nueva URL primaria, añádala después de una línea en blanco. "
+"Para añadir una URL de respaldo, añádala en la línea siguiente a la URL primaria.\n"
+"Para añadir una nueva URL primaria, añádala después de una línea en blanco."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1487 ../gtk/ui/gtk4/PrefsDialog.ui:1095
 msgid "Network"
@@ -2182,7 +2180,7 @@ msgstr "¡No se han encontrado datos! Asegúrese de que sus unidades están cone
 
 #: ../libtransmission/torrent.cc:1560
 msgid "Paused torrent as no data was found! Ensure your drives are connected or use \"Set Location\", then use \"Verify Local Data\" again. To re-download, start the torrent."
-msgstr "¡Torrent pausado debido a que no se han encotrado datos! Asegurése de que sus unidades están conectadas o use «Cambiar ubicación», luego use «Verificar datos»  de nuevo. Para volver a descargar, inicie el torrent."
+msgstr "¡Torrent pausado debido a que no se han encontrado datos! Asegúrese de que sus unidades están conectadas o use «Cambiar ubicación», luego use «Verificar datos locales» de nuevo. Para volver a descargar, inicie el torrent."
 
 #: ../libtransmission/variant-json.cc:257
 msgid "Couldn't parse JSON at position {position} '{text}': {error} ({error_code})"

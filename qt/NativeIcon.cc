@@ -27,8 +27,10 @@
 #include "Utils.h"
 
 #if defined(Q_OS_MAC)
-[[nodiscard]] extern bool hasSFSymbol(QString symbol_name);
-[[nodiscard]] extern QPixmap loadSFSymbol(QString symbol_name, int pixel_size, QColor const& color);
+#include <QtGui/QPixmapCache>
+
+[[nodiscard]] extern bool hasSFSymbol(QString const& symbol_name);
+[[nodiscard]] extern QPixmap loadSFSymbol(QString const& symbol_name, int pixel_size, QColor const& color);
 #endif
 
 namespace icons
@@ -160,7 +162,16 @@ public:
             return;
         }
 
-        auto const pixmap = loadSFSymbol(name_, pixel_size, glyphColor(mode));
+        auto const color = glyphColor(mode);
+        auto const key = QStringLiteral("tr_sf_%1_%2_%3")
+                             .arg(name_)
+                             .arg(pixel_size)
+                             .arg(QString::number(quint64{ color.rgba64() }, 16));
+        auto pixmap = QPixmap{};
+        if (!QPixmapCache::find(key, &pixmap)) {
+            pixmap = loadSFSymbol(name_, pixel_size, color);
+            QPixmapCache::insert(key, pixmap);
+        }
         if (pixmap.isNull()) {
             return;
         }
@@ -188,10 +199,11 @@ private:
 #endif
 
 struct Info {
-    std::string_view sf_symbol_name;
+    // Default initializers let designated initializers omit unset fields without -Wmissing-field-initializers.
+    std::string_view sf_symbol_name = {}; // NOLINT(readability-redundant-member-init)
     char16_t segoe_codepoint = {};
-    std::string_view xdg_icon_name;
-    std::optional<QStyle::StandardPixmap> fallback;
+    std::string_view xdg_icon_name = {}; // NOLINT(readability-redundant-member-init)
+    std::optional<QStyle::StandardPixmap> fallback = {}; // NOLINT(readability-redundant-member-init)
     bool ok_in_gnome_menus = false;
 };
 
@@ -205,277 +217,269 @@ struct Info {
 // - KDE: an icon on every button and menu item, and no icon shared by two visible ones.
 //   https://develop.kde.org/hig/icons/#icons-for-menu-items-and-buttons-with-text
 // - QStyle::StandardPixmap is the fallback that gives every toolbar action an icon,
-//   even on old Windows and macOS without Segoe or SF Symbols. It's very limited;
+//   even on an old Windows without Segoe. It's very limited;
 //   https://github.com/transmission/transmission/pull/2283 has galleries.
 [[nodiscard]] constexpr Info getInfo(Type const type)
 {
-    auto sf_symbol_name = std::string_view{};
-    auto xdg_icon_name = std::string_view{};
-    auto segoe_codepoint = char16_t{};
-    auto fallback = std::optional<QStyle::StandardPixmap>{};
-    auto ok_in_gnome_menus = false;
-
     switch (type) {
     case Type::AddTracker:
-        sf_symbol_name = "plus";
-        segoe_codepoint = 0xE710U; // Add
-        xdg_icon_name = "list-add";
-        break;
+        return { .sf_symbol_name = "plus", .segoe_codepoint = 0xE710U /* Add */, .xdg_icon_name = "list-add" };
 
     case Type::EditTrackers:
-        sf_symbol_name = "pencil";
-        segoe_codepoint = 0xE70FU; // Edit
-        xdg_icon_name = "document-edit";
-        break;
+        return { .sf_symbol_name = "pencil", .segoe_codepoint = 0xE70FU /* Edit */, .xdg_icon_name = "document-edit" };
 
     case Type::RemoveTracker:
-        sf_symbol_name = "minus";
-        segoe_codepoint = 0xE738U; // Remove
-        xdg_icon_name = "list-remove";
-        break;
+        return { .sf_symbol_name = "minus", .segoe_codepoint = 0xE738U /* Remove */, .xdg_icon_name = "list-remove" };
 
     case Type::AddTorrentFromFile:
-        sf_symbol_name = "folder";
-        segoe_codepoint = 0xE8E5U; // OpenFile
-        xdg_icon_name = "document-open";
-        fallback = QStyle::SP_FileIcon;
-        break;
+        return {
+            .sf_symbol_name = "folder",
+            .segoe_codepoint = 0xE8E5U, // OpenFile
+            .xdg_icon_name = "document-open",
+            .fallback = QStyle::SP_FileIcon,
+        };
 
     case Type::AddTorrentFromURL:
-        sf_symbol_name = "network";
-        segoe_codepoint = 0xE774U; // Globe
-        xdg_icon_name = "network-workgroup";
-        fallback = QStyle::SP_DriveNetIcon;
-        break;
+        return {
+            .sf_symbol_name = "network",
+            .segoe_codepoint = 0xE774U, // Globe
+            .xdg_icon_name = "network-workgroup",
+            .fallback = QStyle::SP_DriveNetIcon,
+        };
 
     case Type::CreateNewTorrent:
-        sf_symbol_name = "plus";
-        segoe_codepoint = 0xE710U; // Add
-        xdg_icon_name = "document-new";
-        fallback = QStyle::SP_FileIcon;
-        break;
+        return {
+            .sf_symbol_name = "plus",
+            .segoe_codepoint = 0xE710U, // Add
+            .xdg_icon_name = "document-new",
+            .fallback = QStyle::SP_FileIcon,
+        };
 
     case Type::OpenTorrentDetails:
-        sf_symbol_name = "doc.text.magnifyingglass";
-        segoe_codepoint = 0xE946U; // Info
-        xdg_icon_name = "document-properties";
-        ok_in_gnome_menus = true;
-        fallback = QStyle::SP_FileDialogContentsView;
-        break;
+        return {
+            .sf_symbol_name = "doc.text.magnifyingglass",
+            .segoe_codepoint = 0xE946U, // Info
+            .xdg_icon_name = "document-properties",
+            .fallback = QStyle::SP_FileDialogContentsView,
+            .ok_in_gnome_menus = true,
+        };
 
     case Type::OpenTorrentLocalFolder:
-        sf_symbol_name = "folder";
-        segoe_codepoint = 0xED25U; // OpenFolderHorizontal
-        xdg_icon_name = "folder-open";
-        fallback = QStyle::SP_DirOpenIcon;
-        break;
+        return {
+            .sf_symbol_name = "folder",
+            .segoe_codepoint = 0xED25U, // OpenFolderHorizontal
+            .xdg_icon_name = "folder-open",
+            .fallback = QStyle::SP_DirOpenIcon,
+        };
 
     case Type::StartTorrent:
-        sf_symbol_name = "play";
-        segoe_codepoint = 0xE768U; // Play
-        xdg_icon_name = "media-playback-start";
-        fallback = QStyle::SP_MediaPlay;
-        break;
+        return {
+            .sf_symbol_name = "play",
+            .segoe_codepoint = 0xE768U, // Play
+            .xdg_icon_name = "media-playback-start",
+            .fallback = QStyle::SP_MediaPlay,
+        };
 
     case Type::StartTorrentNow:
-        sf_symbol_name = "forward";
-        segoe_codepoint = 0xEB9DU; // FastForward
-        xdg_icon_name = "media-seek-forward";
-        fallback = QStyle::SP_MediaSeekForward;
-        break;
+        return {
+            .sf_symbol_name = "forward",
+            .segoe_codepoint = 0xEB9DU, // FastForward
+            .xdg_icon_name = "media-seek-forward",
+            .fallback = QStyle::SP_MediaSeekForward,
+        };
 
     case Type::RemoveTorrent:
-        sf_symbol_name = "minus";
-        segoe_codepoint = 0xE738U; // Remove
-        xdg_icon_name = "list-remove";
-        fallback = QStyle::SP_DialogCancelButton;
-        break;
+        return {
+            .sf_symbol_name = "minus",
+            .segoe_codepoint = 0xE738U, // Remove
+            .xdg_icon_name = "list-remove",
+            .fallback = QStyle::SP_DialogCancelButton,
+        };
 
     case Type::RemoveTorrentAndDeleteData:
-        sf_symbol_name = "trash";
-        segoe_codepoint = 0xE74DU; // Delete
-        xdg_icon_name = "edit-delete";
-        fallback = QStyle::SP_TrashIcon;
-        break;
+        return {
+            .sf_symbol_name = "trash",
+            .segoe_codepoint = 0xE74DU, // Delete
+            .xdg_icon_name = "edit-delete",
+            .fallback = QStyle::SP_TrashIcon,
+        };
 
     case Type::SetTorrentLocation:
-        sf_symbol_name = "arrow.up.and.down.and.arrow.left.and.right";
-        segoe_codepoint = 0xE7C2U; // Move
-        xdg_icon_name = "edit-find";
-        break;
+        return {
+            .sf_symbol_name = "arrow.up.and.down.and.arrow.left.and.right",
+            .segoe_codepoint = 0xE7C2U, // Move
+            .xdg_icon_name = "edit-find",
+        };
 
     case Type::CopyMagnetLinkToClipboard:
-        sf_symbol_name = "clipboard";
-        segoe_codepoint = 0xE8C8U; // Copy
-        xdg_icon_name = "edit-copy";
-        break;
+        return { .sf_symbol_name = "clipboard", .segoe_codepoint = 0xE8C8U /* Copy */, .xdg_icon_name = "edit-copy" };
 
     case Type::SelectAll:
-        sf_symbol_name = "checkmark.square";
-        segoe_codepoint = 0xE8B3U; // SelectAll
-        xdg_icon_name = "edit-select-all";
-        break;
+        return {
+            .sf_symbol_name = "checkmark.square",
+            .segoe_codepoint = 0xE8B3U, // SelectAll
+            .xdg_icon_name = "edit-select-all",
+        };
 
     case Type::DeselectAll:
-        sf_symbol_name = "square";
-        segoe_codepoint = 0xE739U; // Checkbox
-        xdg_icon_name = "edit-select-none";
-        break;
+        return { .sf_symbol_name = "square", .segoe_codepoint = 0xE739U /* Checkbox */, .xdg_icon_name = "edit-select-none" };
 
     case Type::Statistics:
-        sf_symbol_name = "chart.bar";
-        segoe_codepoint = 0xED5EU; // Ruler
-        xdg_icon_name = "info";
-        ok_in_gnome_menus = true;
-        break;
+        return {
+            .sf_symbol_name = "chart.bar",
+            .segoe_codepoint = 0xED5EU, // Ruler
+            .xdg_icon_name = "info",
+            .ok_in_gnome_menus = true,
+        };
 
     case Type::Donate:
-        sf_symbol_name = "heart";
-        segoe_codepoint = 0xEB51U; // Heart
-        xdg_icon_name = "donate";
-        break;
+        return { .sf_symbol_name = "heart", .segoe_codepoint = 0xEB51U /* Heart */, .xdg_icon_name = "donate" };
 
     case Type::Settings:
-        sf_symbol_name = "gearshape";
-        segoe_codepoint = 0xE713U; // Settings
-        xdg_icon_name = "preferences-system";
-        ok_in_gnome_menus = true;
-        break;
+        return {
+            .sf_symbol_name = "gearshape",
+            .segoe_codepoint = 0xE713U, // Settings
+            .xdg_icon_name = "preferences-system",
+            .ok_in_gnome_menus = true,
+        };
 
     case Type::QuitApp:
-        sf_symbol_name = "power";
-        segoe_codepoint = 0xE7E8U; // PowerButton
-        xdg_icon_name = "application-exit";
-        break;
+        return {
+            .sf_symbol_name = "power",
+            .segoe_codepoint = 0xE7E8U, // PowerButton
+            .xdg_icon_name = "application-exit",
+        };
 
     case Type::About:
-        sf_symbol_name = "info.circle";
-        segoe_codepoint = 0xE946U; // Info
-        xdg_icon_name = "help-about";
-        fallback = QStyle::SP_MessageBoxInformation;
-        ok_in_gnome_menus = true;
-        break;
+        return {
+            .sf_symbol_name = "info.circle",
+            .segoe_codepoint = 0xE946U, // Info
+            .xdg_icon_name = "help-about",
+            .fallback = QStyle::SP_MessageBoxInformation,
+            .ok_in_gnome_menus = true,
+        };
 
     case Type::Help:
-        sf_symbol_name = "questionmark.circle";
-        segoe_codepoint = 0xE897U; // Help
-        xdg_icon_name = "help-faq";
-        fallback = QStyle::SP_DialogHelpButton;
-        ok_in_gnome_menus = true;
-        break;
+        return {
+            .sf_symbol_name = "questionmark.circle",
+            .segoe_codepoint = 0xE897U, // Help
+            .xdg_icon_name = "help-faq",
+            .fallback = QStyle::SP_DialogHelpButton,
+            .ok_in_gnome_menus = true,
+        };
 
     case Type::QueueMoveTop:
-        sf_symbol_name = "arrow.up.to.line";
-        segoe_codepoint = 0xEDDBU; // CaretUpSolid8
-        xdg_icon_name = "go-top";
-        break;
+        return {
+            .sf_symbol_name = "arrow.up.to.line",
+            .segoe_codepoint = 0xEDDBU, // CaretUpSolid8
+            .xdg_icon_name = "go-top",
+        };
 
     case Type::QueueMoveUp:
-        sf_symbol_name = "arrow.up";
-        segoe_codepoint = 0xEDD7U; // CaretUp8
-        xdg_icon_name = "go-up";
-        break;
+        return { .sf_symbol_name = "arrow.up", .segoe_codepoint = 0xEDD7U /* CaretUp8 */, .xdg_icon_name = "go-up" };
 
     case Type::QueueMoveDown:
-        sf_symbol_name = "arrow.down";
-        segoe_codepoint = 0xEDD8U; // CaretDown8
-        xdg_icon_name = "go-down";
-        break;
+        return { .sf_symbol_name = "arrow.down", .segoe_codepoint = 0xEDD8U /* CaretDown8 */, .xdg_icon_name = "go-down" };
 
     case Type::QueueMoveBottom:
-        sf_symbol_name = "arrow.down.to.line";
-        segoe_codepoint = 0xEDDCU; // CaretDownSolid8
-        xdg_icon_name = "go-bottom";
-        break;
+        return {
+            .sf_symbol_name = "arrow.down.to.line",
+            .segoe_codepoint = 0xEDDCU, // CaretDownSolid8
+            .xdg_icon_name = "go-bottom",
+        };
 
     case Type::NetworkIdle:
-        xdg_icon_name = "network-idle";
-        break;
+        return { .xdg_icon_name = "network-idle" };
 
     case Type::NetworkReceive:
-        sf_symbol_name = "arrow.down.circle";
-        segoe_codepoint = 0xE896U; // Download
-        xdg_icon_name = "network-receive";
-        break;
+        return {
+            .sf_symbol_name = "arrow.down.circle",
+            .segoe_codepoint = 0xE896U, // Download
+            .xdg_icon_name = "network-receive",
+        };
 
     case Type::NetworkTransmit:
-        sf_symbol_name = "arrow.up.circle";
-        segoe_codepoint = 0xE898U; // Upload
-        xdg_icon_name = "network-transmit";
-        break;
+        return {
+            .sf_symbol_name = "arrow.up.circle",
+            .segoe_codepoint = 0xE898U, // Upload
+            .xdg_icon_name = "network-transmit",
+        };
 
     case Type::NetworkTransmitReceive:
-        sf_symbol_name = "arrow.up.arrow.down.circle";
-        segoe_codepoint = 0xE174U; // UploadDownload
-        xdg_icon_name = "network-transmit-receive";
-        break;
+        return {
+            .sf_symbol_name = "arrow.up.arrow.down.circle",
+            .segoe_codepoint = 0xE174U, // UploadDownload
+            .xdg_icon_name = "network-transmit-receive",
+        };
 
     case Type::NetworkError:
-        sf_symbol_name = "wifi.exclamationmark";
-        segoe_codepoint = 0xE783U; // Error
-        xdg_icon_name = "network-error";
-        fallback = QStyle::SP_MessageBoxCritical;
-        break;
+        return {
+            .sf_symbol_name = "wifi.exclamationmark",
+            .segoe_codepoint = 0xE783U, // Error
+            .xdg_icon_name = "network-error",
+            .fallback = QStyle::SP_MessageBoxCritical,
+        };
 
     case Type::TorrentStateActive:
-        sf_symbol_name = "play";
-        segoe_codepoint = 0xE768U; // Play
-        xdg_icon_name = "media-playback-start";
-        fallback = QStyle::SP_MediaPlay;
-        break;
+        return {
+            .sf_symbol_name = "play",
+            .segoe_codepoint = 0xE768U, // Play
+            .xdg_icon_name = "media-playback-start",
+            .fallback = QStyle::SP_MediaPlay,
+        };
 
     case Type::TorrentStateSeeding:
-        sf_symbol_name = "chevron.up";
-        segoe_codepoint = 0xE70EU; // ChevronUp
-        xdg_icon_name = "go-up";
-        fallback = QStyle::SP_ArrowUp;
-        break;
+        return {
+            .sf_symbol_name = "chevron.up",
+            .segoe_codepoint = 0xE70EU, // ChevronUp
+            .xdg_icon_name = "go-up",
+            .fallback = QStyle::SP_ArrowUp,
+        };
 
     case Type::TorrentStateDownloading:
-        sf_symbol_name = "chevron.down";
-        segoe_codepoint = 0xE70DU; // ChevronDown
-        xdg_icon_name = "go-down";
-        fallback = QStyle::SP_ArrowDown;
-        break;
+        return {
+            .sf_symbol_name = "chevron.down",
+            .segoe_codepoint = 0xE70DU, // ChevronDown
+            .xdg_icon_name = "go-down",
+            .fallback = QStyle::SP_ArrowDown,
+        };
 
     case Type::PauseTorrent:
     case Type::TorrentStatePaused:
-        sf_symbol_name = "pause";
-        segoe_codepoint = 0xE769U; // Pause
-        xdg_icon_name = "media-playback-pause";
-        fallback = QStyle::SP_MediaPause;
-        break;
+        return {
+            .sf_symbol_name = "pause",
+            .segoe_codepoint = 0xE769U, // Pause
+            .xdg_icon_name = "media-playback-pause",
+            .fallback = QStyle::SP_MediaPause,
+        };
 
     case Type::TorrentStateFinished:
-        sf_symbol_name = "checkmark.circle";
-        segoe_codepoint = 0xE73EU; // CheckMark
-        xdg_icon_name = "checkmark";
-        break;
+        return {
+            .sf_symbol_name = "checkmark.circle",
+            .segoe_codepoint = 0xE73EU, // CheckMark
+            .xdg_icon_name = "checkmark",
+        };
 
     case Type::VerifyTorrent:
     case Type::TorrentStateVerifying:
-        sf_symbol_name = "arrow.clockwise";
-        segoe_codepoint = 0xE72CU; // Refresh
-        xdg_icon_name = "view-refresh";
-        fallback = QStyle::SP_BrowserReload;
-        break;
+        return {
+            .sf_symbol_name = "arrow.clockwise",
+            .segoe_codepoint = 0xE72CU, // Refresh
+            .xdg_icon_name = "view-refresh",
+            .fallback = QStyle::SP_BrowserReload,
+        };
 
     case Type::TorrentErrorEmblem:
     case Type::TorrentStateError:
-        sf_symbol_name = "xmark.circle";
-        segoe_codepoint = 0xEB90U; // StatusErrorFull
-        xdg_icon_name = "dialog-error";
-        fallback = QStyle::SP_MessageBoxWarning;
-        break;
+        return {
+            .sf_symbol_name = "xmark.circle",
+            .segoe_codepoint = 0xEB90U, // StatusErrorFull
+            .xdg_icon_name = "dialog-error",
+            .fallback = QStyle::SP_MessageBoxWarning,
+        };
     }
 
-    return {
-        .sf_symbol_name = sf_symbol_name,
-        .segoe_codepoint = segoe_codepoint,
-        .xdg_icon_name = xdg_icon_name,
-        .fallback = fallback,
-        .ok_in_gnome_menus = ok_in_gnome_menus,
-    };
+    return {};
 }
 } // namespace
 

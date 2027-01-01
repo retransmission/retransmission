@@ -30,11 +30,10 @@
 
 #include <fmt/format.h>
 
+#include "libtransmission/constants.h"
 #include "libtransmission/error.h"
 #include "libtransmission/log.h"
 #include "libtransmission/net.h"
-#include "libtransmission/peer-socket.h"
-#include "libtransmission/session.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/tr-strbuf.h"
@@ -88,19 +87,6 @@ int tr_ip_protocol_to_af(tr_address_type type)
     default:
         TR_ASSERT_MSG(false, "invalid address family");
         return {};
-    }
-}
-
-tr_address_type tr_af_to_ip_protocol(int af)
-{
-    switch (af) {
-    case AF_INET:
-        return TR_AF_INET;
-    case AF_INET6:
-        return TR_AF_INET6;
-    default:
-        TR_ASSERT_MSG(false, "invalid address family");
-        return NUM_TR_AF_INET_TYPES;
     }
 }
 
@@ -294,25 +280,29 @@ void tr_netSetDiffServ([[maybe_unused]] tr_socket_t s, [[maybe_unused]] int tos,
     }
 }
 
-std::optional<tr_socket_option> tr_net_dont_fragment_option(int const family)
+std::optional<tr_socket_option> tr_net_dont_fragment_option(int const family, bool const on)
 {
     if (family == AF_INET) {
 #if defined(IP_MTU_DISCOVER) && defined(IP_PMTUDISC_PROBE)
         // Linux. PROBE, unlike DO, ignores a learnt path MTU: probing above it is the point.
-        return tr_socket_option{ .level = IPPROTO_IP, .name = IP_MTU_DISCOVER, .value = IP_PMTUDISC_PROBE };
+        return tr_socket_option{ .level = IPPROTO_IP,
+                                 .name = IP_MTU_DISCOVER,
+                                 .value = on ? IP_PMTUDISC_PROBE : IP_PMTUDISC_DONT };
 #elif defined(IP_DONTFRAG)
         // Here and for IP_DONTFRAGMENT, IPv4 don't-fragment also obeys a learnt path MTU, as Linux's DO does:
         // a probe above a stale, too-low one fails with EMSGSIZE until the kernel's entry expires.
-        return tr_socket_option{ .level = IPPROTO_IP, .name = IP_DONTFRAG, .value = 1 };
+        return tr_socket_option{ .level = IPPROTO_IP, .name = IP_DONTFRAG, .value = on ? 1 : 0 };
 #elif defined(IP_DONTFRAGMENT)
         // Windows. Its IP_MTU_DISCOVER has PROBE, but as enumerators, which the first #if can't see.
-        return tr_socket_option{ .level = IPPROTO_IP, .name = IP_DONTFRAGMENT, .value = 1 };
+        return tr_socket_option{ .level = IPPROTO_IP, .name = IP_DONTFRAGMENT, .value = on ? 1 : 0 };
 #endif
     } else {
 #if defined(IPV6_MTU_DISCOVER) && defined(IPV6_PMTUDISC_PROBE)
-        return tr_socket_option{ .level = IPPROTO_IPV6, .name = IPV6_MTU_DISCOVER, .value = IPV6_PMTUDISC_PROBE };
+        return tr_socket_option{ .level = IPPROTO_IPV6,
+                                 .name = IPV6_MTU_DISCOVER,
+                                 .value = on ? IPV6_PMTUDISC_PROBE : IPV6_PMTUDISC_DONT };
 #elif defined(IPV6_DONTFRAG)
-        return tr_socket_option{ .level = IPPROTO_IPV6, .name = IPV6_DONTFRAG, .value = 1 };
+        return tr_socket_option{ .level = IPPROTO_IPV6, .name = IPV6_DONTFRAG, .value = on ? 1 : 0 };
 #endif
     }
 
@@ -421,10 +411,8 @@ tr_socket_t tr_netBindTCP(tr_address const& addr, tr_port port, bool suppress_ms
     return tr_netBindTCPImpl(addr, port, suppress_msgs, &unused, bind_interface);
 }
 
-std::optional<std::pair<tr_socket_address, tr_socket_t>> tr_netAccept(tr_session const* session, tr_socket_t listening_sockfd)
+std::optional<std::pair<tr_socket_address, tr_socket_t>> tr_netAccept(tr_socket_t const listening_sockfd)
 {
-    TR_ASSERT(session != nullptr);
-
     // accept the incoming connection
     auto sock = sockaddr_storage{};
     socklen_t len = sizeof(struct sockaddr_storage);
@@ -433,12 +421,9 @@ std::optional<std::pair<tr_socket_address, tr_socket_t>> tr_netAccept(tr_session
         return {};
     }
 
-    // get the address and port,
-    // make the socket unblocking,
-    // and confirm we don't have too many peers
+    // get the address and port, and make the socket unblocking
     auto const addrport = tr_socket_address::from_sockaddr(reinterpret_cast<struct sockaddr*>(&sock));
-    if (!addrport || evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(sockfd)) == -1 ||
-        tr_peer_socket::limit_reached(session)) {
+    if (!addrport || evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(sockfd)) == -1) {
         tr_net_close_socket(sockfd);
         return {};
     }

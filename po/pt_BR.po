@@ -47,7 +47,7 @@ msgstr "Não foi possível adicionar o arquivo de torrent '{path}'"
 
 #: ../daemon/daemon.cc:899 ../gtk/MessageLogWindow.cc:244 ../libtransmission/blocklist.cc:75 ../libtransmission/blocklist.cc:485 ../libtransmission/inout.cc:154 ../libtransmission/rpcimpl.cc:1612 ../libtransmission/torrent.cc:1011 ../libtransmission/torrent.cc:2013 ../libtransmission/variant.cc:589
 msgid "Couldn't save '{path}': {error} ({error_code})"
-msgstr "Não foi possível salvar '{path}';{error}({error_code})"
+msgstr "Não foi possível salvar '{path}': {error} ({error_code})"
 
 #: ../gtk/Application.cc:992
 msgid "Closing Connections…"
@@ -81,7 +81,7 @@ msgstr "Um cliente BitTorrent rápido e simples"
 
 #: ../gtk/Application.cc:1397
 msgid "Copyright © The {appname} Project"
-msgstr "Todos os Direitos Reservados ® The {appname} Project"
+msgstr "Copyright © The {appname} Project"
 
 #. Translators: translate "translator-credits" as your name
 #. to have it appear in the credits in the "About"
@@ -156,11 +156,11 @@ msgstr "Usar configurações globais"
 
 #: ../gtk/DetailsDialog.cc:477
 msgid "Seed regardless of ratio"
-msgstr "Semear independente da taxa"
+msgstr "Semear independente da proporção"
 
 #: ../gtk/DetailsDialog.cc:478
 msgid "Stop seeding at ratio:"
-msgstr "Para de semear na proporção:"
+msgstr "Parar de semear na proporção:"
 
 #: ../gtk/DetailsDialog.cc:495
 msgid "Seed regardless of activity"
@@ -243,16 +243,16 @@ msgstr "Desconhecido"
 #: ../gtk/DetailsDialog.cc:836 ../gtk/MakeDialog.cc:393
 msgid "{total_size} in {file_count:L} file"
 msgid_plural "{total_size} in {file_count:L} files"
-msgstr[0] "{total_size} em {file_count:L}arquivo "
+msgstr[0] "{total_size} em {file_count:L} arquivo"
 msgstr[1] "{total_size} em {file_count:L} arquivos"
 msgstr[2] "{total_size} em {file_count:L} arquivos"
 
 #: ../gtk/DetailsDialog.cc:851 ../gtk/MakeDialog.cc:401
 msgid "({piece_count:L} BitTorrent piece @ {piece_size})"
 msgid_plural "({piece_count:L} BitTorrent pieces @ {piece_size})"
-msgstr[0] "({piece_count:L} pacote BitTorrent @ {piece_size})"
-msgstr[1] "({piece_count:L} pacotes BitTorrent @ {piece_size})"
-msgstr[2] "({piece_count:L} pacotes BitTorrent @ {piece_size})"
+msgstr[0] "({piece_count:L} parte BitTorrent @ {piece_size})"
+msgstr[1] "({piece_count:L} partes BitTorrent @ {piece_size})"
+msgstr[2] "({piece_count:L} partes BitTorrent @ {piece_size})"
 
 #: ../gtk/DetailsDialog.cc:895
 msgid "{current_size} ({percent_done}%)"
@@ -261,11 +261,11 @@ msgstr "{current_size} ({percent_done}%)"
 #: ../gtk/DetailsDialog.cc:903
 #, no-c-format
 msgid "{current_size} ({percent_done}% of {percent_available}% available)"
-msgstr "{current_size}({percent_done}% de {percent_available}% disponível)"
+msgstr "{current_size} ({percent_done}% de {percent_available}% disponível)"
 
 #: ../gtk/DetailsDialog.cc:913
 msgid "{current_size} ({percent_done}% of {percent_available}% available; {unverified_size} unverified)"
-msgstr "{current_size}({percent_done}% de {percent_available}% disponível; {unverified_size}não verificado)"
+msgstr "{current_size} ({percent_done}% de {percent_available}% disponível; {unverified_size} não verificado)"
 
 #: ../gtk/DetailsDialog.cc:947
 msgid "{downloaded_size} (+{discarded_size} discarded after failed checksum)"
@@ -273,7 +273,7 @@ msgstr "{downloaded_size} (+ {discarded_size} descartado após falha de checksum
 
 #: ../gtk/DetailsDialog.cc:977
 msgid "{uploaded_size} (Ratio: {ratio})"
-msgstr "{uploaded_size} (Taxa: {ratio})"
+msgstr "{uploaded_size} (Proporção: {ratio})"
 
 #: ../gtk/DetailsDialog.cc:1018
 msgid "No errors"
@@ -289,7 +289,7 @@ msgstr "Ativo"
 
 #: ../gtk/DetailsDialog.cc:1456
 msgid "Optimistic unchoke"
-msgstr "Disponibilidade animadora"
+msgstr "Desbloqueio otimista"
 
 #: ../gtk/DetailsDialog.cc:1460
 msgid "Downloading from this peer"
@@ -309,7 +309,7 @@ msgstr "Poderíamos enviar para este par se solicitasse"
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "O par tem disponibilidade, mas não estamos interessados"
+msgstr "O par nos desbloqueou, mas não estamos interessados"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
@@ -346,11 +346,11 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Reqs baixados"
+msgstr "Reqs. de download"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
-msgstr "Envios reqs"
+msgstr "Reqs. de upload"
 
 #: ../gtk/DetailsDialog.cc:1608
 msgid "Dn Blocks"
@@ -398,12 +398,12 @@ msgstr[2] "Uma lista de {markup_begin} {peer_count:L} fontes{markup_end} {time_s
 #. {markup_begin} and {markup_end} should surround the time_span
 #: ../gtk/DetailsDialog.cc:1786
 msgid "Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry"
-msgstr "Requisição da lista peer {markup_begin}expirou {time_span_ago}{markup_end}; vou tentar novamente"
+msgstr "Requisição da lista de pares {markup_begin}expirou {time_span_ago}{markup_end}; será feita nova tentativa"
 
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795
 msgid "Got an error '{markup_begin}{error}{markup_end}' {time_span_ago}"
-msgstr "Obtido um erro '{markup_begin}{error}{markup_end}'{time_span_ago}"
+msgstr "Obtido um erro '{markup_begin}{error}{markup_end}' {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1808
 msgid "No updates scheduled"
@@ -424,7 +424,7 @@ msgstr "Solicitado mais peers {markup_begin}{time_span_ago}{markup_end}"
 
 #: ../gtk/DetailsDialog.cc:1856
 msgid "Tracker had {markup_begin}{seeder_count:L} {seeder_or_seeders} and {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
-msgstr "Tracker teve {markup_begin}{seeder_count:L}{seeder_or_seeders} e {leecher_count:L}{leecher_or_leechers}{markup_end}{time_span_ago}"
+msgstr "Tracker teve {markup_begin}{seeder_count:L} {seeder_or_seeders} e {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1858
 msgid "seeder"
@@ -443,7 +443,7 @@ msgstr[2] "leechers"
 #. {markup_begin} and {markup_end} should surround the error text
 #: ../gtk/DetailsDialog.cc:1869
 msgid "Got a scrape error '{markup_begin}{error}{markup_end}' {time_span_ago}"
-msgstr "Obtido um erro crítico '{markup_begin}{error}{markup_end}'{time_span_ago}"
+msgstr "Obtido um erro de scrape '{markup_begin}{error}{markup_end}' {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1886
 msgid "Asking for peer counts in {time_span_from_now}"
@@ -484,9 +484,9 @@ msgstr " Propriedades de {torrent_name}"
 #: ../gtk/DetailsDialog.cc:2598
 msgid "Properties - {torrent_count:L} Torrent"
 msgid_plural "Properties - {torrent_count:L} Torrents"
-msgstr[0] "Propriedades - {torrent_count:L}Torrent"
-msgstr[1] "Propriedades - {torrent_count:L}Torrents"
-msgstr[2] "Propriedades - {torrent_count:L}Torrents"
+msgstr[0] "Propriedades - {torrent_count:L} Torrent"
+msgstr[1] "Propriedades - {torrent_count:L} Torrents"
+msgstr[2] "Propriedades - {torrent_count:L} Torrents"
 
 #: ../gtk/Dialogs.cc:57
 msgid "Remove torrent?"
@@ -501,14 +501,14 @@ msgstr[2] "Remover {count:L} torrent(s)?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this torrent's downloaded files?"
-msgstr "Excluir esse {count:L} arquivo baixado do torrent?"
+msgstr "Excluir os arquivos baixados deste torrent?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
 msgid_plural "Delete these {count:L} torrents' downloaded files?"
-msgstr[0] "Excluir esse {count:L} arquivo baixado do torrent?"
-msgstr[1] "Excluir esses {count:L} arquivos baixados do torrent?"
-msgstr[2] "Excluir esse(s) {count:L} arquivo(s) baixado(s) do torrent?"
+msgstr[0] "Excluir os arquivos baixados deste {count:L} torrent?"
+msgstr[1] "Excluir os arquivos baixados destes {count:L} torrents?"
+msgstr[2] "Excluir os arquivos baixados destes {count:L} torrents?"
 
 #: ../gtk/Dialogs.cc:68
 msgid "Once removed, continuing the transfer will require the torrent file or magnet link."
@@ -624,7 +624,7 @@ msgstr "_Mostrar {count:L}de:"
 
 #: ../gtk/FreeSpaceLabel.cc:57
 msgid "{disk_space} free"
-msgstr "{disk_space}livre"
+msgstr "{disk_space} livre"
 
 #: ../gtk/MainWindow.cc:377
 msgid "Showing {visible_count:L} of {count:L} torrent"
@@ -638,8 +638,8 @@ msgid ""
 "Click to disable Alternative Speed Limits\n"
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
-"Clique para desabilitar Limites Alternativos de Velocidade \n"
-"({download_speed}down, {upload_speed}up)"
+"Clique para desabilitar Limites Alternativos de Velocidade\n"
+"({download_speed} de download, {upload_speed} de upload)"
 
 #: ../gtk/MainWindow.cc:386
 msgid ""
@@ -647,7 +647,7 @@ msgid ""
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
 "Clique para habilitar Limites Alternativos de Velocidade\n"
-"({download_speed}, {upload_speed}up)"
+"({download_speed} de download, {upload_speed} de upload)"
 
 #: ../gtk/MainWindow.cc:438
 msgid "Unlimited"
@@ -696,12 +696,12 @@ msgstr "Proporção: {ratio}"
 #: ../gtk/MainWindow.cc:773
 msgctxt "current session totals"
 msgid "Down: {downloaded_size}, Up: {uploaded_size}"
-msgstr "Down: {downloaded_size}, Up: {uploaded_size}"
+msgstr "Baixado: {downloaded_size}, Enviado: {uploaded_size}"
 
 #: ../gtk/MainWindow.cc:781
 msgctxt "all-time totals"
 msgid "Down: {downloaded_size}, Up: {uploaded_size}"
-msgstr "Down: {downloaded_size}, Up: {uploaded_size}"
+msgstr "Baixado: {downloaded_size}, Enviado: {uploaded_size}"
 
 #: ../gtk/MakeDialog.cc:194
 msgid "Creating '{path}'"
@@ -717,7 +717,7 @@ msgstr "Não foi possível criar '{path}': {error} ({error_code})"
 
 #: ../gtk/MakeDialog.cc:231
 msgid "Scanned {file_size}"
-msgstr "{file_size}Escaneado"
+msgstr "{file_size} escaneado"
 
 #: ../gtk/MakeDialog.cc:386 ../gtk/MakeDialog.cc:552 ../gtk/ui/gtk3/MakeDialog.ui:172 ../gtk/ui/gtk4/MakeDialog.ui:100
 msgid "No source selected"
@@ -762,7 +762,7 @@ msgstr "Mensagem"
 
 #: ../gtk/MessageLogWindow.cc:360
 msgid "Time"
-msgstr "Tempo"
+msgstr "Hora"
 
 #: ../gtk/Notify.cc:234
 msgid "Open File"
@@ -839,9 +839,9 @@ msgstr "Finais de semana"
 #: ../gtk/PrefsDialog.cc:567
 msgid "Blocklist has {count:L} entry"
 msgid_plural "Blocklist has {count:L} entries"
-msgstr[0] "A Lista de Bloqueios possui {count:L}entrada"
-msgstr[1] "A Lista de Bloqueio possui {count:L}entradas"
-msgstr[2] "A Lista de Bloqueio possui {count:L}entradas"
+msgstr[0] "A Lista de Bloqueio possui {count:L} entrada"
+msgstr[1] "A Lista de Bloqueio possui {count:L} entradas"
+msgstr[2] "A Lista de Bloqueio possui {count:L} entradas"
 
 #: ../gtk/PrefsDialog.cc:583
 msgid "Blocklist updated!"
@@ -917,9 +917,9 @@ msgstr "Permitir hibernação do computador"
 #: ../gtk/StatsDialog.cc:73
 msgid "Started {count:L} time"
 msgid_plural "Started {count:L} times"
-msgstr[0] "Iniciado {count:L}vez"
-msgstr[1] "Iniciado {count:L}vezes"
-msgstr[2] "Iniciado {count:L}vezes"
+msgstr[0] "Iniciado {count:L} vez"
+msgstr[1] "Iniciado {count:L} vezes"
+msgstr[2] "Iniciado {count:L} vezes"
 
 #: ../gtk/StatsDialog.cc:107
 msgid "Reset your statistics?"
@@ -940,23 +940,23 @@ msgstr "Verificando dados locais ({percent_done}% testados)"
 
 #: ../gtk/Torrent.cc:469
 msgid "{current_size} of {complete_size} ({percent_done}%)"
-msgstr "{current_size}de {complete_size} ({percent_done}%)"
+msgstr "{current_size} de {complete_size} ({percent_done}%)"
 
 #: ../gtk/Torrent.cc:480
 msgid "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})"
-msgstr "{current_size} de {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Proporção: {ratio}, Meta: {seed_ratio})"
+msgstr "{current_size} de {complete_size} ({percent_complete}%), enviado {uploaded_size} (Proporção: {ratio}, Meta: {seed_ratio})"
 
 #: ../gtk/Torrent.cc:493
 msgid "{current_size} of {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Ratio: {ratio})"
-msgstr "{current_size} de {complete_size} ({percent_complete}%), uploaded {uploaded_size} (Proporção: {ratio})"
+msgstr "{current_size} de {complete_size} ({percent_complete}%), enviado {uploaded_size} (Proporção: {ratio})"
 
 #: ../gtk/Torrent.cc:503
 msgid "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio}, Goal: {seed_ratio})"
-msgstr "{complete_size}, uploaded {uploaded_size} (Proporção: {ratio}, Meta: {seed_ratio})"
+msgstr "{complete_size}, enviado {uploaded_size} (Proporção: {ratio}, Meta: {seed_ratio})"
 
 #: ../gtk/Torrent.cc:512
 msgid "{complete_size}, uploaded {uploaded_size} (Ratio: {ratio})"
-msgstr "{complete_size}, uploaded {uploaded_size} (Proporção: {ratio})"
+msgstr "{complete_size}, enviado {uploaded_size} (Proporção: {ratio})"
 
 #: ../gtk/Torrent.cc:525
 msgid "Remaining time unknown"
@@ -996,22 +996,22 @@ msgstr[2] "Baixando {active_count:L} de {connected_count:L} peers e webseeds con
 #: ../gtk/Torrent.cc:697
 msgid "Downloading from {active_count:L} webseed"
 msgid_plural "Downloading from {active_count:L} webseeds"
-msgstr[0] "Baixando de {active_count:L}webseed"
-msgstr[1] "Baixando de {active_count:L}webseeds"
-msgstr[2] "Baixando de {active_count:L}webseed"
+msgstr[0] "Baixando de {active_count:L} webseed"
+msgstr[1] "Baixando de {active_count:L} webseeds"
+msgstr[2] "Baixando de {active_count:L} webseeds"
 
 #: ../gtk/Torrent.cc:705
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "Baixando de {active_count:L}de {connected_count:L}peers conectados"
-msgstr[1] "Baixando de {active_count:L}de {connected_count:L}peers conectados"
+msgstr[0] "Baixando de {active_count:L} de {connected_count:L} peer conectado"
+msgstr[1] "Baixando de {active_count:L} de {connected_count:L} peers conectados"
 msgstr[2] "Baixando de {active_count:L} de {connected_count:L} peers conectados"
 
 #: ../gtk/Torrent.cc:714
 msgid "Seeding to {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Seeding to {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "Enviando para {active_count:L}de {connected_count:L}peers conectados"
-msgstr[1] "Enviando para {active_count:L}de {connected_count:L}peers conectados "
+msgstr[0] "Enviando para {active_count:L} de {connected_count:L} peer conectado"
+msgstr[1] "Enviando para {active_count:L} de {connected_count:L} peers conectados"
 msgstr[2] "Enviando para {active_count:L} de {connected_count:L} peers conectados"
 
 #: ../gtk/Utils.cc:135
@@ -1162,7 +1162,7 @@ msgstr "Onde procurar por arquivos de configuração"
 
 #: ../gtk/main.cc:80
 msgid "Start with all torrents paused"
-msgstr "Iniciar todos os torrents pausados"
+msgstr "Iniciar com todos os torrents pausados"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"
@@ -1247,7 +1247,7 @@ msgstr "Baixar e compartilhar arquivos pelo BitTorrent"
 #. Translators: Search terms to find this application. Do NOT translate or localize the semicolons! The list MUST also end with a semicolon!
 #: ../gtk/transmission-gtk.desktop.in:6
 msgid "torrents;downloading;uploading;share;sharing;"
-msgstr "torrents;baixando;enviando,compartilhar;compartilhando;"
+msgstr "torrents;baixando;enviando;compartilhar;compartilhando;"
 
 #: ../gtk/transmission-gtk.desktop.in:20
 msgid "Start Retransmission with All Torrents Paused"
@@ -1279,7 +1279,7 @@ msgstr "Iniciar Todo_s"
 
 #: ../gtk/transmission.ui:35 ../gtk/transmission.ui:480
 msgid "Start all torrents"
-msgstr "Iniciar todos torrents"
+msgstr "Iniciar todos os torrents"
 
 #: ../gtk/transmission.ui:40 ../gtk/transmission.ui:473
 msgid "_Pause All"
@@ -1415,7 +1415,7 @@ msgstr "Ordenar por: _Progresso"
 
 #: ../gtk/transmission.ui:223 ../gtk/transmission.ui:330
 msgid "Sort by _Queue"
-msgstr "Ordenar por: _Data"
+msgstr "Or_denar por: Fila"
 
 #: ../gtk/transmission.ui:228 ../gtk/transmission.ui:335
 msgid "Sort by Rati_o"
@@ -1599,7 +1599,7 @@ msgstr "_Prioridade do torrent:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:997 ../gtk/ui/gtk4/DetailsDialog.ui:749
 msgid "Seeding Limits"
-msgstr "Limites de Envio"
+msgstr "Limites de Semeadura"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1013 ../gtk/ui/gtk4/DetailsDialog.ui:761
 msgid "_Ratio:"
@@ -1623,7 +1623,7 @@ msgstr "Opções"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:20
 msgid "Tracker Announce URLs"
-msgstr "Anúncio de Rastreador de URL's"
+msgstr "URLs de anúncio de rastreadores"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:83 ../gtk/ui/gtk3/MakeDialog.ui:294 ../gtk/ui/gtk4/EditTrackersDialog.ui:32 ../gtk/ui/gtk4/MakeDialog.ui:193
 msgid ""
@@ -1667,7 +1667,7 @@ msgstr "_Arquivo de Origem:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:187 ../gtk/ui/gtk4/MakeDialog.ui:113
 msgid "Piece size:"
-msgstr "Tamanho do pacote:"
+msgstr "Tamanho da parte:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:231 ../gtk/ui/gtk4/MakeDialog.ui:146
 msgid "Properties"
@@ -1695,7 +1695,7 @@ msgstr "Criando torrent…"
 
 #: ../gtk/ui/gtk3/MessageLogWindow.ui:6 ../gtk/ui/gtk4/MessageLogWindow.ui:5
 msgid "Message Log"
-msgstr "Mensagem de Registro"
+msgstr "Registro de Mensagens"
 
 #: ../gtk/ui/gtk3/MessageLogWindow.ui:26 ../gtk/ui/gtk4/MessageLogWindow.ui:31
 msgid "Save _As"
@@ -1825,7 +1825,7 @@ msgstr "Má_ximo de recebimentos ativos:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "Arquivos baixados compartilharão dados por _N minutos:"
+msgstr "Downloads que compartilharam dados _nos últimos N minutos estão ativos:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"
@@ -1895,7 +1895,7 @@ msgstr "_Atualizar"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1106 ../gtk/ui/gtk4/PrefsDialog.ui:801
 msgid "Listening Port"
-msgstr "Ouvindo Porta"
+msgstr "Porta de Escuta"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1122 ../gtk/ui/gtk4/PrefsDialog.ui:813
 msgid "_Port used for incoming connections:"
@@ -1969,8 +1969,9 @@ msgid ""
 "To add a new primary URL, add it after a blank line."
 msgstr ""
 "Rastreadores para usar em todos os torrents públicos.\n"
+"\n"
 "Para adicionar uma URL de backup, adicione-a na próxima linha após uma URL principal.\n"
-"Para adicionar uma nova URL principal, adicione-o após uma linha em branco."
+"Para adicionar uma nova URL principal, adicione-a após uma linha em branco."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1487 ../gtk/ui/gtk4/PrefsDialog.ui:1095
 msgid "Network"
@@ -2131,7 +2132,7 @@ msgstr ""
 
 #: ../libtransmission/inout.cc:118
 msgid "Couldn't get '{path}': {error} ({error_code})"
-msgstr "Não foi possível recuperar '{path}': {error}({error_code})"
+msgstr "Não foi possível recuperar '{path}': {error} ({error_code})"
 
 #: ../libtransmission/rpcimpl.cc:1496
 msgid "Couldn't test port: {error} ({error_code})"

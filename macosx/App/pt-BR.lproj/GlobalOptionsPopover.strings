@@ -1,10 +1,10 @@
-"Seeding Limits" = "Limites de Envio";
+"Seeding Limits" = "Limites de Semeadura";
 "Speed" = "Largura de Banda de Transferência";
 "KB/s" = "KB/s";
 "Limit upload speed:" = "Limitar Upload:";
 "Limit download speed:" = "Limitar Download:";
 "minutes" = "minutos";
 "Status of selected files" = "Estado dos arquivos selecionados";
-"Stop seeding at ratio:" = "Para de semear na proporção:";
+"Stop seeding at ratio:" = "Parar de semear na proporção:";
 "Stop seeding if idle for:" = "Parar semeadura quando inativo por:";
 "Remaining time" = "Tempo restante";

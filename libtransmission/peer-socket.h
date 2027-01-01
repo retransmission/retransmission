@@ -12,6 +12,7 @@
 #include <atomic>
 #include <cstddef> // size_t
 #include <functional>
+#include <span>
 #include <string>
 #include <utility> // for std::make_pair()
 
@@ -26,13 +27,17 @@ struct tr_session;
 class tr_peer_socket
 {
 public:
-    // The buffer size for incoming & outgoing peer messages.
-    // Starts off with enough capacity to read a single BT Piece message,
-    // but has a 5x GrowthFactor so that it can quickly grow.
-    using PeerBuffer = tr::StackBuffer<TrBlockSize + 16U, std::byte, std::ratio<5, 1>>;
+    // Starts off with enough capacity for a single BT Piece message.
+    static auto constexpr PeerBufferSize = TrBlockSize + 16U;
+
+    // The buffer for incoming peer messages.
+    // Buffers never shrink: input that backs up can grow peer IO's to about
+    // 0.52 MB (up to ~0.7 MB; see tr_peerIo::RcvBuf) and the µTP socket's to
+    // about 2.1 MB (UTP_RCVBUF, 1 MiB).
+    // Before changing the GrowthFactor, work out which size the growth would stop at.
+    using PeerBuffer = tr::StackBuffer<PeerBufferSize, std::byte, std::ratio<2, 1>>;
 
     using InBuf = tr::BufferWriter<std::byte>;
-    using OutBuf = tr::BufferReader<std::byte>;
 
     using RWCb = std::function<void()>;
     using ErrorCb = std::function<void(tr_error const&)>;
@@ -44,7 +49,12 @@ public:
     virtual ~tr_peer_socket();
 
     [[nodiscard]] size_t try_read(InBuf& buf, size_t max, tr_error* error);
-    [[nodiscard]] size_t try_write(OutBuf& buf, size_t max, tr_error* error);
+
+    // `more_queued`: whether more output waits behind `buf`, so that a later write can fill its last packet.
+    [[nodiscard]] size_t try_write(std::span<std::byte const> const buf, bool const more_queued, tr_error* const error)
+    {
+        return std::empty(buf) ? size_t{} : try_write_impl(buf, more_queued, error);
+    }
 
     virtual void set_read_enabled(bool enabled) = 0;
     virtual void set_write_enabled(bool enabled) = 0;
@@ -122,7 +132,8 @@ protected:
     explicit tr_peer_socket(tr_socket_address const& socket_address);
 
     [[nodiscard]] virtual size_t try_read_impl(InBuf& buf, size_t n_bytes, tr_error* error) = 0;
-    [[nodiscard]] virtual size_t try_write_impl(OutBuf& buf, size_t n_bytes, tr_error* error) = 0;
+    // Precondition: `!buf.empty()`.
+    [[nodiscard]] virtual size_t try_write_impl(std::span<std::byte const> buf, bool more_queued, tr_error* error) = 0;
 
     void read_cb() const
     {

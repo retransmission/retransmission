@@ -365,7 +365,7 @@ void do_scrape(tr_torrent_metainfo const& metainfo)
 
         if (files != nullptr) {
             for (auto const& [key, val] : *files) {
-                if (hash_sv != tr_quark_get_string_view(key)) {
+                if (hash_sv != key.sv()) {
                     continue;
                 }
 

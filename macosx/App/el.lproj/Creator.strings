@@ -5,5 +5,5 @@
 "Cancel" = "Ακύρωση";
 "Open when created" = "Άνοιγμα όταν δημιουργηθεί";
 "Creating torrent…" = "Δημιουργία αρχείου torrent…";
-"Each tracker will be placed into its own tier" = "Κάθε ιχνηλάτης θα τοποθετηθεί στην κατηγορία του";
+"Each tracker will be placed into its own tier" = "Κάθε ιχνηλάτης θα τοποθετηθεί στη δική του βαθμίδα";
 "Source:" = "Πηγή:";

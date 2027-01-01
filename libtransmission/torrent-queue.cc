@@ -5,6 +5,7 @@
 
 #include <algorithm>
 #include <iterator>
+#include <mutex>
 #include <string>
 #include <string_view>
 #include <vector>
@@ -107,7 +108,7 @@ std::vector<tr_torrent_id_t> tr_torrent_queue::set_pos(tr_torrent_id_t const id,
     return ret;
 }
 
-bool tr_torrent_queue::to_file()
+bool tr_torrent_queue::to_file(std::unique_lock<std::recursive_mutex> lock)
 {
     if (!is_dirty()) {
         return false;
@@ -120,7 +121,9 @@ bool tr_torrent_queue::to_file()
         vec.emplace_back(mediator_.store_filename(id));
     }
 
-    return tr_variant_serde::json().to_file(std::move(vec), get_file_path(mediator_.config_dir()));
+    auto const filename = get_file_path(mediator_.config_dir());
+    lock = {};
+    return tr_variant_serde::json().to_file(std::move(vec), filename);
 }
 
 std::vector<std::string> tr_torrent_queue::from_file()

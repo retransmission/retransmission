@@ -29,7 +29,7 @@ msgstr "Brak"
 
 #: ../cli/cli.cc:99
 msgid "Inf"
-msgstr "Informacje"
+msgstr "∞"
 
 #: ../daemon/daemon.cc:243 ../gtk/Session.cc:869 ../gtk/Utils.cc:280 ../libtransmission/watchdir.cc:92
 msgid "Couldn't add torrent file '{path}'"
@@ -324,11 +324,11 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Wymagania pobierania"
+msgstr "Żądania pobierania"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
-msgstr "Wymagania wysyłania"
+msgstr "Żądania wysyłania"
 
 #: ../gtk/DetailsDialog.cc:1608
 msgid "Dn Blocks"
@@ -416,10 +416,10 @@ msgstr[3] "wysyłających"
 #: ../gtk/DetailsDialog.cc:1860
 msgid "leecher"
 msgid_plural "leechers"
-msgstr[0] "niewysyłającego"
-msgstr[1] "niewysyłających"
-msgstr[2] "niewysyłających"
-msgstr[3] "niewysyłających"
+msgstr[0] "pobierającego"
+msgstr[1] "pobierających"
+msgstr[2] "pobierających"
+msgstr[3] "pobierających"
 
 #. {markup_begin} and {markup_end} should surround the error text
 #: ../gtk/DetailsDialog.cc:1869
@@ -669,7 +669,7 @@ msgstr "Udział w sesji"
 
 #: ../gtk/MainWindow.cc:601
 msgid "Total Transfer"
-msgstr "Przesłano całkowicie"
+msgstr "Przesłano łącznie"
 
 #: ../gtk/MainWindow.cc:602
 msgid "Session Transfer"
@@ -1054,7 +1054,7 @@ msgstr[3] "{days_ago:L} dni temu"
 #: ../gtk/Utils.cc:177
 msgid "{hours_ago:L} hour ago"
 msgid_plural "{hours_ago:L} hours ago"
-msgstr[0] "{hours_ago:L} godzina temu"
+msgstr[0] "{hours_ago:L} godzinę temu"
 msgstr[1] "{hours_ago:L} godziny temu"
 msgstr[2] "{hours_ago:L} godzin temu"
 msgstr[3] "{hours_ago:L} godzin temu"
@@ -1062,7 +1062,7 @@ msgstr[3] "{hours_ago:L} godzin temu"
 #: ../gtk/Utils.cc:184
 msgid "{minutes_ago:L} minute ago"
 msgid_plural "{minutes_ago:L} minutes ago"
-msgstr[0] "{minutes_ago:L} minuta temu"
+msgstr[0] "{minutes_ago:L} minutę temu"
 msgstr[1] "{minutes_ago:L} minuty temu"
 msgstr[2] "{minutes_ago:L} minut temu"
 msgstr[3] "{minutes_ago:L} minut temu"
@@ -1070,7 +1070,7 @@ msgstr[3] "{minutes_ago:L} minut temu"
 #: ../gtk/Utils.cc:191
 msgid "{seconds_ago:L} second ago"
 msgid_plural "{seconds_ago:L} seconds ago"
-msgstr[0] "{seconds_ago:L} sekunda temu"
+msgstr[0] "{seconds_ago:L} sekundę temu"
 msgstr[1] "{seconds_ago:L} sekundy temu"
 msgstr[2] "{seconds_ago:L} sekund temu"
 msgstr[3] "{seconds_ago:L} sekund temu"
@@ -1468,7 +1468,7 @@ msgstr "_O programie"
 
 #: ../gtk/transmission.ui:451
 msgid "_Show {appname}"
-msgstr "O_kno programu"
+msgstr "Po_każ {appname}"
 
 #: ../gtk/transmission.ui:486
 msgid "Enable Alternative Speed _Limits"
@@ -1752,7 +1752,7 @@ msgstr "_Przeniesienie pliku torrent do kosza"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:7 ../gtk/ui/gtk4/PrefsDialog.ui:5
 msgid "{appname} Preferences"
-msgstr "Preferencje"
+msgstr "Preferencje programu {appname}"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:22 ../gtk/ui/gtk4/PrefsDialog.ui:1471
 msgid "_Help"
@@ -1996,7 +1996,7 @@ msgstr "Wstrzymywanie _hibernacji w czasie aktywności torrentów"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1540 ../gtk/ui/gtk4/PrefsDialog.ui:1138
 msgid "Show {appname} icon in the _notification area"
-msgstr "Ikona programu w obszarze p_owiadamiania"
+msgstr "Ikona programu {appname} w obszarze p_owiadamiania"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1572 ../gtk/ui/gtk4/PrefsDialog.ui:1158
 msgid "Notification"
@@ -2096,7 +2096,7 @@ msgstr "Czas trwania:"
 
 #: ../gtk/ui/gtk3/StatsDialog.ui:215 ../gtk/ui/gtk4/StatsDialog.ui:138
 msgid "Total"
-msgstr "Całkowicie"
+msgstr "Łącznie"
 
 #: ../gtk/ui/gtk3/TorrentUrlChooserDialog.ui:7 ../gtk/ui/gtk4/TorrentUrlChooserDialog.ui:5
 msgid "Open URL"

@@ -1,5 +1,5 @@
 "Automatically map port" = "Відкривати порт автоматично";
-"NAT traversal uses either NAT-PMP or UPnP" = "Використовуючи NAT-T з NAT-PMP чи UPnP";
+"NAT traversal uses either NAT-PMP or UPnP" = "Для обходу NAT використовується NAT-PMP або UPnP";
 "Peer communication:" = "Звʼязок:";
 "Prevent computer from sleeping with active torrents" = "Запобігати переходу комп’ютера в режим сну поки є активні роздачі";
 "System sleep:" = "Сплячий режим:";

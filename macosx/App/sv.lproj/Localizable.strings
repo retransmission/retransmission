@@ -31,7 +31,7 @@
 "%lu cache" = "%lu cache";
 
 /* Inspector -> Peers tab -> peers */
-"%lu Connected" = "%lu ansluten";
+"%lu Connected" = "%lu anslutna";
 
 /* Inspector -> Peers tab -> peers */
 "%lu DHT" = "%lu DHT";
@@ -56,7 +56,7 @@
 "%lu IP address rules in list" = "%lu IP-adressregler i listan";
 
 /* Inspector -> Peers tab -> peers */
-"%lu Known:" = "%lu Känt:";
+"%lu Known:" = "%lu kända:";
 
 /* Inspector -> Peers tab -> peers */
 "%lu local discovery" = "%lu lokalt upptäckt";
@@ -260,7 +260,7 @@
 "Change transfer settings" = "Ändra överföringsinställningar";
 
 /* File Outline -> Menu */
-"Check Selected" = "Kontrollera markerade";
+"Check Selected" = "Kryssa för markerade";
 
 /* Torrent -> status string */
 "Checking existing data" = "Kontrollerar befintliga data";
@@ -499,7 +499,7 @@
 "KB/s" = "KB/s";
 
 /* Inspector -> Peers tab -> peers */
-"Known:" = "Känt:";
+"Known:" = "Kända:";
 
 /* Tracker last announce */
 "Last Announce" = "Senaste annonsering";
@@ -562,7 +562,7 @@
 "Never" = "Aldrig";
 
 /* Inspector -> tracker table */
-"New Tier" = "Ny tier";
+"New Tier" = "Ny nivå";
 
 /* Tracker next announce */
 "Next announce in %@" = "Nästa annonsering om %@";
@@ -622,7 +622,7 @@
 "Once removed, %@ will no longer attempt to contact them. This cannot be undone." = "När de har tagits bort kommer %@ inte längre att försöka kontakta dem. Detta kan inte ångras.";
 
 /* File Outline -> Menu */
-"Only Check Selected" = "Kontrollera endast markerade";
+"Only Check Selected" = "Kryssa endast för markerade";
 
 /* Open toolbar item -> label
    URL sheet button */
@@ -847,7 +847,7 @@
    Move torrent -> prompt
    Open torrent -> prompt
    Preferences -> Open panel prompt */
-"Select" = "Markera";
+"Select" = "Välj";
 
 /* Create torrent -> select file */
 "Select a file or folder for the torrent file." = "Välj en fil eller mapp för torrentfilen.";

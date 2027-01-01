@@ -1374,7 +1374,7 @@ msgstr "fi'o selsre:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:352 ../gtk/ui/gtk4/DetailsDialog.ui:274
 msgid "Details"
-msgstr "ctila"
+msgstr "tcila"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:368 ../gtk/ui/gtk4/DetailsDialog.ui:286
 msgid "Location:"

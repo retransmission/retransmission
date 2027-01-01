@@ -38,6 +38,9 @@ std::optional<std::locale> tr_locale_set_global(std::locale const& locale) noexc
 
 [[nodiscard]] std::string_view tr_get_mime_type_for_filename(std::string_view filename);
 
+// the usual suffix of a file whose tr_get_mime_type_for_filename() is `mime_type`, or empty if no suffix maps to it
+[[nodiscard]] std::string_view tr_get_suffix_for_mime_type(std::string_view mime_type) noexcept;
+
 /** @brief return the current date in milliseconds */
 [[nodiscard]] uint64_t tr_time_msec();
 
@@ -84,19 +87,6 @@ template<typename T>
 [[nodiscard]] constexpr size_t tr_bytes_needed(size_t const bit_count) noexcept
 {
     return (bit_count >> 3U) + ((bit_count & 7U) != 0U ? 1U : 0U);
-}
-
-// ---
-
-/**
- * Folds `b` into the running hash `a`, so a sequence of values can be
- * hashed one at a time. Order-sensitive: the same values in a different
- * order give a different hash.
- */
-// https://stackoverflow.com/a/27952689/11390656
-[[nodiscard]] constexpr size_t tr_hash_combine(size_t const a, size_t const b) noexcept
-{
-    return a ^ (b + 0x9e3779b9U + (a << 6U) + (a >> 2U));
 }
 
 // ---

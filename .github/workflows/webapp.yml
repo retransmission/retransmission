@@ -136,12 +136,12 @@ jobs:
           echo
           echo Please undo your changes to these files:
           git diff --exit-code --name-only HEAD^ -- \
-              web/public_html/transmission-app.css \
-              web/public_html/transmission-app.css.LEGAL.txt \
-              web/public_html/transmission-app.css.map \
-              web/public_html/transmission-app.js \
-              web/public_html/transmission-app.js.LEGAL.txt \
-              web/public_html/transmission-app.js.map
+              web/public_html/app.css \
+              web/public_html/app.css.LEGAL.txt \
+              web/public_html/app.css.map \
+              web/public_html/app.js \
+              web/public_html/app.js.LEGAL.txt \
+              web/public_html/app.js.map
 
   update-generated-files:
     runs-on: ubuntu-slim
@@ -168,7 +168,7 @@ jobs:
           git diff --name-only
           git add --update web
       - name: Create pull request
-        uses: peter-evans/create-pull-request@3ffccacd46053766916f087ce41d627c0b8cf2d1 # v8.1.3
+        uses: peter-evans/create-pull-request@e5b5aa8e18f676760a46ca8f5678522165749f77 # v8.1.5
         with:
           branch: 'chore/update-webapp-files'
           commit-message: 'chore: update generated transmission-web files'

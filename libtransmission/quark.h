@@ -9,6 +9,8 @@
 #include <optional>
 #include <string_view>
 
+#include "libtransmission/shared-string.h"
+
 /**
  * Quarks — a 2-way association between a compile-time interned string
  * and a unique integer identifier. Used to make well-known strings
@@ -156,6 +158,8 @@ enum // NOLINT(performance-enum-size)
     TR_KEY_dht_enabled,
     TR_KEY_disk_io_threads,
     TR_KEY_disk_stats,
+    TR_KEY_disk_write_batch_mib,
+    TR_KEY_disk_write_batch_ms,
     TR_KEY_disk_write_budget_mib,
     TR_KEY_dnd,
     TR_KEY_done_date_kebab_APICOMPAT,
@@ -355,6 +359,7 @@ enum // NOLINT(performance-enum-size)
     TR_KEY_location,
     TR_KEY_lpd_enabled_kebab_APICOMPAT,
     TR_KEY_lpd_enabled,
+    TR_KEY_lt_donthave,
     TR_KEY_m,
     TR_KEY_magnet_link_camel_APICOMPAT,
     TR_KEY_magnet_link,
@@ -810,20 +815,18 @@ enum // NOLINT(performance-enum-size)
  *
  * @return true if the specified string exists as a quark
  */
-[[nodiscard]] std::optional<tr_quark> tr_quark_lookup(std::string_view key);
+[[nodiscard]] std::optional<tr_quark> tr_quark_lookup(std::string_view key) noexcept;
 
 /**
  * Get the string view that corresponds to the specified quark.
  *
  * Note: this view is guaranteed to be zero-terminated at view[std::size(view)]
- *
- * Note: the returned string is not guaranteed to be utf8
  */
-[[nodiscard]] std::string_view tr_quark_get_string_view(tr_quark quark);
+[[nodiscard]] std::string_view tr_quark_get_string_view(tr_quark quark) noexcept;
 
 /**
- * Create a new quark for the specified string. If a quark already
- * exists for that string, it is returned so that no duplicates are
- * created.
+ * Get the permanently pooled string that corresponds to the specified quark.
+ *
+ * Note: the first call pools every quark's string, and terminates if that runs out of memory
  */
-[[nodiscard]] tr_quark tr_quark_new(std::string_view str);
+[[nodiscard]] tr::shared_string const& tr_quark_get_shared_string(tr_quark quark) noexcept;

@@ -102,11 +102,6 @@ public:
         return script_.config_dir;
     }
 
-    [[nodiscard]] std::string description() const override
-    {
-        return "scripted instance";
-    }
-
 private:
     Script& script_;
 };
@@ -257,25 +252,15 @@ TEST_F(InteropTest, aSymlinkAndItsTargetNameOneInstance)
 }
 #endif
 
-TEST_F(InteropTest, comparesConfigDirsThatDoNotResolveAsSpelled)
-{
-    auto const missing = sandboxDir() + "/missing";
-
-    auto script = Script{ missing };
-    auto coordinator = make_coordinator(missing, &script);
-
-    EXPECT_EQ(0, coordinator->delegate(Intent::Present, {}));
-}
-
-// A release too old to have ConfigDir() names no dir, and neither does one whose call went wrong.
-TEST_F(InteropTest, takesAnInstanceThatNamesNoConfigDir)
+// e.g. a stuck client on another config dir, which would add the torrents to the wrong session
+TEST_F(InteropTest, ignoresAnInstanceThatNamesNoConfigDir)
 {
     auto script = Script{};
     auto coordinator = make_coordinator(sandboxDir(), &script);
 
-    EXPECT_EQ(0, coordinator->delegate(Intent::AddTorrents, offering({ "alpha" })));
+    EXPECT_FALSE(coordinator->delegate(Intent::AddTorrents, offering({ "alpha" })).has_value());
 
-    EXPECT_EQ(std::vector<std::string>{ "alpha" }, script.adds);
+    EXPECT_TRUE(std::empty(script.adds));
 }
 
 // A refusal still takes the launch. Preventing a second window is the point of all this.
@@ -392,7 +377,7 @@ TEST_F(InteropTest, encodesLinksAsThemselves)
 
 TEST_F(InteropTest, encodesFilesAsTheirContentsBase64d)
 {
-    static auto constexpr Contents = "torrent-file-payload"sv;
+    static auto constexpr Contents = "d4:infod6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:aaaaaaaaaaaaaaaaaaaaee"sv;
     auto const filename = sandboxDir() + "/example one.torrent"; // space: %20 in URI form
     ASSERT_TRUE(tr_file_save(filename, Contents));
 
@@ -429,6 +414,13 @@ TEST_F(InteropTest, encodesNothingFromAnUnreadableArg)
     EXPECT_FALSE(interop::encode_metainfo_arg(sandboxDir() + "/no-such-file.torrent").has_value());
 }
 
+TEST_F(InteropTest, encodesNothingFromAFileThatIsNotATorrent)
+{
+    auto const filename = sandboxDir() + "/notes.pdf";
+    ASSERT_TRUE(tr_file_save(filename, "%PDF-1.7"sv));
+    EXPECT_FALSE(interop::encode_metainfo_arg(filename).has_value());
+}
+
 TEST_F(InteropTest, canonicalConfigDirIsAbsolute)
 {
     auto const missing = sandboxDir() + "/not-created-yet";
@@ -441,8 +433,7 @@ TEST_F(InteropTest, canonicalConfigDirIsAbsolute)
 }
 
 // The Windows lookup key, tested on every platform because every platform can.
-// A launch on Windows finds a running client only when the two build this string identically,
-// and nothing on that path re-canonicalizes it the way the D-Bus comparison does.
+// A launch on Windows finds a running client only if both build the same string.
 TEST_F(InteropTest, comMonikerItemCarriesTheSharedPrefix)
 {
     auto const item = interop::com_config_moniker_item(sandboxDir());
@@ -565,43 +556,11 @@ TEST_F(InteropTest, launchConfigDirIsTheNamedDirOrTheDefaultCreated)
 
     auto const home = sandboxDir() + "/home";
     auto const launched = [&] {
-        auto const guard = ScopedEnvVar{ "TRANSMISSION_HOME", home };
+        auto const guard = ScopedEnvVar{ "RETRANSMISSION_HOME", home };
         return interop::launch_config_dir({});
     }();
     EXPECT_TRUE(tr_sys_path_exists(home));
     EXPECT_EQ(interop::canonical_config_dir(home), launched);
-}
-
-namespace
-{
-
-// A client's ThisProcess, minus the window and the adds.
-class Launched final : public interop::ThisProcess
-{
-public:
-    using ThisProcess::ThisProcess;
-
-    [[nodiscard]] interop::Reply present_window(std::string_view /*activation_token*/) noexcept override
-    {
-        return interop::Reply::Yes;
-    }
-
-    [[nodiscard]] interop::Reply add_metainfo(std::string_view /*metainfo*/) noexcept override
-    {
-        return interop::Reply::Yes;
-    }
-};
-
-} // namespace
-
-// A later launch compares the answer with its own canonical dir, however this process spelled its own.
-TEST_F(InteropTest, thisProcessAnswersItsCanonicalConfigDir)
-{
-    auto const dir = sandboxDir() + "/launched";
-    ASSERT_TRUE(tr_sys_dir_create(dir, TR_SYS_DIR_CREATE_PARENTS, 0700));
-
-    auto self = Launched{ dir + "/./" };
-    EXPECT_EQ(interop::canonical_config_dir(dir), self.config_dir());
 }
 
 #ifndef _WIN32
@@ -701,6 +660,8 @@ TEST_F(InteropTest, carriesARefusalThroughToTheExitCode)
     EXPECT_EQ(1, coordinator->delegate(Intent::AddTorrents, provider));
 }
 
+namespace
+{
 // Probes the startup lock from outside while the coordinator publishes,
 // so a test can see whether publication happened before the release.
 class GuardProbingTransport final : public interop::Transport
@@ -741,6 +702,7 @@ private:
     bool& guard_was_held_during_publish_;
     bool& destroyed_;
 };
+} // namespace
 
 TEST_F(InteropTest, publishesBeforeReleasingTheStartupLock)
 {
@@ -832,11 +794,6 @@ public:
     std::optional<std::string> string_answer;
     std::vector<std::string> calls;
 
-    [[nodiscard]] std::string description() const override
-    {
-        return "scripted wire";
-    }
-
 private:
     [[nodiscard]] interop::Reply call_bool(std::string_view const method, std::optional<std::string_view> const arg) override
     {
@@ -867,26 +824,9 @@ TEST_F(InteropTest, remotePresentWithoutATokenCallsPresentWindow)
     EXPECT_EQ(std::vector<std::string>{ "PresentWindow" }, wire.calls);
 }
 
-TEST_F(InteropTest, remotePresentOffersTheTokenFirst)
+TEST_F(InteropTest, remotePresentPassesOnTheToken)
 {
-    auto wire = ScriptedWire{};
-    EXPECT_EQ(interop::Reply::Yes, wire.present_window("launch-token"));
-    EXPECT_EQ(std::vector<std::string>{ "PresentWindowWithToken launch-token" }, wire.calls);
-}
-
-// A release from before the token method leaves it unanswered, and must still present.
-TEST_F(InteropTest, remotePresentFallsBackWhenTheTokenGoesUnanswered)
-{
-    auto wire = ScriptedWire{};
-    wire.bool_answers = { interop::Reply::Unanswered, interop::Reply::Yes };
-    EXPECT_EQ(interop::Reply::Yes, wire.present_window("launch-token"));
-    EXPECT_EQ((std::vector<std::string>{ "PresentWindowWithToken launch-token", "PresentWindow" }), wire.calls);
-}
-
-// A peer that answered the token call, or is gone, gets no second call.
-TEST_F(InteropTest, remotePresentTakesAnyOtherAnswerToTheToken)
-{
-    for (auto const answer : { interop::Reply::No, interop::Reply::Gone }) {
+    for (auto const answer : { interop::Reply::Yes, interop::Reply::No, interop::Reply::Gone, interop::Reply::Unanswered }) {
         auto wire = ScriptedWire{};
         wire.bool_answers = { answer };
         EXPECT_EQ(answer, wire.present_window("launch-token"));

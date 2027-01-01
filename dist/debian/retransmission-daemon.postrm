@@ -1,0 +1,7 @@
+#!/bin/sh
+set -e
+# Downloads stay: they are the user's files.
+if [ "$1" = purge ]; then
+    rm -rf /var/lib/retransmission-daemon/.cache /var/lib/retransmission-daemon/.config
+fi
+#DEBHELPER#

@@ -151,6 +151,7 @@ public:
 
     void onAnnounceDone(
         size_t tier_id,
+        tr::shared_string const& announce_url,
         tr_announce_event event,
         bool is_running_on_success,
         tr_announce_response const& response);
@@ -209,6 +210,10 @@ public:
     }
 
     tr_session* const session;
+
+    // When upkeep() next looks at which torrents: see tr_torrent_announcer::wake().
+    // The other torrents cost upkeep() nothing. An entry may be stale, so upkeep() checks.
+    std::set<std::pair<time_t, tr_torrent_id_t>> wakeups;
 
 private:
     // Queues a "stopped" for each tier that told its tracker it started.
@@ -398,9 +403,16 @@ struct tr_tier { // NOLINT(bugprone-exception-escape): falsely reports on MSVC S
         return {};
     }
 
+    // whether upkeep will announce this tier once announceAt comes;
+    // an error that gets no retry, such as "unregistered torrent", leaves none
+    [[nodiscard]] constexpr bool hasScheduledAnnounce() const noexcept
+    {
+        return announceAt != 0 && !std::empty(announce_events);
+    }
+
     [[nodiscard]] constexpr bool needsToAnnounce(time_t now) const
     {
-        return !isAnnouncing && !isScraping && announceAt != 0 && announceAt <= now && !std::empty(announce_events);
+        return !isAnnouncing && !isScraping && hasScheduledAnnounce() && announceAt <= now;
     }
 
     [[nodiscard]] bool needsToScrape(time_t now) const
@@ -434,7 +446,7 @@ struct tr_tier { // NOLINT(bugprone-exception-escape): falsely reports on MSVC S
         return currentTracker();
     }
 
-    [[nodiscard]] std::optional<size_t> indexOf(tr::shared_string const& announce_url) const
+    [[nodiscard]] std::optional<size_t> indexOf(tr::shared_string const& announce_url) const noexcept
     {
         for (size_t i = 0, n = std::size(trackers); i < n; ++i) {
             if (announce_url == trackers[i].announce_url) {
@@ -566,6 +578,7 @@ private:
  */
 struct tr_torrent_announcer {
     tr_torrent_announcer(tr_announcer_impl* announcer, tr_torrent* tor)
+        : announcer_{ announcer }
     {
         // build the trackers
         auto tier_to_infos = std::map<tr_tracker_tier_t, std::vector<tr_announce_list::tracker_info const*>>{};
@@ -608,22 +621,29 @@ struct tr_torrent_announcer {
         return std::ranges::any_of(tiers, [](auto const& tier) { return tier.canManualAnnounce(); });
     }
 
-    [[nodiscard]] bool findTracker(
-        tr::shared_string const& announce_url,
-        tr_tier const** setme_tier,
-        tr_tracker const** setme_tracker) const
+    [[nodiscard]] tr_tracker const* findTracker(tr::shared_string const& announce_url) const noexcept
     {
         for (auto const& tier : tiers) {
-            for (auto const& tracker : tier.trackers) {
-                if (tracker.announce_url == announce_url) {
-                    *setme_tier = &tier;
-                    *setme_tracker = &tracker;
-                    return true;
-                }
+            if (auto const idx = tier.indexOf(announce_url)) {
+                return &tier.trackers[*idx];
             }
         }
 
-        return false;
+        return {};
+    }
+
+    // Has upkeep look at this torrent at each time that its tiers have set to announce or scrape.
+    // Call after a tier sets one, or finishes the announce or scrape that kept it from another.
+    void wake() const
+    {
+        auto const lock = announcer_->session->unique_lock();
+        for (auto const& tier : tiers) {
+            for (auto const at : { tier.announceAt, tier.scrapeAt }) {
+                if (at != 0) {
+                    announcer_->wakeups.emplace(at, tier.tor->id());
+                }
+            }
+        }
     }
 
     std::vector<tr_tier> tiers;
@@ -631,6 +651,8 @@ struct tr_torrent_announcer {
     tr_tracker_callback callback;
 
 private:
+    tr_announcer_impl* const announcer_;
+
     [[nodiscard]] static tr_announce_list getAnnounceList(tr_torrent const* tor)
     {
         auto announce_list = tor->announce_list();
@@ -728,6 +750,7 @@ tr_torrent_announcer* tr_announcer_impl::addTorrent(tr_torrent* tor, tr_tracker_
 
     auto* ta = new tr_torrent_announcer{ this, tor };
     ta->callback = std::move(callback);
+    ta->wake();
     return ta;
 }
 
@@ -938,14 +961,16 @@ void torrentAddAnnounce(tr_torrent* const tor, tr_announce_event const e, time_t
     for (auto& tier : tor->torrent_announcer->tiers) {
         tier_announce_event_push(&tier, e, announce_at);
     }
+    tor->torrent_announcer->wake();
 }
 } // namespace
 
 // NOLINTNEXTLINE(readability-make-member-function-const)
 void tr_announcer_impl::onAnnounceDone(
-    size_t tier_id,
-    tr_announce_event event,
-    bool is_running_on_success,
+    size_t const tier_id,
+    tr::shared_string const& announce_url,
+    tr_announce_event const event,
+    bool const is_running_on_success,
     tr_announce_response const& response)
 {
     using namespace announce_helpers;
@@ -953,6 +978,29 @@ void tr_announcer_impl::onAnnounceDone(
 
     auto* const tier = getTier(this, response.info_hash, tier_id);
     if (tier == nullptr) {
+        return;
+    }
+
+    // An answer from a tracker the tier has left, e.g. one an edit removed,
+    // says nothing about the tracker it uses now, which gets the same event next.
+    if (auto const* const current = tier->currentTracker(); current == nullptr || current->announce_url != announce_url) {
+        tier->isAnnouncing = false;
+
+        // a stopped torrent has nothing to start or to ask peers for
+        auto const is_stale = !tier->tor->is_running() &&
+            (event == TR_ANNOUNCE_EVENT_STARTED || event == TR_ANNOUNCE_EVENT_NONE);
+        if (current != nullptr && !is_stale) {
+            // The event goes ahead of those queued since, under the queue's usual rules.
+            // A plain announce queued behind it would only repeat it.
+            tier_announce_remove_trailing(tier, TR_ANNOUNCE_EVENT_NONE);
+            auto const queued = std::exchange(tier->announce_events, {});
+            auto const now = tr_time();
+            tier_announce_event_push(tier, event, now);
+            for (auto const queued_event : queued) {
+                tier_announce_event_push(tier, queued_event, now);
+            }
+        }
+        tier->tor->torrent_announcer->wake();
         return;
     }
 
@@ -1106,6 +1154,8 @@ void tr_announcer_impl::onAnnounceDone(
             tier_announce_event_push(tier, TR_ANNOUNCE_EVENT_NONE, now + i);
         }
     }
+
+    tier->tor->torrent_announcer->wake();
 }
 
 void tr_announcer_impl::startTorrent(tr_torrent* tor)
@@ -1263,6 +1313,7 @@ void tr_announcer_impl::flushStops()
                 tier.scrapeAt = tr_time();
             }
         }
+        ta->wake();
     }
 }
 
@@ -1412,6 +1463,8 @@ void tr_announcer_impl::onScrapeDone(tr_scrape_response const& response)
 
             publishPeerCounts(tier, row.seeders, row.leechers, row.downloaders);
         }
+
+        tor->torrent_announcer->wake();
     }
 
     checkMultiscrapeMax(this, response);
@@ -1552,6 +1605,7 @@ void tierAnnounce(tr_announcer_impl* announcer, tr_tier* tier)
          announcer,
          token = announcer->flush_token(),
          tier_id,
+         announce_url = req.announce_url,
          announce_id = tier->announce_id,
          event,
          is_running_on_success](tr_announce_response const& response) {
@@ -1559,7 +1613,7 @@ void tierAnnounce(tr_announcer_impl* announcer, tr_tier* tier)
                 return;
             }
             if (announcer->flush_token() == token) {
-                announcer->onAnnounceDone(tier_id, event, is_running_on_success, response);
+                announcer->onAnnounceDone(tier_id, announce_url, event, is_running_on_success, response);
             } else {
                 announcer->onFlushedStopDone(tier_id, announce_id, response);
             }
@@ -1570,10 +1624,26 @@ void scrapeAndAnnounceMore(tr_announcer_impl* announcer)
 {
     auto const now = tr_time();
 
+    // take the torrents whose time has come, each of them once
+    auto& wakeups = announcer->wakeups;
+    auto const due_end = wakeups.lower_bound({ now + 1, {} });
+    auto ids = std::set<tr_torrent_id_t>{};
+    std::ranges::transform(std::begin(wakeups), due_end, std::inserter(ids, std::end(ids)), [](auto const& wakeup) {
+        return wakeup.second;
+    });
+    wakeups.erase(std::begin(wakeups), due_end);
+
     /* build a list of tiers that need to be announced */
     auto announce_me = std::vector<tr_tier*>{};
     auto scrape_me = std::vector<tr_tier*>{};
-    for (auto const* const tor : announcer->session->torrents()) {
+    auto due = std::vector<tr_torrent const*>{};
+    for (auto const id : ids) {
+        auto const* const tor = announcer->session->torrents().get(id);
+        if (tor == nullptr || tor->torrent_announcer == nullptr) {
+            continue;
+        }
+
+        due.push_back(tor);
         for (auto& tier : tor->torrent_announcer->tiers) {
             if (tier.needsToAnnounce(now)) {
                 announce_me.push_back(&tier);
@@ -1608,6 +1678,15 @@ void scrapeAndAnnounceMore(tr_announcer_impl* announcer)
     for (auto*& tier : announce_me) {
         tr_logAddTraceTier(tier, "Announcing to tracker");
         tierAnnounce(announcer, tier);
+    }
+
+    // a tier that this pass had no room to start stays due
+    for (auto const* const tor : due) {
+        if (std::ranges::any_of(tor->torrent_announcer->tiers, [now](auto const& tier) {
+                return tier.needsToAnnounce(now) || tier.needsToScrape(now);
+            })) {
+            wakeups.emplace(now, tor->id());
+        }
     }
 }
 } // namespace upkeep_helpers
@@ -1701,7 +1780,7 @@ namespace tracker_view_helpers
 
         if (tier.isAnnouncing) {
             view.announceState = TR_TRACKER_ACTIVE;
-        } else if (!tor.is_running() || tier.announceAt == 0) {
+        } else if (!tor.is_running() || !tier.hasScheduledAnnounce()) {
             view.announceState = TR_TRACKER_INACTIVE;
         } else if (tier.announceAt > now) {
             view.announceState = TR_TRACKER_WAITING;
@@ -1760,48 +1839,107 @@ void tr_announcer_impl::resetTorrent(tr_torrent* tor)
 {
     using namespace announce_helpers;
 
-    // make a new tr_announcer_tier
-    auto const* const older = tor->torrent_announcer;
+    auto* const older = tor->torrent_announcer;
     tor->torrent_announcer = new tr_torrent_announcer{ this, tor };
     auto* const newer = tor->torrent_announcer;
 
-    // copy the tracker counts into the new replacementa
+    // the old tier each new tier carries on as, if any
+    auto old_tier_of = std::vector<tr_tier*>(std::size(newer->tiers));
+
     if (older != nullptr) {
+        newer->callback = std::move(older->callback);
+
+        // a kept tracker's replacement takes over its state
         for (auto& new_tier : newer->tiers) {
             for (auto& new_tracker : new_tier.trackers) {
-                tr_tier const* old_tier = nullptr;
-                tr_tracker const* old_tracker = nullptr;
-                if (older->findTracker(new_tracker.announce_url, &old_tier, &old_tracker)) {
+                if (auto const* const old_tracker = older->findTracker(new_tracker.announce_url); old_tracker != nullptr) {
                     new_tracker.set_seeder_count(old_tracker->seeder_count());
                     new_tracker.set_leecher_count(old_tracker->leecher_count());
                     new_tracker.set_download_count(old_tracker->download_count());
                     new_tracker.set_downloader_count(old_tracker->downloader_count());
-
-                    new_tier.announce_events = old_tier->announce_events;
-                    new_tier.announce_event_priority = old_tier->announce_event_priority;
-
-                    auto const* const old_current = old_tier->currentTracker();
-                    new_tier.trying_order_.set_current(
-                        old_current == nullptr ? std::nullopt : new_tier.indexOf(old_current->announce_url));
+                    new_tracker.tracker_id = old_tracker->tracker_id;
+                    new_tracker.consecutive_failures = old_tracker->consecutive_failures;
                 }
             }
         }
+
+        // each new tier claims the first unclaimed old tier it matches
+        auto unclaimed = std::vector<tr_tier*>{};
+        unclaimed.reserve(std::size(older->tiers));
+        for (auto& old_tier : older->tiers) {
+            unclaimed.push_back(&old_tier);
+        }
+        auto const claim = [&](auto const& matches) {
+            for (size_t i = 0, n = std::size(newer->tiers); i < n; ++i) {
+                if (old_tier_of[i] != nullptr) {
+                    continue;
+                }
+
+                auto const iter = std::ranges::find_if(unclaimed, [&](tr_tier const* const old_tier) {
+                    return matches(newer->tiers[i], *old_tier);
+                });
+                if (iter != std::end(unclaimed)) {
+                    old_tier_of[i] = *iter;
+                    unclaimed.erase(iter);
+                }
+            }
+        };
+
+        // first, by the tracker the old tier is talking to
+        claim([](tr_tier const& new_tier, tr_tier const& old_tier) {
+            auto const* const current = old_tier.currentTracker();
+            return current != nullptr && new_tier.indexOf(current->announce_url).has_value();
+        });
+
+        // then, by any tracker they share
+        claim([](tr_tier const& new_tier, tr_tier const& old_tier) {
+            return std::ranges::any_of(new_tier.trackers, [&old_tier](auto const& tracker) {
+                return old_tier.indexOf(tracker.announce_url).has_value();
+            });
+        });
     }
 
-    // kickstart any tiers that didn't get started:
-    // 1. ensure every tier has a current tracker
-    // 2. if we weren't already talking to the current tracker, then say hello
+    // A new tier that claimed an old tier carries on as that tier: its queued announces,
+    // the bytes it has yet to report, and its id, which routes the answers still in flight
+    // to it. It keeps the tracker the old tier was talking to, or if that one is gone,
+    // moves on to its next tracker, as after an error, and brings forward any announce
+    // it has queued. Every other tier of a running torrent says hello.
     auto const is_running = tor->is_running();
     auto const now = tr_time();
-    for (auto& tier : newer->tiers) {
-        if (tier.currentTracker() == nullptr) {
-            tier.useNextTracker();
-
+    auto tiers = std::vector<tr_tier>{};
+    tiers.reserve(std::size(newer->tiers));
+    for (size_t i = 0, n = std::size(newer->tiers); i < n; ++i) {
+        auto& new_tier = newer->tiers[i];
+        auto* const old_tier = old_tier_of[i];
+        if (old_tier == nullptr) {
             if (is_running) {
-                tier_announce_event_push(&tier, TR_ANNOUNCE_EVENT_STARTED, now);
+                tier_announce_event_push(&new_tier, TR_ANNOUNCE_EVENT_STARTED, now);
             }
+            tiers.push_back(std::move(new_tier));
+            continue;
         }
+
+        auto const* const current = old_tier->currentTracker();
+        auto const current_index = current != nullptr ? new_tier.indexOf(current->announce_url) : std::optional<size_t>{};
+        old_tier->trackers = std::move(new_tier.trackers);
+        old_tier->trying_order_ = std::move(new_tier.trying_order_);
+        if (current_index) {
+            old_tier->trying_order_.set_current(current_index);
+        } else {
+            // from no tracker, useNextTracker() takes the first of the new trying order;
+            // it also clears the record of an announce in flight, whose answer still reaches
+            // this tier by its id, so restore it: the next announce waits for that answer
+            auto const in_flight = std::pair{ old_tier->isAnnouncing, old_tier->lastAnnounceStartTime };
+            old_tier->trying_order_.set_current(std::nullopt);
+            if (auto const* const next = old_tier->useNextTracker(); next != nullptr) {
+                old_tier->announceAt = std::min(old_tier->announceAt, now + next->getRetryInterval());
+            }
+            std::tie(old_tier->isAnnouncing, old_tier->lastAnnounceStartTime) = in_flight;
+        }
+        tiers.push_back(std::move(*old_tier));
     }
+    newer->tiers = std::move(tiers);
+    newer->wake();
 
     delete older;
 }

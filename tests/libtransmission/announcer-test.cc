@@ -7,17 +7,27 @@
 #include <array>
 #include <cassert>
 #include <cstddef> // std::byte, size_t
+#include <cstdint>
+#include <ctime>
 #include <optional>
 #include <set>
+#include <span>
 #include <string_view>
+#include <utility>
 #include <vector>
 
 #define LIBTRANSMISSION_ANNOUNCER_MODULE
 
 #include <libtransmission/announcer-common.h>
+#include <libtransmission/announcer.h>
 #include <libtransmission/net.h>
+#include <libtransmission/quark.h>
+#include <libtransmission/torrent-builder.h>
+#include <libtransmission/transmission.h>
+#include <libtransmission/types.h>
+#include <libtransmission/utils.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using AnnouncerTest = ::tr::test::TransmissionTest;
 
@@ -410,4 +420,502 @@ TEST_F(AnnouncerTest, tryingOrderEmpty)
     order.promote_current();
     order.set_current(std::nullopt);
     EXPECT_EQ(std::nullopt, order.current());
+}
+
+// --- TIER STATE
+
+namespace
+{
+// Keeps the announces and scrapes the announcer sends, for a test to answer. Session thread only.
+class FakeTrackerUdp final : public tr_announcer_udp
+{
+public:
+    struct Announce {
+        tr_announce_request request;
+        tr_announce_response_func on_response;
+    };
+
+    void announce(tr_announce_request const& request, tr_announce_response_func on_response) override
+    {
+        announces.push_back({ .request = request, .on_response = std::move(on_response) });
+    }
+
+    struct Scrape {
+        tr_scrape_request request;
+        tr_scrape_response_func on_response;
+    };
+
+    void scrape(tr_scrape_request const& request, tr_scrape_response_func on_response) override
+    {
+        scrapes.push_back({ .request = request, .on_response = std::move(on_response) });
+    }
+
+    void upkeep() override
+    {
+    }
+
+    void reset_connections() override
+    {
+    }
+
+    [[nodiscard]] bool handle_message(
+        uint8_t const* /*msg*/,
+        size_t /*msglen*/,
+        sockaddr const* /*from*/,
+        socklen_t /*fromlen*/) override
+    {
+        return false;
+    }
+
+    [[nodiscard]] bool is_idle() const noexcept override
+    {
+        return true;
+    }
+
+    std::vector<Announce> announces;
+    std::vector<Scrape> scrapes;
+};
+
+class AnnouncerTierTest : public ::tr::test::SessionTest
+{
+protected:
+    void SetUp() override
+    {
+        // An unanswered scrape holds back its tier's announces.
+        // Paused torrents aren't scraped then, nor are tiers that never announced successfully.
+        settings().insert_or_assign(TR_KEY_scrape_paused_torrents_enabled, false);
+        SessionTest::SetUp();
+        blockingRunInSessionThread([this] { announcer() = tr_announcer::create(session_, tracker_); });
+    }
+
+    // A started torrent whose one tracker is tracker_.
+    [[nodiscard]] tr_torrent* startTorrent()
+    {
+        auto builder = tr_torrent_builder{ session_ };
+        EXPECT_TRUE(builder.set_metainfo_from_magnet_link(
+            "magnet:?xt=urn:btih:fa5794674a18241bec985ddc3390e3cb171345e4&tr=udp%3A%2F%2Ftracker.invalid%3A6969%2Fannounce"));
+        builder.set_paused(true);
+        auto* const tor = tr_torrentNew(&builder, nullptr);
+        EXPECT_NE(nullptr, tor);
+        tr_torrentStartNow(tor);
+        return tor;
+    }
+
+    [[nodiscard]] bool waitForAnnounceCount(size_t const n)
+    {
+        return waitForInSessionThread([this, n] { return std::size(tracker_.announces) == n; }, 5000);
+    }
+
+    // Answers announce `index` with a tracker error. Session thread only.
+    void answerWithError(size_t const index, std::string_view const errmsg)
+    {
+        auto const& [request, on_response] = tracker_.announces.at(index);
+        auto response = tr_announce_response{};
+        response.info_hash = request.info_hash;
+        response.did_connect = true;
+        response.errmsg = errmsg;
+        on_response(response);
+    }
+
+    // Answers announce `index` with an empty peer list. Session thread only.
+    void answerWithSuccess(size_t const index, std::string_view const warning = {})
+    {
+        auto const& [request, on_response] = tracker_.announces.at(index);
+        auto response = tr_announce_response{};
+        response.info_hash = request.info_hash;
+        response.did_connect = true;
+        response.interval = 1800;
+        response.tracker_id = "id-to-send-back";
+        response.warning = warning;
+        // a full set of counts means no separate scrape is due
+        response.seeders = 1;
+        response.leechers = 1;
+        response.downloads = 1;
+        on_response(response);
+    }
+
+    FakeTrackerUdp tracker_;
+};
+} // namespace
+
+// A tracker that doesn't know the torrent isn't asked again,
+// so it isn't shown as queued to be asked.
+TEST_F(AnnouncerTierTest, unregisteredTorrentIsNotQueued)
+{
+    auto const* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        answerWithError(0U, "Unregistered torrent"sv);
+
+        auto const view = tr_announcerTracker(tor, 0U);
+        EXPECT_EQ(TR_TRACKER_INACTIVE, view.announceState);
+        EXPECT_EQ(0, view.nextAnnounceTime);
+        EXPECT_TRUE(view.hasAnnounced);
+        EXPECT_FALSE(view.lastAnnounceSucceeded);
+        EXPECT_FALSE(view.lastAnnounceTimedOut);
+        EXPECT_EQ("Unregistered torrent"sv, std::string_view{ std::data(view.lastAnnounceResult) });
+
+        announcer()->upkeep();
+        EXPECT_EQ(1U, std::size(tracker_.announces));
+    });
+}
+
+// A manual reannounce, a stop, and a start each still ask the tracker.
+TEST_F(AnnouncerTierTest, unregisteredTorrentStillAnnouncesNewEvents)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        answerWithError(0U, "Torrent not registered"sv);
+        tr_announcerManualAnnounce(tor);
+        EXPECT_EQ(TR_TRACKER_QUEUED, tr_announcerTracker(tor, 0U).announceState);
+
+        announcer()->upkeep();
+        ASSERT_EQ(2U, std::size(tracker_.announces));
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_NONE, tracker_.announces[1].request.event);
+        EXPECT_EQ(TR_TRACKER_ACTIVE, tr_announcerTracker(tor, 0U).announceState);
+        answerWithError(1U, "Torrent not registered"sv);
+        EXPECT_EQ(TR_TRACKER_INACTIVE, tr_announcerTracker(tor, 0U).announceState);
+    });
+
+    tr_torrentStop(tor);
+    ASSERT_TRUE(waitForAnnounceCount(3U));
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STOPPED, tracker_.announces[2].request.event);
+        answerWithError(2U, "Torrent not registered"sv);
+    });
+
+    tr_torrentStartNow(tor);
+    ASSERT_TRUE(waitForAnnounceCount(4U));
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STARTED, tracker_.announces[3].request.event);
+        EXPECT_TRUE(std::empty(tracker_.scrapes));
+    });
+}
+
+// A tracker kept through an edit of the tracker list keeps its schedule, the bytes
+// to report, and its tracker id; a tracker new to the list is told the torrent started.
+TEST_F(AnnouncerTierTest, trackerEditKeepsAnnouncing)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    auto next_announce = time_t{};
+    blockingRunInSessionThread([&] {
+        answerWithSuccess(0U);
+        tr_announcerAddBytes(tor, TR_ANN_UP, 1000U);
+        next_announce = tr_announcerTracker(tor, 0U).nextAnnounceTime;
+        EXPECT_NE(0, next_announce);
+    });
+
+    EXPECT_TRUE(tr_torrentSetTrackerList(tor, "udp://tracker.invalid:6969/announce\n\nudp://added.invalid:6969/announce"));
+    ASSERT_TRUE(waitForAnnounceCount(2U));
+
+    blockingRunInSessionThread([&] {
+        auto const kept = tr_announcerTracker(tor, 0U);
+        EXPECT_EQ(TR_TRACKER_WAITING, kept.announceState);
+        EXPECT_EQ(next_announce, kept.nextAnnounceTime);
+        EXPECT_TRUE(kept.lastAnnounceSucceeded);
+
+        auto const& added = tracker_.announces[1].request;
+        EXPECT_EQ("udp://added.invalid:6969/announce"sv, added.announce_url.sv());
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STARTED, added.event);
+
+        answerWithSuccess(1U);
+        tr_announcerManualAnnounce(tor);
+        announcer()->upkeep();
+        ASSERT_EQ(4U, std::size(tracker_.announces));
+        for (auto const& [request, on_response] : std::span{ tracker_.announces }.subspan(2U)) {
+            EXPECT_EQ(TR_ANNOUNCE_EVENT_NONE, request.event);
+            if (request.announce_url.sv() == "udp://tracker.invalid:6969/announce"sv) {
+                EXPECT_EQ(1000U, request.up);
+                EXPECT_EQ("id-to-send-back"sv, request.tracker_id);
+            }
+        }
+    });
+}
+
+// A tier whose tracker is removed asks its next tracker right away,
+// with the bytes it has yet to report.
+TEST_F(AnnouncerTierTest, trackerEditKeepsTierWhoseTrackerIsRemoved)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        answerWithSuccess(0U);
+        tr_announcerAddBytes(tor, TR_ANN_UP, 1000U);
+    });
+
+    // give the tier a second tracker, then remove the one it is talking to
+    EXPECT_TRUE(tr_torrentSetTrackerList(tor, "udp://tracker.invalid:6969/announce\nudp://backup.invalid:6969/announce"));
+    EXPECT_TRUE(tr_torrentSetTrackerList(tor, "udp://backup.invalid:6969/announce"));
+
+    blockingRunInSessionThread([&] {
+        announcer()->upkeep();
+        ASSERT_EQ(2U, std::size(tracker_.announces));
+        auto const& request = tracker_.announces[1].request;
+        EXPECT_EQ("udp://backup.invalid:6969/announce"sv, request.announce_url.sv());
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_NONE, request.event);
+        EXPECT_EQ(1000U, request.up);
+    });
+}
+
+// An announce still in flight to a removed tracker finishes before the tier
+// sends its next announce to its next tracker.
+TEST_F(AnnouncerTierTest, trackerEditWaitsForAnnounceInFlightToRemovedTracker)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+    blockingRunInSessionThread([&] { tr_announcerManualAnnounce(tor); });
+
+    // give the tier a second tracker, then remove the one it is talking to
+    EXPECT_TRUE(tr_torrentSetTrackerList(tor, "udp://tracker.invalid:6969/announce\nudp://backup.invalid:6969/announce"));
+    EXPECT_TRUE(tr_torrentSetTrackerList(tor, "udp://backup.invalid:6969/announce"));
+
+    blockingRunInSessionThread([&] {
+        announcer()->upkeep();
+        EXPECT_EQ(1U, std::size(tracker_.announces));
+
+        answerWithSuccess(0U);
+        announcer()->upkeep();
+        ASSERT_EQ(2U, std::size(tracker_.announces));
+        auto const& request = tracker_.announces[1].request;
+        EXPECT_EQ("udp://backup.invalid:6969/announce"sv, request.announce_url.sv());
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STARTED, request.event);
+
+        // the manual announce queued behind it would only have repeated it
+        answerWithSuccess(1U);
+        announcer()->upkeep();
+        EXPECT_EQ(2U, std::size(tracker_.announces));
+    });
+}
+
+// The answer to an announce in flight to a tracker that an edit removes is not credited
+// to the tracker the tier moves on to, which is asked as soon as that answer arrives.
+TEST_F(AnnouncerTierTest, trackerEditResendsAnnounceInFlightToRemovedTracker)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    // give the tier a second tracker, then remove the one it is talking to
+    EXPECT_TRUE(tr_torrentSetTrackerList(tor, "udp://tracker.invalid:6969/announce\nudp://backup.invalid:6969/announce"));
+    EXPECT_TRUE(tr_torrentSetTrackerList(tor, "udp://backup.invalid:6969/announce"));
+
+    blockingRunInSessionThread([&] {
+        answerWithSuccess(0U);
+        EXPECT_EQ(-1, tr_announcerTracker(tor, 0U).seederCount);
+
+        announcer()->upkeep();
+        ASSERT_EQ(2U, std::size(tracker_.announces));
+        auto const& request = tracker_.announces[1].request;
+        EXPECT_EQ("udp://backup.invalid:6969/announce"sv, request.announce_url.sv());
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STARTED, request.event);
+        EXPECT_TRUE(std::empty(request.tracker_id));
+    });
+}
+
+// A torrent stopped while an announce is in flight to a tracker that an edit removes
+// sends the tracker the tier moves on to only its "stopped".
+TEST_F(AnnouncerTierTest, trackerEditThenStopSendsOnlyStopToNextTracker)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    // give the tier a second tracker, then remove the one it is talking to
+    EXPECT_TRUE(tr_torrentSetTrackerList(tor, "udp://tracker.invalid:6969/announce\nudp://backup.invalid:6969/announce"));
+    EXPECT_TRUE(tr_torrentSetTrackerList(tor, "udp://backup.invalid:6969/announce"));
+    tr_torrentStop(tor);
+    ASSERT_TRUE(waitForInSessionThread([tor] { return !tor->is_running(); }, 5000));
+
+    blockingRunInSessionThread([&] {
+        answerWithSuccess(0U);
+        announcer()->upkeep();
+        ASSERT_EQ(2U, std::size(tracker_.announces));
+        auto const& request = tracker_.announces[1].request;
+        EXPECT_EQ("udp://backup.invalid:6969/announce"sv, request.announce_url.sv());
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STOPPED, request.event);
+    });
+}
+
+// Replacing a tracker, e.g. one that doesn't know the torrent, announces to its replacement.
+TEST_F(AnnouncerTierTest, replacedTrackerIsAnnouncedTo)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+    blockingRunInSessionThread([&] { answerWithError(0U, "Unregistered torrent"sv); });
+
+    EXPECT_TRUE(tr_torrentSetTrackerList(tor, "udp://tracker.invalid:6969/fixed/announce"));
+    ASSERT_TRUE(waitForAnnounceCount(2U));
+
+    blockingRunInSessionThread([&] {
+        auto const& request = tracker_.announces[1].request;
+        EXPECT_EQ("udp://tracker.invalid:6969/fixed/announce"sv, request.announce_url.sv());
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STARTED, request.event);
+
+        // the torrent still hears from its tracker
+        answerWithError(1U, "Unregistered torrent"sv);
+        EXPECT_EQ(tr_stat::Error::TrackerError, tr_torrentStat(tor).error);
+    });
+}
+
+// A tracker's answer to an announce sent before an edit of the tracker list still counts.
+TEST_F(AnnouncerTierTest, trackerEditKeepsAnnounceInFlight)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    EXPECT_TRUE(tr_torrentSetTrackerList(tor, "udp://tracker.invalid:6969/announce\n\nudp://added.invalid:6969/announce"));
+    ASSERT_TRUE(waitForAnnounceCount(2U));
+
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(TR_TRACKER_ACTIVE, tr_announcerTracker(tor, 0U).announceState);
+        answerWithSuccess(0U);
+        auto const kept = tr_announcerTracker(tor, 0U);
+        EXPECT_EQ(TR_TRACKER_WAITING, kept.announceState);
+        EXPECT_TRUE(kept.lastAnnounceSucceeded);
+    });
+}
+
+// A tracker's replies leave a local error in place until the torrent starts again.
+TEST_F(AnnouncerTierTest, repliesKeepALocalError)
+{
+    static auto constexpr LocalError = "No space left on device"sv;
+
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    auto const expect_local_error = [tor] {
+        EXPECT_EQ(tr_stat::Error::LocalError, tr_torrentStat(tor).error);
+        EXPECT_EQ(LocalError, tr_torrentStat(tor).error_string);
+    };
+
+    blockingRunInSessionThread([&] {
+        tor->error().set_local_error(LocalError);
+        answerWithSuccess(0U, "Please update your client"sv);
+        expect_local_error();
+    });
+
+    tr_torrentStop(tor);
+    ASSERT_TRUE(waitForAnnounceCount(2U));
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STOPPED, tracker_.announces[1].request.event);
+        answerWithError(1U, "Torrent not registered"sv);
+        expect_local_error();
+    });
+
+    tr_torrentStartNow(tor);
+    ASSERT_TRUE(waitForAnnounceCount(3U));
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STARTED, tracker_.announces[2].request.event);
+        answerWithError(2U, "Torrent not registered"sv);
+        EXPECT_EQ(tr_stat::Error::TrackerError, tr_torrentStat(tor).error);
+    });
+}
+
+TEST_F(AnnouncerTierTest, upkeepAnnouncesWhenTheTimeComes)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        auto const now = tr_time();
+        answerWithSuccess(0U);
+        auto const due_at = tr_announcerTracker(tor, 0U).nextAnnounceTime;
+        ASSERT_GT(due_at, now);
+
+        tr_timeUpdate(due_at - 1);
+        announcer()->upkeep();
+        EXPECT_EQ(1U, std::size(tracker_.announces));
+
+        tr_timeUpdate(due_at);
+        announcer()->upkeep();
+        EXPECT_EQ(2U, std::size(tracker_.announces));
+        tr_timeUpdate(now);
+    });
+}
+
+TEST_F(AnnouncerTierTest, pausedTorrentIsScrapedWhenAddedAndAgainAfterAnAnswer)
+{
+    auto settings = tr_variant::Map{};
+    settings.try_emplace(TR_KEY_scrape_paused_torrents_enabled, true);
+    tr_sessionSet(session_, settings);
+
+    blockingRunInSessionThread([this] {
+        auto builder = tr_torrent_builder{ session_ };
+        EXPECT_TRUE(builder.set_metainfo_from_magnet_link(
+            "magnet:?xt=urn:btih:fa5794674a18241bec985ddc3390e3cb171345e4&tr=udp%3A%2F%2Ftracker.invalid%3A6969%2Fannounce"));
+        builder.set_paused(true);
+        EXPECT_NE(nullptr, tr_torrentNew(&builder, nullptr));
+
+        auto const now = tr_time();
+        tr_timeUpdate(now + 10);
+        announcer()->upkeep();
+        ASSERT_EQ(1U, std::size(tracker_.scrapes));
+
+        auto const& [request, on_response] = tracker_.scrapes.front();
+        auto response = tr_scrape_response{};
+        response.did_connect = true;
+        response.scrape_url = request.scrape_url;
+        response.row_count = 1U;
+        response.rows[0].info_hash = request.info_hash[0];
+        on_response(response);
+
+        tr_timeUpdate(now + 86400);
+        announcer()->upkeep();
+        EXPECT_EQ(2U, std::size(tracker_.scrapes));
+        tr_timeUpdate(now);
+    });
+}
+
+// A rebind drops the answers still in flight, so a tier waiting for one must ask again.
+TEST_F(AnnouncerTierTest, flushStopsScrapesAgain)
+{
+    auto settings = tr_variant::Map{};
+    settings.try_emplace(TR_KEY_scrape_paused_torrents_enabled, true);
+    tr_sessionSet(session_, settings);
+
+    blockingRunInSessionThread([this] {
+        auto builder = tr_torrent_builder{ session_ };
+        EXPECT_TRUE(builder.set_metainfo_from_magnet_link(
+            "magnet:?xt=urn:btih:fa5794674a18241bec985ddc3390e3cb171345e4&tr=udp%3A%2F%2Ftracker.invalid%3A6969%2Fannounce"));
+        builder.set_paused(true);
+        EXPECT_NE(nullptr, tr_torrentNew(&builder, nullptr));
+
+        auto const now = tr_time();
+        tr_timeUpdate(now + 10);
+        announcer()->upkeep();
+        ASSERT_EQ(1U, std::size(tracker_.scrapes));
+
+        announcer()->upkeep();
+        EXPECT_EQ(1U, std::size(tracker_.scrapes));
+
+        announcer()->flushStops();
+        announcer()->upkeep();
+        EXPECT_EQ(2U, std::size(tracker_.scrapes));
+        tr_timeUpdate(now);
+    });
+}
+
+TEST_F(AnnouncerTierTest, upkeepStartsTheTiersItHadNoRoomForOnItsNextPass)
+{
+    static auto constexpr MaxPerPass = size_t{ 20U };
+    static auto constexpr N = MaxPerPass + 5U;
+
+    blockingRunInSessionThread([this] {
+        for (auto i = size_t{ 1U }; i <= N; ++i) {
+            auto builder = tr_torrent_builder{ session_ };
+            EXPECT_TRUE(builder.set_metainfo_from_magnet_link(
+                fmt::format("magnet:?xt=urn:btih:{:040x}&tr=udp%3A%2F%2Ftracker.invalid%3A6969%2Fannounce", i)));
+            builder.set_paused(true);
+            tr_torrentStartNow(tr_torrentNew(&builder, nullptr));
+        }
+
+        announcer()->upkeep();
+        EXPECT_EQ(MaxPerPass, std::size(tracker_.announces));
+        announcer()->upkeep();
+        EXPECT_EQ(N, std::size(tracker_.announces));
+    });
 }

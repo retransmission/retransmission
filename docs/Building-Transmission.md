@@ -12,22 +12,25 @@ The actual software prerequisites for building the app are based on GitHub Actio
 Building the project on Mac requires the source to be retrieved from GitHub. Pre-packaged source code will not compile.
 ```bash
 git clone --recurse-submodules https://github.com/retransmission/retransmission Retransmission
+cd Retransmission
 ```
 
 If building from source is too daunting for you, check out the [nightly builds](https://build.retransmission.org/).
 (Note: These are untested snapshots. Use them with care.)
 
 ### Building the native app with Xcode ###
-Retransmission has an Xcode project file for building in Xcode.
-- Open Transmission.xcodeproj
-- Run the Transmission scheme
+Xcode builds the core library and its dependencies with CMake 3.30 or newer and Ninja.
+Install both tools before opening the project.
 
-### Building the native app with CMake ###
-Build the app:
 ```bash
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build -t transmission-mac
-open ./build/macosx/App/Retransmission.app
+brew install cmake ninja
+```
+
+Open `Transmission.xcodeproj` and run the Transmission scheme, or build from the command line.
+
+```bash
+xcodebuild -project Transmission.xcodeproj -scheme Transmission -configuration Debug -derivedDataPath build
+open build/Build/Products/Debug/Retransmission.app
 ```
 
 ### Building CLI Tools and Daemons on macOS ###
@@ -36,20 +39,20 @@ Use CMake to build command-line utilities:
 ```bash
 # Build daemon and utils (enabled by default in CMake)
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo
-cmake --build build -t transmission-daemon transmission-remote transmission-create transmission-edit transmission-show
+cmake --build build -t retransmission-daemon retransmission-remote retransmission-create retransmission-edit retransmission-show
 
-# To build the legacy transmission-cli, ensure it's enabled:
+# To build the legacy retransmission-cli, ensure it's enabled:
 cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_CLI=ON
-cmake --build build -t transmission-cli
+cmake --build build -t retransmission-cli
 ```
 
 ### Building the GTK app with CMake ###
 Install GTK and build the app:
 ```bash
 brew install gtk4 gtkmm4
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_GTK=ON -DENABLE_MAC=OFF
-cmake --build build -t transmission-gtk
-./build/gtk/transmission-gtk
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_GTK=ON
+cmake --build build -t retransmission-gtk
+./build/gtk/retransmission-gtk
 ```
 
 ### Building the QT app with CMake ###
@@ -57,9 +60,9 @@ Install QT and build the app:
 ```bash
 brew install qt
 brew services start dbus
-cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_QT=ON -DENABLE_MAC=OFF
-cmake --build build -t transmission-qt
-./build/qt/transmission-qt
+cmake -B build -G Ninja -DCMAKE_BUILD_TYPE=RelWithDebInfo -DENABLE_QT=ON
+cmake --build build -t retransmission-qt
+./build/qt/retransmission-qt
 ```
 
 ## On Unix ##
@@ -68,7 +71,7 @@ cmake --build build -t transmission-qt
 #### Debian 13 / Trixie ####
 On Debian, you can build Retransmission with a few dependencies on top of a base installation.
 
-For building transmission-daemon you will need basic dependencies:
+For building retransmission-daemon you will need basic dependencies:
 ```bash
 $ sudo apt install build-essential cmake git libcurl4-openssl-dev zlib1g-dev
 ```
@@ -102,7 +105,7 @@ Then you can begin [building.](#building-retransmission-from-git-first-time)
 #### Debian 12 / Bookworm ####
 On Debian, you can build Retransmission with a few dependencies on top of a base installation.
 
-For building transmission-daemon you will need basic dependencies:
+For building retransmission-daemon you will need basic dependencies:
 ```bash
 $ sudo apt install build-essential cmake git libcurl4-openssl-dev libssl-dev zlib1g-dev
 ```
@@ -203,7 +206,7 @@ To configure which components are built use the flags below.
 Each option can be set to `ON`/`OFF`/`AUTO`, values shown below are the defaults.
 * `-DENABLE_DAEMON=ON` - build the Retransmission daemon
 * `-DENABLE_QT=AUTO` - build the Qt client
-* `-DENABLE_UTILS=ON` - build transmission-remote, transmission-create, transmission-edit and transmission-show cli tools
+* `-DENABLE_UTILS=ON` - build retransmission-remote, retransmission-create, retransmission-edit and retransmission-show cli tools
 * `-DENABLE_CLI=OFF` - build the cli client
 
 Other options:
@@ -217,3 +220,7 @@ To build the project run:
 ```bat
 cmake --build build
 ```
+
+## Notes for packagers ##
+* The systemd service runs as the user `retransmission`, which the package needs to create.
+* `-DINSTALL_TRANSMISSION_SYMLINKS=ON` also installs each program and its man page under Transmission's name for it, e.g. `transmission-daemon`. It's off by default because the symlinks conflict with Transmission's own packages. It isn't available on Windows.

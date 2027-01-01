@@ -5,6 +5,8 @@
 
 #include "SessionDialog.h"
 
+#include <initializer_list>
+
 #include <QtWidgets/QPushButton>
 
 #include <libtransmission-app/option-ranges.h>
@@ -30,20 +32,9 @@ tr::app::SessionSource SessionDialog::source() const
 
 void SessionDialog::accept()
 {
-    using SourceChange = tr::app::Session::SourceChange;
-
-    switch (session_.change_source(source())) {
-    case SourceChange::Applied:
-        BaseDialog::accept();
-        break;
-
-    case SourceChange::Invalid:
-    case SourceChange::ConfigDirTaken: // already said on this dialog
-        break;
-
-    case SourceChange::ConfigDirBusy:
-        showConfigDirBusy();
-        break;
+    // if not, `config_dir_contended` has said why on this dialog
+    if (session_.change_source(source())) {
+        QDialog::accept();
     }
 }
 
@@ -61,11 +52,21 @@ void SessionDialog::resensitize() const
 {
     auto const source = this->source();
 
-    for (QWidget* const w : remote_widgets_) {
+    for (
+        QWidget* const w : std::initializer_list<QWidget*>{ ui_.hostLabel,
+                                                            ui_.hostEdit,
+                                                            ui_.portLabel,
+                                                            ui_.portSpin,
+                                                            ui_.httpsCheck,
+                                                            ui_.authCheck,
+                                                            ui_.rpcLabel,
+                                                            ui_.rpcEdit }) {
         w->setEnabled(source.has_remote_fields());
     }
 
-    for (QWidget* const w : auth_widgets_) {
+    for (
+        QWidget* const w :
+        std::initializer_list<QWidget*>{ ui_.usernameLabel, ui_.usernameEdit, ui_.passwordLabel, ui_.passwordEdit }) {
         w->setEnabled(source.has_credentials());
     }
 
@@ -77,7 +78,7 @@ void SessionDialog::resensitize() const
 ***/
 
 SessionDialog::SessionDialog(tr::app::Session& session, tr::app::Prefs& prefs, QWidget* parent)
-    : BaseDialog{ parent }
+    : QDialog{ parent }
     , session_{ session }
 {
     ui_.setupUi(this);
@@ -85,35 +86,25 @@ SessionDialog::SessionDialog(tr::app::Session& session, tr::app::Prefs& prefs, Q
     auto const source = tr::app::SessionSource::from_prefs(prefs);
 
     ui_.localSessionRadio->setChecked(!source.remote);
-    connect(ui_.localSessionRadio, &QAbstractButton::toggled, this, &SessionDialog::resensitize);
-
     ui_.remoteSessionRadio->setChecked(source.remote);
     connect(ui_.remoteSessionRadio, &QAbstractButton::toggled, this, &SessionDialog::resensitize);
 
     ui_.hostEdit->setText(Utils::qstringFromUtf8(source.host));
     connect(ui_.hostEdit, &QLineEdit::textChanged, this, &SessionDialog::resensitize);
-    remote_widgets_ << ui_.hostLabel << ui_.hostEdit;
 
-    ui_.portSpin->setRange(tr::app::RemoteSessionPortRange.min, tr::app::RemoteSessionPortRange.max);
+    Utils::setRange(ui_.portSpin, tr::app::RemoteSessionPortRange);
     ui_.portSpin->setValue(source.port);
-    remote_widgets_ << ui_.portLabel << ui_.portSpin;
 
     ui_.httpsCheck->setChecked(source.https);
-    remote_widgets_ << ui_.httpsCheck;
 
     ui_.authCheck->setChecked(source.requires_authentication);
     connect(ui_.authCheck, &QAbstractButton::toggled, this, &SessionDialog::resensitize);
-    remote_widgets_ << ui_.authCheck;
 
     ui_.usernameEdit->setText(Utils::qstringFromUtf8(source.username));
     connect(ui_.usernameEdit, &QLineEdit::textChanged, this, &SessionDialog::resensitize);
-    auth_widgets_ << ui_.usernameLabel << ui_.usernameEdit;
 
     ui_.passwordEdit->setText(Utils::qstringFromUtf8(source.password));
-    auth_widgets_ << ui_.passwordLabel << ui_.passwordEdit;
-
     ui_.rpcEdit->setText(Utils::qstringFromUtf8(source.url_base_path));
-    remote_widgets_ << ui_.rpcLabel << ui_.rpcEdit;
 
     resensitize();
 }

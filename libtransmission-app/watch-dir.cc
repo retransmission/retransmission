@@ -5,17 +5,14 @@
 
 #include "libtransmission-app/watch-dir.h"
 
-#include <algorithm>
 #include <chrono>
-#include <ctime>
 #include <string>
 #include <string_view>
 #include <utility>
 
-#include "libtransmission/file.h"
 #include "libtransmission/quark.h"
+#include "libtransmission/string-utils.h"
 #include "libtransmission/timer.h"
-#include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/tr-strbuf.h"
 #include "libtransmission/watchdir.h"
 
@@ -30,25 +27,9 @@ namespace tr::app
 namespace
 {
 
-[[nodiscard]] constexpr bool is_torrent_name(std::string_view const name) noexcept
+[[nodiscard]] bool is_torrent_name(std::string_view const name)
 {
-    auto constexpr Suffix = ".torrent"sv;
-    auto const ascii_lower = [](char const ch) {
-        return ch >= 'A' && ch <= 'Z' ? static_cast<char>(ch - 'A' + 'a') : ch;
-    };
-    return std::size(name) >= std::size(Suffix) &&
-        std::ranges::equal(name.substr(std::size(name) - std::size(Suffix)), Suffix, {}, ascii_lower);
-}
-
-static_assert(is_torrent_name("a.TORRENT"sv));
-static_assert(!is_torrent_name("a.torrent.added"sv));
-
-// whether `path` changed so recently that it may still be being written
-[[nodiscard]] bool is_settling(std::string_view const path)
-{
-    auto constexpr SettleSeconds = time_t{ 2 };
-    auto const info = tr_sys_path_get_info(path);
-    return info && info->last_modified_at + SettleSeconds >= std::time(nullptr);
+    return tr_strlower(name).ends_with(".torrent"sv);
 }
 
 } // namespace
@@ -112,11 +93,9 @@ void WatchDir::update()
 
 tr::Watchdir::Action WatchDir::on_file(std::string_view const dirname, std::string_view const basename) const
 {
-    auto const path = tr_pathbuf{ dirname, '/', basename };
-    auto add = AddData{ path.sv() };
-    if (!add.parsed()) {
-        // not a torrent, unless it's still being written
-        return is_settling(path.sv()) ? tr::Watchdir::Action::Wait : tr::Watchdir::Action::Done;
+    auto add = AddData{ tr_pathbuf{ dirname, '/', basename }.sv() };
+    if (std::empty(add.metainfo)) {
+        return tr::Watchdir::Action::Retry; // e.g. still being written
     }
 
     add.from_watch_dir = true;

@@ -22,7 +22,7 @@ $ esbuild \
   --loader:.png=dataurl \
   --loader:.svg=dataurl \
   --minify \
-  --outfile=public_html/transmission-app.js \
+  --outfile=public_html/app.js \
   --sourcemap \
   --target=chrome104,firefox115,safari16.4 \
   src/main.js
@@ -50,13 +50,13 @@ $ npm run dev
 ```
 
 `npm run dev` stays running in the background and rebuilds
-`public_html/transmission-app.{js,css}` whenever you change and save a
+`public_html/app.{js,css}` whenever you change and save a
 source file. It does not run a web server: to see your changes, point a
 running Retransmission at your freshly built assets and open its web UI at
 [localhost:9091](http://localhost:9091/):
 
 ```sh
-$ TRANSMISSION_WEB_HOME="$PWD/public_html" transmission-daemon
+$ RETRANSMISSION_WEB_HOME="$PWD/public_html" retransmission-daemon
 ```
 
 Retransmission serves these files with long-expiry cache headers, so do a

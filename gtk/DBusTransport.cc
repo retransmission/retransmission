@@ -64,11 +64,11 @@ private:
 };
 
 // NOLINTBEGIN(bugprone-throwing-static-initialization,cert-err58-cpp)
-auto const ServiceName = Glib::ustring{ TR_INTEROP_DBUS_SERVICE_NAME };
-auto const ObjectPath = Glib::ustring{ TR_INTEROP_DBUS_OBJECT_PATH };
+auto const service_name = Glib::ustring{ TR_INTEROP_DBUS_SERVICE_NAME };
+auto const object_path = Glib::ustring{ TR_INTEROP_DBUS_OBJECT_PATH };
 
-auto const BusDriverName = Glib::ustring{ "org.freedesktop.DBus" };
-auto const BusDriverPath = Glib::ustring{ "/org/freedesktop/DBus" };
+auto const bus_driver_name = Glib::ustring{ "org.freedesktop.DBus" };
+auto const bus_driver_path = Glib::ustring{ "/org/freedesktop/DBus" };
 // NOLINTEND(bugprone-throwing-static-initialization,cert-err58-cpp)
 
 [[nodiscard]] Glib::RefPtr<Gio::DBus::Connection> session_bus()
@@ -139,7 +139,7 @@ template<typename T, typename... Args>
     Glib::ustring const& method,
     Args const&... args)
 {
-    return first_value<T>(connection, BusDriverPath, BusDriverName, method, gtr_variant_tuple(args...), BusDriverName);
+    return first_value<T>(connection, bus_driver_path, bus_driver_name, method, gtr_variant_tuple(args...), bus_driver_name);
 }
 
 // asks the bus: a recorded name that comes back unowned belongs to a client that
@@ -290,16 +290,16 @@ void DBusTransport::publish(tr::interop::Instance& self)
                 // Only the vtable has to outlive the registration.
                 auto const node_info = Gio::DBus::NodeInfo::create_for_xml(to_ustring(tr::interop::DBusIntrospectionXml));
                 vtable_ = std::make_unique<Gio::DBus::InterfaceVTable>(sigc::mem_fun(*this, &DBusTransport::on_method_call));
-                registration_id_ = connection->register_object(ObjectPath, node_info->lookup_interface(), *vtable_);
+                registration_id_ = connection->register_object(object_path, node_info->lookup_interface(), *vtable_);
             } catch (Glib::Error const& e) {
-                tr_logAddWarn(fmt::format("couldn't register {:s}: {:s}", ObjectPath.raw(), std::string{ e.what() }));
+                tr_logAddWarn(fmt::format("couldn't register {:s}: {:s}", object_path.raw(), std::string{ e.what() }));
                 return false;
             }
 
             connection_ = connection;
             return true;
         },
-        [&connection] { return request_name(connection, ServiceName); });
+        [&connection] { return request_name(connection, service_name); });
 }
 
 std::unique_ptr<tr::interop::Instance> DBusTransport::find_other_instance()

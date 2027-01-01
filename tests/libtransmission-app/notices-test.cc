@@ -4,7 +4,6 @@
 // License text can be found in the licenses/ folder.
 
 #include <cstdint>
-#include <ctime> // std::time()
 #include <optional>
 #include <string>
 #include <string_view>
@@ -26,7 +25,7 @@
 #include "libtransmission-app/torrent-list.h"
 
 #include "mock-rpc-session-test.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 #include "torrent-get-helpers.h"
 
 namespace
@@ -38,7 +37,7 @@ using tr::app::Session;
 using tr::app::TorrentList;
 
 // a torrent's info hash: its id, repeated
-[[nodiscard]] std::string hash_of(tr_torrent_id_t const id)
+[[nodiscard]] auto hash_of(tr_torrent_id_t const id)
 {
     return std::string(40U, static_cast<char>('0' + id));
 }
@@ -76,8 +75,7 @@ protected:
                 done_row(1, "bravo"sv, sandbox_dir(), true),
                 done_row(2, "alpha.iso"sv, sandbox_dir(), false),
                 done_row(3, "charlie"sv, sandbox_dir(), true))),
-            TorrentList::Coverage::Complete,
-            std::time(nullptr));
+            TorrentList::Coverage::Complete);
     }
 
     [[nodiscard]] std::vector<Notice> added(TorrentList::Ids ids) const
@@ -191,8 +189,7 @@ TEST_F(AppNoticesTest, anActionDoesNothingOnceItsTorrentIsGone)
     session_.torrents().clear();
     session_.torrents().update(
         make_args(make_list(make_row(1, kv(TR_KEY_name, "delta"sv), kv(TR_KEY_hash_string, hash_of(4))))),
-        TorrentList::Coverage::Complete,
-        std::time(nullptr));
+        TorrentList::Coverage::Complete);
     EXPECT_EQ(std::nullopt, tr::app::run_notice_action(session_, key));
 
     for (
@@ -215,8 +212,7 @@ TEST_F(AppNoticeActionTest, startNowStartsTheTorrentItNames)
 {
     session_.torrents().update(
         make_args(make_list(make_row(5, kv(TR_KEY_name, "echo"sv), kv(TR_KEY_hash_string, hash_of(5))))),
-        TorrentList::Coverage::Complete,
-        std::time(nullptr));
+        TorrentList::Coverage::Complete);
     connect();
 
     auto changes = TorrentList::Changes{};

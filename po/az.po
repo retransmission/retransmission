@@ -82,7 +82,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:476 ../gtk/DetailsDialog.cc:494
 msgid "Use global settings"
-msgstr "Qlobal seçənəklərdən itifadə et"
+msgstr "Qlobal seçənəklərdən istifadə et"
 
 #: ../gtk/DetailsDialog.cc:477
 msgid "Seed regardless of ratio"
@@ -1290,7 +1290,7 @@ msgstr "_Aktivliyə görə çeşidlə"
 
 #: ../gtk/transmission.ui:208 ../gtk/transmission.ui:315
 msgid "Sort by A_ge"
-msgstr "Yaşa_görə çeşidlə"
+msgstr "Yaşa _görə çeşidlə"
 
 #: ../gtk/transmission.ui:213 ../gtk/transmission.ui:320
 msgid "Sort by _Name"
@@ -1322,11 +1322,11 @@ msgstr "_Qalan vaxta görə çeşidlə"
 
 #: ../gtk/transmission.ui:250 ../gtk/transmission.ui:357
 msgid "Re_verse Sort Order"
-msgstr "Ək_s çeşid səliqəsi"
+msgstr "Çeşidləmə _sırasını tərsinə çevir"
 
 #: ../gtk/transmission.ui:259
 msgid "Message _Log"
-msgstr "Məktub _jurnalı"
+msgstr "Mesaj _jurnalı"
 
 #: ../gtk/transmission.ui:263
 msgid "_Statistics"
@@ -1371,7 +1371,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:58 ../gtk/ui/gtk4/DetailsDialog.ui:26
 msgid "Activity"
-msgstr "Aktvlik"
+msgstr "Aktivlik"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:74 ../gtk/ui/gtk4/DetailsDialog.ui:38
 msgid "Torrent size:"
@@ -1383,11 +1383,11 @@ msgstr "Var:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:98 ../gtk/ui/gtk3/StatsDialog.ui:86 ../gtk/ui/gtk3/StatsDialog.ui:246 ../gtk/ui/gtk4/DetailsDialog.ui:58 ../gtk/ui/gtk4/StatsDialog.ui:32 ../gtk/ui/gtk4/StatsDialog.ui:164
 msgid "Uploaded:"
-msgstr "Yüklənib:"
+msgstr "Göndərilib:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:110 ../gtk/ui/gtk3/StatsDialog.ui:115 ../gtk/ui/gtk3/StatsDialog.ui:275 ../gtk/ui/gtk4/DetailsDialog.ui:68 ../gtk/ui/gtk4/StatsDialog.ui:57 ../gtk/ui/gtk4/StatsDialog.ui:189
 msgid "Downloaded:"
-msgstr "Yüklənib:"
+msgstr "Endirilib:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:122 ../gtk/ui/gtk4/DetailsDialog.ui:78
 msgid "State:"
@@ -1427,7 +1427,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:404 ../gtk/ui/gtk4/DetailsDialog.ui:316
 msgid "Origin:"
-msgstr "Mənşəy:"
+msgstr "Mənşə:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:416 ../gtk/ui/gtk4/DetailsDialog.ui:326
 msgid "Added:"
@@ -1609,7 +1609,7 @@ msgstr "_Torrent fayl"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:80 ../gtk/ui/gtk4/OptionsDialog.ui:32
 msgid "Select Source File"
-msgstr "Fayl mənbəni seç"
+msgstr "Mənbə faylını seç"
 
 #: ../gtk/ui/gtk3/OptionsDialog.ui:91 ../gtk/ui/gtk4/OptionsDialog.ui:41
 msgid "_Destination folder:"

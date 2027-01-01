@@ -1,7 +1,7 @@
 "Quit with active torrents" = "Afsluiten met actieve transfers";
 "Removal of active torrents" = "Verwijdering van actieve transfers";
-"Prompt user for:" = "Prompt gebruiker voor:";
-"Badge Dock icon with:" = "Badge Dock-symbool met:";
+"Prompt user for:" = "Vraag bevestiging bij:";
+"Badge Dock icon with:" = "Toon op Dock-symbool:";
 "Total download rate" = "Totale downloadsnelheid";
 "Total upload rate" = "Totale uploadsnelheid";
 "Only when torrents are downloading" = "Enkel bij actieve downloads";

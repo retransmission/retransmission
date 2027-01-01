@@ -1155,7 +1155,7 @@ msgstr "Baixeu i compartiu fitxers mitjançant BitTorrent"
 #. Translators: Search terms to find this application. Do NOT translate or localize the semicolons! The list MUST also end with a semicolon!
 #: ../gtk/transmission-gtk.desktop.in:6
 msgid "torrents;downloading;uploading;share;sharing;"
-msgstr "torrents;baixada;pujada;compartir;compartició:pujar:baixar;"
+msgstr "torrents;baixada;pujada;compartir;compartició;pujar;baixar;"
 
 #: ../gtk/transmission-gtk.desktop.in:20
 msgid "Start Retransmission with All Torrents Paused"
@@ -1593,7 +1593,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:366 ../gtk/ui/gtk4/MakeDialog.ui:252
 msgid "_Private torrent"
-msgstr "Torrent _particular"
+msgstr "Torrent _privat"
 
 #: ../gtk/ui/gtk3/MakeProgressDialog.ui:81 ../gtk/ui/gtk4/MakeProgressDialog.ui:19
 msgid "Creating torrent…"
@@ -1731,7 +1731,7 @@ msgstr "Nombre mà_xim de baixades actives:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "Baixades actives en els últims _N minuts que estan compartint dades:"
+msgstr "Les baixades que han compartit dades en els últims _N minuts es consideren actives:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"

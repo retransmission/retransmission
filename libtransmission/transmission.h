@@ -32,10 +32,12 @@ struct tr_torrent_metainfo;
 namespace tr::platform
 {
 
-// return the env var 'TRANSMISSION_HOME' if it is set.
-// otherwise, return `${HOME}/Library/Application Support/${appname}` on macOS
-// otherwise, return `${FOLDERID_LocalAppData}/${appname}` on Windows
-// otherwise, return `${XDG_CONFIG_HOME:-{$HOME}/.config}/${appname}`
+// return the env var 'RETRANSMISSION_HOME' if it is set.
+// otherwise, return the env var 'TRANSMISSION_HOME' if it is set.
+// otherwise, or if the value found is empty,
+//   return `${HOME}/Library/Application Support/${appname}` on macOS
+//   return `${FOLDERID_LocalAppData}/${appname}` on Windows
+//   return `${XDG_CONFIG_HOME:-{$HOME}/.config}/${appname}` elsewhere
 [[nodiscard]] std::string get_default_config_dir(std::string_view appname);
 
 // return the env var 'XDG_DOWNLOAD_DIR' if it is set and exists.
@@ -67,8 +69,9 @@ namespace tr::platform
 // Get a session's default settings
 [[nodiscard]] tr::Settings tr_sessionGetDefaultSettings();
 
-// Get `session`'s current settings
-[[nodiscard]] tr::Settings tr_sessionGetSettings(tr_session const* session);
+// Get `session`'s current settings.
+// Waits for the session thread, so that changes already queued there are included.
+[[nodiscard]] tr::Settings tr_sessionGetSettings(tr_session* session);
 
 // The settings file in `config_dir`, which tr_sessionLoadSettings() reads and tr_sessionSaveSettings() writes.
 [[nodiscard]] std::string tr_sessionGetSettingsFilename(std::string_view config_dir);
@@ -76,7 +79,12 @@ namespace tr::platform
 // Load settings from disk.
 // Fills in any missing settings with `app_defaults`,
 // then with defaults from `tr_sessionGetDefaultSettings()`.
+// If the file exists but can't be read or parsed to the end, logs why and fills in what wasn't loaded.
 [[nodiscard]] tr::Settings tr_sessionLoadSettings(std::string_view config_dir, tr::Settings const& app_defaults = {});
+
+// Load settings from `session`'s config dir, as tr_sessionLoadSettings() does, and apply them.
+// If the file is missing, or can't be read or parsed to the end, logs why and leaves the current settings alone.
+void tr_sessionReloadSettings(tr_session* session, tr::Settings const& app_defaults);
 
 // Save `session`'s settings to disk.
 void tr_sessionSaveSettings(tr_session* session, std::string_view config_dir, tr::Settings const& app_settings);
@@ -150,6 +158,8 @@ struct tr_disk_activity {
         // a move's files: the one it's on, counting from 0, and how many move
         size_t file_index = 0;
         size_t file_count = 0;
+
+        [[nodiscard]] bool operator==(Op const&) const = default;
     };
 
     tr_close_phase phase = tr_close_phase::None;
@@ -159,6 +169,8 @@ struct tr_disk_activity {
     size_t trackers_total = 0;
     std::chrono::seconds trackers_time_left = {};
     std::vector<Op> in_flight;
+
+    [[nodiscard]] bool operator==(tr_disk_activity const&) const = default;
 };
 
 /**
@@ -336,8 +348,6 @@ void tr_sessionSetRPCUsername(tr_session* session, std::string_view username);
 
 [[nodiscard]] bool tr_sessionIsRPCPasswordEnabled(tr_session const* session);
 void tr_sessionSetRPCPasswordEnabled(tr_session* session, bool is_enabled);
-
-void tr_sessionSetDefaultTrackers(tr_session* session, std::string_view trackers);
 
 /**
  * Register to be notified whenever something is changed via RPC,
@@ -616,9 +626,6 @@ void tr_blocklistUpdateCancel(tr_session* session);
 /** @brief When the blocklist was last successfully updated (its file's mtime),
            or 0 if no blocklist has been installed yet. */
 [[nodiscard]] time_t tr_blocklistGetMTime(tr_session const* session);
-
-/** @brief Whether the blocklist is periodically re-downloaded on its own. */
-[[nodiscard]] bool tr_blocklistUpdatesEnabled(tr_session const* session);
 
 void tr_blocklistSetUpdatesEnabled(tr_session* session, bool enabled);
 
@@ -942,8 +949,6 @@ std::vector<tr_known_peer_stat> tr_torrentKnownPeers(tr_torrent const* torrent);
 [[nodiscard]] tr_file_view tr_torrentFile(tr_torrent const* torrent, tr_file_index_t file);
 
 [[nodiscard]] size_t tr_torrentFileCount(tr_torrent const* torrent);
-
-[[nodiscard]] std::string_view tr_torrentPrimaryMimeType(tr_torrent const* torrent);
 
 [[nodiscard]] struct tr_webseed_view tr_torrentWebseed(tr_torrent const* torrent, size_t nth);
 

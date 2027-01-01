@@ -32,40 +32,32 @@ namespace
     return ratio.to_double().value_or(-1.0);
 }
 
-[[nodiscard]] std::partial_ordering compare_ratio(Torrent const& a, Torrent const& b) noexcept
+[[nodiscard]] std::weak_ordering compare_ratio(Torrent const& a, Torrent const& b) noexcept
 {
-    return ratio_sort_key(a.upload_ratio()) <=> ratio_sort_key(b.upload_ratio());
+    return std::weak_order(ratio_sort_key(a.upload_ratio()), ratio_sort_key(b.upload_ratio()));
 }
 
-// progress toward the seed ratio; a torrent without a ratio to reach sorts after one still working on it
-[[nodiscard]] std::partial_ordering compare_seed_progress(Torrent const& a, Torrent const& b)
+// progress toward the seed ratio; a torrent without a ratio to reach compares greater than one still working on it
+[[nodiscard]] std::weak_ordering compare_seed_progress(Torrent const& a, Torrent const& b)
 {
-    auto const a_limit = a.effective_seed_ratio();
-    auto const b_limit = b.effective_seed_ratio();
-    auto const a_ratio = ratio_sort_key(a.upload_ratio());
-    auto const b_ratio = ratio_sort_key(b.upload_ratio());
-
-    if (!a_limit && !b_limit) {
-        return a_ratio <=> b_ratio;
+    // working toward its limit, no limit, limit met, a limit that isn't positive
+    auto const key = [](Torrent const& tor) {
+        auto const limit = tor.effective_seed_ratio();
+        auto const ratio = ratio_sort_key(tor.upload_ratio());
+        if (!limit) {
+            return std::pair{ 1, ratio };
+        }
+        if (!(*limit > 0)) {
+            return std::pair{ 3, ratio };
+        }
+        return std::pair{ ratio < *limit ? 0 : 2, ratio / *limit };
+    };
+    auto const [rank_a, progress_a] = key(a);
+    auto const [rank_b, progress_b] = key(b);
+    if (auto const val = rank_a <=> rank_b; val != 0) {
+        return val;
     }
-
-    if (!a_limit) {
-        return b_ratio < *b_limit ? std::partial_ordering::greater : std::partial_ordering::less;
-    }
-
-    if (!b_limit) {
-        return a_ratio < *a_limit ? std::partial_ordering::less : std::partial_ordering::greater;
-    }
-
-    // a limit that isn't positive sorts after one that is
-    auto const a_positive = *a_limit > 0;
-    auto const b_positive = *b_limit > 0;
-
-    if (a_positive != b_positive) {
-        return a_positive ? std::partial_ordering::less : std::partial_ordering::greater;
-    }
-
-    return a_positive ? a_ratio / *a_limit <=> b_ratio / *b_limit : a_ratio <=> b_ratio;
+    return std::weak_order(progress_a, progress_b);
 }
 
 // swapped operands: the head of the queue compares greatest
@@ -80,9 +72,9 @@ namespace detail
 {
 
 // NB: `sort_mode_fields(mode)` lists every field read here; keep them in sync
-std::partial_ordering compare_torrents(Torrent const& a, Torrent const& b, SortMode const mode)
+std::weak_ordering compare_torrents(Torrent const& a, Torrent const& b, SortMode const mode)
 {
-    auto val = std::partial_ordering::equivalent;
+    auto val = std::weak_ordering::equivalent;
 
     switch (mode) {
     case SortMode::SortByQueue:
@@ -202,22 +194,6 @@ std::optional<TorrentSorter::Change> TorrentSorter::load(tr_quark const key)
     default:
         return {};
     }
-}
-
-std::weak_ordering TorrentSorter::compare_keys(Torrent const& a, Torrent const& b) const
-{
-    // `compare_torrents()` ranks the torrent listed first greatest, so ask it about `b` first
-    auto const val = detail::compare_torrents(b, a, mode_);
-
-    if (val < 0) {
-        return std::weak_ordering::less;
-    }
-
-    if (val > 0) {
-        return std::weak_ordering::greater;
-    }
-
-    return std::weak_ordering::equivalent;
 }
 
 TorrentFieldSet TorrentSorter::fields() const noexcept

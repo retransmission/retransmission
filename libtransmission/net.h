@@ -11,8 +11,8 @@
 #include <algorithm> // for std::copy_n
 #include <array>
 #include <compare>
-#include <cstddef> // size_t
-#include <cstdint> // uint16_t, uint32_t, uint8_t
+#include <cstddef> // std::byte
+#include <cstdint> // uint8_t
 #include <optional>
 #include <string>
 #include <string_view>
@@ -77,13 +77,24 @@ using tr_socket_t = int;
 
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
-#include "libtransmission/utils.h" // tr_hash_combine()
 
 struct tr_error;
 
 [[nodiscard]] std::string_view tr_ip_protocol_to_sv(tr_address_type type);
 [[nodiscard]] int tr_ip_protocol_to_af(tr_address_type type);
-[[nodiscard]] tr_address_type tr_af_to_ip_protocol(int af);
+
+[[nodiscard]] constexpr tr_address_type tr_af_to_ip_protocol(int const af) noexcept
+{
+    switch (af) {
+    case AF_INET:
+        return TR_AF_INET;
+    case AF_INET6:
+        return TR_AF_INET6;
+    default:
+        TR_ASSERT_MSG(false, "invalid address family");
+        return NUM_TR_AF_INET_TYPES;
+    }
+}
 
 struct tr_address {
     [[nodiscard]] static std::optional<tr_address> from_string(std::string_view address_sv);
@@ -319,6 +330,12 @@ struct tr_address {
             reinterpret_cast<uint8_t const*>(&addr.addr6)[1] == 0x02U;
     }
 
+    // fc00::/7
+    [[nodiscard]] constexpr bool is_ipv6_unique_local() const noexcept
+    {
+        return is_ipv6() && (reinterpret_cast<uint8_t const*>(&addr.addr6)[0] & 0xFEU) == 0xFCU;
+    }
+
     // fe80::/64 from fe80::/10
     [[nodiscard]] constexpr bool is_ipv6_link_local() const noexcept
     {
@@ -493,37 +510,7 @@ struct tr_socket_address {
     static_assert(std::size(CompactSockAddrBytes) == NUM_TR_AF_INET_TYPES);
 };
 
-template<>
-struct std::hash<tr_socket_address> {
-public:
-    std::size_t operator()(tr_socket_address const& socket_address) const noexcept
-    {
-        auto const& [addr, port] = socket_address;
-        return tr_hash_combine(ip_hash(addr), PortHasher(port.host()));
-    }
-
-private:
-    [[nodiscard]] static std::size_t ip_hash(tr_address const& addr) noexcept
-    {
-        switch (addr.type) {
-        case TR_AF_INET:
-            return IPv4Hasher(addr.addr.addr4.s_addr);
-        case TR_AF_INET6:
-            return IPv6Hasher({ reinterpret_cast<char const*>(addr.addr.addr6.s6_addr), sizeof(addr.addr.addr6.s6_addr) });
-        default:
-            TR_ASSERT_MSG(false, "Invalid type");
-            return {};
-        }
-    }
-
-    constexpr static std::hash<uint32_t> IPv4Hasher{};
-    constexpr static std::hash<std::string_view> IPv6Hasher{};
-    constexpr static std::hash<uint16_t> PortHasher{};
-};
-
 // --- Sockets
-
-struct tr_session;
 
 // true for the values that mean "normal OS routing": empty or whitespace
 [[nodiscard]] bool tr_net_interface_is_default(std::string_view bind_interface);
@@ -559,9 +546,7 @@ struct tr_session;
     bool suppress_msgs,
     std::string_view bind_interface = {});
 
-[[nodiscard]] std::optional<std::pair<tr_socket_address, tr_socket_t>> tr_netAccept(
-    tr_session const* session,
-    tr_socket_t listening_sockfd);
+[[nodiscard]] std::optional<std::pair<tr_socket_address, tr_socket_t>> tr_netAccept(tr_socket_t listening_sockfd);
 
 void tr_net_close_socket(tr_socket_t fd);
 
@@ -579,8 +564,11 @@ struct tr_socket_option {
 
 // How a UDP socket of `family` sends with don't-fragment set, so a datagram larger than the path allows
 // is dropped instead of fragmented; nullopt where the system has no such option. libutp's MTU search
-// needs that from its probes (RFC 8899, Datagram PLPMTUD).
-[[nodiscard]] std::optional<tr_socket_option> tr_net_dont_fragment_option(int family);
+// needs that from its probes (RFC 8899, Datagram PLPMTUD). With `on` false, how it lets every datagram fragment.
+[[nodiscard]] std::optional<tr_socket_option> tr_net_dont_fragment_option(int family, bool on = true);
+
+// The don't-fragment setting of one datagram
+enum class tr_dont_fragment : uint8_t { SocketDefault, On, Off };
 
 /**
  * @brief get a human-representable string representing the network error.

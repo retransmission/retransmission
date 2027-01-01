@@ -8,6 +8,7 @@ target_sources(libtransmission-test
         announcer-test.cc
         announcer-udp-test.cc
         api-compat-test.cc
+        bandwidth-test.cc
         benc-test.cc
         bep55-holepunch-test.cc
         bep55-introducer-store-test.cc
@@ -35,6 +36,7 @@ target_sources(libtransmission-test
         inout-test.cc
         ip-cache-test.cc
         json-test.cc
+        local-data-test-utils.h
         local-data-test.cc
         lpd-test.cc
         magnet-metainfo-test.cc
@@ -54,13 +56,16 @@ target_sources(libtransmission-test
         remove-test.cc
         rename-test.cc
         resume-test.cc
+        rpc-server-test.cc
         rpc-test.cc
         serializer-tests.cc
         session-alt-speeds-test.cc
+        session-fixtures.h
         session-test.cc
         settings-fixtures.h
         settings-test.cc
         shared-string-test.cc
+        siphash-test.cc
         strbuf-test.cc
         string-utils-test.cc
         subprocess-test-script.cmd
@@ -126,6 +131,49 @@ target_link_libraries(libtransmission-test
         wildmat)
 
 tr_setup_gtest_target(libtransmission-test "LT.")
+
+# TCP against µTP throughput through the peer IO alone; see the comment atop the source.
+add_executable(transport-benchmark transport-benchmark.cc)
+
+set_property(
+    TARGET transport-benchmark
+    PROPERTY FOLDER "tests")
+
+target_compile_definitions(transport-benchmark
+    PRIVATE
+        __TRANSMISSION__
+        $<$<BOOL:${ENABLE_UTP}>:WITH_UTP>)
+
+target_link_libraries(transport-benchmark
+    PRIVATE
+        ${TR_NAME}
+        dht::dht
+        transmission::fmt-header-only
+        libevent::core
+        libevent::extra
+        $<$<BOOL:${ENABLE_UTP}>:libutp::libutp>)
+
+add_dependencies(all-tests transport-benchmark)
+
+# A small transfer per transport, so the benchmark keeps building and working.
+# Some µTP connections idle for libutp's 30 s keepalive interval before sending,
+# so µTP's timeout leaves room for that wait.
+add_test(
+    NAME transport-benchmark-tcp-smoke
+    COMMAND transport-benchmark --transport tcp --size-mib 4 --timeout 30)
+
+# --idle-seconds reads getrusage(), which Windows lacks.
+if(NOT WIN32)
+    add_test(
+        NAME transport-benchmark-idle-smoke
+        COMMAND transport-benchmark --transport tcp --size-mib 4 --timeout 30 --idle-seconds 1)
+endif()
+
+if(ENABLE_UTP)
+    add_test(
+        NAME transport-benchmark-utp-smoke
+        COMMAND transport-benchmark --transport utp --size-mib 4 --timeout 90)
+endif()
 
 # Re-run the disk-IO tests in ways that a plain run doesn't cover.
 # A plain run takes the session's default, worker threads.

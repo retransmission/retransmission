@@ -7,7 +7,7 @@
 "All" = "Todos";
 "Name" = "Nombre";
 "Comment" = "Comentarios";
-"matches" = "coincidencias";
+"matches" = "coincide con";
 "contains" = "contiene";
 "ends with" = "acaba por";
 "Any File" = "Cualquier archivo";

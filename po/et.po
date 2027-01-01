@@ -324,7 +324,7 @@ msgstr "Lipud"
 
 #: ../gtk/DetailsDialog.cc:1706
 msgid "Web Seeds"
-msgstr "Veebi seemned"
+msgstr "Veebijagajad"
 
 #: ../gtk/DetailsDialog.cc:1774
 msgid "Got a list of {markup_begin}{peer_count:L} peer{markup_end} {time_span_ago}"
@@ -1272,7 +1272,7 @@ msgstr "_Kontrolli allalaetud andmeid"
 
 #: ../gtk/transmission.ui:159 ../gtk/transmission.ui:428
 msgid "Copy _Magnet Link to Clipboard"
-msgstr "Kopeeri _Magneti link lõikelaule"
+msgstr "Kopeeri _Magneti link lõikelauale"
 
 #: ../gtk/transmission.ui:166 ../gtk/transmission.ui:435 ../gtk/ui/gtk3/MainWindow.ui:67 ../gtk/ui/gtk3/MainWindow.ui:69 ../gtk/ui/gtk4/MainWindow.ui:62 ../gtk/ui/gtk4/MainWindow.ui:64
 msgid "Remove torrent"
@@ -1484,7 +1484,7 @@ msgstr "Kiirus"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:887 ../gtk/ui/gtk4/DetailsDialog.ui:663
 msgid "Honor global _limits"
-msgstr "Arvestatakse üldisete _piirangutega"
+msgstr "Arvestatakse üldiste _piirangutega"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:903 ../gtk/ui/gtk4/DetailsDialog.ui:676
 msgid "Limit _download speed ({speed_units}):"
@@ -1724,7 +1724,7 @@ msgstr "_Maksimaalselt aktiivseid allalaadimisi:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "Allalaadimised mis jaganud andmeid hiljuti _N minutit on aktiivsed:"
+msgstr "Viimase _N minuti jooksul andmeid jaganud allalaadimised on aktiivsed:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"
@@ -1732,7 +1732,7 @@ msgstr "Pooleliolevad torrentid"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:650 ../gtk/ui/gtk4/PrefsDialog.ui:463
 msgid "Append \"._part\" to incomplete files' names"
-msgstr "Lisa \"._part\" pooleliolevate failide' failinimede lõppu"
+msgstr "Lisa \"._part\" pooleliolevate failide nimede lõppu"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:667 ../gtk/ui/gtk4/PrefsDialog.ui:477
 msgid "Keep _incomplete torrents in:"
@@ -1846,7 +1846,7 @@ msgstr "Partnerite leidmiseks kasutatakse _DHT-d"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1382 ../gtk/ui/gtk4/PrefsDialog.ui:1017
 msgid "DHT is a tool for finding peers without a tracker."
-msgstr "DHT on tööriist järjepidajata parnterite leidmiseks."
+msgstr "DHT on tööriist partnerite leidmiseks ilma jälitajata."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"

@@ -3,10 +3,10 @@
 add_test(
     NAME QT.desktop-file
     COMMAND ${CMAKE_COMMAND}
-        -Ddesktop_file=${CMAKE_BINARY_DIR}/qt/${TR_NAME}-qt.desktop
+        -Ddesktop_file=${CMAKE_BINARY_DIR}/qt/${TR_PROJ_APPNAME}-qt.desktop
         -Dapp_name=${TR_PROJ_APPNAME_TITLECASE}
         -Dicon_name=${TR_QT_ICON_NAME}
-        -Dexe=$<TARGET_FILE_BASE_NAME:${TR_NAME}-qt>
+        -Dexe=$<TARGET_FILE_BASE_NAME:${TR_PROJ_APPNAME}-qt>
         -Dvalidator=${DESKTOP_FILE_VALIDATE}
         -P ${CMAKE_CURRENT_SOURCE_DIR}/../desktop-file-test.cmake)
 
@@ -61,6 +61,9 @@ add_trqt_test(dir-monitor-test.cc)
 add_trqt_test(file-tree-model-test.cc)
 add_trqt_test(filter-bar-test.cc)
 add_trqt_test(formatter-test.cc)
+if(NOT WIN32) # which asks the shell for a file's icon
+    add_trqt_test(icon-cache-test.cc)
+endif()
 add_trqt_test(options-dialog-test.cc)
 add_trqt_test(prefs-test.cc)
 add_trqt_test(prefs-dialog-test.cc)

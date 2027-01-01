@@ -1,9 +1,9 @@
-"Quit with active torrents" = "Amaitu aktiboak dauden transferentziak";
+"Quit with active torrents" = "Transferentzia aktiboak daudenean irtetea";
 "Removal of active torrents" = "Aktibo dauden transferentziak kentzea";
 "Prompt user for:" = "Eskatu erabiltzaileari:";
-"Badge Dock icon with:" = "Badge Dock ikonoa honekin:";
-"Total download rate" = "Deskarga-ratioa guztira";
-"Total upload rate" = "Igoera-ratioa guztira";
+"Badge Dock icon with:" = "Erakutsi Dock ikonoan:";
+"Total download rate" = "Deskarga-abiadura guztira";
+"Total upload rate" = "Igoera-abiadura guztira";
 "Only when torrents are downloading" = "Soilik transferentziak deskargatzen ari direnean";
 "Reset" = "Berrabiarazi";
 "Reset all alerts:" = "Berrabiarazi ohar guztiak:";
@@ -14,4 +14,4 @@
 "Set Default Application" = "Zehaztu Aplikazio Lehenetsia";
 "Notifications:" = "Jakinarazpenak:";
 "Configure In System Preferences" = "Konfiguratu Sistemaren Ezarpenetan";
-"Open torrent files:" = "Open torrent files:";
+"Open torrent files:" = "Ireki torrent fitxategiak:";

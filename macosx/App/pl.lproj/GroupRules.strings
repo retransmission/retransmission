@@ -1,7 +1,7 @@
 "OK" = "OK";
 "Cancel" = "Anuluj";
 "begins with" = "zaczyna się od";
-"is" = "wynosi";
+"is" = "to";
 "of the following are true" = "jedno z poniższych jest prawdziwe";
 "Any" = "Dowolne";
 "All" = "Wszystko";
@@ -12,5 +12,5 @@
 "ends with" = "kończy się na";
 "Any File" = "Dowolny plik";
 "Any Tracker" = "Dowolny serwer śledzący";
-"is not" = "nie wynosi";
+"is not" = "to nie";
 "None" = "Brak";

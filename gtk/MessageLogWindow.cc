@@ -111,7 +111,7 @@ private:
     // its response handler calls into this Impl, so ~Impl destroys it unanswered
     Glib::RefPtr<Gtk::FileChooserNative> save_dialog_;
 
-    static auto constexpr level_names_ = std::to_array<std::pair<tr_log_level, char const*>>({
+    static auto constexpr LevelNames = std::to_array<std::pair<tr_log_level, char const*>>({
         { TR_LOG_CRITICAL, NC_("Logging level", "Critical") },
         { TR_LOG_ERROR, NC_("Logging level", "Error") },
         { TR_LOG_WARN, NC_("Logging level", "Warning") },
@@ -173,8 +173,8 @@ void MessageLogWindow::Impl::level_combo_init(Gtk::ComboBox* const level_combo, 
 
     auto has_pref_level = false;
     auto items = std::vector<std::pair<Glib::ustring, int>>{};
-    items.reserve(std::size(level_names_));
-    for (auto const& [level, name] : level_names_) {
+    items.reserve(std::size(LevelNames));
+    for (auto const& [level, name] : LevelNames) {
         items.emplace_back(g_dpgettext2(nullptr, "Logging level", name), level);
         has_pref_level |= level == pref_level;
     }
@@ -221,10 +221,10 @@ void MessageLogWindow::Impl::doSave(std::string const& filename)
             auto const* const node = row.get_value(message_log_cols.tr_msg);
             auto const date = gtr_asctime(node->when);
 
-            auto const iter = std::ranges::find_if(level_names_, [key = node->level](auto const& item) {
+            auto const iter = std::ranges::find_if(LevelNames, [key = node->level](auto const& item) {
                 return item.first == key;
             });
-            auto const level_str = iter != std::ranges::end(level_names_) ?
+            auto const level_str = iter != std::ranges::end(LevelNames) ?
                 Glib::ustring(g_dpgettext2(nullptr, "Logging level", iter->second)) :
                 Glib::ustring("???");
 

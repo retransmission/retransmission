@@ -7,7 +7,6 @@
 
 #include "GtkCompat.h"
 
-#include <libtransmission/announce-list.h>
 #include <libtransmission/values.h>
 
 #include <gtkmm/builder.h>
@@ -44,12 +43,15 @@
 #include <ctime>
 #include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
 #include <type_traits>
 #include <utility>
 #include <vector>
+
+struct tr_announce_parse_error;
 
 void gtr_message(std::string const& message);
 void gtr_warning(std::string const& message);
@@ -151,10 +153,11 @@ void gtr_priority_combo_init(Gtk::ComboBox& combo);
 
 void gtr_combo_box_set_enum(Gtk::ComboBox& combo, std::vector<std::pair<Glib::ustring, int>> const& items);
 [[nodiscard]] int gtr_combo_box_get_active_enum(Gtk::ComboBox const& combo);
+// selects nothing if no item has `value`
 void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value);
 
 // selects the URL that `error` names, from parsing `view`'s text, and says what is wrong with it
-void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_list::ParseError const& error);
+void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_parse_error const& error);
 
 // a modal error box on `parent`; `secondary` may be empty
 void gtr_show_error(Gtk::Window& parent, Glib::ustring const& primary, Glib::ustring const& secondary = {});

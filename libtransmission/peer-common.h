@@ -27,6 +27,7 @@
 
 class tr_swarm;
 struct tr_peer;
+struct tr_session;
 struct tr_torrent;
 
 // --- Peer Publish / Subscribe
@@ -47,7 +48,6 @@ public:
     enum class Type : uint8_t {
         // Unless otherwise specified, all events are for BT peers only
         ClientGotBlock, // applies to webseed too
-        ClientGotChoke,
         ClientGotPieceData, // applies to webseed too
         ClientGotAllowedFast,
         ClientGotSuggest,
@@ -57,9 +57,10 @@ public:
         ClientGotHave,
         ClientGotHaveAll,
         ClientGotHaveNone,
+        ClientGotDontHave,
         ClientGotInterested,
         ClientGotNotInterested,
-        ClientSentCancel,
+        ClientGotUploadOnly,
         ClientSentPieceData,
         ClientSentRequest,
         ClientStaleBitfield,
@@ -69,7 +70,7 @@ public:
     Type type = Type::Error;
 
     tr_bitfield* bitfield = nullptr; // for GotBitfield
-    uint32_t pieceIndex = 0; // for GotBlock, GotHave, Cancel, Allowed, Suggest
+    uint32_t pieceIndex = 0; // for GotBlock, GotHave, GotDontHave, Cancel, Allowed, Suggest
     uint32_t offset = 0; // for GotBlock
     uint32_t length = 0; // for GotBlock, GotPieceData
     int err = 0; // errno for GotError
@@ -98,10 +99,11 @@ public:
         return event;
     }
 
-    [[nodiscard]] constexpr static auto GotChoke() noexcept
+    [[nodiscard]] constexpr static auto GotDontHave(tr_piece_index_t const piece) noexcept
     {
         auto event = tr_peer_event{};
-        event.type = Type::ClientGotChoke;
+        event.type = Type::ClientGotDontHave;
+        event.pieceIndex = piece;
         return event;
     }
 
@@ -157,6 +159,7 @@ public:
         return event;
     }
 
+    // A request was let go without an answer: rejected, cancelled, or dropped by a choke.
     [[nodiscard]] constexpr static auto GotRejected(tr_block_info const& block_info, tr_block_index_t block) noexcept
     {
         auto event = BlockEvent(block_info, block);
@@ -172,10 +175,10 @@ public:
         return event;
     }
 
-    [[nodiscard]] constexpr static auto SentCancel(tr_block_info const& block_info, tr_block_index_t block) noexcept
+    [[nodiscard]] constexpr static auto GotUploadOnly() noexcept
     {
-        auto event = BlockEvent(block_info, block);
-        event.type = Type::ClientSentCancel;
+        auto event = tr_peer_event{};
+        event.type = Type::ClientGotUploadOnly;
         return event;
     }
 

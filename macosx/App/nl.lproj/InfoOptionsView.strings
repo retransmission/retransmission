@@ -11,11 +11,11 @@
 "Limit download speed:" = "Limiteer downloadsnelheid:";
 "Honor global limits" = "Blijf binnen globale bandbreedte";
 "Priority" = "Prioriteit";
-"Torrent priority:" = "Transfer prioriteit:";
+"Torrent priority:" = "Transferprioriteit:";
 "Low" = "Laag";
 "Normal" = "Normaal";
 "High" = "Hoog";
 "Stop When Inactive" = "Stop bij geen activiteit";
 "Idle:" = "Inactief:";
 "minutes" = "minuten";
-"Remove from the torrent list when seeding completes" = "Verwijder van de transfer lijst als seeden klaar is";
+"Remove from the torrent list when seeding completes" = "Verwijder uit de transferlijst als seeden klaar is";

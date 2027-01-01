@@ -9,8 +9,6 @@
 
 #include <QtGui/QIcon>
 
-class QStyle;
-
 namespace icons
 {
 

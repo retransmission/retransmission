@@ -17,9 +17,11 @@
 
 #include <fmt/core.h>
 
+#include <libtransmission/constants.h> // TrDefaultPeerPort
 #include <libtransmission/crypto-utils.h> // tr_rand_int()
 #include <libtransmission/net.h>
 #include <libtransmission/log.h>
+#include <libtransmission/peer-mgr.h> // tr_pex
 #include <libtransmission/quark.h>
 #include <libtransmission/serializer.h>
 #include <libtransmission/variant.h>
@@ -184,6 +186,19 @@ TEST_F(SerializerTest, usesModeAsOctalString)
     auto actual = tr_mode_t{};
     EXPECT_TRUE(to_value(var, &actual));
     EXPECT_EQ(actual, Expected);
+}
+
+TEST_F(SerializerTest, usesAnyNonemptySetOfDays)
+{
+    for (auto days = 1; days <= TR_SCHED_ALL; ++days) {
+        auto const var = tr_variant{ days };
+        EXPECT_EQ(static_cast<tr_sched_day>(days), to_value<tr_sched_day>(var));
+        EXPECT_EQ(days, to_variant(static_cast<tr_sched_day>(days)).value_if<int64_t>());
+    }
+
+    EXPECT_FALSE(to_value<tr_sched_day>(tr_variant{ 0 }));
+    EXPECT_FALSE(to_value<tr_sched_day>(tr_variant{ TR_SCHED_ALL + 1 }));
+    EXPECT_FALSE(to_value<tr_sched_day>(tr_variant{ -1 }));
 }
 
 TEST_F(SerializerTest, usesTimeT)

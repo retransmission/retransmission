@@ -340,11 +340,11 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Anfragen empfangen"
+msgstr "Download-Anfragen"
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
-msgstr "Anfragen gesendet"
+msgstr "Upload-Anfragen"
 
 #: ../gtk/DetailsDialog.cc:1608
 msgid "Dn Blocks"
@@ -490,7 +490,7 @@ msgstr[1] "{count:L} Torrents entfernen?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this torrent's downloaded files?"
-msgstr "Heruntergeladene Dateien für dieses Torrent löschen?"
+msgstr "Heruntergeladene Dateien für diesen Torrent löschen?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
@@ -1914,7 +1914,7 @@ msgstr "Mit DHT können Gegenstellen ohne Tracker gefunden werden."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"
-msgstr "_Lokale Gegenstellensuche verwenden, um mehr Peers zu finden"
+msgstr "_Lokale Gegenstellensuche verwenden, um mehr Gegenstellen zu finden"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."
@@ -1970,7 +1970,7 @@ msgstr "_Ton abspielen, wenn Torrents abgeschlossen wurden"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1675 ../gtk/ui/gtk4/PrefsDialog.ui:1235
 msgid "Remote Control"
-msgstr "Entfernte Steuerung"
+msgstr "Fernsteuerung"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1695 ../gtk/ui/gtk4/PrefsDialog.ui:1252
 msgid "Allow _remote access"

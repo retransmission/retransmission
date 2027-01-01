@@ -107,6 +107,12 @@ public:
     }
 
     /**
+     * @brief Sets whether the parent's `allocate()` visits this node and its children.
+     * An inactive node, such as an idle torrent's, costs `allocate()` nothing.
+     */
+    void set_active(bool active);
+
+    /**
      * @brief Notify the bandwidth object that some of its allocated bandwidth has been consumed.
      * This is is usually invoked by the peer-io after a read or write.
      */
@@ -179,6 +185,14 @@ public:
         return got >= want;
     }
 
+    // Whether the last period used up our limit, or that of a parent whose limits we honor.
+    [[nodiscard]] constexpr bool was_limit_used_up(tr_direction const dir) const noexcept
+    {
+        auto const& band = band_[static_cast<uint8_t>(dir)];
+        return (band.is_limited_ && band.was_used_up_) ||
+            (parent_ != nullptr && band.honor_parent_limits_ && parent_->was_limit_used_up(dir));
+    }
+
     /**
      * @brief Set whether or not this bandwidth should throttle its peer-io's speeds
      */
@@ -199,10 +213,22 @@ public:
     }
 
     /**
+     * @return true if this bandwidth, or a parent whose limits it honors, has a speed limit of zero
+     */
+    [[nodiscard]] constexpr bool is_blocked(tr_direction const dir) const noexcept
+    {
+        auto const& band = band_[static_cast<uint8_t>(dir)];
+        return (band.is_limited_ && band.desired_speed_.is_zero()) ||
+            (parent_ != nullptr && band.honor_parent_limits_ && parent_->is_blocked(dir));
+    }
+
+    /**
      * Almost all the time we do want to honor a parents' bandwidth cap, so that
      * (for example) a peer is constrained by a per-torrent cap and the global cap.
      * But when we set a torrent's speed mode to `TR_SPEEDLIMIT_UNLIMITED`, then
      * in that particular case we want to ignore the global speed limit...
+     *
+     * Likewise, the download limits hold back only the peers that may send us blocks.
      */
     constexpr bool honor_parent_limits(tr_direction direction, bool is_enabled) noexcept
     {
@@ -235,6 +261,7 @@ private:
         RateControl piece_;
         size_t bytes_left_;
         Speed desired_speed_;
+        bool was_used_up_ = false; // whether the last period left nothing
         bool is_limited_ = false;
         bool honor_parent_limits_ = true;
     };
@@ -258,10 +285,11 @@ private:
         std::vector<std::shared_ptr<tr_peerIo>>& peer_pool);
 
     mutable std::array<Band, 2> band_ = {};
-    std::vector<tr_bandwidth*> children_;
+    std::vector<tr_bandwidth*> children_; // the active ones
     tr_bandwidth* parent_ = nullptr;
     std::weak_ptr<tr_peerIo> peer_;
     tr_priority_t priority_;
+    bool is_active_ = true;
 };
 
 /* @} */

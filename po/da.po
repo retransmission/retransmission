@@ -222,7 +222,7 @@ msgstr "{current_size} ({percent_done}% af {percent_available}% tilgængelig; {u
 
 #: ../gtk/DetailsDialog.cc:947
 msgid "{downloaded_size} (+{discarded_size} discarded after failed checksum)"
-msgstr "{downloaded_size} (+{discarded_size} afskaffet efter mislykkede tjeksum)"
+msgstr "{downloaded_size} (+{discarded_size} kasseret efter mislykket tjeksum)"
 
 #: ../gtk/DetailsDialog.cc:977
 msgid "{uploaded_size} (Ratio: {ratio})"
@@ -274,7 +274,7 @@ msgstr "Krypteret forbindelse"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
-msgstr "Modpart blev fundet ved modpartsudveklsing (PEX)"
+msgstr "Modpart blev fundet ved modpartsudveksling (PEX)"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
@@ -350,7 +350,7 @@ msgstr[1] "Fik en liste med {markup_begin}{peer_count:L} modparter{markup_end} {
 #. {markup_begin} and {markup_end} should surround the time_span
 #: ../gtk/DetailsDialog.cc:1786
 msgid "Peer list request {markup_begin}timed out {time_span_ago}{markup_end}; will retry"
-msgstr "Modpartliste anmodet {markup_begin}fik timeout {time_span_ago}{markup_end}; prøver igen"
+msgstr "Anmodning om modpartsliste {markup_begin}fik timeout {time_span_ago}{markup_end}; prøver igen"
 
 #. {markup_begin} and {markup_end} should surround the error
 #: ../gtk/DetailsDialog.cc:1795
@@ -372,11 +372,11 @@ msgstr "Sat i kø til at spørge om flere modparter"
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
 msgid "Asked for more peers {markup_begin}{time_span_ago}{markup_end}"
-msgstr "Spørger om flere modparter {markup_begin}{time_span_ago}{markup_end}"
+msgstr "Spurgte om flere modparter {markup_begin}{time_span_ago}{markup_end}"
 
 #: ../gtk/DetailsDialog.cc:1856
 msgid "Tracker had {markup_begin}{seeder_count:L} {seeder_or_seeders} and {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
-msgstr "Tracker havde{markup_begin}{seeder_count:L} {seeder_or_seeders} og {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
+msgstr "Tracker havde {markup_begin}{seeder_count:L} {seeder_or_seeders} og {leecher_count:L} {leecher_or_leechers}{markup_end} {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1858
 msgid "seeder"
@@ -405,7 +405,7 @@ msgstr "Sat i kø til at spørge om modpartsantal"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
-msgstr "Spørger om modpartantal {markup_begin}{time_span_ago}{markup_end}"
+msgstr "Spurgte om modpartsantal {markup_begin}{time_span_ago}{markup_end}"
 
 #: ../gtk/DetailsDialog.cc:2186
 msgid "{torrent_name} - Edit Trackers"
@@ -775,7 +775,7 @@ msgstr "Hver dag"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "Ugedage"
+msgstr "Hverdage"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"
@@ -919,19 +919,19 @@ msgstr "Tracker-fejl: '{error}'"
 
 #: ../gtk/Torrent.cc:651
 msgid "Local error: '{error}'"
-msgstr "Lokal-fejl: '{error}'"
+msgstr "Lokal fejl: '{error}'"
 
 #: ../gtk/Torrent.cc:675
 #, no-c-format
 msgid "Downloading metadata from {active_count:L} connected peer ({percent_done}% done)"
 msgid_plural "Downloading metadata from {active_count:L} connected peers ({percent_done}% done)"
-msgstr[0] "Downloader metadata fra {active_count:L} tilsluttede modpart ({percent_done}% færdig)"
+msgstr[0] "Downloader metadata fra {active_count:L} tilsluttet modpart ({percent_done}% færdig)"
 msgstr[1] "Downloader metadata fra {active_count:L} tilsluttede modparter ({percent_done}% færdig)"
 
 #: ../gtk/Torrent.cc:686
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer and webseed"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers and webseeds"
-msgstr[0] "Downloader fra {active_count:L} af {connected_count:L} tilsluttede modpart og webseed"
+msgstr[0] "Downloader fra {active_count:L} af {connected_count:L} tilsluttet modpart og webseed"
 msgstr[1] "Downloader fra {active_count:L} af {connected_count:L} tilsluttede modparter og webseeds"
 
 #: ../gtk/Torrent.cc:697
@@ -943,13 +943,13 @@ msgstr[1] "Downloader fra {active_count:L} webseeds"
 #: ../gtk/Torrent.cc:705
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "Downloader fra {active_count:L} af {connected_count:L} tilsluttede modpart"
+msgstr[0] "Downloader fra {active_count:L} af {connected_count:L} tilsluttet modpart"
 msgstr[1] "Downloader fra {active_count:L} af {connected_count:L} tilsluttede modparter"
 
 #: ../gtk/Torrent.cc:714
 msgid "Seeding to {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Seeding to {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "Seeder til {active_count:L} af {connected_count:L} tilsluttede modpart"
+msgstr[0] "Seeder til {active_count:L} af {connected_count:L} tilsluttet modpart"
 msgstr[1] "Seeder til {active_count:L} af {connected_count:L} tilsluttede modparter"
 
 #: ../gtk/Utils.cc:135
@@ -1062,7 +1062,7 @@ msgstr "Kunne ikke åbne torrent"
 
 #: ../gtk/Utils.cc:865 ../libtransmission/announcer.cc:186 ../libtransmission/announcer.cc:205
 msgid "Unsupported URL: '{url}'"
-msgstr "Ikke-understøttede URL: '{url}'"
+msgstr "Ikke-understøttet URL: '{url}'"
 
 #. modal
 #: ../gtk/Utils.cc:871
@@ -1545,7 +1545,7 @@ msgstr "Indstillinger"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:20
 msgid "Tracker Announce URLs"
-msgstr "Tracker-bekendtgør-URL'er"
+msgstr "Annoncerings-URL'er for tracker"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:83 ../gtk/ui/gtk3/MakeDialog.ui:294 ../gtk/ui/gtk4/EditTrackersDialog.ui:32 ../gtk/ui/gtk4/MakeDialog.ui:193
 msgid ""
@@ -2082,7 +2082,7 @@ msgstr "Kunne ikke bruge metainfo fra '{path}' for '{magnet}': {error} ({error_c
 
 #: ../libtransmission/torrent.cc:168
 msgid "No data found! Ensure your drives are connected or use \"Set Location\". To re-download, use \"Verify Local Data\" and start the torrent afterwards."
-msgstr "Ingen data fundet! Sørg for at dine drev er tilsluttet eller bruge \"Angiv placering\". Brug \"Bekræft lokale data\" og start torrenten bagefter, for at downloade den igen."
+msgstr "Ingen data fundet! Sørg for at dine drev er tilsluttet eller brug \"Angiv placering\". Brug \"Bekræft lokale data\" og start torrenten bagefter, for at downloade den igen."
 
 #: ../libtransmission/torrent.cc:1560
 msgid "Paused torrent as no data was found! Ensure your drives are connected or use \"Set Location\", then use \"Verify Local Data\" again. To re-download, start the torrent."
@@ -2104,7 +2104,7 @@ msgstr "curl {curl_version} er tilbøjelig til en sårbarhed med dobbeltlukning 
 msgid "{file_count:L} file, {total_size}\n"
 msgid_plural "{file_count:L} files, {total_size}\n"
 msgstr[0] "{file_count:L} fil, {total_size}\n"
-msgstr[1] "{file_count:L} filer {total_size}\n"
+msgstr[1] "{file_count:L} filer, {total_size}\n"
 
 #: ../utils/create.cc:247
 msgid "{piece_count:L} piece, {piece_size}\n"

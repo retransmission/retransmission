@@ -237,7 +237,7 @@
         <item>
           <attribute name="action">win.sort-torrents</attribute>
           <attribute name="label" translatable="yes">Sort by Time _Left</attribute>
-          <attribute name="target">sort_by_time_left</attribute>
+          <attribute name="target">sort_by_eta</attribute>
         </item>
       </section>
       <section>
@@ -343,7 +343,7 @@
           <item>
             <attribute name="action">win.sort-torrents</attribute>
             <attribute name="label" translatable="yes">Sort by Time _Left</attribute>
-            <attribute name="target">sort_by_time_left</attribute>
+            <attribute name="target">sort_by_eta</attribute>
           </item>
         </section>
         <section>

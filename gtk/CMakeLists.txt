@@ -144,37 +144,37 @@ else()
     set(UI_GRESOURCES ${UI_GTK3_DIR}/transmission-ui.gresource.xml)
 endif()
 
-add_executable(${TR_NAME}-gtk WIN32)
+add_executable(${TR_PROJ_APPNAME}-gtk WIN32)
 
-target_sources(${TR_NAME}-gtk
+target_sources(${TR_PROJ_APPNAME}-gtk
     PRIVATE
         main.cc)
 
 # The generated resource file registers itself from a static constructor,
 # which a static library would drop as unreferenced. A test that loads the
 # client's UI adds the same resources to its own executable.
-tr_target_glib_resources(${TR_NAME}-gtk
+tr_target_glib_resources(${TR_PROJ_APPNAME}-gtk
     transmission.gresource.xml
     ${UI_GRESOURCES})
 
 # The program the desktop entry and the magnet handler launch.
-set(TR_GTK_EXECUTABLE_NAME ${TR_NAME}-gtk)
+set(TR_GTK_EXECUTABLE_NAME ${TR_PROJ_APPNAME}-gtk)
 
 # The desktop file ID, which the metainfo and users' default apps refer to.
 # The finished file has this name whether or not it went through gettext,
 # so the install and the test both have one path to name.
-set(DESKTOP_FILE_ID ${TR_NAME}-gtk.desktop)
+set(DESKTOP_FILE_ID ${TR_PROJ_APPNAME}-gtk.desktop)
 set(DESKTOP_FILE "${CMAKE_CURRENT_BINARY_DIR}/${DESKTOP_FILE_ID}")
-set(METAINFO_FILE "${CMAKE_CURRENT_BINARY_DIR}/${TR_NAME}-gtk.metainfo.xml")
+set(METAINFO_FILE "${CMAKE_CURRENT_BINARY_DIR}/${TR_PROJ_APPNAME}-gtk.metainfo.xml")
 
 # Gettext merges the translations into the configured copies.
 if(ENABLE_NLS)
     configure_file(retransmission-gtk.desktop.in retransmission-gtk.desktop.in @ONLY)
     configure_file(retransmission-gtk.metainfo.xml.in retransmission-gtk.metainfo.xml.in @ONLY)
-    tr_gettext_msgfmt(${TR_NAME}-gtk
+    tr_gettext_msgfmt(${TR_PROJ_APPNAME}-gtk
         ${DESKTOP_FILE}
         ${CMAKE_CURRENT_BINARY_DIR}/retransmission-gtk.desktop.in)
-    tr_gettext_msgfmt(${TR_NAME}-gtk
+    tr_gettext_msgfmt(${TR_PROJ_APPNAME}-gtk
         ${METAINFO_FILE}
         ${CMAKE_CURRENT_BINARY_DIR}/retransmission-gtk.metainfo.xml.in)
 else()
@@ -190,7 +190,7 @@ target_compile_definitions(${TR_NAME}-gtk-lib
         GETTEXT_PACKAGE="${TR_GETTEXT_DOMAIN}"
 )
 
-foreach(TGT ${TR_NAME}-gtk-lib ${TR_NAME}-gtk)
+foreach(TGT ${TR_NAME}-gtk-lib ${TR_PROJ_APPNAME}-gtk)
     target_compile_options(${TGT}
         PRIVATE
             $<$<BOOL:${ENABLE_WERROR}>:$<IF:$<CXX_COMPILER_ID:MSVC>,/WX,-Werror>>
@@ -215,31 +215,21 @@ target_link_libraries(${TR_NAME}-gtk-lib
         transmission::fmt-header-only
         $<$<BOOL:${WITH_APPINDICATOR}>:${APPINDICATOR_LIBRARIES}>)
 
-target_link_libraries(${TR_NAME}-gtk
+target_link_libraries(${TR_PROJ_APPNAME}-gtk
     PRIVATE
         ${TR_NAME}-gtk-lib)
 
 if(MSVC)
-    tr_append_target_property(${TR_NAME}-gtk LINK_FLAGS "/ENTRY:mainCRTStartup")
+    tr_append_target_property(${TR_PROJ_APPNAME}-gtk LINK_FLAGS "/ENTRY:mainCRTStartup")
 endif()
 
-tr_win32_app_info(${TR_NAME}-gtk
+tr_win32_app_info(${TR_PROJ_APPNAME}-gtk
     "GTK+ Client"
-    "${TR_NAME}-gtk"
-    "${TR_NAME}-gtk.exe"
     "${TR_NAME}.ico")
 
-install(
-    TARGETS ${TR_NAME}-gtk
-    DESTINATION ${CMAKE_INSTALL_BINDIR})
+tr_install_program(${TR_PROJ_APPNAME}-gtk)
 
 tr_install_app_icons(${TR_GTK_ICON_NAME})
-
-if(INSTALL_DOC)
-    install(
-        FILES ${TR_NAME}-gtk.1
-        DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
-endif()
 
 install(
     FILES ${DESKTOP_FILE}

@@ -20,8 +20,7 @@ namespace tr::app
 }
 
 inline constexpr auto TorrentIconFields = Torrent::metadata_percent_complete_fields() |
-    Torrent::is_folder_fields() |
-    Torrent::fields<TR_KEY_primary_mime_type>();
+    Torrent::fields<TR_KEY_file_count, TR_KEY_is_folder, TR_KEY_primary_mime_type>();
 
 // A multifile torrent's icon stacks a folder behind the mime type icon, shared so gtk and qt match.
 // The mime type, the more important, shifts down and right as far as it fits, leaving the folder's

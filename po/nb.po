@@ -546,7 +546,7 @@ msgstr "Aktive"
 #: ../gtk/FilterBar.cc:481
 msgctxt "Verb"
 msgid "Verifying"
-msgstr "Godkjenner"
+msgstr "Kontrollerer"
 
 #: ../gtk/FilterBar.cc:482 ../gtk/FreeSpaceLabel.cc:58
 msgid "Error"
@@ -763,7 +763,7 @@ msgstr "Hver dag"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "Ukedager"
+msgstr "Hverdager"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"
@@ -854,7 +854,7 @@ msgstr[1] ""
 
 #: ../gtk/StatsDialog.cc:107
 msgid "Reset your statistics?"
-msgstr "VIl du nullstille statistikken?"
+msgstr "Vil du nullstille statistikken?"
 
 #: ../gtk/StatsDialog.cc:113 ../gtk/ui/gtk3/StatsDialog.ui:21 ../gtk/ui/gtk4/StatsDialog.ui:276
 msgid "_Reset"
@@ -1161,7 +1161,7 @@ msgstr "torrenter;nedlasting;opplasting;del;deling;"
 
 #: ../gtk/transmission-gtk.desktop.in:20
 msgid "Start Retransmission with All Torrents Paused"
-msgstr "Start Retransmission med Alle Torrents i Pause"
+msgstr "Start Retransmission med alle torrenter på pause"
 
 #: ../gtk/transmission-gtk.desktop.in:24
 msgid "Start Retransmission Minimized"
@@ -1425,7 +1425,7 @@ msgstr "Gjenstående tid:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:158 ../gtk/ui/gtk4/DetailsDialog.ui:108
 msgid "Last activity:"
-msgstr "Sist aktivitet:"
+msgstr "Siste aktivitet:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:170 ../gtk/ui/gtk4/DetailsDialog.ui:118
 msgid "Error:"
@@ -1673,7 +1673,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:159 ../gtk/ui/gtk4/PrefsDialog.ui:93
 msgid "Alternative Speed Limits"
-msgstr "Alernative fartsgrenser"
+msgstr "Alternative fartsgrenser"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
@@ -1713,11 +1713,11 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:424 ../gtk/ui/gtk4/PrefsDialog.ui:286
 msgid "Show the Torrent Options _dialog"
-msgstr "Vis Torrent Innstillinger _vindu"
+msgstr "Vis dialog_vinduet for torrentvalg"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:441 ../gtk/ui/gtk4/PrefsDialog.ui:300
 msgid "_Start added torrents"
-msgstr "_Start vedlagte torrents"
+msgstr "_Start torrenter som legges til"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:477 ../gtk/ui/gtk4/PrefsDialog.ui:328
 msgid "Save to _Location:"
@@ -1725,7 +1725,7 @@ msgstr "Lagre _i:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:557 ../gtk/ui/gtk4/PrefsDialog.ui:389
 msgid "Download Queue"
-msgstr "Nedlasting Kø"
+msgstr "Nedlastingskø"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:573 ../gtk/ui/gtk4/PrefsDialog.ui:401
 msgid "Ma_ximum active downloads:"
@@ -1831,7 +1831,7 @@ msgstr "Maksimalt antall _tilkoblede nedlastere per torrent:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1279 ../gtk/ui/gtk4/PrefsDialog.ui:935
 msgid "Maximum peers _overall:"
-msgstr "_Maksimalt antall nedlastere totalt:"
+msgstr "_Maksimalt antall likemenn totalt:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1342 ../gtk/ui/gtk4/PrefsDialog.ui:985
 msgid "Enable µ_TP for peer communication"
@@ -1859,7 +1859,7 @@ msgstr "DHT er et verktøy som kan finne likemenn uten en stifinner."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"
-msgstr "Bruk _lokal likemannskatalog til å finne flere likemenn"
+msgstr "Bruk _lokal oppdaging av likemenn for å finne flere likemenn"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."
@@ -1939,7 +1939,7 @@ msgstr "Pass_ord:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1795 ../gtk/ui/gtk4/PrefsDialog.ui:1329
 msgid "Only allow these IP a_ddresses:"
-msgstr "Tillat  kun disse IP a_dresser:"
+msgstr "Tillat kun disse IP-a_dressene:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1817 ../gtk/ui/gtk4/PrefsDialog.ui:1345
 msgid "Addresses:"

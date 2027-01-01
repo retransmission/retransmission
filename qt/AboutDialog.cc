@@ -22,7 +22,7 @@
 #include "Utils.h"
 
 AboutDialog::AboutDialog(tr::app::Session& session, QWidget* parent)
-    : BaseDialog{ parent }
+    : QDialog{ parent }
 {
     ui_.setupUi(this);
     setWindowTitle(Utils::withAppName(windowTitle()));
@@ -31,7 +31,9 @@ AboutDialog::AboutDialog(tr::app::Session& session, QWidget* parent)
 
     ui_.iconLabel->setPixmap(QApplication::windowIcon().pixmap(48));
 
-    if (session.is_embedded()) {
+    // empty until a remote session's first reply
+    auto const server_version = Utils::qstringFromUtf8(session.session_version());
+    if (session.is_embedded() || server_version.isEmpty()) {
         auto const title = QStringLiteral("<b style='font-size:x-large'>" TR_PROJ_APPNAME_TITLECASE " %1</b>")
                                .arg(QStringLiteral(LONG_VERSION_STRING));
         ui_.titleLabel->setText(title);
@@ -41,7 +43,7 @@ AboutDialog::AboutDialog(tr::app::Session& session, QWidget* parent)
         title += QStringLiteral("<div style='text-align: center'>%1: %2</div>")
                      .arg(tr("Client"), QStringLiteral(LONG_VERSION_STRING));
         title += QStringLiteral("<div style='text-align: center'>%1: %2</div>")
-                     .arg(tr("Server"), Utils::qstringFromUtf8(session.session_version()));
+                     .arg(tr("Server"), server_version.toHtmlEscaped());
         ui_.titleLabel->setText(title);
     }
 

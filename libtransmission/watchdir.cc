@@ -5,9 +5,9 @@
 
 #include <algorithm>
 #include <cerrno>
-#include <chrono>
 #include <iterator>
 #include <map>
+#include <optional>
 #include <set>
 #include <string>
 #include <string_view>
@@ -31,23 +31,7 @@ namespace tr
 namespace
 {
 
-[[nodiscard]] constexpr std::string_view actionToString(Watchdir::Action action)
-{
-    switch (action) {
-    case Watchdir::Action::Retry:
-        return "retry";
-
-    case Watchdir::Action::Done:
-        return "done";
-
-    case Watchdir::Action::Wait:
-        return "wait";
-    }
-
-    return "???";
-}
-
-[[nodiscard]] bool isRegularFile(std::string_view dir, std::string_view name)
+[[nodiscard]] std::optional<tr_sys_path_info> regularFileInfo(std::string_view const dir, std::string_view const name)
 {
     auto const path = tr_pathbuf{ dir, '/', name };
 
@@ -62,7 +46,20 @@ namespace
                 fmt::arg("error_code", error.code())));
     }
 
-    return info && info->isFile();
+    return info && info->isFile() ? info : std::nullopt;
+}
+
+[[nodiscard]] bool isReadable(std::string_view const dir, std::string_view const name)
+{
+    auto const fd = tr_sys_file_open(tr_pathbuf{ dir, '/', name }, TR_SYS_FILE_READ, 0);
+    if (fd == TR_BAD_SYS_FILE) {
+        return false;
+    }
+
+    auto byte = char{};
+    auto const ok = tr_sys_file_read(fd, &byte, sizeof(byte), nullptr);
+    tr_sys_file_close(fd);
+    return ok;
 }
 
 } // namespace
@@ -70,38 +67,61 @@ namespace
 namespace impl
 {
 
-void BaseWatchdir::processFile(std::string_view const basename)
+void BaseWatchdir::processFile(std::string_view const basename, bool const is_retry)
 {
     if (handled_.contains(basename)) {
         return;
     }
 
-    if (!isRegularFile(dirname_, basename)) {
+    auto const file = regularFileInfo(dirname_, basename);
+    if (!file) {
         forgetFile(basename);
         return;
     }
 
-    auto const action = callback_(dirname_, basename);
-    tr_logAddDebug(fmt::format("Callback decided to {:s} file '{:s}'", actionToString(action), basename));
+    auto stamp = Stamp{ file->last_changed_at, file->size };
+    if (auto const iter = pending_.find(basename); !is_retry && iter != std::end(pending_) && iter->second.stamp == stamp) {
+        return;
+    }
+
+    // an error that ends by itself, e.g. a share's, leaves the file's own stamp as it was
+    auto const is_readable = isReadable(dirname_, basename);
+    if (!is_readable) {
+        stamp = {};
+    }
+
+    auto const action = is_readable ? callback_(dirname_, basename) : Action::Retry;
+    tr_logAddDebug(fmt::format("{:s} '{:s}'", action == Action::Done ? "Done with" : "Will retry", basename));
     if (action == Action::Done) {
         forgetFile(basename);
         handled_.emplace(basename);
         return;
     }
 
-    auto const now = std::chrono::steady_clock::now();
-    auto const [iter, added] = pending_.try_emplace(std::string{ basename });
-    auto& info = iter->second;
-    if (added) {
-        info.first_kick_at = now;
-    }
-    info.last_kick_at = now;
-
-    if (action == Action::Retry && now - info.first_kick_at > TimeoutDuration) {
+    auto& pending = pending_[std::string{ basename }];
+    if (pending.stamp != stamp) {
+        pending = { .stamp = stamp };
+    } else if (++pending.n_retries == MaxRetries) {
         tr_logAddWarn(fmt::format("Couldn't add torrent file '{path}'", fmt::arg("path", basename)));
-        pending_.erase(iter);
-    } else {
-        restartTimerIfPending();
+        if (is_readable) {
+            return;
+        }
+    }
+
+    retry_timer_->start_single_shot(RetryInterval);
+}
+
+void BaseWatchdir::onRetryTimer()
+{
+    auto due = std::vector<std::string>{}; // a copy, since processFile() may forget one
+    for (auto const& [basename, pending] : pending_) {
+        if (pending.n_retries < MaxRetries || pending.stamp == Stamp{}) {
+            due.push_back(basename);
+        }
+    }
+
+    for (auto const& basename : due) {
+        processFile(basename, true);
     }
 }
 

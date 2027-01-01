@@ -204,22 +204,13 @@ std::string_view tr_get_mime_type_for_filename(std::string_view filename)
     static auto constexpr Project = [](mime_type_suffix const& entry) {
         return entry.suffix;
     };
+    static_assert(std::ranges::is_sorted(MimeTypeSuffixes, {}, Project));
 
     if (auto const pos = filename.rfind('.'); pos != std::string_view::npos) {
         auto const suffix_lc = tr_strlower(filename.substr(pos + 1));
         auto const it = std::ranges::lower_bound(MimeTypeSuffixes, suffix_lc, {}, Project);
         if (it != std::end(MimeTypeSuffixes) && suffix_lc == it->suffix) {
-            std::string_view mime_type = it->mime_type;
-
-            // https://github.com/transmission/transmission/issues/5965#issuecomment-1704421231
-            // An mp4 file's correct mime-type depends on the codecs used in the file,
-            // which we have no way of inspecting and which might not be downloaded yet.
-            // Let's use `video/mp4` since that's by far the most common use case for torrents.
-            if (mime_type == "application/mp4") {
-                mime_type = "video/mp4";
-            }
-
-            return mime_type;
+            return it->mime_type;
         }
     }
 
@@ -228,6 +219,21 @@ std::string_view tr_get_mime_type_for_filename(std::string_view filename)
     // An unknown file type should use this type.
     auto constexpr Fallback = "application/octet-stream"sv;
     return Fallback;
+}
+
+std::string_view tr_get_suffix_for_mime_type(std::string_view const mime_type) noexcept
+{
+    static auto constexpr Project = [](mime_type_suffix const& entry) {
+        return entry.mime_type;
+    };
+    static_assert(std::ranges::is_sorted(MimeTypePreferredSuffixes, {}, Project));
+
+    auto const it = std::ranges::lower_bound(MimeTypePreferredSuffixes, mime_type, {}, Project);
+    if (it != std::end(MimeTypePreferredSuffixes) && it->mime_type == mime_type) {
+        return it->suffix;
+    }
+
+    return {};
 }
 
 // --- tr_num_parse()

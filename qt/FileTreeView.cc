@@ -5,7 +5,6 @@
 
 #include "FileTreeView.h"
 
-#include <algorithm>
 #include <cassert>
 #include <iterator>
 #include <optional>
@@ -16,7 +15,6 @@
 
 #include <QtGui/QDesktopServices>
 #include <QtGui/QMouseEvent>
-#include <QtGui/QResizeEvent>
 
 #include <QtWidgets/QHeaderView>
 #include <QtWidgets/QMenu>
@@ -48,18 +46,23 @@ namespace
     return (modifiers & (Qt::ShiftModifier | Qt::ControlModifier)) != Qt::NoModifier;
 }
 
+[[nodiscard]] QPoint mousePos(QMouseEvent const& event)
+{
+    return IF_QT6(event.position().toPoint(), event.pos());
+}
+
 } // namespace
 
 FileTreeView::FileTreeView(QWidget* parent)
     : QTreeView{ parent }
     , proxy_{ new QSortFilterProxyModel{ this } }
-    , delegate_{ new FileTreeDelegate{ this } }
 {
     proxy_->setSortRole(FileTreeModel::SortRole);
     proxy_->setSortCaseSensitivity(Qt::CaseInsensitive);
 
+    setUniformRowHeights(true);
     setModel(proxy_);
-    setItemDelegate(delegate_);
+    setItemDelegate(new FileTreeDelegate{ this });
     sortByColumn(FileTreeModel::COL_NAME, Qt::AscendingOrder);
 
     connect(this, &QAbstractItemView::clicked, this, &FileTreeView::onClicked);
@@ -70,6 +73,7 @@ void FileTreeView::setFiles(tr::app::FileTreeController& files)
     model_ = new FileTreeModel{ files, this };
     proxy_->setSourceModel(model_);
 
+    initColumns();
     setColumnHidden(FileTreeModel::COL_PROGRESS, !files.shows_progress());
 
     // a new tree opens its top row
@@ -114,82 +118,50 @@ void FileTreeView::onClicked(QModelIndex const& proxy_index)
     }
 }
 
+bool FileTreeView::clicksSelection(QModelIndex const& index) const
+{
+    return !isSelectingClick(press_modifiers_) && isChoiceColumn(index.column()) && selectionModel()->isSelected(index);
+}
+
 QItemSelectionModel::SelectionFlags FileTreeView::selectionCommand(QModelIndex const& index, QEvent const* const event) const
 {
-    // a click on a selected row's wanted or priority edits the whole selection, which stays selected
-    if (auto const* const mouse = dynamic_cast<QMouseEvent const*>(event); mouse != nullptr &&
-        mouse->button() == Qt::LeftButton && !isSelectingClick(press_modifiers_) && isChoiceColumn(index.column()) &&
-        selectionModel()->isSelected(index)) {
+    if (auto const* const mouse = dynamic_cast<QMouseEvent const*>(event);
+        mouse != nullptr && mouse->button() == Qt::LeftButton && clicksSelection(index)) {
         return QItemSelectionModel::NoUpdate;
     }
 
     return QTreeView::selectionCommand(index, event);
 }
 
-void FileTreeView::resizeEvent(QResizeEvent* event)
+// each column fits its widest text, and the name column gets what's left
+void FileTreeView::initColumns()
 {
-    QTreeView::resizeEvent(event);
-
-    // sizes the last four columns to fit, and gives the name column what's left
-
-    int left = event->size().width() - 1;
-
-    for (int column = 0; column < FileTreeModel::NUM_COLUMNS; ++column) {
-        if (column == FileTreeModel::COL_NAME) {
-            continue;
-        }
-
-        int min_width = 0;
-
-        QStringList item_texts;
-
-        switch (column) {
-        case FileTreeModel::COL_SIZE:
-            item_texts << QString::fromStdString(Memory{ 999.9, Memory::Units::Bytes }.to_string())
-                       << QString::fromStdString(Memory{ 999.9, Memory::Units::KBytes }.to_string())
-                       << QString::fromStdString(Memory{ 999.9, Memory::Units::MBytes }.to_string())
-                       << QString::fromStdString(Memory{ 999.9, Memory::Units::GBytes }.to_string())
-                       << QString::fromStdString(Memory{ 999.9, Memory::Units::TBytes }.to_string());
-            break;
-
-        case FileTreeModel::COL_PROGRESS:
-            item_texts << QStringLiteral("  100%  ");
-            break;
-
-        case FileTreeModel::COL_WANTED:
-            min_width = 20;
-            break;
-
-        case FileTreeModel::COL_PRIORITY:
-            for (
-                auto const priority : { std::optional{ TR_PRI_LOW },
-                                        std::optional{ TR_PRI_NORMAL },
-                                        std::optional{ TR_PRI_HIGH },
-                                        std::optional<tr_priority_t>{} }) {
-                item_texts << FileTreeModel::priorityString(priority);
-            }
-            break;
-
-        default:
-            break;
-        }
-
-        int item_width = 0;
-
-        for (QString const& item_text : item_texts) {
-            item_width = std::max(item_width, Utils::measureViewItem(this, item_text));
-        }
-
-        QString const header_text = FileTreeModel::columnTitle(column);
-        int const header_width = Utils::measureHeaderItem(this->header(), header_text);
-
-        int const width = std::max({ min_width, item_width, header_width });
-        setColumnWidth(column, width);
-
-        left -= width;
+    auto sizes = QStringList{};
+    for (
+        auto const units : { Storage::Units::Bytes,
+                             Storage::Units::KBytes,
+                             Storage::Units::MBytes,
+                             Storage::Units::GBytes,
+                             Storage::Units::TBytes }) {
+        sizes << QString::fromStdString(Storage{ 999.9, units }.to_string());
     }
 
-    setColumnWidth(FileTreeModel::COL_NAME, std::max(left, 0));
+    auto priorities = QStringList{};
+    for (
+        auto const priority : { std::optional{ TR_PRI_LOW },
+                                std::optional{ TR_PRI_NORMAL },
+                                std::optional{ TR_PRI_HIGH },
+                                std::optional<tr_priority_t>{} }) {
+        priorities << FileTreeModel::priorityString(priority);
+    }
+
+    Utils::fitColumn(this, FileTreeModel::COL_SIZE, sizes);
+    Utils::fitColumn(this, FileTreeModel::COL_PROGRESS, { QStringLiteral("  100%  ") });
+    Utils::fitColumn(this, FileTreeModel::COL_WANTED, {});
+    Utils::fitColumn(this, FileTreeModel::COL_PRIORITY, priorities);
+
+    header()->setStretchLastSection(false);
+    header()->setSectionResizeMode(FileTreeModel::COL_NAME, QHeaderView::Stretch);
 }
 
 void FileTreeView::keyPressEvent(QKeyEvent* event)
@@ -216,12 +188,27 @@ void FileTreeView::mousePressEvent(QMouseEvent* const event)
 {
     // a modifier pressed or let go before the button comes up changes nothing
     press_modifiers_ = event->modifiers();
+
+    auto const index = indexAt(mousePos(*event));
+    pressed_cell_ = event->button() == Qt::LeftButton && clicksSelection(index) ? index : QModelIndex{};
+
     QTreeView::mousePressEvent(event);
+}
+
+void FileTreeView::mouseMoveEvent(QMouseEvent* const event)
+{
+    // still a click on the selection until the mouse leaves the cell, not yet a drag that replaces it
+    if (pressed_cell_.isValid() && pressed_cell_ == indexAt(mousePos(*event))) {
+        return;
+    }
+
+    pressed_cell_ = QModelIndex{};
+    QTreeView::mouseMoveEvent(event);
 }
 
 void FileTreeView::mouseDoubleClickEvent(QMouseEvent* event)
 {
-    auto const index = indexAt(IF_QT6(event->position().toPoint(), event->pos()));
+    auto const index = indexAt(mousePos(*event));
     if (!index.isValid() || isChoiceColumn(index.column())) {
         return;
     }
@@ -249,39 +236,21 @@ void FileTreeView::contextMenuEvent(QContextMenuEvent* event)
     context_menu_->popup(event->globalPos());
 }
 
-bool FileTreeView::edit(QModelIndex const& index, EditTrigger trigger, QEvent* event)
+bool FileTreeView::edit(QModelIndex const& /*index*/, EditTrigger trigger, QEvent* event)
 {
-    if (selectionModel()->selectedRows().size() != 1) {
+    // the current row needn't be the selected one, e.g. after Ctrl+click deselects a row
+    auto const names = selectionModel()->selectedRows(FileTreeModel::COL_NAME);
+    if (names.size() != 1) {
         return false;
     }
 
-    QModelIndex const name_index = index.sibling(index.row(), FileTreeModel::COL_NAME);
+    QModelIndex const name_index = names.front();
 
     if (editTriggers().testFlag(trigger)) {
         selectionModel()->setCurrentIndex(name_index, QItemSelectionModel::NoUpdate);
     }
 
     return QTreeView::edit(name_index, trigger, event);
-}
-
-void FileTreeView::checkSelectedItems()
-{
-    files()->set_wanted(selectedIds(), true);
-}
-
-void FileTreeView::uncheckSelectedItems()
-{
-    files()->set_wanted(selectedIds(), false);
-}
-
-void FileTreeView::onlyCheckSelectedItems()
-{
-    files()->want_only(selectedIds());
-}
-
-void FileTreeView::openSelectedItem()
-{
-    openItem(currentId());
 }
 
 void FileTreeView::openItem(tr::app::FileTree::Id const id)
@@ -291,52 +260,53 @@ void FileTreeView::openItem(tr::app::FileTree::Id const id)
     }
 }
 
-void FileTreeView::renameSelectedItem()
-{
-    QTreeView::edit(currentIndex());
-}
-
-void FileTreeView::refreshContextMenuActionsSensitivity()
-{
-    assert(context_menu_ != nullptr);
-
-    auto const selected_rows = selectedIds();
-    auto const wanted = files()->tree().wanted_of(selected_rows);
-
-    bool const have_selection = !std::empty(selected_rows);
-    bool const have_single_selection = std::size(selected_rows) == 1U;
-
-    check_selected_action_->setEnabled(have_selection && wanted != true);
-    uncheck_selected_action_->setEnabled(have_selection && wanted != false);
-    only_check_selected_action_->setEnabled(have_selection);
-    priority_menu_->setEnabled(have_selection);
-    open_action_->setEnabled(files()->can_open() && have_single_selection);
-    rename_action_->setEnabled(files()->can_rename() && have_single_selection);
-}
-
 void FileTreeView::initContextMenu()
 {
     context_menu_ = new QMenu{ this };
 
-    check_selected_action_ = context_menu_->addAction(tr("Check Selected"), this, SLOT(checkSelectedItems()));
-    uncheck_selected_action_ = context_menu_->addAction(tr("Uncheck Selected"), this, SLOT(uncheckSelectedItems()));
-    only_check_selected_action_ = context_menu_->addAction(tr("Only Check Selected"), this, SLOT(onlyCheckSelectedItems()));
+    auto* const check_selected = context_menu_->addAction(tr("Check Selected"), this, [this] {
+        files()->set_wanted(selectedIds(), true);
+    });
+    auto* const uncheck_selected = context_menu_->addAction(tr("Uncheck Selected"), this, [this] {
+        files()->set_wanted(selectedIds(), false);
+    });
+    auto* const only_check_selected = context_menu_->addAction(tr("Only Check Selected"), this, [this] {
+        files()->want_only(selectedIds());
+    });
 
     context_menu_->addSeparator();
 
-    priority_menu_ = context_menu_->addMenu(tr("Priority"));
+    auto* const priority_menu = context_menu_->addMenu(tr("Priority"));
     for (auto const priority : { TR_PRI_HIGH, TR_PRI_NORMAL, TR_PRI_LOW }) {
-        connect(
-            priority_menu_->addAction(FileTreeModel::priorityString(priority)),
-            &QAction::triggered,
-            this,
-            [this, priority] { files()->set_priority(selectedIds(), priority); });
+        priority_menu->addAction(FileTreeModel::priorityString(priority), this, [this, priority] {
+            files()->set_priority(selectedIds(), priority);
+        });
     }
 
     context_menu_->addSeparator();
 
-    open_action_ = context_menu_->addAction(tr("Open"), this, SLOT(openSelectedItem()));
-    rename_action_ = context_menu_->addAction(tr("Rename…"), this, SLOT(renameSelectedItem()));
+    auto* const open = context_menu_->addAction(tr("Open"), this, [this] {
+        if (auto const ids = selectedIds(); std::size(ids) == 1U) {
+            openItem(ids.front());
+        }
+    });
+    auto* const rename = context_menu_->addAction(tr("Rename…"), this, [this] { QTreeView::edit(currentIndex()); });
 
-    connect(context_menu_, &QMenu::aboutToShow, this, &FileTreeView::refreshContextMenuActionsSensitivity);
+    connect(
+        context_menu_,
+        &QMenu::aboutToShow,
+        this,
+        [this, check_selected, uncheck_selected, only_check_selected, priority_menu, open, rename] {
+            auto const selected_rows = selectedIds();
+            auto const wanted = files()->tree().wanted_of(selected_rows);
+            bool const have_selection = !std::empty(selected_rows);
+            bool const have_single_selection = std::size(selected_rows) == 1U;
+
+            check_selected->setEnabled(have_selection && wanted != true);
+            uncheck_selected->setEnabled(have_selection && wanted != false);
+            only_check_selected->setEnabled(have_selection);
+            priority_menu->setEnabled(have_selection);
+            open->setEnabled(files()->can_open() && have_single_selection);
+            rename->setEnabled(files()->can_rename() && have_single_selection);
+        });
 }

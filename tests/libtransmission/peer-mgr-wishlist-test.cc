@@ -7,6 +7,7 @@
 #include <cstddef> // size_t
 #include <map>
 #include <set>
+#include <vector>
 
 #define LIBTRANSMISSION_PEER_MODULE
 
@@ -23,7 +24,6 @@ class PeerMgrWishlistTest : public ::tr::test::TransmissionTest
 {
 protected:
     struct MockMediator final : public Wishlist::Mediator {
-        mutable std::map<tr_block_index_t, uint8_t> active_request_count_;
         mutable std::map<tr_piece_index_t, tr_block_span_t> block_span_;
         mutable std::map<tr_piece_index_t, tr_priority_t> piece_priority_;
         mutable std::map<tr_piece_index_t, size_t> piece_replication_;
@@ -32,10 +32,19 @@ protected:
         mutable std::set<tr_piece_index_t> client_wants_piece_;
         // how often the wishlist asked about a single piece
         mutable size_t n_piece_queries_ = 0;
+        tr_bitfield active_requests_{ 0U };
         bool is_sequential_download_ = false;
         tr_piece_index_t sequential_download_from_piece_ = 0;
 
         MockMediator() = default;
+
+        // Adds a piece that we want and a peer has.
+        void addPiece(tr_piece_index_t const piece, tr_block_span_t const span)
+        {
+            block_span_[piece] = span;
+            piece_replication_[piece] = 1U;
+            client_wants_piece_.insert(piece);
+        }
 
         [[nodiscard]] bool client_has_block(tr_block_index_t block) const override
         {
@@ -93,6 +102,11 @@ protected:
         [[nodiscard]] tr_priority_t priority(tr_piece_index_t piece) const override
         {
             return piece_priority_[piece];
+        }
+
+        [[nodiscard]] tr_bitfield active_requests() const override
+        {
+            return active_requests_;
         }
     };
 
@@ -230,6 +244,29 @@ TEST_F(PeerMgrWishlistTest, doesNotRequestSameBlockTwice)
     EXPECT_EQ(240U, requested.count());
     EXPECT_EQ(0U, requested.count(0, 10));
     EXPECT_EQ(240U, requested.count(10, 250));
+}
+
+TEST_F(PeerMgrWishlistTest, endgameBlocksAreThoseUnderWayOnceNoneIsLeftToRequest)
+{
+    // nobody has piece 2
+    auto mediator = MockMediator{};
+    mediator.addPiece(0, { .begin = 0, .end = 3 });
+    mediator.addPiece(1, { .begin = 3, .end = 5 });
+    mediator.addPiece(2, { .begin = 5, .end = 7 });
+    mediator.piece_priority_[1] = TR_PRI_HIGH;
+    mediator.piece_replication_[2] = 0U;
+    mediator.client_has_block_ = { 1 };
+    auto wishlist = Wishlist{ mediator };
+
+    wishlist.on_sent_request({ .begin = 0, .end = 4 });
+    EXPECT_TRUE(std::empty(wishlist.endgame_blocks()));
+
+    // most wanted piece first, and each from its end
+    wishlist.on_sent_request({ .begin = 4, .end = 5 });
+    EXPECT_EQ((std::vector<tr_block_index_t>{ 4, 3, 2, 0 }), wishlist.endgame_blocks());
+
+    wishlist.on_got_have(2);
+    EXPECT_TRUE(std::empty(wishlist.endgame_blocks()));
 }
 
 TEST_F(PeerMgrWishlistTest, sequentialDownload)
@@ -665,6 +702,37 @@ TEST_F(PeerMgrWishlistTest, gotBadPieceResetsPiece)
     }
 }
 
+TEST_F(PeerMgrWishlistTest, badPieceThatIsNoLongerWantedIsNotRequested)
+{
+    // two pieces that share block 2
+    auto mediator = MockMediator{};
+    mediator.addPiece(0, { .begin = 0, .end = 3 });
+    mediator.addPiece(1, { .begin = 2, .end = 5 });
+
+    // piece 0 is done, and piece 1 is deselected while it is hashed
+    auto wishlist = Wishlist{ mediator };
+    wishlist.on_sent_request({ .begin = 0, .end = 5 });
+    for (auto block = tr_block_index_t{}; block < 5U; ++block) {
+        mediator.client_has_block_.insert(block);
+        wishlist.on_got_block(block);
+    }
+    mediator.client_has_piece_.insert(0);
+    wishlist.on_piece_completed(0);
+    mediator.client_wants_piece_.erase(1);
+    wishlist.on_files_wanted_changed();
+
+    // the failed hash takes back every block of piece 1, one of them from piece 0
+    mediator.client_has_block_ = { 0, 1 };
+    mediator.client_has_piece_.clear();
+    wishlist.on_got_bad_piece(1);
+
+    // only the shared block is still needed
+    auto const spans = wishlist.next(5, PeerHasAllPieces);
+    ASSERT_EQ(1U, std::size(spans));
+    EXPECT_EQ(2U, spans.front().begin);
+    EXPECT_EQ(3U, spans.front().end);
+}
+
 TEST_F(PeerMgrWishlistTest, gotBitfieldIncrementsReplication)
 {
     auto const get_spans = [](size_t n_wanted) {
@@ -990,7 +1058,7 @@ TEST_F(PeerMgrWishlistTest, gotHaveIncrementsReplication)
     }
 }
 
-TEST_F(PeerMgrWishlistTest, gotChokeResetsRequestedBlocks)
+TEST_F(PeerMgrWishlistTest, gotDontHaveDecrementsReplication)
 {
     auto const get_spans = [](size_t n_wanted) {
         auto mediator = MockMediator{};
@@ -1000,47 +1068,100 @@ TEST_F(PeerMgrWishlistTest, gotChokeResetsRequestedBlocks)
         mediator.block_span_[1] = { .begin = 100, .end = 200 };
         mediator.block_span_[2] = { .begin = 200, .end = 300 };
 
-        // peers has all pieces
-        mediator.piece_replication_[0] = 2;
-        mediator.piece_replication_[1] = 2;
-        mediator.piece_replication_[2] = 2;
-
         // and we want everything
         for (tr_piece_index_t i = 0; i < mediator.piece_count(); ++i) {
             mediator.client_wants_piece_.insert(i);
         }
 
+        // all pieces had the same rarity
+        mediator.piece_replication_[0] = 2;
+        mediator.piece_replication_[1] = 2;
+        mediator.piece_replication_[2] = 2;
+
         // allow the wishlist to build its cache
         auto wishlist = Wishlist{ mediator };
 
-        // we have active requests to the first 250 blocks
-        wishlist.on_sent_request(tr_block_span_t{ .begin = 0, .end = 250 });
-
-        // a peer sent a "Choke" message, which cancels some active requests
-        tr_bitfield requested{ 300 };
-        requested.set_span(0, 10);
-        wishlist.on_got_choke(requested);
+        // a peer lost the second piece, so it's now the rarest
+        wishlist.on_got_dont_have(1);
 
         return wishlist.next(n_wanted, PeerHasAllPieces);
     };
 
-    // wishlist only picks blocks with no active requests, which are
-    // [0, 10) and [250, 300).
     // NB: when all other things are equal in the wishlist, pieces are
     // picked at random so this test -could- pass even if there's a bug.
     // So test several times to shake out any randomness
     static auto constexpr NumRuns = 1000;
     for (int run = 0; run < NumRuns; ++run) {
-        auto const spans = get_spans(300);
         auto requested = tr_bitfield{ 300 };
-        for (auto const& [begin, end] : spans) {
+        for (auto const& [begin, end] : get_spans(100)) {
             requested.set_span(begin, end);
         }
-        EXPECT_EQ(60U, requested.count());
-        EXPECT_EQ(10U, requested.count(0, 10));
-        EXPECT_EQ(0U, requested.count(10, 250));
-        EXPECT_EQ(50U, requested.count(250, 300));
+        EXPECT_EQ(100U, requested.count());
+        EXPECT_EQ(100U, requested.count(100, 200));
     }
+}
+
+TEST_F(PeerMgrWishlistTest, requestsSentBeforeTheWishlistExistedAreNotRepeated)
+{
+    auto mediator = MockMediator{};
+
+    // setup: three pieces, all missing and wanted, that peers have
+    mediator.block_span_[0] = { .begin = 0, .end = 100 };
+    mediator.block_span_[1] = { .begin = 100, .end = 200 };
+    mediator.block_span_[2] = { .begin = 200, .end = 300 };
+    for (tr_piece_index_t i = 0; i < mediator.piece_count(); ++i) {
+        mediator.piece_replication_[i] = 1;
+        mediator.client_wants_piece_.insert(i);
+    }
+
+    // setup: requests in flight to [50, 150) and [280, 290)
+    mediator.active_requests_ = tr_bitfield{ 300 };
+    mediator.active_requests_.set_span(50, 150);
+    mediator.active_requests_.set_span(280, 290);
+
+    auto wishlist = Wishlist{ mediator };
+
+    auto requested = tr_bitfield{ 300 };
+    for (auto const& [begin, end] : wishlist.next(300, PeerHasAllPieces)) {
+        requested.set_span(begin, end);
+    }
+    EXPECT_EQ(190U, requested.count());
+    EXPECT_EQ(0U, requested.count(50, 150));
+    EXPECT_EQ(0U, requested.count(280, 290));
+}
+
+TEST_F(PeerMgrWishlistTest, requestsInFlightForAPieceWantedAgainAreNotRepeated)
+{
+    auto mediator = MockMediator{};
+
+    // setup: three pieces, all missing and wanted, that peers have
+    mediator.block_span_[0] = { .begin = 0, .end = 100 };
+    mediator.block_span_[1] = { .begin = 100, .end = 200 };
+    mediator.block_span_[2] = { .begin = 200, .end = 300 };
+    for (tr_piece_index_t i = 0; i < mediator.piece_count(); ++i) {
+        mediator.piece_replication_[i] = 1;
+        mediator.client_wants_piece_.insert(i);
+    }
+
+    auto wishlist = Wishlist{ mediator };
+
+    // setup: requests in flight to [100, 150)
+    mediator.active_requests_ = tr_bitfield{ 300 };
+    mediator.active_requests_.set_span(100, 150);
+    wishlist.on_sent_request({ .begin = 100, .end = 150 });
+
+    // piece 1 stops being wanted, then is wanted again, while those requests are in flight
+    mediator.client_wants_piece_.erase(1);
+    wishlist.on_files_wanted_changed();
+    mediator.client_wants_piece_.insert(1);
+    wishlist.on_files_wanted_changed();
+
+    auto requested = tr_bitfield{ 300 };
+    for (auto const& [begin, end] : wishlist.next(300, PeerHasAllPieces)) {
+        requested.set_span(begin, end);
+    }
+    EXPECT_EQ(250U, requested.count());
+    EXPECT_EQ(0U, requested.count(100, 150));
 }
 
 TEST_F(PeerMgrWishlistTest, gotHaveAllDoesNotAffectOrder)
@@ -1209,63 +1330,6 @@ TEST_F(PeerMgrWishlistTest, gotRejectResortsPiece)
         }
         EXPECT_EQ(1U, requested.count());
         EXPECT_TRUE(requested.test((expected_piece * 100U) + 50U));
-    }
-}
-
-TEST_F(PeerMgrWishlistTest, sentCancelResetsBlocks)
-{
-    auto const get_spans = [](size_t n_wanted) {
-        auto mediator = MockMediator{};
-
-        // setup: three pieces, all missing
-        mediator.block_span_[0] = { .begin = 0, .end = 100 };
-        mediator.block_span_[1] = { .begin = 100, .end = 200 };
-        mediator.block_span_[2] = { .begin = 200, .end = 300 };
-
-        // peers has all pieces
-        mediator.piece_replication_[0] = 2;
-        mediator.piece_replication_[1] = 2;
-        mediator.piece_replication_[2] = 2;
-
-        // and we want everything
-        for (tr_piece_index_t i = 0; i < mediator.piece_count(); ++i) {
-            mediator.client_wants_piece_.insert(i);
-        }
-
-        // allow the wishlist to build its cache
-        auto wishlist = Wishlist{ mediator };
-
-        // we have active requests to the first 250 blocks
-        wishlist.on_sent_request(tr_block_span_t{ .begin = 0, .end = 250 });
-
-        // we sent some "Cancel" messages
-        auto cancelled_bitfield = tr_bitfield{ 300 };
-        for (tr_block_index_t i = 0, n = tr_rand_int(250U); i <= n; ++i) {
-            auto const block = tr_rand_int(250U);
-            cancelled_bitfield.set(block);
-            wishlist.on_sent_cancel(block);
-        }
-
-        return std::pair{ wishlist.next(n_wanted, PeerHasAllPieces), std::move(cancelled_bitfield) };
-    };
-
-    // wishlist only picks blocks with no active requests, which are
-    // [250, 300) and some other random blocks.
-    // NB: when all other things are equal in the wishlist, pieces are
-    // picked at random so this test -could- pass even if there's a bug.
-    // So test several times to shake out any randomness
-    static auto constexpr NumRuns = 1000;
-    for (int run = 0; run < NumRuns; ++run) {
-        auto const [spans, expected] = get_spans(300);
-        auto requested = tr_bitfield{ 300 };
-        for (auto const& [begin, end] : spans) {
-            requested.set_span(begin, end);
-        }
-        EXPECT_EQ(50U + expected.count(), requested.count());
-        EXPECT_EQ(50U, requested.count(250, 300));
-        for (tr_block_index_t i = 0; i < 250; ++i) {
-            EXPECT_EQ(expected.test(i), requested.test(i));
-        }
     }
 }
 

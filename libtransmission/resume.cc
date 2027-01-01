@@ -7,6 +7,7 @@
 #include <cstddef> // size_t
 #include <cstdint>
 #include <ctime>
+#include <mutex>
 #include <optional>
 #include <string_view>
 #include <type_traits> // std::underlying_type_t
@@ -19,7 +20,9 @@
 #include "libtransmission/bandwidth.h" // tr_isPriority
 #include "libtransmission/bitfield.h"
 #include "libtransmission/converters.h"
+#include "libtransmission/error.h"
 #include "libtransmission/file-utils.h"
+#include "libtransmission/log.h"
 #include "libtransmission/net.h"
 #include "libtransmission/peer-mgr.h" /* pex */
 #include "libtransmission/quark.h"
@@ -766,7 +769,7 @@ fields_t load(tr_torrent* const tor, tr_torrent::ResumeHelper& helper, fields_t 
     return fields_loaded;
 }
 
-void save(tr_torrent* const tor, tr_torrent::ResumeHelper const& helper)
+void save(tr_torrent* const tor, tr_torrent::ResumeHelper const& helper, std::unique_lock<std::recursive_mutex> lock)
 {
     if (!tr_isTorrent(tor)) {
         return;
@@ -815,9 +818,20 @@ void save(tr_torrent* const tor, tr_torrent::ResumeHelper const& helper)
 
     auto out = tr_variant{ std::move(map) };
     tr::api_compat::convert_outgoing_data(out);
-    auto serde = tr_variant_serde::benc();
-    if (!serde.to_file(out, tor->resume_file())) {
-        tor->error().set_local_error(fmt::format("Unable to save resume file: {:s}", serde.error_.message()));
+    auto const contents = tr_variant_serde::benc().to_string(out);
+    auto const filename = tor->resume_file();
+    lock.unlock();
+
+    auto error = tr_error{};
+    if (!tr_file_save(filename, contents, &error)) {
+        tr_logAddError(
+            fmt::format(
+                "Couldn't save '{path}': {error} ({error_code})",
+                fmt::arg("path", filename),
+                fmt::arg("error", error.message()),
+                fmt::arg("error_code", error.code())));
+        lock.lock();
+        tor->error().set_local_error(fmt::format("Unable to save resume file: {:s}", error.message()));
     }
 }
 

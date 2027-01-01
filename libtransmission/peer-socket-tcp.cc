@@ -10,17 +10,19 @@
 #include <net/if.h> // IFF_LOOPBACK, IFF_POINTOPOINT
 #include <sys/socket.h>
 #include <netinet/in.h>
-#include <netinet/tcp.h> // TCP_CONGESTION, TCP_INFO, TCP_CONNECTION_INFO
+#include <netinet/tcp.h> // TCP_CONGESTION, TCP_INFO, TCP_CONNECTION_INFO, TCP_NODELAY
 #endif
 
 #ifdef __linux__
 #include <sys/utsname.h>
 #endif
 
-#include <algorithm> // std::clamp, std::max
+#include <algorithm> // std::clamp, std::max, std::min
 #include <cstddef> // offsetof
+#include <limits>
 #include <memory> // std::unique_ptr
 #include <optional>
+#include <span>
 #include <string_view>
 #include <utility> // std::cmp_equal, std::pair
 
@@ -279,11 +281,13 @@ public:
             set_congestion_control(sock, algo.c_str());
         }
 
+        // Persistent, so a busy socket stays registered with the event loop between reads.
+        // set_read_enabled(false) is what stops polling.
         event_read_.reset(
             tr::evhelpers::event_new_pri2(
                 session.event_base(),
                 static_cast<evutil_socket_t>(sock_),
-                EV_READ,
+                EV_READ | EV_PERSIST,
                 event_read_cb,
                 this));
 
@@ -452,7 +456,8 @@ protected:
         return {};
     }
 
-    size_t try_write_impl(OutBuf& buf, size_t n_bytes, tr_error* error) override
+    [[nodiscard]] size_t try_write_impl(std::span<std::byte const> const buf, bool const more_queued, tr_error* const error)
+        override
     {
         if (connect_error_ != 0) {
             if (error != nullptr) {
@@ -461,19 +466,18 @@ protected:
             return {};
         }
 
-        n_bytes = std::min(n_bytes, std::size(buf));
-        if (n_bytes == 0U) {
-            return {};
-        }
+        // With nothing queued behind this write, its last segment may not fill up soon, so send it at once.
+        // If more is queued, the next write can fill it. tr_bandwidth::phase_one() splits the buffer into small writes.
+        set_nodelay(!more_queued);
 
+        auto const n_bytes = std::min(std::size(buf), static_cast<size_t>(std::numeric_limits<int>::max()));
         if (auto const n_sent = send(
                 sock_,
                 reinterpret_cast<char const*>(std::data(buf)),
                 TR_IF_WIN32(static_cast<int>(n_bytes), n_bytes),
                 0);
             n_sent >= 0) {
-            buf.drain(n_sent);
-            return n_sent;
+            return static_cast<size_t>(n_sent);
         }
 
         if (error != nullptr) {
@@ -530,7 +534,12 @@ private:
 
         TR_ASSERT(std::cmp_equal(s->sock_, fd));
 
-        s->is_read_enabled_ = false;
+        // With nobody to drain the socket, the persistent event would fire on every loop.
+        if (!s->read_cb_) {
+            s->set_read_enabled(false);
+            return;
+        }
+
         s->read_cb();
     }
 
@@ -546,6 +555,20 @@ private:
 
         s->is_write_enabled_ = false;
         s->write_cb();
+    }
+
+    // Whether a last segment that is not full goes out at once, or waits for the peer's ACK or more data.
+    void set_nodelay(bool const nodelay)
+    {
+        if (is_nodelay_ == nodelay) {
+            return;
+        }
+
+        is_nodelay_ = nodelay;
+        auto const val = nodelay ? 1 : 0;
+        if (setsockopt(sock_, IPPROTO_TCP, TCP_NODELAY, reinterpret_cast<char const*>(&val), sizeof(val)) == -1) {
+            tr_logAddDebugSock(this, fmt::format("Can't set TCP_NODELAY: {}", tr_net_strerror(sockerrno)));
+        }
     }
 
     void install_write_cb(struct event_base* const evbase)
@@ -583,6 +606,7 @@ private:
 
     bool is_read_enabled_ = false;
     bool is_write_enabled_ = false;
+    bool is_nodelay_ = false;
 };
 } // namespace
 

@@ -28,19 +28,6 @@ using Shared = tr::app::Torrent;
 namespace
 {
 
-[[nodiscard]] std::string get_time_left_text(tr::app::RemainingTime const& remaining)
-{
-    switch (remaining.phrase) {
-    case tr::app::RemainingTime::Phrase::Duration:
-        return tr_format_time_left(remaining.seconds);
-
-    case tr::app::RemainingTime::Phrase::Unknown:
-        break;
-    }
-
-    return _("Remaining time unknown");
-}
-
 [[nodiscard]] std::string get_transfer_text(Shared const& tor)
 {
     switch (tr::app::transfer_indicator(tor)) {
@@ -138,20 +125,23 @@ namespace
         return get_transfer_text(tor);
 
     case tr::app::RowPart::TimeLeft:
-        return get_time_left_text(tr::app::remaining_time(tor));
+        return tor.eta() ? tr_format_time_left(*tor.eta()) : _("Remaining time unknown");
     }
 
     return {};
 }
 
-// a row's line: its parts' texts, separated by " - "
-[[nodiscard]] Glib::ustring get_line_text(tr::app::RowParts const& parts, Shared const& tor)
+// a row's line: its parts' texts, joined by `separator`
+[[nodiscard]] Glib::ustring get_line_text(
+    tr::app::RowParts const& parts,
+    Shared const& tor,
+    Glib::ustring const& separator = " - ")
 {
     auto text = Glib::ustring{};
 
     for (auto const part : parts) {
         if (!text.empty()) {
-            text += " - ";
+            text += separator;
         }
 
         text += get_part_text(part, tor);
@@ -308,7 +298,7 @@ Glib::RefPtr<TorrentIconType> Torrent::Impl::get_icon() const
 
 Glib::ustring Torrent::Impl::get_short_status_text() const
 {
-    return get_line_text(tr::app::compact_line(shared()), shared());
+    return get_line_text(tr::app::compact_line(shared()), shared(), std::string{ tr::app::CompactLineSeparator });
 }
 
 Glib::ustring Torrent::Impl::get_long_progress_text() const

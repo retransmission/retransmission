@@ -13,7 +13,9 @@
 #include <cstddef> // size_t
 #include <cstdint> // uint8_t, uint64_t
 #include <ctime>
+#include <functional>
 #include <limits>
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -21,9 +23,7 @@
 #include <vector>
 
 #include "libtransmission/blocklist.h"
-#include "libtransmission/handshake.h"
 #include "libtransmission/net.h" /* tr_address */
-#include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
 #include "libtransmission/utils.h" /* tr_compare_3way */
 
@@ -32,6 +32,8 @@
  * @{
  */
 
+class tr_handshake;
+class tr_peerIo;
 class tr_peerMsgs;
 class tr_peer_socket;
 struct tr_peer;
@@ -68,45 +70,16 @@ public:
         uint8_t pex_flags,
         tr_peer_from from,
         tr_address client_external_address,
-        std::function<tr_port()> get_client_advertised_port)
-        : listen_socket_address_{ socket_address }
-        , client_external_address_{ std::move(client_external_address) }
-        , from_first_{ from }
-        , from_best_{ from }
-        , get_client_advertised_port_{ std::move(get_client_advertised_port) }
-    {
-        TR_ASSERT(!std::empty(socket_address.port()));
-        ++n_known_connectable;
-        set_pex_flags(pex_flags);
-        update_canonical_priority();
-    }
+        std::function<tr_port()> get_client_advertised_port);
 
-    tr_peer_info(tr_address address, uint8_t pex_flags, tr_peer_from from, std::function<tr_port()> get_client_advertised_port)
-        : listen_socket_address_{ address, tr_port{} }
-        , from_first_{ from }
-        , from_best_{ from }
-        , get_client_advertised_port_{ std::move(get_client_advertised_port) }
-    {
-        set_pex_flags(pex_flags);
-    }
+    tr_peer_info(tr_address address, uint8_t pex_flags, tr_peer_from from, std::function<tr_port()> get_client_advertised_port);
 
     tr_peer_info(tr_peer_info&&) = delete;
     tr_peer_info(tr_peer_info const&) = delete;
     tr_peer_info& operator=(tr_peer_info&&) = delete;
     tr_peer_info& operator=(tr_peer_info const&) = delete;
 
-    ~tr_peer_info()
-    {
-        if (!std::empty(listen_socket_address_.port())) {
-            [[maybe_unused]] auto const n_prev = n_known_connectable--;
-            TR_ASSERT(n_prev > 0U);
-        }
-    }
-
-    [[nodiscard]] static auto known_connectable_count() noexcept
-    {
-        return n_known_connectable;
-    }
+    ~tr_peer_info();
 
     // ---
 
@@ -128,10 +101,6 @@ public:
     void set_listen_port(tr_port port_in) noexcept
     {
         if (auto& port = listen_socket_address_.port_; !std::empty(port_in) && port_in != port) {
-            if (std::empty(port)) {
-                // increment known connectable peers if we did not know the listening port of this peer before
-                ++n_known_connectable;
-            }
             port = port_in;
             update_canonical_priority();
         }
@@ -177,9 +146,19 @@ public:
         return is_seed_;
     }
 
+    // The peer's own word. It outranks hints until the peer disconnects.
     constexpr void set_upload_only(bool value = true) noexcept
     {
         is_upload_only_ = value;
+        peer_said_upload_only_ = is_connected_;
+    }
+
+    // someone else's word that the peer is upload-only
+    constexpr void hint_upload_only() noexcept
+    {
+        if (!peer_said_upload_only_) {
+            is_upload_only_ = true;
+        }
     }
 
     [[nodiscard]] constexpr auto is_upload_only() const noexcept
@@ -264,6 +243,7 @@ public:
         connection_changed_at_ = now;
 
         is_connected_ = is_connected;
+        peer_said_upload_only_ = false;
 
         if (is_connected_) {
             piece_data_at_ = {};
@@ -285,19 +265,12 @@ public:
         return static_cast<bool>(outgoing_handshake_);
     }
 
-    template<typename... Args>
-    void start_handshake(Args&&... args)
-    {
-        TR_ASSERT(!outgoing_handshake_);
-        if (!outgoing_handshake_) {
-            outgoing_handshake_ = std::make_unique<tr_handshake>(std::forward<Args>(args)...);
-        }
-    }
+    // whether our dial to this peer still waits for an answer
+    [[nodiscard]] bool is_dial_unanswered() const noexcept;
 
-    void destroy_handshake() noexcept
-    {
-        outgoing_handshake_.reset();
-    }
+    void start_handshake(tr_peerMgr& mgr, std::shared_ptr<tr_peerIo> peer_io);
+
+    void destroy_handshake() noexcept;
 
     [[nodiscard]] auto is_in_use() const noexcept
     {
@@ -366,7 +339,10 @@ public:
             return {};
         }
 
-        return std::max(connection_attempted_at_, connection_changed_at_) + get_reconnect_interval_secs(now, downloading);
+        // only a downloading torrent has a use for a peer that wants nothing
+        auto const turn_away_secs = downloading ? time_t{} : turn_away_secs_;
+        return std::max(connection_attempted_at_, connection_changed_at_) +
+            std::max(get_reconnect_interval_secs(now, downloading), turn_away_secs);
     }
 
     [[nodiscard]] constexpr bool has_transferred_piece_data() const noexcept
@@ -378,15 +354,6 @@ public:
     [[nodiscard]] auto reconnect_interval_has_passed(time_t const now, bool const downloading) const noexcept
     {
         return now >= next_connection_attempt_time(now, downloading);
-    }
-
-    [[nodiscard]] constexpr std::optional<time_t> idle_secs(time_t now) const noexcept
-    {
-        if (!is_connected_) {
-            return {};
-        }
-
-        return now - std::max(piece_data_at_, connection_changed_at_);
     }
 
     [[nodiscard]] auto is_inactive(time_t const now) const noexcept
@@ -406,6 +373,24 @@ public:
     [[nodiscard]] constexpr auto fruitless_connection_count() const noexcept
     {
         return num_consecutive_fruitless_;
+    }
+
+    // --- a peer that a seed closes for holding an unchoke without requesting anything
+
+    constexpr void on_wanted_nothing() noexcept
+    {
+        turn_away_secs_ = std::clamp(turn_away_secs_ * 4, time_t{ 60 * 2 }, time_t{ 60 * 120 });
+    }
+
+    constexpr void on_wanted_something() noexcept
+    {
+        turn_away_secs_ = {};
+    }
+
+    // whether it's too soon for a seed to take the peer back
+    [[nodiscard]] constexpr bool is_turned_away(time_t const now) const noexcept
+    {
+        return !is_connected_ && now < connection_changed_at_ + turn_away_secs_;
     }
 
     // ---
@@ -431,7 +416,7 @@ public:
         }
 
         if ((pex_flags & ADDED_F_UPLOAD_ONLY_FLAG) != 0U) {
-            set_upload_only();
+            hint_upload_only();
         }
     }
 
@@ -447,14 +432,23 @@ public:
         return holepunch_attempts_ < MaxHolepunchFastRetries;
     }
 
-    constexpr void on_holepunch_attempt() noexcept
+    constexpr void on_holepunch_attempt(bool const unsolicited) noexcept
     {
         ++holepunch_attempts_;
+        is_unsolicited_holepunch_ = unsolicited;
     }
 
     constexpr void reset_holepunch_attempts() noexcept
     {
         holepunch_attempts_ = {};
+        is_unsolicited_holepunch_ = false;
+    }
+
+    // whether a peer asked for the punch, or for the punch that this one retries,
+    // without answering a rendezvous of ours
+    [[nodiscard]] constexpr auto is_unsolicited_holepunch() const noexcept
+    {
+        return is_unsolicited_holepunch_;
     }
 
     [[nodiscard]] constexpr auto holepunch_attempt_count() const noexcept
@@ -589,8 +583,6 @@ private:
     // budget, which becomes a no-op once fast_reconnects > 1.
     static auto constexpr MaxHolepunchFastRetries = uint8_t{ 2 };
 
-    static auto inline n_known_connectable = size_t{};
-
     // if the port is 0, it SHOULD mean we don't know this peer's listen socket address
     tr_socket_address listen_socket_address_;
     tr_address client_external_address_;
@@ -598,6 +590,7 @@ private:
     time_t connection_attempted_at_ = {};
     time_t connection_changed_at_ = {};
     time_t piece_data_at_ = {};
+    time_t turn_away_secs_ = {}; // how long a seed leaves the peer alone after closing it
 
     mutable std::optional<bool> blocklisted_;
     std::optional<bool> is_connectable_;
@@ -612,6 +605,7 @@ private:
 
     uint8_t num_consecutive_fruitless_ = {};
     uint8_t holepunch_attempts_ = {};
+    bool is_unsolicited_holepunch_ = false;
     uint8_t pex_flags_ = {};
 
     // https://www.bittorrent.org/beps/bep_0040.html
@@ -619,6 +613,7 @@ private:
 
     bool is_banned_ = false;
     bool is_connected_ = false;
+    bool peer_said_upload_only_ = false; // whether is_upload_only_ is the connected peer's own word
 
     std::unique_ptr<tr_handshake> outgoing_handshake_;
 
@@ -719,8 +714,8 @@ void tr_peerMgrFree(tr_peerMgr const* manager);
 
 [[nodiscard]] std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_peer const* peer, size_t numwant);
 
-// Give every downloading peer a chance to request more blocks.
-void tr_peerMgrRefillRequests(tr_peerMgr* manager);
+// Give the peers and webseeds of `torrents` a chance to request more blocks.
+void tr_peerMgrRefillRequests(tr_peerMgr* manager, std::span<tr_torrent_id_t const> torrents);
 
 // The peers and webseeds sending to us over all torrents, and how fast they deliver.
 struct tr_peerMgrSenders {
@@ -744,6 +739,12 @@ namespace tr::detail
 // sends new requests.
 void tr_peerMgrStopBandwidthTimer(tr_peerMgr* manager);
 
+// For tests. Does now what the periodic bandwidth pulse does.
+void tr_peerMgrBandwidthPulse(tr_peerMgr* manager);
+
+// For tests. Does now what the periodic rechoke does.
+void tr_peerMgrRechoke(tr_peerMgr* manager);
+
 // For tests. Counts the senders now, instead of within the last quarter second, and keeps the
 // count for the requests that follow.
 [[nodiscard]] tr_peerMgrSenders tr_peerMgrCountSenders(tr_peerMgr* manager);
@@ -753,6 +754,9 @@ void tr_peerMgrStopBandwidthTimer(tr_peerMgr* manager);
 
 // For tests. What `tor` knows about the peer at `address`, or nullptr if it doesn't know the peer.
 [[nodiscard]] std::shared_ptr<tr_peer_info> tr_peerMgrKnownPeer(tr_torrent const* tor, tr_socket_address const& address);
+
+// For tests. Whether `tor` holds a wishlist, which its first block request builds.
+[[nodiscard]] bool tr_peerMgrHasWishlist(tr_torrent const* tor);
 } // namespace tr::detail
 
 void tr_peerMgrAddIncoming(tr_peerMgr* manager, std::shared_ptr<tr_peer_socket> socket);
@@ -799,7 +803,8 @@ void tr_peerMgrHandleHolepunchRendezvous(tr_torrent* tor, tr_peerMsgs& sender, t
 
 // BEP 55: Initiate an outgoing uTP-only connection to an endpoint in response
 // to a received connect message. The normal handshake, socket, blocklist, and
-// peer-limit checks still apply.
-void tr_peerMgrConnectHolepunch(tr_torrent* tor, tr_socket_address const& endpoint);
+// peer-limit checks still apply. A connect that doesn't answer one of our
+// rendezvous is unsolicited, and is held to tighter limits.
+void tr_peerMgrConnectHolepunch(tr_torrent* tor, tr_socket_address const& endpoint, bool unsolicited);
 
 /* @} */

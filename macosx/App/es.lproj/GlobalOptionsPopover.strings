@@ -6,5 +6,5 @@
 "minutes" = "minutos";
 "Status of selected files" = "Estados de los archivos seleccionados";
 "Stop seeding at ratio:" = "Parar de compartir con ratio:";
-"Stop seeding if idle for:" = "Pararde compartir cuando esté inactiva:";
+"Stop seeding if idle for:" = "Parar de compartir cuando esté inactivo durante:";
 "Remaining time" = "Tiempo restante";

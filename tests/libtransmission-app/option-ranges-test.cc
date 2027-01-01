@@ -17,11 +17,10 @@ namespace
 {
 
 // so each menu offers its stock values in order, and only values that its limit's spin accepts
-template<typename T>
-[[nodiscard]] constexpr bool ascend_within(auto const& values, OptionRange<T> const& range) noexcept
+[[nodiscard]] constexpr bool ascend_within(auto const& values, OptionRange const& range) noexcept
 {
     return std::ranges::adjacent_find(values, std::ranges::greater_equal{}) == std::ranges::end(values) &&
-        std::ranges::all_of(values, [&range](T const value) { return range.min <= value && value <= range.max; });
+        std::ranges::all_of(values, [&range](double const value) { return range.min <= value && value <= range.max; });
 }
 
 } // namespace
@@ -40,6 +39,6 @@ TEST(AppOptionRangesTest, stockSeedRatioLimitsAscendWithinTheirRange)
 TEST(AppOptionRangesTest, stockSeedRatioLimitsAreMultiplesOfTheStep)
 {
     for (auto const ratio : tr::app::StockSeedRatioLimits) {
-        EXPECT_DOUBLE_EQ(0.0, std::fmod(ratio, tr::app::SeedRatioLimitStep)) << ratio;
+        EXPECT_DOUBLE_EQ(0.0, std::fmod(ratio, tr::app::SeedRatioLimitRange.step)) << ratio;
     }
 }

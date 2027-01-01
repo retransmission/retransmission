@@ -5,9 +5,11 @@
 
 #include <algorithm>
 #include <array>
+#include <atomic>
 #include <cerrno> // EINVAL
 #include <chrono>
 #include <cstddef>
+#include <cstdint>
 #include <future>
 #include <iterator>
 #include <memory>
@@ -19,6 +21,7 @@
 
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/block-data.h>
 #include <libtransmission/error.h>
 #include <libtransmission/file-utils.h>
 #include <libtransmission/file.h>
@@ -31,7 +34,7 @@
 #include <libtransmission/values.h>
 #include <libtransmission/variant.h>
 
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using TorrentTest = tr::test::SessionTest;
 using tr::Values::Percent;
@@ -54,7 +57,121 @@ auto constexpr TorFilenames = std::array{
     tr_torrentStatAsync(session, [promise](std::vector<tr_stat> stats) { promise->set_value(std::move(stats)); });
     return future;
 }
+
+void writeBytesAt(std::string_view const path, uint64_t const offset, uint64_t const size, uint8_t const value)
+{
+    auto const fd = tr_sys_file_open(path, TR_SYS_FILE_WRITE, 0600);
+    ASSERT_NE(TR_BAD_SYS_FILE, fd);
+    auto const buf = std::vector<uint8_t>(size, value);
+    EXPECT_TRUE(tr_sys_file_write_at(fd, std::data(buf), std::size(buf), offset, nullptr));
+    EXPECT_TRUE(tr_sys_file_close(fd));
+}
+
+void saveZeroPiece(tr_torrent* const tor, tr_piece_index_t const piece)
+{
+    auto const [begin, end] = tor->block_span_for_piece(piece);
+    for (auto block = begin; block < end; ++block) {
+        ASSERT_TRUE(tor->on_block_received(block));
+        auto data = std::make_unique<tr::LocalData::BlockData>();
+        data->resize(tor->block_size(block));
+        std::ranges::fill(*data, uint8_t{ 0U });
+        tor->save_block(block, std::move(data));
+    }
+}
 } // namespace
+
+TEST_F(TorrentTest, verifyOnCompletionPreservesRunningState)
+{
+    tr_sessionSetCompleteVerifyEnabled(session_, true);
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    ASSERT_NE(nullptr, tor);
+
+    auto const was_running = std::make_shared<std::promise<bool>>();
+    auto result = was_running->get_future();
+    tr_sessionSetCompletenessCallback(
+        session_,
+        [was_running](tr_torrent_id_t, tr_completeness const status, bool const running) {
+            EXPECT_EQ(TR_SEED, status);
+            was_running->set_value(running);
+        });
+
+    auto started = std::atomic<bool>{ false };
+    auto const started_conn = tor->started_.connect_scoped([&started](tr_torrent*) { started = true; });
+    tr_torrentStartNow(tor);
+    ASSERT_TRUE(tr::test::waitFor([&started] { return started.load(); }, 5000));
+
+    auto const verifies_before = verifiedCount();
+    blockingRunInSessionThread([tor] { saveZeroPiece(tor, 0U); });
+
+    ASSERT_EQ(std::future_status::ready, result.wait_for(5s));
+    EXPECT_TRUE(result.get());
+    EXPECT_TRUE(waitForVerify(tor, verifies_before));
+
+    tr_sessionSetCompletenessCallback(session_, nullptr);
+    tr_torrentRemove(tor, true);
+}
+
+TEST_F(TorrentTest, manualVerifyOfPausedTorrentReportsNotRunning)
+{
+    tr_sessionSetCompleteVerifyEnabled(session_, true);
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    ASSERT_NE(nullptr, tor);
+
+    auto const file = tor->find_file(0U);
+    ASSERT_TRUE(file);
+    writeBytesAt(file->filename(), 0U, tor->piece_size(0U), uint8_t{ 0U });
+
+    auto const was_running = std::make_shared<std::promise<bool>>();
+    auto result = was_running->get_future();
+    tr_sessionSetCompletenessCallback(
+        session_,
+        [was_running](tr_torrent_id_t, tr_completeness const status, bool const running) {
+            EXPECT_EQ(TR_SEED, status);
+            was_running->set_value(running);
+        });
+
+    tr_torrentVerify(tor);
+
+    ASSERT_EQ(std::future_status::ready, result.wait_for(5s));
+    EXPECT_FALSE(result.get());
+
+    tr_sessionSetCompletenessCallback(session_, nullptr);
+    tr_torrentRemove(tor, true);
+}
+
+TEST_F(TorrentTest, verifyOnCompletionSkipsCallbackWhenCorrupt)
+{
+    tr_sessionSetCompleteVerifyEnabled(session_, true);
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Partial);
+    ASSERT_NE(nullptr, tor);
+
+    // Corrupt a piece the torrent thinks it already has so automatic verification fails.
+    auto const file = tor->find_file(0U);
+    ASSERT_TRUE(file);
+    writeBytesAt(file->filename(), tor->piece_size(0U), 1U, uint8_t{ 1U });
+
+    auto completeness_called = std::atomic<bool>{ false };
+    tr_sessionSetCompletenessCallback(session_, [&completeness_called](tr_torrent_id_t, tr_completeness, bool) {
+        completeness_called = true;
+    });
+
+    auto started = std::atomic<bool>{ false };
+    auto const started_conn = tor->started_.connect_scoped([&started](tr_torrent*) { started = true; });
+    tr_torrentStartNow(tor);
+    ASSERT_TRUE(tr::test::waitFor([&started] { return started.load(); }, 5000));
+
+    auto const verifies_before = verifiedCount();
+    blockingRunInSessionThread([tor] { saveZeroPiece(tor, 0U); });
+
+    ASSERT_TRUE(waitForVerify(tor, verifies_before));
+    blockingRunInSessionThread([tor, &completeness_called] {
+        EXPECT_FALSE(completeness_called.load());
+        EXPECT_FALSE(tor->is_done());
+    });
+
+    tr_sessionSetCompletenessCallback(session_, nullptr);
+    tr_torrentRemove(tor, true);
+}
 
 TEST_F(TorrentTest, queueMoveUp)
 {
@@ -117,6 +234,29 @@ TEST_F(TorrentTest, useSessionLimitsAffectsBothDirections)
     tr_torrentUseSessionLimits(tor, true);
     EXPECT_TRUE(tor->bandwidth().are_parent_limits_honored(tr_direction::Up));
     EXPECT_TRUE(tor->bandwidth().are_parent_limits_honored(tr_direction::Down));
+}
+
+TEST_F(TorrentTest, groupLimitOfZeroStopsTransfers)
+{
+    auto* const tor = torrentInitFromFile(TorFilenames[0]);
+    ASSERT_NE(nullptr, tor);
+    tr_torrentStart(tor);
+    ASSERT_TRUE(waitForStart(tor));
+
+    blockingRunInSessionThread([this, tor] {
+        auto& group = session_->getBandwidthGroup("group"sv);
+        tor->set_bandwidth_group("group"sv);
+        EXPECT_TRUE(tor->client_can_download());
+
+        group.set_desired_speed(tr_direction::Down, {});
+        group.set_limited(tr_direction::Down, true);
+        EXPECT_FALSE(tor->client_can_download());
+        EXPECT_TRUE(tor->client_can_upload());
+
+        // the torrent ignores its group's limits, too
+        tor->use_session_limits(false);
+        EXPECT_TRUE(tor->client_can_download());
+    });
 }
 
 TEST_F(TorrentTest, queueMoveTop)

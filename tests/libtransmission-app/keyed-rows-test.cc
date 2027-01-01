@@ -35,10 +35,10 @@ public:
                 [&](size_t const row) { labels[row] = label; });
         }
 
-        rows_.remove_unseen([this](size_t const row) { labels[row] = Removed; });
+        rows_.remove_unseen([this](size_t const row) { labels[row] = removed; });
     }
 
-    static inline auto const Removed = "removed"s;
+    static inline auto const removed = "removed"s;
 
     std::vector<std::string> labels;
 
@@ -56,10 +56,10 @@ TEST(KeyedRowsTest, addsUpdatesAndRemoves)
     EXPECT_EQ(view.labels, (std::vector{ "a"s, "b"s }));
 
     view.refresh({ { 2, "B" }, { 3, "c" } });
-    EXPECT_EQ(view.labels, (std::vector{ FakeView::Removed, "B"s, "c"s }));
+    EXPECT_EQ(view.labels, (std::vector{ FakeView::removed, "B"s, "c"s }));
 
     view.refresh({});
-    EXPECT_EQ(view.labels, (std::vector{ FakeView::Removed, FakeView::Removed, FakeView::Removed }));
+    EXPECT_EQ(view.labels, (std::vector{ FakeView::removed, FakeView::removed, FakeView::removed }));
 }
 
 TEST(KeyedRowsTest, aRepeatedKeyUpdatesOneRow)
@@ -81,5 +81,5 @@ TEST(KeyedRowsTest, aKeyThatReturnsGetsANewRow)
     view.refresh({ { 1, "a" } });
     view.refresh({});
     view.refresh({ { 1, "b" } });
-    EXPECT_EQ(view.labels, (std::vector{ FakeView::Removed, "b"s }));
+    EXPECT_EQ(view.labels, (std::vector{ FakeView::removed, "b"s }));
 }

@@ -10,6 +10,7 @@
 #endif
 
 #include <cstddef>
+#include <mutex>
 #include <string>
 #include <vector>
 
@@ -46,7 +47,8 @@ public:
         return queue_.size();
     }
 
-    bool to_file(); // NOLINT(modernize-use-nodiscard)
+    // Releases `lock`, if it's held, before it writes the file.
+    bool to_file(std::unique_lock<std::recursive_mutex> lock = {}); // NOLINT(modernize-use-nodiscard)
     [[nodiscard]] std::vector<std::string> from_file();
 
     static auto constexpr MinQueuePosition = size_t{};

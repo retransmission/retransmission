@@ -46,7 +46,7 @@ set(WEB_SOURCES
     src/vendor/fast-deep-equal.js)
 
 set(WEB_STYLES
-    assets/css/transmission-app.css)
+    assets/css/app.css)
 
 set(WEB_IMAGES
     assets/img/box.svg
@@ -68,12 +68,12 @@ set(WEB_IMAGES
 
 add_custom_command(
     OUTPUT
-        "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.css"
-        "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.css.LEGAL.txt"
-        "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.css.map"
-        "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.js"
-        "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.js.LEGAL.txt"
-        "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.js.map"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/app.css"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/app.css.LEGAL.txt"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/app.css.map"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/app.js"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/app.js.LEGAL.txt"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/app.js.map"
     WORKING_DIRECTORY
         "${CMAKE_CURRENT_BINARY_DIR}"
     # building from a copy of the sources keeps the paths that esbuild
@@ -94,7 +94,7 @@ add_custom_command(
         --loader:.png=dataurl
         --loader:.svg=dataurl
         --minify
-        --outfile=public_html/transmission-app.js
+        --outfile=public_html/app.js
         --sourcemap
         --target=chrome104,firefox115,safari16.4
         src/main.js
@@ -107,12 +107,12 @@ add_custom_command(
 add_custom_target("${TR_NAME}-web"
     ALL
     DEPENDS
-        "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.css"
-        "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.css.LEGAL.txt"
-        "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.css.map"
-        "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.js"
-        "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.js.LEGAL.txt"
-        "${CMAKE_CURRENT_BINARY_DIR}/public_html/transmission-app.js.map"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/app.css"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/app.css.LEGAL.txt"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/app.css.map"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/app.js"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/app.js.LEGAL.txt"
+        "${CMAKE_CURRENT_BINARY_DIR}/public_html/app.js.map"
     SOURCES
         ${WEB_SOURCES})
 

@@ -71,10 +71,10 @@ msgstr[3] "Не вдалося додати зіпсованих торенті�
 #: ../gtk/Application.cc:1071
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
-msgstr[0] "Не вдалося додати дубляж торенту"
-msgstr[1] "Не вдалося додати дубляж торентів"
-msgstr[2] "Не вдалося додати дубляж торентів"
-msgstr[3] "Не вдалося додати дубляж торентів"
+msgstr[0] "Не вдалося додати дублікат торенту"
+msgstr[1] "Не вдалося додати дублікати торентів"
+msgstr[2] "Не вдалося додати дублікати торентів"
+msgstr[3] "Не вдалося додати дублікати торентів"
 
 #: ../gtk/Application.cc:1396
 msgid "A fast and easy BitTorrent client"
@@ -313,11 +313,11 @@ msgstr "%"
 
 #: ../gtk/DetailsDialog.cc:1594
 msgid "Dn Reqs"
-msgstr "Завант."
+msgstr "Запити завант."
 
 #: ../gtk/DetailsDialog.cc:1601
 msgid "Up Reqs"
-msgstr "Розд."
+msgstr "Запити вивант."
 
 #: ../gtk/DetailsDialog.cc:1608
 msgid "Dn Blocks"
@@ -421,7 +421,7 @@ msgstr "Запит на підрахунок вузлів у {time_span_from_now
 
 #: ../gtk/DetailsDialog.cc:1893
 msgid "Queued to ask for peer counts"
-msgstr "У черзі на запит кількість вузлів"
+msgstr "У черзі на запит кількості вузлів"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
@@ -467,21 +467,21 @@ msgstr "Вилучити торент?"
 msgid "Remove {count:L} torrent?"
 msgid_plural "Remove {count:L} torrents?"
 msgstr[0] "Вилучити {count:L} торент?"
-msgstr[1] "Вилучити {count:L} торента?"
+msgstr[1] "Вилучити {count:L} торенти?"
 msgstr[2] "Вилучити {count:L} торентів?"
 msgstr[3] "Вилучити {count:L} торентів?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this torrent's downloaded files?"
-msgstr "Видалити цей завантажений файл торрента?"
+msgstr "Видалити завантажені файли цього торента?"
 
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
 msgid_plural "Delete these {count:L} torrents' downloaded files?"
-msgstr[0] "Вилучити завантажени файлы цього {count:L} торенту?"
-msgstr[1] "Видалити ці {count:L} завантажені файли торрента?"
-msgstr[2] "Видалити ці {count:L} завантажених файлів торрента?"
-msgstr[3] "Видалити ці {count:L} завантажених файлів торрента?"
+msgstr[0] "Видалити завантажені файли {count:L} торента?"
+msgstr[1] "Видалити завантажені файли цих {count:L} торентів?"
+msgstr[2] "Видалити завантажені файли цих {count:L} торентів?"
+msgstr[3] "Видалити завантажені файли цих {count:L} торентів?"
 
 #: ../gtk/Dialogs.cc:68
 msgid "Once removed, continuing the transfer will require the torrent file or magnet link."
@@ -603,10 +603,10 @@ msgstr "{disk_space} доступно"
 #: ../gtk/MainWindow.cc:377
 msgid "Showing {visible_count:L} of {count:L} torrent"
 msgid_plural "Showing {visible_count:L} of {count:L} torrents"
-msgstr[0] "Відображен {visible_count:L} з {count:L} торентів"
-msgstr[1] "Відображені {visible_count:L} з {count:L} торентів"
-msgstr[2] "Відображені {visible_count:L} з {count:L} торентів"
-msgstr[3] "Відображені {visible_count:L} з {count:L} торентів"
+msgstr[0] "Відображено {visible_count:L} з {count:L} торента"
+msgstr[1] "Відображено {visible_count:L} з {count:L} торентів"
+msgstr[2] "Відображено {visible_count:L} з {count:L} торентів"
+msgstr[3] "Відображено {visible_count:L} з {count:L} торентів"
 
 #: ../gtk/MainWindow.cc:385
 msgid ""
@@ -829,7 +829,7 @@ msgstr "Не вдалося оновити список блокування"
 
 #: ../gtk/PrefsDialog.cc:595
 msgid "Getting new blocklist…"
-msgstr "Отримання нового переліку блоків…"
+msgstr "Отримання нового списку блокування…"
 
 #: ../gtk/PrefsDialog.cc:954
 msgctxt "Port test status"
@@ -1126,7 +1126,7 @@ msgid_plural "{seconds_left:L} seconds left"
 msgstr[0] "Залишилася {seconds_left:L} секунда"
 msgstr[1] "Залишилося {seconds_left:L} секунди"
 msgstr[2] "Залишилося {seconds_left:L} секунд"
-msgstr[3] "Залишилося{seconds_left:L} секунди"
+msgstr[3] "Залишилося {seconds_left:L} секунди"
 
 #: ../gtk/Utils.cc:274
 msgid "The torrent file '{path}' is already in use by '{torrent_name}'."
@@ -1449,7 +1449,7 @@ msgstr "_Підтримати фінансово"
 
 #: ../gtk/transmission.ui:276
 msgid "_Contents"
-msgstr "_Вміст"
+msgstr "Зм_іст"
 
 #: ../gtk/transmission.ui:282
 msgid "_About"
@@ -1557,7 +1557,7 @@ msgstr "_Докладніше"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:652 ../gtk/ui/gtk4/DetailsDialog.ui:512
 msgid "Peers"
-msgstr "Піри"
+msgstr "Вузли"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:715 ../gtk/ui/gtk4/DetailsDialog.ui:559
 msgid "_Edit"
@@ -1767,7 +1767,7 @@ msgstr "Альтернативні обмеження швидкості"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
-msgstr "Не дотримуватися обмежень швидкості при встановленні обмежень вручну або за розкладом"
+msgstr "Замінювати звичайні обмеження швидкості вручну або за розкладом"
 
 #. Labels a spinbutton for alternate upload speed limits
 #: ../gtk/ui/gtk3/PrefsDialog.ui:216 ../gtk/ui/gtk4/PrefsDialog.ui:130
@@ -1860,7 +1860,7 @@ msgstr "Припинити поширення, якщо не буде актив
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:806 ../gtk/ui/gtk4/PrefsDialog.ui:581
 msgid "Call scrip_t when done seeding:"
-msgstr "Викликати scrip_t після завершення поширення:"
+msgstr "Викликати _сценарій після завершення поширення:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:874 ../gtk/ui/gtk4/PrefsDialog.ui:631
 msgctxt "Gerund"
@@ -1913,7 +1913,7 @@ msgstr "Перевірити порт"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1249 ../gtk/ui/gtk4/PrefsDialog.ui:911
 msgid "Peer Limits"
-msgstr "Обмеження поширення"
+msgstr "Обмеження вузлів"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1265 ../gtk/ui/gtk4/PrefsDialog.ui:923
 msgid "Maximum peers per _torrent:"
@@ -1953,7 +1953,7 @@ msgstr "Використовувати ви_явлення локальних в
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."
-msgstr "LPD — проґрама для пошуку вузлів у Вашій локальній мережі."
+msgstr "LPD — програма для пошуку вузлів у Вашій локальній мережі."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1429 ../gtk/ui/gtk4/PrefsDialog.ui:1051
 msgid "Default Public Trackers"
@@ -2021,7 +2021,7 @@ msgstr "_Порт HTTP:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1749 ../gtk/ui/gtk4/PrefsDialog.ui:1290
 msgid "Use _authentication"
-msgstr "Вимагати _реєстрації користувача"
+msgstr "Вико_ристовувати автентифікацію"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1769 ../gtk/ui/gtk4/PrefsDialog.ui:1304
 msgid "_Username:"
@@ -2117,7 +2117,7 @@ msgstr "Трекер не відповідає"
 
 #: ../libtransmission/announcer.cc:1110
 msgid "Success"
-msgstr "Вдачно"
+msgstr "Успішно"
 
 #. don't try to display the actual lines - it causes issues
 #: ../libtransmission/blocklist.cc:264
@@ -2162,7 +2162,7 @@ msgstr " Дані не знайдено! Переконайтеся, що ваш
 
 #: ../libtransmission/torrent.cc:1560
 msgid "Paused torrent as no data was found! Ensure your drives are connected or use \"Set Location\", then use \"Verify Local Data\" again. To re-download, start the torrent."
-msgstr " Торрент призупинено, оскільки не знайдено жодних даних!Переконайтеся, що ваші диски підключено, або скористайтеся «Встановити місцезнаходження», а потім знову скористайтеся «Перевірити локальні дані». Щоб завантажити повторно, запустіть торрент."
+msgstr "Торент призупинено, оскільки не знайдено жодних даних! Переконайтеся, що ваші диски підключено, або скористайтеся «Встановити місце», а потім знову скористайтеся «Перевірити локальні дані». Щоб завантажити повторно, запустіть торент."
 
 #: ../libtransmission/variant-json.cc:257
 msgid "Couldn't parse JSON at position {position} '{text}': {error} ({error_code})"

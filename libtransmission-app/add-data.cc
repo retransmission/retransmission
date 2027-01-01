@@ -5,6 +5,7 @@
 
 #include "libtransmission-app/add-data.h"
 
+#include <memory>
 #include <optional>
 #include <span>
 #include <string>
@@ -14,9 +15,7 @@
 
 #include <fmt/format.h>
 
-#include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
-#include "libtransmission/magnet-metainfo.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/torrent-metainfo.h"
 #include "libtransmission/types.h"
@@ -51,7 +50,7 @@ namespace
         path.remove_prefix(slash + 1U);
     }
 
-    return tr_urlPercentDecode(path);
+    return tr_strv_to_utf8_string(tr_urlPercentDecode(path));
 }
 
 } // namespace
@@ -62,22 +61,23 @@ AddData::AddData(std::string_view const key)
         return;
     }
 
+    auto tm = tr_torrent_metainfo{};
     if (tr_urlIsValid(key)) {
         type = Type::Url;
         source = key;
-    } else if (tr_magnet_metainfo{}.parseMagnet(key)) {
+    } else if (tm.parseMagnet(key)) {
         type = Type::Magnet;
         source = key;
+        parsed_ = std::make_shared<tr_torrent_metainfo const>(std::move(tm));
     } else if (auto filename = absolute_filename(key); tr_sys_path_exists(filename)) {
         type = Type::File;
-        // A file that can't be read stays a File, so that adding it reports the failure.
-        if (auto contents = std::vector<char>{}; tr_file_read(filename, contents)) {
-            metainfo.assign(std::data(contents), std::size(contents));
+        if (auto contents = tr::interop::read_torrent_file(filename, &tm)) {
+            metainfo = std::move(*contents);
+            parsed_ = std::make_shared<tr_torrent_metainfo const>(std::move(tm));
         }
         source = std::move(filename);
-    } else if (auto contents = tr::interop::decode_metainfo_torrent(key)) {
-        type = Type::Metainfo;
-        metainfo = std::move(*contents);
+    } else if (auto contents = tr::interop::decode_metainfo_torrent(key, &tm)) {
+        set_metainfo(std::move(*contents), std::move(tm));
     }
 }
 
@@ -90,9 +90,8 @@ AddData AddData::from_wire_metainfo(std::string_view const metainfo)
     }
 
     auto ret = AddData{};
-    if (auto contents = tr::interop::decode_metainfo_torrent(metainfo)) {
-        ret.type = Type::Metainfo;
-        ret.metainfo = std::move(*contents);
+    if (auto tm = tr_torrent_metainfo{}; auto contents = tr::interop::decode_metainfo_torrent(metainfo, &tm)) {
+        ret.set_metainfo(std::move(*contents), std::move(tm));
     }
 
     return ret;
@@ -112,11 +111,15 @@ std::vector<AddData> AddData::from_text(std::string_view text)
 
 AddData AddData::from_clipboard(std::string_view const selection, std::string_view const clipboard)
 {
-    if (auto add = AddData{ tr_strv_strip(selection) }; add.type != Type::None) {
-        return add;
+    for (auto const text : { selection, clipboard }) {
+        // a selected word may name something that isn't a torrent, e.g. "/"
+        if (auto add = AddData{ tr_strv_strip(text) };
+            add.type == Type::File ? !std::empty(add.metainfo) : add.type != Type::None) {
+            return add;
+        }
     }
 
-    return AddData{ tr_strv_strip(clipboard) };
+    return {};
 }
 
 std::string AddData::readable_name() const
@@ -128,7 +131,7 @@ std::string AddData::readable_name() const
 
     case Type::Magnet:
     case Type::Metainfo:
-        if (auto const tm = parsed()) {
+        if (auto const* const tm = parsed()) {
             return std::string{ tm->name() };
         }
         break;
@@ -153,7 +156,10 @@ std::string AddData::readable_short_name() const
         }
 
     case Type::Url:
-        return url_last_segment(source);
+        if (auto name = url_last_segment(source); !std::empty(name)) {
+            return name;
+        }
+        break;
 
     case Type::Magnet:
     case Type::Metainfo:
@@ -164,19 +170,30 @@ std::string AddData::readable_short_name() const
     return readable_name();
 }
 
-std::optional<tr_torrent_metainfo> AddData::parsed() const
+void AddData::set_metainfo(std::string contents, tr_torrent_metainfo parsed)
 {
-    auto ret = tr_torrent_metainfo{};
+    type = Type::Metainfo;
+    metainfo = std::move(contents);
+    parsed_ = std::make_shared<tr_torrent_metainfo const>(std::move(parsed));
+}
+
+tr_torrent_metainfo const* AddData::parsed() const
+{
+    if (parsed_) {
+        return parsed_.get();
+    }
+
+    auto tm = tr_torrent_metainfo{};
     auto ok = false;
 
     switch (type) {
     case Type::Magnet:
-        ok = ret.parseMagnet(source);
+        ok = tm.parseMagnet(source);
         break;
 
     case Type::File:
     case Type::Metainfo:
-        ok = ret.parse_benc(metainfo);
+        ok = !std::empty(metainfo) && tm.parse_benc(metainfo);
         break;
 
     case Type::Url:
@@ -185,16 +202,16 @@ std::optional<tr_torrent_metainfo> AddData::parsed() const
     }
 
     if (ok) {
-        return ret;
+        parsed_ = std::make_shared<tr_torrent_metainfo const>(std::move(tm));
     }
 
-    return {};
+    return parsed_.get();
 }
 
 std::vector<TorrentFile> AddData::files() const
 {
-    auto const tm = parsed();
-    if (!tm) {
+    auto const* const tm = parsed();
+    if (tm == nullptr) {
         return {};
     }
 

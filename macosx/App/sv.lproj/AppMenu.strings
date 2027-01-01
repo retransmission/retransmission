@@ -50,7 +50,7 @@
 "Previous Filter Button" = "Föregående filterknapp";
 "Start All Queued Now" = "Återuppta alla väntande";
 "Open URL…" = "Öppna torrentadress…";
-"Ask Tracker for More Peers" = "Uppdatera spårare";
+"Ask Tracker for More Peers" = "Fråga spåraren efter fler jämlikar";
 "Verify Local Data" = "Verifiera lokala data";
 "Set Location…" = "Flytta datafil till...";
 "Sort Torrents By" = "Sortera överföringar efter";

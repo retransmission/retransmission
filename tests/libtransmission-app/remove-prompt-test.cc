@@ -4,7 +4,6 @@
 // License text can be found in the licenses/ folder.
 
 #include <cstdint> // int64_t
-#include <ctime> // time_t
 #include <initializer_list>
 #include <optional>
 #include <ostream>
@@ -37,6 +36,7 @@ using Question = RemovePrompt::Question;
 namespace tr::app
 {
 // so failures print the prompt instead of its bytes
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(RemovePrompt const& prompt, std::ostream* os)
 {
     *os << "{ count " << prompt.count() << ", question " << static_cast<int>(prompt.question) << ", notes";
@@ -66,6 +66,7 @@ struct Spec {
     tr_torrent_id_t id = 0;
     bool incomplete = false;
     bool connected = false;
+    bool magnet = false; // still fetching its metadata
 };
 
 class AppRemovePromptTest : public TransmissionTest
@@ -79,9 +80,10 @@ protected:
                 spec.id,
                 kv(TR_KEY_hash_string, hash_string_of(spec.id)),
                 kv(TR_KEY_left_until_done, int64_t{ spec.incomplete ? 1 : 0 }),
+                kv(TR_KEY_metadata_percent_complete, spec.magnet ? 0.0 : 1.0),
                 kv(TR_KEY_peers_connected, int64_t{ spec.connected ? 1 : 0 })));
         }
-        list_.update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Complete, time_t{ 1 });
+        list_.update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Complete);
     }
 
     [[nodiscard]] std::optional<RemovePrompt> prompt(std::vector<tr_torrent_id_t> const& ids, bool const delete_files = false)
@@ -120,7 +122,7 @@ TEST_F(AppRemovePromptTest, promptsForNothingWithoutTorrents)
 
 TEST_F(AppRemovePromptTest, skipsListedTorrentsWithoutAKnownHash)
 {
-    list_.update(make_args(make_list(make_row(1))), tr::app::TorrentList::Coverage::Complete, time_t{ 1 });
+    list_.update(make_args(make_list(make_row(1))), tr::app::TorrentList::Coverage::Complete);
 
     EXPECT_FALSE(prompt({ 1 }));
 }
@@ -134,21 +136,12 @@ TEST_F(AppRemovePromptTest, countsOnlyTorrentsInTheList)
     EXPECT_EQ(2U, result->count());
 }
 
-TEST_F(AppRemovePromptTest, countsARepeatedIdOnce)
-{
-    set_torrents({ { .id = 1 }, { .id = 2 } });
-
-    auto const result = prompt({ 2, 1, 2 });
-    ASSERT_TRUE(result);
-    EXPECT_EQ(2U, result->count());
-}
-
 // the user answers later, when a restarted daemon may have given these ids to other torrents
-TEST_F(AppRemovePromptTest, namesTheListedTorrentsByHashInIdOrder)
+TEST_F(AppRemovePromptTest, namesTheListedTorrentsByHash)
 {
     set_torrents({ { .id = 1 }, { .id = 2 }, { .id = 5 } });
 
-    auto const result = prompt({ 5, 3, 1, 5 });
+    auto const result = prompt({ 1, 3, 5 });
     ASSERT_TRUE(result);
     EXPECT_EQ((std::vector{ hash_of(1), hash_of(5) }), result->hashes);
 }
@@ -177,6 +170,13 @@ TEST_F(AppRemovePromptTest, notesOneTorrent)
     EXPECT_EQ(Notes{ Note::AddAgainOne }, notes_for({ { .id = 1 } }));
     EXPECT_EQ(Notes{ Note::IncompleteThis }, notes_for({ { .id = 1, .incomplete = true } }));
     EXPECT_EQ(Notes{ Note::ConnectedThis }, notes_for({ { .id = 1, .connected = true } }));
+}
+
+// nothing is left to download, but only because the size isn't known yet
+TEST_F(AppRemovePromptTest, aMagnetWithoutMetadataIsIncomplete)
+{
+    EXPECT_EQ(Notes{ Note::IncompleteThis }, notes_for({ { .id = 1, .magnet = true } }));
+    EXPECT_EQ(Notes{ Note::IncompleteThese }, notes_for({ { .id = 1, .magnet = true }, { .id = 2, .incomplete = true } }));
 }
 
 TEST_F(AppRemovePromptTest, incompleteOutranksConnected)

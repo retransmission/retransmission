@@ -17,7 +17,7 @@ Much of this documentation is out-of-date or could be improved. Pull requests ar
 # 2. FAQ #
 * Q: Can I download a torrent's pieces in order?
 
-  A: Yes, since Transmission 4.1.0. Use the [configuration option](./Editing-Configuration-Files.md) "sequential_download": true to enable it for newly added torrents. For a single torrent, use `transmission-remote --sequential-download` or the `sequential_download` argument of the [RPC](rpc-spec.md) `torrent_set` method.
+  A: Yes, since Transmission 4.1.0. Use the [configuration option](./Editing-Configuration-Files.md) "sequential_download": true to enable it for newly added torrents. For a single torrent, use `retransmission-remote --sequential-download` or the `sequential_download` argument of the [RPC](rpc-spec.md) `torrent_set` method.
 * [Why are my speeds so slow?](./Why-Are-My-Speeds-So-Slow.md)
 * [Why is my port closed?](./Why-is-my-port-closed.md)
 * Q: How can I prevent the fragmentation of my downloaded files? 
@@ -30,6 +30,7 @@ Much of this documentation is out-of-date or could be improved. Pull requests ar
  * [Extending Retransmission using scripts](./Scripts.md)
  * [Blocklists](./Blocklists.md)
  * [How to build Retransmission](Building-Transmission.md)
+ * [How to sign releases](Signing-Releases.md)
  * [RPC protocol specification](rpc-spec.md)
  * [Retransmission's Peer ID and User-Agent headers](Peer-ID-and-User-Agent.md)
  * [Peer status text explained](Peer-Status-Text.md)

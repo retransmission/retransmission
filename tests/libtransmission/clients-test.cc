@@ -50,6 +50,10 @@ TEST(Client, clientForId)
         { .peer_id = "-MR1100-"sv, .expected_client = "Miro 1.1.0.0"sv },
         { .peer_id = "-PI0091-"sv, .expected_client = "PicoTorrent 0.09.1"sv },
         { .peer_id = "-PI0120-"sv, .expected_client = "PicoTorrent 0.12.0"sv },
+        { .peer_id = "-RE420B-"sv, .expected_client = "Retransmission 4.2.0 (Beta)"sv },
+        { .peer_id = "-RE420Z-"sv, .expected_client = "Retransmission 4.2.0 (Dev)"sv },
+        { .peer_id = "-RE4200-"sv, .expected_client = "Retransmission 4.2.0"sv },
+        { .peer_id = "-RE4Az0-"sv, .expected_client = "Retransmission 4.10.61"sv },
         { .peer_id = "-TB2137-"sv, .expected_client = "Torch Browser"sv }, // Torch Browser 55.0.0.12137
         { .peer_id = "-TR0006-"sv, .expected_client = "Transmission 0.6"sv },
         { .peer_id = "-TR0072-"sv, .expected_client = "Transmission 0.72"sv },

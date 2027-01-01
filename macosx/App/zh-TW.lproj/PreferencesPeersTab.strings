@@ -10,6 +10,6 @@
 "Encryption:" = "加密：";
 "Require encryption" = "忽略未加密的節點";
 "Automatically update weekly" = "每週自動更新";
-"Use DHT to find more peers for public torrents" = "使用分散式雜湊表（DHT）來下載公開種子";
-"Use Local Peer Discovery to find more peers for public torrents" = "使用本機節點探索以尋找公開 torrents";
+"Use DHT to find more peers for public torrents" = "使用分散式雜湊表（DHT）為公開 Torrent 尋找更多節點";
+"Use Local Peer Discovery to find more peers for public torrents" = "使用本機節點探索為公開 Torrent 尋找更多節點";
 "URL:" = "URL：";

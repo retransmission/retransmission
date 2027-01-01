@@ -9,6 +9,7 @@
 #error only libtransmission should #include this header.
 #endif
 
+#include <chrono>
 #include <cstddef> // size_t
 #include <cstdint> // uintX_t
 #include <ctime> // time_t
@@ -24,9 +25,9 @@
 #include "libtransmission/digest.h"
 #include "libtransmission/error.h"
 #include "libtransmission/torrent-files.h"
-#include "libtransmission/transmission.h"
 #include "libtransmission/types.h"
 
+struct tr_disk_activity;
 class tr_open_files;
 class tr_sha1;
 
@@ -36,6 +37,7 @@ namespace tr
 class BlockData;
 class DiskActivityBoard;
 struct StorageDescriptor;
+class TimerMaker;
 
 namespace detail
 {
@@ -185,7 +187,7 @@ public:
     // admitted.
     using DescriptorProvider = std::function<std::shared_ptr<StorageDescriptor const>(tr_torrent_id_t)>;
 
-    // Counters for tests and diagnostics.
+    // Counters for tests, diagnostics, and release_memory_sometimes().
     struct Stats {
         // disk writes that succeeded, after adjacent blocks were combined
         uint64_t write_runs = 0U;
@@ -199,6 +201,14 @@ public:
         uint64_t read_runs = 0U;
         // read requests those disk reads answered
         uint64_t blocks_read = 0U;
+    };
+
+    // Workers hold written blocks until `bytes` of writes are held or
+    // the first held one has waited `time`, so that blocks arriving one
+    // at a time share a disk write. Zero in either holds nothing.
+    struct WriteHold {
+        uint64_t bytes = 0U;
+        std::chrono::milliseconds time = {};
     };
 
     LocalData(tr_open_files& open_files, DescriptorProvider provider);
@@ -316,11 +326,21 @@ public:
     // Always zero on the synchronous backend.
     [[nodiscard]] uint64_t enqueued_write_bytes() const noexcept;
 
+    // Queued or running writes outside the hold.
+    [[nodiscard]] bool has_unheld_writes() const;
+    // The hold has parked writes or staged writes that can join it.
+    [[nodiscard]] bool has_held_writes() const;
+
     [[nodiscard]] Stats stats() const noexcept;
 
     // What the disk threads are doing, for a slow close to explain
     // itself. Leaves the session's fields alone. Callable from any thread.
     [[nodiscard]] tr_disk_activity activity() const;
+
+    // Call once a second. A burst of downloaded blocks waiting for the disk can
+    // leave tens of MiB of freed memory behind, so while blocks are being written
+    // this has a disk thread give it back to the system now and then.
+    void release_memory_sometimes();
 
     // Sizes the cache of recently written blocks kept for piece hashing,
     // up to MaxRetainedBytes.
@@ -330,6 +350,16 @@ public:
     {
         return retained_bytes_;
     }
+
+    void set_write_hold(WriteHold hold);
+
+    [[nodiscard]] WriteHold write_hold() const noexcept
+    {
+        return write_hold_;
+    }
+
+    // End the active hold, including its staged writes.
+    void end_write_hold();
 
     // How many bytes of reads one requester should keep in flight: two
     // runs' worth, so that one run is read while the last is consumed.
@@ -350,7 +380,7 @@ private:
     // About 10 ms of reading from a USB 2 drive
     static auto constexpr SessionThreadHashSpanBytes = size_t{ 256U * 1024U };
 
-    static auto constexpr MaxRetainedBytes = size_t{ 32U * 1024U * 1024U };
+    static auto constexpr MaxRetainedBytes = size_t{ 8U * 1024U * 1024U };
 
     // The backends write it, and any thread reads it, so it outlives them.
     std::unique_ptr<DiskActivityBoard> board_;
@@ -361,6 +391,11 @@ private:
 
     std::shared_ptr<detail::ThreadedLocalData> threaded_;
     size_t retained_bytes_ = MaxRetainedBytes;
+    WriteHold write_hold_;
+
+    // For release_memory_sometimes().
+    uint64_t written_at_release_ = 0U; // Stats::blocks_written at the last release
+    size_t seconds_ = 0U;
 };
 
 namespace detail
@@ -379,7 +414,12 @@ namespace detail
 // waiting at each pick.
 // The gate, the queues, and the delivery of callbacks are the ones the
 // threads use.
-void start_threadless(LocalData& local_data, size_t worker_count, uint32_t seed, LocalData::Marshal marshal);
+void start_threadless(
+    LocalData& local_data,
+    size_t worker_count,
+    uint32_t seed,
+    LocalData::Marshal marshal,
+    TimerMaker* timers = nullptr);
 
 enum class DiskThread : uint8_t { Any, Worker, LongLane, ShortLane };
 

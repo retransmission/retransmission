@@ -19,7 +19,7 @@
 
 #include <string_view>
 
-extern std::string_view const DirectoryMimeType;
+inline auto constexpr DirectoryMimeType = std::string_view{ "folder" };
 
 using TorrentIconType = IF_GTKMM4(Gdk::Paintable, Gio::Icon);
 

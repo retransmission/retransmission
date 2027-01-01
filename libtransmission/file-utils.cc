@@ -92,12 +92,16 @@ bool tr_file_read_optional(std::string_view const filename, std::vector<char>& c
     return file_read(filename, contents, error, true);
 }
 
-bool tr_file_save(std::string_view filename, std::string_view contents, tr_error* error)
+bool tr_file_save(
+    std::string_view filename,
+    std::string_view contents,
+    tr_error* error,
+    [[maybe_unused]] unsigned int const permissions)
 {
     // follow symlinks to find the "real" file, to make sure the temporary
     // we build with tr_sys_file_open_temp() is created on the right partition
     if (auto const realname = tr_sys_path_resolve(filename); !std::empty(realname) && realname != filename) {
-        return tr_file_save(realname, contents, error);
+        return tr_file_save(realname, contents, error, permissions);
     }
 
     // Write it to a temp file first.
@@ -112,7 +116,7 @@ bool tr_file_save(std::string_view filename, std::string_view contents, tr_error
     {
         auto const val = ::umask(0);
         ::umask(val);
-        fchmod(fd, 0666 & ~val);
+        fchmod(fd, permissions & ~val);
     }
 #endif
 

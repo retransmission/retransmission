@@ -8,7 +8,7 @@
 #include "Actions.h"
 #include "FileList.h"
 #include "GtkCompat.h"
-#include "HigWorkarea.h" // GUI_PAD, GUI_PAD_BIG, GUI_PAD_SMALL
+#include "HigWorkarea.h"
 #include "Prefs.h"
 #include "Timer.h"
 #include "Torrent.h"
@@ -120,23 +120,16 @@ template<typename T>
 class OptionSpin
 {
 public:
-    OptionSpin(
-        Gtk::SpinButton& spin,
-        tr::app::OptionRange<T> const& range,
-        double const step,
-        tr::app::TorrentDetails& details,
-        tr_quark const key)
+    OptionSpin(Gtk::SpinButton& spin, tr::app::OptionRange const& range, tr::app::TorrentDetails& details, tr_quark const key)
         : spin_{ spin }
         , details_{ details }
         , key_{ key }
+        , input_tag_{ gtr_spin_on_input(spin, [this](Glib::ustring const& text) { return on_input(text); }) }
     {
-        spin_.set_adjustment(Gtk::Adjustment::create(range.min, range.min, range.max, step));
-        if constexpr (std::is_floating_point_v<T>) {
-            spin_.set_digits(2);
-        }
+        spin_.set_adjustment(Gtk::Adjustment::create(range.min, range.min, range.max, range.step));
+        spin_.set_digits(static_cast<guint>(range.decimals));
 
         output_tag_ = spin_.signal_output().connect([this] { return on_output(); }, false);
-        input_tag_ = gtr_spin_on_input(spin_, [this](Glib::ustring const& text) { return on_input(text); });
         value_changed_tag_ = spin_.signal_value_changed().connect([this] { on_value_changed(); });
     }
 
@@ -359,7 +352,6 @@ private:
     Gtk::Label* destination_lb_ = nullptr;
     Glib::RefPtr<Gtk::TextBuffer> comment_buffer_;
     Gtk::Entry* labels_entry_ = nullptr;
-    tr::app::LabelsField labels_field_;
 
     // a peer's row, and the item that its sort and tooltip read
     struct PeerRow {
@@ -395,10 +387,10 @@ private:
     sigslot::scoped_connection details_ids_tag_;
     sigc::connection page_switch_tag_;
 
-    static guint last_page_;
+    static guint last_page;
 };
 
-guint DetailsDialog::Impl::last_page_ = 0;
+guint DetailsDialog::Impl::last_page = 0;
 
 namespace
 {
@@ -653,29 +645,22 @@ void gtr_text_buffer_set_text(Glib::RefPtr<Gtk::TextBuffer> const& b, Glib::ustr
 
 [[nodiscard]] Glib::ustring originString(tr::app::TorrentInfo::Origin const& origin)
 {
-    using Phrase = tr::app::TorrentInfo::Origin::Phrase;
+    auto const has_creator = !std::empty(origin.creator);
+    auto const date = format_local_time(origin.date, "%x");
 
-    switch (origin.phrase) {
-    case Phrase::CreatedByOn:
-        if (auto const date = format_local_time(origin.date, "%x")) {
-            return fmt::format(
-                fmt::runtime(_("Created by {creator} on {date}")),
-                fmt::arg("creator", origin.creator),
-                fmt::arg("date", *date));
-        }
-        [[fallthrough]];
+    if (has_creator && date) {
+        return fmt::format(
+            fmt::runtime(_("Created by {creator} on {date}")),
+            fmt::arg("creator", origin.creator),
+            fmt::arg("date", *date));
+    }
 
-    case Phrase::CreatedBy:
+    if (has_creator) {
         return fmt::format(fmt::runtime(_("Created by {creator}")), fmt::arg("creator", origin.creator));
+    }
 
-    case Phrase::CreatedOn:
-        if (auto const date = format_local_time(origin.date, "%x")) {
-            return fmt::format(fmt::runtime(_("Created on {date}")), fmt::arg("date", *date));
-        }
-        break;
-
-    case Phrase::Unknown:
-        break;
+    if (date) {
+        return fmt::format(fmt::runtime(_("Created on {date}")), fmt::arg("date", *date));
     }
 
     return _("N/A");
@@ -757,12 +742,10 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
         gtr_label_set_text(*date_started_lb_, tr_format_time(running->seconds));
     }
 
-    if (auto const& remaining = info->remaining_time; !remaining) {
+    if (auto const& eta = info->eta; !eta) {
         gtr_label_set_text(*eta_lb_, mixed);
-    } else if (remaining->phrase == tr::app::RemainingTime::Phrase::Unknown) {
-        gtr_label_set_text(*eta_lb_, unknown);
     } else {
-        gtr_label_set_text(*eta_lb_, tr_format_time_left(remaining->seconds));
+        gtr_label_set_text(*eta_lb_, *eta ? Glib::ustring{ tr_format_time_left(**eta) } : unknown);
     }
 
     gtr_label_set_text(*size_lb_, info->size ? sizeString(*info->size) : unknown);
@@ -791,21 +774,25 @@ void DetailsDialog::Impl::refreshInfo(std::vector<tr::app::Torrent const*> const
     gtr_label_set_text(*last_activity_lb_, lastActivityString(info->last_activity));
 }
 
-// Filled when the torrents are first shown, so no poll overwrites what the user types.
 void DetailsDialog::Impl::refreshLabels()
 {
-    labels_field_.show(details_.labels());
-    auto const mixed = labels_field_.mixed();
-    labels_entry_->set_text(labels_field_.text());
+    if (!details_.show_labels(labels_entry_->get_text().raw())) {
+        return;
+    }
+
+    auto const& field = details_.labels_field();
+    auto const mixed = field.mixed();
+    labels_entry_->set_text(field.text());
     labels_entry_->set_placeholder_text(mixed ? _("Mixed") : _("None"));
     set_accessible_description(*labels_entry_, mixed ? _("Mixed") : "");
-    labels_entry_->set_editable(labels_field_.editable());
+    labels_entry_->set_editable(field.editable());
     labels_entry_->set_sensitive(!mixed);
 }
 
 void DetailsDialog::Impl::commitLabels()
 {
-    details_.set_labels(labels_field_, labels_entry_->get_text().raw());
+    details_.set_labels(labels_entry_->get_text().raw());
+    refreshLabels(); // the typed text may have held back a redraw
 }
 
 void DetailsDialog::Impl::info_page_init(Glib::RefPtr<Gtk::Builder> const& builder)
@@ -1031,9 +1018,8 @@ bool DetailsDialog::Impl::onPeerViewQueryTooltip(int x, int y, bool keyboard_tip
     std::ostringstream gstr;
     gstr << "<b>" << Glib::Markup::escape_text(name) << "</b>\n" << Glib::Markup::escape_text(peer.address) << "\n \n";
 
-    auto const flags = tr::app::peer_flags(peer.flags);
     for (auto const& [flag, letter] : tr::app::PeerFlagLetters) {
-        if (flags.contains(flag)) {
+        if (peer.flags.contains(letter)) {
             gstr << letter << ": " << peer_flag_description(flag) << '\n';
         }
     }
@@ -1583,7 +1569,7 @@ void DetailsDialog::Impl::on_trackers_removed(std::optional<tr::app::RequestErro
 
 void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*builder*/)
 {
-    int const pad = (GUI_PAD + GUI_PAD_BIG) / 2;
+    int const pad = (GuiPad + GuiPadBig) / 2;
 
     tracker_store_ = Gtk::ListStore::create(tracker_cols);
     tracker_view_->set_model(tracker_store_);
@@ -1602,8 +1588,8 @@ void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*
 
     {
         auto* r = Gtk::make_managed<Gtk::CellRendererPixbuf>();
-        r->property_width() = 20 + (GUI_PAD_SMALL * 2);
-        r->property_xpad() = GUI_PAD_SMALL;
+        r->property_width() = 20 + (GuiPadSmall * 2);
+        r->property_xpad() = GuiPadSmall;
         r->property_ypad() = pad;
         r->property_yalign() = 0.0F;
         c->pack_start(*r, false);
@@ -1613,7 +1599,7 @@ void DetailsDialog::Impl::tracker_page_init(Glib::RefPtr<Gtk::Builder> const& /*
     {
         auto* r = Gtk::make_managed<Gtk::CellRendererText>();
         r->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(END);
-        r->property_xpad() = GUI_PAD_SMALL;
+        r->property_xpad() = GuiPadSmall;
         r->property_ypad() = pad;
         c->pack_start(*r, true);
         c->add_attribute(r->property_markup(), tracker_cols.text);
@@ -1645,6 +1631,9 @@ void DetailsDialog::Impl::refresh(tr::app::DetailsParts const& parts)
 
     if (parts.contains(DetailsPart::Title)) {
         refreshTitle(torrents);
+    }
+    if (parts.contains(DetailsPart::Labels)) {
+        refreshLabels();
     }
     if (parts.contains(DetailsPart::Info)) {
         refreshInfo(torrents);
@@ -1713,14 +1702,12 @@ DetailsDialog::Impl::Impl(
     , up_limit_spin_(
           *gtr_get_widget<Gtk::SpinButton>(builder, "upload_limit_spin"),
           tr::app::SpeedLimitRange,
-          5,
           details_,
           TR_KEY_upload_limit)
     , down_limited_check_(gtr_get_widget<Gtk::CheckButton>(builder, "download_limit_check"))
     , down_limit_spin_(
           *gtr_get_widget<Gtk::SpinButton>(builder, "download_limit_spin"),
           tr::app::SpeedLimitRange,
-          5,
           details_,
           TR_KEY_download_limit)
     , bandwidth_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "priority_combo"))
@@ -1728,20 +1715,17 @@ DetailsDialog::Impl::Impl(
     , ratio_spin_(
           *gtr_get_widget<Gtk::SpinButton>(builder, "ratio_limit_spin"),
           tr::app::SeedRatioLimitRange,
-          tr::app::SeedRatioLimitStep,
           details_,
           TR_KEY_seed_ratio_limit)
     , idle_combo_(gtr_get_widget<Gtk::ComboBox>(builder, "idle_limit_combo"))
     , idle_spin_(
           *gtr_get_widget<Gtk::SpinButton>(builder, "idle_limit_spin"),
           tr::app::SeedIdleLimitRange,
-          5,
           details_,
           TR_KEY_seed_idle_limit)
     , max_peers_spin_(
           *gtr_get_widget<Gtk::SpinButton>(builder, "max_peers_spin"),
           tr::app::PeerLimitRange,
-          5,
           details_,
           TR_KEY_peer_limit)
     , added_lb_(gtr_get_widget<Gtk::Label>(builder, "added_value_label"))
@@ -1817,10 +1801,10 @@ DetailsDialog::Impl::Impl(
     };
 
     auto* const n = gtr_get_widget<Gtk::Notebook>(builder, "dialog_pages");
-    n->set_current_page(static_cast<int>(last_page_));
+    n->set_current_page(static_cast<int>(last_page));
     show_page(n->get_nth_page(n->get_current_page()));
     page_switch_tag_ = n->signal_switch_page().connect([show_page](Gtk::Widget* const page, guint const page_number) {
-        last_page_ = page_number;
+        last_page = page_number;
         show_page(page);
     });
 }
@@ -1832,12 +1816,11 @@ void DetailsDialog::set_torrents(std::vector<tr_torrent_id_t> const& ids)
 
 void DetailsDialog::Impl::set_torrents(std::vector<tr_torrent_id_t> ids)
 {
-    details_.set_ids(std::move(ids), labels_field_, labels_entry_->get_text().raw());
+    details_.set_ids(std::move(ids), labels_entry_->get_text().raw());
 }
 
 void DetailsDialog::Impl::reset()
 {
-    refreshLabels();
     if (options_page_->get_sensitive() && !std::empty(details_.torrents())) {
         drop_spin_typing();
     }

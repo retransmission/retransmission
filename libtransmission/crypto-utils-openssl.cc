@@ -8,19 +8,12 @@
 #pragma GCC diagnostic ignored "-Wdeprecated-declarations"
 #endif
 
-#include <array>
 #include <cstddef> // size_t
 
-#include <openssl/crypto.h>
-#include <openssl/err.h>
 #include <openssl/evp.h>
-#include <openssl/opensslv.h>
 #include <openssl/rand.h>
 
-#include <fmt/format.h>
-
 #include "libtransmission/crypto-utils.h"
-#include "libtransmission/log.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
 
@@ -30,52 +23,6 @@
 
 namespace
 {
-void log_openssl_error(char const* file, int line)
-{
-    if (!tr_logLevelIsActive(TR_LOG_ERROR)) {
-        return;
-    }
-
-    auto const error_code = ERR_get_error();
-
-    if (static bool strings_loaded = false; !strings_loaded) {
-#if OPENSSL_VERSION_NUMBER < 0x10100000 || (defined(LIBRESSL_VERSION_NUMBER) && LIBRESSL_VERSION_NUMBER < 0x20700000)
-        ERR_load_crypto_strings();
-#else
-        OPENSSL_init_crypto(OPENSSL_INIT_LOAD_CRYPTO_STRINGS, nullptr);
-#endif
-
-        strings_loaded = true;
-    }
-
-    auto buf = std::array<char, 512>{};
-    ERR_error_string_n(error_code, std::data(buf), std::size(buf));
-    tr_logAddMessage(
-        file,
-        line,
-        TR_LOG_ERROR,
-        fmt::format(
-            "{crypto_library} error: {error} ({error_code})",
-            fmt::arg("crypto_library", "OpenSSL"),
-            fmt::arg("error", std::data(buf)),
-            fmt::arg("error_code", error_code)));
-}
-
-#define log_error() log_openssl_error(__FILE__, __LINE__)
-
-[[nodiscard]] bool check_openssl_result(int result, int expected_result, bool expected_equal, char const* file, int line)
-{
-    bool const ret = (result == expected_result) == expected_equal;
-
-    if (!ret) {
-        log_openssl_error(file, line);
-    }
-
-    return ret;
-}
-
-#define check_result(result) check_openssl_result((result), 1, true, __FILE__, __LINE__)
-
 void digest_add_bytes(EVP_MD_CTX* ctx, void const* data, size_t data_length)
 {
     if (data_length != 0U) {
@@ -89,7 +36,7 @@ template<typename DigestType>
     unsigned int hash_length = 0;
     auto digest = DigestType{};
     auto* const digest_as_uchar = reinterpret_cast<unsigned char*>(std::data(digest));
-    [[maybe_unused]] bool const ok = check_result(EVP_DigestFinal_ex(ctx, digest_as_uchar, &hash_length));
+    [[maybe_unused]] bool const ok = EVP_DigestFinal_ex(ctx, digest_as_uchar, &hash_length) == 1;
     TR_ASSERT(!ok || hash_length == std::size(digest));
     return digest;
 }
@@ -163,5 +110,5 @@ bool tr_rand_buffer_crypto(std::span<std::byte> const buffer)
         return true;
     }
 
-    return check_result(RAND_bytes(reinterpret_cast<unsigned char*>(buffer.data()), static_cast<int>(buffer.size())));
+    return RAND_bytes(reinterpret_cast<unsigned char*>(buffer.data()), static_cast<int>(buffer.size())) == 1;
 }

@@ -19,23 +19,12 @@
 
 namespace tr::app
 {
-namespace
-{
 
-// settings.json, with gaps filled from the app's defaults and then libtransmission's.
-[[nodiscard]] auto get_fallback_settings(std::string_view const config_dir)
+AppPrefs::AppPrefs()
+    : dir_watch_{ tr::platform::get_download_dir() }
+    , open_dialog_folder_{ tr::platform::get_home_dir() }
 {
-    return tr_sessionLoadSettings(config_dir, tr::serializer::save(AppPrefs{}, SessionPrefs{}));
 }
-
-void remove_transient_keys(tr::Settings& settings)
-{
-    for (auto const key : { TR_KEY_filter_text }) {
-        settings.erase(key);
-    }
-}
-
-} // namespace
 
 SessionPrefs::SessionPrefs()
 {
@@ -48,7 +37,7 @@ Prefs::Prefs(tr::Settings const& settings)
 }
 
 Prefs::Prefs(std::string_view const config_dir)
-    : Prefs{ get_fallback_settings(config_dir) }
+    : Prefs{ tr_sessionLoadSettings(config_dir) }
 {
 }
 
@@ -61,9 +50,9 @@ void Prefs::save(std::string_view const config_dir, std::optional<tr::Settings> 
     }
 
     // e.g. connected to a remote session, `settings` has no session settings yet
-    settings.merge(get_fallback_settings(config_dir));
+    settings.merge(tr_sessionLoadSettings(config_dir));
 
-    remove_transient_keys(settings);
+    settings.erase(TR_KEY_filter_text); // each run starts unfiltered
 
     tr::settings::save(tr_sessionGetSettingsFilename(config_dir), settings);
 }
@@ -82,7 +71,7 @@ bool Prefs::set(tr_quark const key, tr_variant const& var)
 
 void Prefs::warn_if_unregistered(tr_quark const key)
 {
-    if (tr::serializer::has_key<AppPrefs>(key) || tr::serializer::has_key<SessionPrefs>(key)) {
+    if (tr::serializer::has_key<AppPrefs, SessionPrefs>(key)) {
         return;
     }
 

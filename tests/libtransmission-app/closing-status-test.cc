@@ -24,6 +24,7 @@ using Kind = tr_disk_activity::Op::Kind;
 namespace tr::app
 {
 // so failures print the status instead of its bytes
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(ClosingStatus const& status, std::ostream* os)
 {
     *os << "{ headline " << static_cast<int>(status.headline) << ", detail " << static_cast<int>(status.detail) << ", name '"

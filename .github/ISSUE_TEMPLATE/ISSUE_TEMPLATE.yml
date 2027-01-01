@@ -20,8 +20,8 @@ body:
         - Qt app on Linux, BSD, etc.
         - Qt app on Windows
         - Web client
-        - transmission-daemon
-        - transmission-remote
+        - retransmission-daemon
+        - retransmission-remote
   - type: input
     id: version
     attributes:

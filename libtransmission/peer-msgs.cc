@@ -6,8 +6,10 @@
 #include <algorithm>
 #include <array>
 #include <bitset>
+#include <cerrno> // ECANCELED
 #include <cstddef>
 #include <cstdint> // uint8_t, uint32_t, int64_t
+#include <cstring> // std::memcpy
 #include <ctime>
 #include <deque>
 #include <functional> // std::greater
@@ -16,6 +18,7 @@
 #include <memory> // std::unique_ptr
 #include <optional>
 #include <queue>
+#include <ranges>
 #include <ratio>
 #include <span>
 #include <string>
@@ -25,6 +28,7 @@
 
 #include <fmt/format.h>
 
+#include <small/set.hpp>
 #include <small/vector.hpp>
 
 #include "libtransmission/bep55-holepunch.h"
@@ -177,6 +181,14 @@ enum LtepMessageIds : uint8_t {
     // https://www.bittorrent.org/beps/bep_0009.html
     // see also MetadataMsgType below
     UT_METADATA_ID = 3,
+
+    // we support upload_only updates: a one-byte payload, 0 or 1.
+    // Not in a BEP, but libtorrent and BiglyBT send them.
+    UPLOAD_ONLY_ID = 4,
+
+    // we support being told that a peer lost a piece (bep 54)
+    // https://www.bittorrent.org/beps/bep_0054.html
+    LT_DONTHAVE_ID = 5,
 };
 
 // https://www.bittorrent.org/beps/bep_0009.html
@@ -193,6 +205,15 @@ auto constexpr Reject = 2;
 auto constexpr MaxIncomingMsgBytes = size_t{ 4U * 1024U * 1024U };
 
 auto constexpr MinChokePeriodSec = time_t{ 10 };
+
+// How long a peer that was unchoked early may hold its upload slot before it says that it's interested.
+// Peers say so a round trip after our bitfield. This allows for a slow link and a lost packet.
+auto constexpr MaxInterestWaitSecs = time_t{ 3 };
+static_assert(MaxInterestWaitSecs < MinChokePeriodSec);
+
+// How long an unchoked, interested peer may go without requesting before we take it to want nothing.
+// The idle purge waits longer than this, so that it doesn't close the peer first and forget why.
+auto constexpr WantsNothingSecs = time_t{ 60 };
 
 // idle seconds before we send a keepalive
 auto constexpr KeepaliveIntervalSecs = time_t{ 100 };
@@ -292,6 +313,10 @@ struct tr_incoming {
     // Starting one more than MaxPartialBlocks drops the oldest.
     static constexpr auto MaxPartialBlocks = size_t{ 8U };
     std::list<incoming_piece_data> blocks;
+
+    // The block of a Piece message that carries one whole block. Its bytes are read
+    // here instead of into `payload`, which then holds only <index><begin>.
+    std::unique_ptr<tr::LocalData::BlockData> block;
 };
 
 #define myLogMacro(msgs, level, text) \
@@ -464,10 +489,18 @@ public:
         }
     }
 
+    // Forgets a request that won't be answered, so that its block is offered to peers again.
+    void release_request(tr_block_index_t const block)
+    {
+        if (active_requests().test(block)) {
+            unset_active_request(block);
+            publish(tr_peer_event::GotRejected(tor_.block_info(), block));
+        }
+    }
+
     void cancel_block_request(tr_block_index_t block)
     {
-        unset_active_request(block);
-        publish(tr_peer_event::SentCancel(tor_.block_info(), block));
+        release_request(block);
         protocol_send_cancel(peer_request::from_block(tor_, block));
     }
 
@@ -489,11 +522,13 @@ public:
             // A peer SHOULD choke first and then reject requests so that
             // the peer receiving the choke does not re-request the pieces.
             protocol_send_choke(peer_is_choked);
+            choke_changed_at_ = tr_time();
             if (peer_is_choked) {
                 reject_all_requests();
+            } else {
+                peer_wanted_data_at_ = choke_changed_at_;
             }
 
-            choke_changed_at_ = tr_time();
             update_active(tr_direction::ClientToPeer);
         }
     }
@@ -501,6 +536,23 @@ public:
     [[nodiscard]] bool is_choke_locked() const override
     {
         return choke_changed_at_ > tr_time() - MinChokePeriodSec;
+    }
+
+    void unchoke_early() override
+    {
+        set_choke(false);
+        is_awaiting_interest_ = !peer_is_choked() && !peer_is_interested();
+    }
+
+    [[nodiscard]] bool holds_upload_slot() const noexcept override
+    {
+        return !peer_is_choked() && !peer_info->is_upload_only() && (peer_is_interested() || is_awaiting_interest_) &&
+            !wants_nothing(tr_time());
+    }
+
+    [[nodiscard]] time_t idle_secs(time_t const now) const noexcept override
+    {
+        return now - std::max(peer_info->latest_piece_data_time(), peer_wanted_data_at_);
     }
 
     void pulse() override;
@@ -511,9 +563,32 @@ public:
         maybe_send_block_requests();
     }
 
+    [[nodiscard]] size_t max_available_reqs() const override;
+
     void on_piece_completed(tr_piece_index_t piece) override
     {
+        client_lost_pieces_.erase(piece);
         protocol_send_have(piece);
+
+        // it may be the only piece that the peer still wants
+        if (tor_.left_until_done() == 0U) {
+            peer_wanted_data_at_ = tr_time();
+        }
+    }
+
+    void on_piece_lost(tr_piece_index_t const piece) override
+    {
+        if (client_lost_pieces_.insert(piece).second) {
+            protocol_send_dont_have(piece);
+        }
+    }
+
+    void send_upload_only() override
+    {
+        if (auto const upload_only = tor_.is_done(); upload_only_id_ != 0U && client_sent_upload_only_ != upload_only) {
+            client_sent_upload_only_ = upload_only;
+            protocol_send_message(BtPeerMsgs::Ltep, upload_only_id_, static_cast<uint8_t>(upload_only));
+        }
     }
 
     void set_interested(bool interested) override
@@ -541,6 +616,11 @@ public:
         for (auto const *span = block_spans, *span_end = span + n_spans; span != span_end; ++span) {
             auto const [block_begin, block_end] = *span;
             for (auto block = block_begin; block < block_end; ++block) {
+                // In endgame, the block's other requester let go of it.
+                if (active_requests().test(block)) {
+                    continue;
+                }
+
                 // Note that requests can't cross over a piece boundary.
                 // So if a piece isn't evenly divisible by the block size,
                 // we need to split our block request info per-piece chunks.
@@ -562,6 +642,8 @@ public:
             set_active_requests({ .begin = block_begin, .end = block_end });
             publish(tr_peer_event::SentRequest(tor_.block_info(), *span));
         }
+
+        io_->bandwidth().honor_parent_limits(tr_direction::Down, true);
     }
 
     void update_active()
@@ -608,6 +690,11 @@ public:
         auto payload = tr::StackBuffer<bep55::PayloadFullIPv6>{};
         if (can_ut_holepunch() && bep55::encode(payload, msg_type, addr, err_code)) {
             protocol_send_message(BtPeerMsgs::Ltep, ut_holepunch_id_, payload);
+            if (msg_type == bep55::MsgRendezvous) {
+                auto const now = tr_time();
+                prune_rendezvous_sent(now);
+                rendezvous_sent_.push_back({ .target = addr, .sent_at = now });
+            }
         }
     }
 
@@ -615,6 +702,12 @@ private:
     // ---
 
     [[nodiscard]] bool is_valid_request(peer_request const& req) const;
+
+    // Whether we have the piece and the peer hasn't been told otherwise.
+    [[nodiscard]] bool can_upload_piece(tr_piece_index_t const piece) const
+    {
+        return tor_.has_piece(piece) && !client_lost_pieces_.contains(piece);
+    }
 
     void reject_all_requests()
     {
@@ -626,6 +719,14 @@ private:
         // In-flight reads will find their request gone and drop their data.
         peer_requested_.clear();
         reading_.clear();
+    }
+
+    // Whether the peer makes no use of its unchoke:
+    // it says that it's interested, but it requests nothing and we owe it nothing.
+    [[nodiscard]] bool wants_nothing(time_t const now) const noexcept
+    {
+        return is_active(tr_direction::ClientToPeer) && now - peer_wanted_data_at_ >= WantsNothingSecs &&
+            active_req_count(tr_direction::PeerToClient) == 0U && !io_->has_piece_data_to_write();
     }
 
     [[nodiscard]] bool can_add_request_from_peer(peer_request const& req);
@@ -656,15 +757,14 @@ private:
     {
         if (can_add_request_from_peer(req)) {
             peer_requested_.emplace_back(req);
+            peer_wanted_data_at_ = tr_time();
+            peer_info->on_wanted_something();
 
             fill_output_buffer(tr_time(), tr_time_msec());
         } else if (io_->supports_fext()) {
             protocol_send_reject(req);
         }
     }
-
-    // how many blocks could we request from this peer right now?
-    [[nodiscard]] size_t max_available_reqs() const;
 
     void update_desired_request_count()
     {
@@ -674,6 +774,7 @@ private:
     void maybe_send_block_requests();
 
     void check_request_timeout(time_t now);
+    void check_interest_wait(time_t now);
 
     [[nodiscard]] constexpr auto client_reqq() const noexcept
     {
@@ -753,12 +854,26 @@ private:
     void parse_ut_metadata(MessageReader& payload_in);
     void parse_ut_pex(MessageReader& payload);
     void parse_ut_holepunch(MessageReader& payload);
+    void parse_upload_only(MessageReader& payload);
+    void parse_lt_donthave(MessageReader& payload);
     void parse_ltep(MessageReader& payload);
+
+    void prune_rendezvous_sent(time_t now) noexcept;
+
+    // BEP 55: whether a connect to `target` answers a rendezvous we sent this peer, which it uses up
+    [[nodiscard]] bool take_rendezvous_answer(tr_socket_address const& target, time_t now) noexcept;
+
+    // BEP 55: whether this peer may have us dial one more endpoint of its choosing
+    [[nodiscard]] bool take_holepunch_connect(time_t now) noexcept;
 
     void send_ut_pex();
 
     [[nodiscard]] bool client_got_block(std::unique_ptr<tr::LocalData::BlockData> block_data, tr_block_index_t block);
-    [[nodiscard]] ReadResult read_piece_data(MessageReader& payload);
+    // `block_data` holds the block if can_read_impl() read it there instead of into `payload`.
+    [[nodiscard]] ReadResult read_piece_data(MessageReader& payload, std::unique_ptr<tr::LocalData::BlockData> block_data = {});
+
+    // Whether a Piece message with this <index><begin> carries one whole block of `len` bytes.
+    [[nodiscard]] bool is_whole_block(MessageReader const& piece_header, size_t len) const;
 
     // Bytes still to arrive before the incoming block message is whole, or 1 if no block is incoming.
     [[nodiscard]] size_t bytes_left_in_block(tr_peerIo const& io) const noexcept;
@@ -803,6 +918,13 @@ private:
         return protocol_send_message(BtPeerMsgs::Have, index);
     }
 
+    void protocol_send_dont_have(tr_piece_index_t const index) const
+    {
+        if (lt_donthave_id_ != 0U) {
+            protocol_send_message(BtPeerMsgs::Ltep, lt_donthave_id_, index);
+        }
+    }
+
     size_t protocol_send_choke(bool const choke) const // NOLINT(modernize-use-nodiscard)
     {
         return protocol_send_message(choke ? BtPeerMsgs::Choke : BtPeerMsgs::Unchoke);
@@ -821,6 +943,15 @@ private:
     {
         if (callback_ != nullptr) {
             (*callback_)(this, peer_event, callback_data_);
+        }
+    }
+
+    void set_peer_upload_only(bool const upload_only)
+    {
+        auto const was_upload_only = peer_info->is_upload_only();
+        peer_info->set_upload_only(upload_only);
+        if (peer_info->is_upload_only() != was_upload_only) {
+            publish(tr_peer_event::GotUploadOnly());
         }
     }
 
@@ -843,12 +974,29 @@ private:
     // ---
 
     bool client_sent_ltep_handshake_ = false;
+    bool peer_sent_ltep_handshake_ = false;
+
+    // what we last told the peer about being upload-only
+    bool client_sent_upload_only_ = false;
 
     size_t desired_request_count_ = 0;
 
     uint8_t ut_pex_id_ = 0;
     uint8_t ut_metadata_id_ = 0;
     uint8_t ut_holepunch_id_ = 0;
+    uint8_t upload_only_id_ = 0;
+    uint8_t lt_donthave_id_ = 0;
+
+    // BEP 55: the rendezvous we sent this peer
+    struct SentRendezvous {
+        tr_socket_address target;
+        time_t sent_at;
+    };
+    std::vector<SentRendezvous> rendezvous_sent_;
+
+    // BEP 55: the unsolicited connects this peer sent since `holepunch_connects_since_`
+    time_t holepunch_connects_since_ = 0;
+    uint8_t n_holepunch_connects_ = 0U;
 
     tr_torrent& tor_;
 
@@ -888,6 +1036,12 @@ private:
 
     time_t choke_changed_at_ = 0;
 
+    // when the peer connected, or last had a new reason to request, requested, or was sent piece data
+    time_t peer_wanted_data_at_ = tr_time();
+
+    // set by unchoke_early() until the peer answers or runs out of time
+    bool is_awaiting_interest_ = false;
+
     std::vector<std::pair<tr_block_index_t, time_t>> request_timeouts_;
 
     tr_incoming incoming_ = {};
@@ -900,6 +1054,10 @@ private:
 
     tr_bitfield have_;
 
+    // Pieces that we lost, or couldn't read for this peer, since we last announced them to it.
+    // The torrent may still have those that couldn't be read.
+    small::set<tr_piece_index_t> client_lost_pieces_;
+
     tr_peer_callback_bt const callback_;
     void* const callback_data_;
 
@@ -908,6 +1066,13 @@ private:
 
     // how many seconds we expect the next piece block to arrive
     static auto constexpr RequestTimeoutSecs = time_t{ 25 };
+
+    // BEP 55: how long a relay has to answer our rendezvous with a connect
+    static auto constexpr RendezvousAnswerSecs = time_t{ 30 };
+
+    // BEP 55: how many endpoints of its choosing a peer can have us dial per period
+    static auto constexpr MaxHolepunchConnectsPerPeriod = uint8_t{ 4U };
+    static auto constexpr HolepunchConnectsPeriodSecs = time_t{ 60 };
 };
 
 // ---
@@ -1131,6 +1296,7 @@ void tr_peerMsgsImpl::parse_ltep(MessageReader& payload)
     auto const ltep_msgid = payload.to_uint8();
 
     if (ltep_msgid == LtepMessages::Handshake) {
+        auto const is_first_handshake = !peer_sent_ltep_handshake_;
         parse_ltep_handshake(payload);
 
         // The peer most likely supports LTEP, so send our LTEP handshake in
@@ -1138,6 +1304,12 @@ void tr_peerMsgsImpl::parse_ltep(MessageReader& payload)
         // by this point, unless the peer didn't set the "extended" bit (20)
         // in the reserved bytes of the BT handshake.
         send_ltep_handshake();
+
+        // our state may have changed since our handshake
+        send_upload_only();
+        if (is_first_handshake) {
+            std::ranges::for_each(client_lost_pieces_, [this](auto const piece) { protocol_send_dont_have(piece); });
+        }
 
         if (can_ut_pex()) {
             pex_timer_ = session->timerMaker().create([this] { send_ut_pex(); });
@@ -1150,6 +1322,10 @@ void tr_peerMsgsImpl::parse_ltep(MessageReader& payload)
         parse_ut_metadata(payload);
     } else if (ltep_msgid == UT_HOLEPUNCH_ID) {
         parse_ut_holepunch(payload);
+    } else if (ltep_msgid == UPLOAD_ONLY_ID) {
+        parse_upload_only(payload);
+    } else if (ltep_msgid == LT_DONTHAVE_ID) {
+        parse_lt_donthave(payload);
     } else {
         logtrace(this, fmt::format("skipping unknown ltep message ({:d})", static_cast<int>(ltep_msgid)));
     }
@@ -1209,6 +1385,49 @@ void tr_peerMsgsImpl::parse_ut_pex(MessageReader& payload)
     }
 }
 
+// is_global_unicast() counts unique local IPv6 addresses as global
+[[nodiscard]] bool is_public(tr_address const& address) noexcept
+{
+    return address.is_global_unicast() && !address.is_ipv6_unique_local();
+}
+
+void tr_peerMsgsImpl::prune_rendezvous_sent(time_t const now) noexcept
+{
+    // a clock that went back expires them too
+    std::erase_if(rendezvous_sent_, [now](SentRendezvous const& sent) {
+        return now < sent.sent_at || now - sent.sent_at >= RendezvousAnswerSecs;
+    });
+}
+
+bool tr_peerMsgsImpl::take_rendezvous_answer(tr_socket_address const& target, time_t const now) noexcept
+{
+    prune_rendezvous_sent(now);
+
+    auto const iter = std::ranges::find(rendezvous_sent_, target, &SentRendezvous::target);
+    if (iter == std::end(rendezvous_sent_)) {
+        return false;
+    }
+
+    rendezvous_sent_.erase(iter);
+    return true;
+}
+
+bool tr_peerMsgsImpl::take_holepunch_connect(time_t const now) noexcept
+{
+    // a clock that went back starts a new period too
+    if (now < holepunch_connects_since_ || now - holepunch_connects_since_ >= HolepunchConnectsPeriodSecs) {
+        holepunch_connects_since_ = now;
+        n_holepunch_connects_ = 0U;
+    }
+
+    if (n_holepunch_connects_ >= MaxHolepunchConnectsPerPeriod) {
+        return false;
+    }
+
+    ++n_holepunch_connects_;
+    return true;
+}
+
 void tr_peerMsgsImpl::parse_ut_holepunch(MessageReader& payload)
 {
     if (!can_ut_holepunch()) {
@@ -1230,11 +1449,26 @@ void tr_peerMsgsImpl::parse_ut_holepunch(MessageReader& payload)
         break;
 
     case bep55::MsgConnect:
-        logdbg(
-            this,
-            fmt::format("got ut_holepunch connect from {} -> {}", io_->display_name(), msg->socket_address.display_name()));
-        tr_peerMgrConnectHolepunch(&tor_, msg->socket_address);
-        break;
+        {
+            auto const& target = msg->socket_address;
+            logdbg(this, fmt::format("got ut_holepunch connect from {} -> {}", io_->display_name(), target.display_name()));
+
+            // a peer on our network would reach a public relay from our public address
+            if (is_public(io_->address()) && !is_public(target.address())) {
+                logdbg(this, "ignoring ut_holepunch connect to a non-public address from a public peer");
+                break;
+            }
+
+            auto const now = tr_time();
+            auto const unsolicited = !take_rendezvous_answer(target, now);
+            if (unsolicited && !take_holepunch_connect(now)) {
+                logdbg(this, "too many ut_holepunch connects from this peer, ignoring");
+                break;
+            }
+
+            tr_peerMgrConnectHolepunch(&tor_, target, unsolicited);
+            break;
+        }
 
     case bep55::MsgError:
         // Intentionally dropping MsgError instead of failing the peer to prevent
@@ -1253,6 +1487,52 @@ void tr_peerMsgsImpl::parse_ut_holepunch(MessageReader& payload)
         logdbg(this, fmt::format("got unknown ut_holepunch message type {:d}", static_cast<int>(msg->msg_type)));
         break;
     }
+}
+
+void tr_peerMsgsImpl::parse_upload_only(MessageReader& payload)
+{
+    if (auto const n_bytes = std::size(payload); n_bytes != sizeof(uint8_t)) {
+        logdbg(this, fmt::format("got upload_only message with {:d} bytes, ignoring", n_bytes));
+        return;
+    }
+
+    set_peer_upload_only(payload.to_uint8() != 0U);
+}
+
+void tr_peerMsgsImpl::parse_lt_donthave(MessageReader& payload)
+{
+    if (auto const n_bytes = std::size(payload); n_bytes != sizeof(uint32_t)) {
+        logdbg(this, fmt::format("got lt_donthave message with {:d} bytes, ignoring", n_bytes));
+        return;
+    }
+
+    auto const piece = payload.to_uint32();
+    logtrace(this, fmt::format("got lt_donthave: {:d}", piece));
+
+    // False if the piece doesn't exist or the peer already lacked it.
+    // A "have all" from before the metainfo can't lose a piece, but we drop
+    // that peer when the metainfo arrives, since the torrent stops to verify.
+    if (!have_.set(piece, false)) {
+        logdbg(this, fmt::format("ignoring lt_donthave: {:d}", piece));
+        return;
+    }
+
+    peer_info->set_seed(false);
+
+    // https://www.bittorrent.org/beps/bep_0054.html
+    // A peer with BEP 6 support rejects each of our requests for the piece.
+    // One without it drops them silently, as when it chokes us.
+    if (!io_->supports_fext()) {
+        for (auto [block, end] = tor_.block_span_for_piece(piece); block < end; ++block) {
+            release_request(block);
+        }
+    }
+
+    publish(tr_peer_event::GotDontHave(piece));
+
+    // make sure this is after publishing event, so that the wishlist
+    // will have the latest info when choosing blocks to request
+    maybe_send_block_requests();
 }
 
 void tr_peerMsgsImpl::send_ut_pex()
@@ -1424,25 +1704,26 @@ void tr_peerMsgsImpl::send_ltep_handshake()
     // the extension handshake 'upload_only'. Setting the value of this
     // key to 1 indicates that this peer is not interested in downloading
     // anything.
-    val.try_emplace(TR_KEY_upload_only, tor_.is_done());
+    client_sent_upload_only_ = tor_.is_done();
+    val.try_emplace(TR_KEY_upload_only, client_sent_upload_only_);
 
-    if (allow_metadata_xfer || allow_pex || allow_holepunch) {
-        auto m = tr_variant::Map{ 3U };
+    auto m = tr_variant::Map{ 5U };
+    m.try_emplace(TR_KEY_upload_only, UPLOAD_ONLY_ID);
+    m.try_emplace(TR_KEY_lt_donthave, LT_DONTHAVE_ID);
 
-        if (allow_metadata_xfer) {
-            m.try_emplace(TR_KEY_ut_metadata, UT_METADATA_ID);
-        }
-
-        if (allow_pex) {
-            m.try_emplace(TR_KEY_ut_pex, UT_PEX_ID);
-        }
-
-        if (allow_holepunch) {
-            m.try_emplace(TR_KEY_ut_holepunch, UT_HOLEPUNCH_ID);
-        }
-
-        val.try_emplace(TR_KEY_m, std::move(m));
+    if (allow_metadata_xfer) {
+        m.try_emplace(TR_KEY_ut_metadata, UT_METADATA_ID);
     }
+
+    if (allow_pex) {
+        m.try_emplace(TR_KEY_ut_pex, UT_PEX_ID);
+    }
+
+    if (allow_holepunch) {
+        m.try_emplace(TR_KEY_ut_holepunch, UT_HOLEPUNCH_ID);
+    }
+
+    val.try_emplace(TR_KEY_m, std::move(m));
 
     protocol_send_message(BtPeerMsgs::Ltep, LtepMessages::Handshake, tr_variant_serde::benc().to_string(std::move(val)));
 }
@@ -1490,6 +1771,14 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
             ut_holepunch_id_ = *ut_holepunch;
             holepunch_supported = *ut_holepunch != 0;
         }
+
+        if (auto const upload_only = sub->value_if<uint8_t>(TR_KEY_upload_only)) {
+            upload_only_id_ = *upload_only;
+        }
+
+        if (auto const lt_donthave = sub->value_if<uint8_t>(TR_KEY_lt_donthave)) {
+            lt_donthave_id_ = *lt_donthave;
+        }
     }
 
     if (holepunch_supported) {
@@ -1510,8 +1799,11 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
     }
 
     // look for upload_only (BEP 21)
-    if (auto const upload_only = map->value_if<int64_t>(TR_KEY_upload_only)) {
-        peer_info->set_upload_only(*upload_only != 0);
+    // Some peers send it only when it's true. After the first handshake,
+    // a missing key means no change.
+    auto const is_first_handshake = !std::exchange(peer_sent_ltep_handshake_, true);
+    if (auto const upload_only = map->value_if<int64_t>(TR_KEY_upload_only); upload_only || is_first_handshake) {
+        set_peer_upload_only(upload_only.value_or(0) != 0);
     }
 
     // https://www.bittorrent.org/beps/bep_0010.html
@@ -1662,9 +1954,9 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t const id, MessageReader
         set_client_choked(true);
 
         if (!fext) {
-            publish(tr_peer_event::GotChoke());
-            clear_active_requests();
-            request_timeouts_.clear();
+            for (auto const& [block, timeout] : std::exchange(request_timeouts_, {})) {
+                release_request(block);
+            }
         }
 
         update_active(tr_direction::PeerToClient);
@@ -1680,14 +1972,27 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t const id, MessageReader
 
     case BtPeerMsgs::Interested:
         if (!peer_is_interested()) {
+            is_awaiting_interest_ = false;
+            if (!peer_is_choked()) {
+                // some clients ignore an unchoke that comes before they're interested
+                protocol_send_choke(false);
+                peer_wanted_data_at_ = tr_time();
+            }
             set_peer_interested(true);
             update_active(tr_direction::ClientToPeer);
+            if (peer_info->is_seed() && !is_seed()) {
+                // It isn't the seed that it was in an earlier connection.
+                // A peer that has no pieces may skip its bitfield.
+                peer_info->set_seed(false);
+                publish(tr_peer_event::GotUploadOnly());
+            }
             publish(tr_peer_event::GotInterested());
         }
         break;
 
     case BtPeerMsgs::NotInterested:
-        if (peer_is_interested()) {
+        if (peer_is_interested() || is_awaiting_interest_) {
+            is_awaiting_interest_ = false;
             set_peer_interested(false);
             update_active(tr_direction::ClientToPeer);
             publish(tr_peer_event::GotNotInterested());
@@ -1823,12 +2128,25 @@ ReadResult tr_peerMsgsImpl::process_peer_message(uint8_t const id, MessageReader
     return { ReadState::Now, {} };
 }
 
-ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
+bool tr_peerMsgsImpl::is_whole_block(MessageReader const& piece_header, size_t const len) const
+{
+    // as BufferReader::to_uint32(), which would drain the header
+    auto const read_uint32 = [&piece_header](size_t const pos) {
+        auto val = uint32_t{};
+        std::memcpy(&val, std::data(piece_header) + pos, sizeof(val));
+        return ntohl(val);
+    };
+
+    auto const loc = tor_.piece_loc(read_uint32(0U), read_uint32(sizeof(uint32_t)));
+    return loc.block_offset == 0U && len == tor_.block_size(loc.block);
+}
+
+ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload, std::unique_ptr<tr::LocalData::BlockData> block_data)
 {
     // <index><begin><block>
     auto const piece = payload.to_uint32();
     auto const offset = payload.to_uint32();
-    auto const len = std::size(payload);
+    auto const len = block_data ? std::size(*block_data) : std::size(payload);
 
     auto const loc = tor_.piece_loc(piece, offset);
     auto const block = loc.block;
@@ -1847,17 +2165,20 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
         return { ReadState::Err, len };
     }
 
+    // Drop a late copy, e.g. the losing endgame duplicate, but keep reading.
+    // ReadState::Err would leave the messages buffered behind it unread until
+    // this peer sends more, which one we have stopped asking may never do.
     if (tor_.has_block_or_pending(block)) {
         logtrace(this, fmt::format("got completed block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
-        return { ReadState::Err, len };
+        return { ReadState::Now, len };
     }
 
-    if (auto const block_loc = tor_.block_loc(block); !tor_.piece_is_wanted(block_loc.piece)) {
-        if (auto const block_last_loc = tor_.block_last_loc(block);
-            block_loc.piece == block_last_loc.piece || !tor_.piece_is_wanted(block_last_loc.piece)) {
-            logwarn(this, fmt::format("got unwanted block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
-            return { ReadState::Err, len };
-        }
+    if (auto const pieces = std::views::iota(tor_.block_loc(block).piece, tor_.block_last_loc(block).piece + 1U);
+        std::ranges::none_of(pieces, [this](tr_piece_index_t const p) { return tor_.piece_is_wanted(p); })) {
+        logwarn(this, fmt::format("got unwanted block {:d} ({:d}:{:d}->{:d})", block, piece, offset, len));
+        // answered, so if the piece is wanted again, the block can be requested again
+        unset_active_request(block);
+        return { ReadState::Now, len };
     }
 
     // The disk write budget counts our requests, so a block we didn't
@@ -1876,12 +2197,9 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
     bytes_sent_to_client.add(now, len);
     publish(tr_peer_event::GotPieceData(len));
 
-    if (loc.block_offset == 0U && len == block_size) // simple case: one message has entire block
+    if (block_data) // simple case: one message has entire block
     {
-        auto buf = std::make_unique<tr::LocalData::BlockData>();
-        buf->resize(block_size);
-        payload.to_buf(std::span{ buf->data(), block_size });
-        auto const ok = client_got_block(std::move(buf), block);
+        auto const ok = client_got_block(std::move(block_data), block);
         return { ok ? ReadState::Now : ReadState::Err, len };
     }
 
@@ -1901,7 +2219,7 @@ ReadResult tr_peerMsgsImpl::read_piece_data(MessageReader& payload)
     }
 
     if (!incoming_block.has_all()) {
-        return { ReadState::Later, len }; // we don't have the full block yet
+        return { ReadState::Now, len }; // we don't have the full block yet
     }
 
     auto block_buf = std::move(incoming_block.buf);
@@ -1926,13 +2244,8 @@ bool tr_peerMsgsImpl::client_got_block(std::unique_ptr<tr::LocalData::BlockData>
     if (!tor_.on_block_received(block)) {
         // The torrent can't take the block now (e.g. a move or rename is pending).
         // Release the request so it doesn't hold write budget until timeout, and
-        // reject missing blocks so the wishlist requests them again once idle.
-        if (active_requests().test(block)) {
-            unset_active_request(block);
-            if (!tor_.has_block_or_pending(block)) {
-                publish(tr_peer_event::GotRejected(tor_.block_info(), block));
-            }
-        }
+        // so that a missing block is requested again once idle.
+        release_request(block);
         return true;
     }
 
@@ -1954,6 +2267,7 @@ void tr_peerMsgsImpl::did_write(tr_peerIo* /*io*/, size_t bytes_written, bool wa
     msgs->client_sent_at_ = now;
 
     if (was_piece_data) {
+        msgs->peer_wanted_data_at_ = now;
         msgs->peer_info->set_latest_piece_data_time(now);
         msgs->publish(tr_peer_event::SentPieceData(bytes_written));
         msgs->bytes_sent_to_peer.add(now, bytes_written);
@@ -2028,23 +2342,53 @@ ReadResult tr_peerMsgsImpl::can_read_impl(tr_peerIo* io)
 
     // read <payload>
     auto& current_payload = incoming_.payload;
+    auto& current_block = incoming_.block;
     auto const full_payload_len = *current_message_len - sizeof(*current_message_type);
-    auto n_left = full_payload_len - std::size(current_payload);
-    auto const [buf, n_this_pass] = current_payload.reserve_space(std::min(n_left, io->read_buffer_size()));
-    io->read_bytes(buf, n_this_pass);
-    current_payload.commit_space(n_this_pass);
-    n_left -= n_this_pass;
-    logtrace(this, fmt::format("read {:d} payload bytes; {:d} left to go", n_this_pass, n_left));
+    auto const read_payload = [&](size_t const payload_len) {
+        auto n_left = payload_len - std::size(current_payload);
+        auto const [buf, n_this_pass] = current_payload.reserve_space(std::min(n_left, io->read_buffer_size()));
+        io->read_bytes(buf, n_this_pass);
+        current_payload.commit_space(n_this_pass);
+        n_left -= n_this_pass;
+        logtrace(this, fmt::format("read {:d} payload bytes; {:d} left to go", n_this_pass, n_left));
+        return n_left == 0U;
+    };
 
-    if (n_left > 0U) {
+    // A Piece message that carries a whole block has the block read straight into
+    // its own buffer. Its <index><begin> comes first and tells where the block goes.
+    static auto constexpr PieceHeaderLen = sizeof(uint32_t /*piece*/) + sizeof(uint32_t /*offset*/);
+    if (*current_message_type == BtPeerMsgs::Piece && std::size(current_payload) < PieceHeaderLen) {
+        if (!read_payload(PieceHeaderLen)) {
+            return { ReadState::Later, {} };
+        }
+
+        if (is_whole_block(current_payload, full_payload_len - PieceHeaderLen)) {
+            current_block = std::make_unique<tr::LocalData::BlockData>();
+        }
+    }
+
+    if (current_block) {
+        auto const block_len = full_payload_len - PieceHeaderLen;
+        auto const n_have = std::size(*current_block);
+        auto const n_this_pass = std::min(block_len - n_have, io->read_buffer_size());
+        io->read_bytes(current_block->data() + n_have, n_this_pass);
+        current_block->resize(n_have + n_this_pass);
+        logtrace(
+            this,
+            fmt::format("read {:d} block bytes; {:d} left to go", n_this_pass, block_len - std::size(*current_block)));
+
+        if (std::size(*current_block) < block_len) {
+            return { ReadState::Later, {} };
+        }
+    } else if (!read_payload(full_payload_len)) {
         return { ReadState::Later, {} };
     }
 
-    // The incoming message is now complete. After processing the message
-    // with `process_peer_message()`, reset the peerMsgs' incoming
-    // field so it's ready to receive the next message.
+    // The incoming message is now complete. After processing the message,
+    // reset the peerMsgs' incoming field so it's ready to receive the next message.
 
-    auto const ret = process_peer_message(*current_message_type, current_payload);
+    auto const ret = current_block ? read_piece_data(current_payload, std::move(current_block)) :
+                                     process_peer_message(*current_message_type, current_payload);
 
     current_message_len.reset();
     current_message_type.reset();
@@ -2059,7 +2403,9 @@ size_t tr_peerMsgsImpl::bytes_left_in_block(tr_peerIo const& io) const noexcept
         return 1U;
     }
 
-    auto const n_wanted = *incoming_.length - sizeof(*incoming_.id) - std::size(incoming_.payload);
+    // a whole block is read into `block`, past the <index><begin> in `payload`
+    auto const n_read = std::size(incoming_.payload) + (incoming_.block ? std::size(*incoming_.block) : 0U);
+    auto const n_wanted = *incoming_.length - sizeof(*incoming_.id) - n_read;
     auto const n_have = io.read_buffer_size();
     return n_wanted > n_have ? n_wanted - n_have : 1U;
 }
@@ -2091,8 +2437,11 @@ ReadState tr_peerMsgsImpl::can_read(tr_peerIo* io, void* vmsgs, size_t* piece)
     // whole. After an error no message is in progress, so wake for anything.
     io->set_read_low_watermark(ret == ReadState::Err ? 1U : msgs->bytes_left_in_block(*io));
 
-    // If we received piece data, then we might have quota to request new blocks
     if (*piece > 0U) {
+        // the download limits hold for blocks we didn't ask for, too
+        io->bandwidth().honor_parent_limits(tr_direction::Down, true);
+
+        // If we received piece data, then we might have quota to request new blocks
         msgs->update_desired_request_count();
         msgs->maybe_send_block_requests();
     }
@@ -2126,7 +2475,30 @@ void tr_peerMsgsImpl::pulse()
     update_desired_request_count();
     maybe_send_block_requests();
     maybe_send_metadata_requests(now_sec);
+    check_interest_wait(now_sec);
     fill_output_buffer(now_sec, now_msec);
+
+    // A finished torrent asks for no more blocks. Once none seem to be on their way, read the peer at once.
+    if (tor_.is_done() && active_req_count(tr_direction::ClientToPeer) == 0U &&
+        get_piece_speed(now_msec, tr_direction::PeerToClient).is_zero()) {
+        io_->bandwidth().honor_parent_limits(tr_direction::Down, false);
+    }
+
+    // A seed has no use for the peer. It remembers why, to turn the peer away if it comes back soon.
+    if (tor_.is_done() && wants_nothing(now_sec)) {
+        peer_info->on_wanted_nothing();
+        disconnect_soon();
+    }
+}
+
+void tr_peerMsgsImpl::check_interest_wait(time_t const now)
+{
+    // `>` because the clock has whole seconds: the peer gets at least MaxInterestWaitSecs
+    if (is_awaiting_interest_ && now > choke_changed_at_ + MaxInterestWaitSecs) {
+        // as good as a NotInterested: another peer can have the slot
+        is_awaiting_interest_ = false;
+        publish(tr_peer_event::GotNotInterested());
+    }
 }
 
 void tr_peerMsgsImpl::maybe_send_metadata_requests(time_t const now)
@@ -2258,7 +2630,7 @@ void tr_peerMsgsImpl::check_request_timeout(time_t const now)
     auto const req = peer_requested_.front();
     peer_requested_.pop_front();
 
-    if (!is_valid_request(req) || !tor_.has_piece(req.index)) {
+    if (!is_valid_request(req) || !can_upload_piece(req.index)) {
         if (io_->supports_fext()) {
             protocol_send_reject(req);
         }
@@ -2296,10 +2668,18 @@ void tr_peerMsgsImpl::on_upload_read(peer_request const& req, tr_error const& er
     if (auto const iter = std::ranges::find(reading_, req); iter != std::ranges::end(reading_)) {
         reading_.erase(iter);
 
+        // Another read may fail too, so have the peer look elsewhere if it takes lt_donthave.
+        // Say so before the reject, or it may ask us for the block again.
+        // A canceled read says nothing about the piece, which we may still have.
+        auto const failed = error || std::size(data) < req.length;
+        if (failed && error.code() != ECANCELED && lt_donthave_id_ != 0U) {
+            on_piece_lost(req.index);
+        }
+
         // We may have lost the piece while the read was in flight. A piece
         // loses the block it shares with a neighbor that fails its hash,
         // and that block is then written again, maybe under this read.
-        if (error || std::size(data) < req.length || !tor_.has_piece(req.index)) {
+        if (failed || !can_upload_piece(req.index)) {
             if (io_->supports_fext()) {
                 protocol_send_reject(req);
             }
@@ -2353,7 +2733,7 @@ bool tr_peerMsgsImpl::is_valid_request(peer_request const& req) const
         return false;
     }
 
-    if (!tor_.has_piece(req.index)) {
+    if (!can_upload_piece(req.index)) {
         logtrace(this, "rejecting request for a piece we don't have.");
         return false;
     }

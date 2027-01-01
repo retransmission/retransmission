@@ -524,7 +524,7 @@ msgstr "Totes"
 
 #: ../gtk/FilterBar.cc:476
 msgid "Active"
-msgstr "Activa"
+msgstr "Actius"
 
 #: ../gtk/FilterBar.cc:481
 msgctxt "Verb"
@@ -577,7 +577,7 @@ msgstr "Limitar la velocitat de mandadís"
 
 #: ../gtk/MainWindow.cc:545
 msgid "Stop Seeding at Ratio"
-msgstr "Arrestar lo mandadís al racio"
+msgstr "Arrestar lo partiment al racio"
 
 #: ../gtk/MainWindow.cc:585
 msgid "Stop at Ratio ({ratio})"
@@ -611,7 +611,7 @@ msgstr "Recepcion : {downloaded_size}, Mandadís : {uploaded_size}"
 #: ../gtk/MainWindow.cc:781
 msgctxt "all-time totals"
 msgid "Down: {downloaded_size}, Up: {uploaded_size}"
-msgstr "Recepcion ; {downloaded_size}, Mandadís : {uploaded_size}"
+msgstr "Recepcion : {downloaded_size}, Mandadís : {uploaded_size}"
 
 #: ../gtk/MakeDialog.cc:194
 msgid "Creating '{path}'"
@@ -762,7 +762,7 @@ msgstr ""
 
 #: ../gtk/PrefsDialog.cc:595
 msgid "Getting new blocklist…"
-msgstr "Obtencion de la lista dels blòts en cors…"
+msgstr "Obtencion de la novèla lista d’exclusion en cors…"
 
 #: ../gtk/PrefsDialog.cc:954
 msgctxt "Port test status"
@@ -777,7 +777,7 @@ msgstr "verificacion..."
 #: ../gtk/PrefsDialog.cc:958
 msgctxt "Port test status"
 msgid "open"
-msgstr "dobrir"
+msgstr "dobèrt"
 
 #: ../gtk/PrefsDialog.cc:960
 msgctxt "Port test status"
@@ -1238,7 +1238,7 @@ msgstr "Desplaçar cap a_val"
 
 #: ../gtk/transmission.ui:134 ../gtk/transmission.ui:403
 msgid "Move to _Bottom"
-msgstr "Desplaçar cap a_val"
+msgstr "Desplaçar a_val de tot"
 
 #: ../gtk/transmission.ui:141 ../gtk/transmission.ui:410 ../gtk/ui/gtk3/MainWindow.ui:54 ../gtk/ui/gtk4/MainWindow.ui:54
 msgid "_Pause"
@@ -1677,7 +1677,7 @@ msgstr "_los jorns :"
 #. Label goes between two time selectors, e.g. "limit speeds from [time] to [time]"
 #: ../gtk/ui/gtk3/PrefsDialog.ui:317 ../gtk/ui/gtk4/PrefsDialog.ui:210
 msgid "_to"
-msgstr "_cap a"
+msgstr "_fins a"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:395 ../gtk/ui/gtk4/PrefsDialog.ui:262
 msgctxt "Gerund"
@@ -1706,7 +1706,7 @@ msgstr "Fila de telecargaments"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:573 ../gtk/ui/gtk4/PrefsDialog.ui:401
 msgid "Ma_ximum active downloads:"
-msgstr "Telecargament maximum actius :"
+msgstr "Nombre maximum de telecargaments actius :"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
@@ -1916,7 +1916,7 @@ msgstr "_Senhal :"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1795 ../gtk/ui/gtk4/PrefsDialog.ui:1329
 msgid "Only allow these IP a_ddresses:"
-msgstr "Autorizar son las adreças IP seguentas :"
+msgstr "Autorizar sonque las adreças IP seguentas :"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1817 ../gtk/ui/gtk4/PrefsDialog.ui:1345
 msgid "Addresses:"
@@ -1928,7 +1928,7 @@ msgstr "Las adreças IP pòdon utilizar de jokers, coma 192.168.*.*"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1959 ../gtk/ui/gtk4/PrefsDialog.ui:1454
 msgid "Remote"
-msgstr "Suprimir"
+msgstr "A distància"
 
 #: ../gtk/ui/gtk3/RelocateDialog.ui:7 ../gtk/ui/gtk4/RelocateDialog.ui:5
 msgid "Set Torrent Location"

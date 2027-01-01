@@ -609,7 +609,9 @@ TEST_P(CryptoRandBufferTest, randBuf)
         buf = tmp;
     }
 
-    for (size_t i = 0; i < Iterations; ++i) {
+    // tr_rand_buffer_std() can take milliseconds per KiB
+    static auto constexpr StdIterations = 10U;
+    for (size_t i = 0; i < StdIterations; ++i) {
         auto tmp = buf;
         tr_rand_buffer_std(tmp);
         EXPECT_NE(tmp, empty);

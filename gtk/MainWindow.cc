@@ -52,12 +52,14 @@
 #include <sigslot/signal.hpp>
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
+#include <gtkmm/gestureclick.h>
 #include <gtkmm/listitemfactory.h>
 #include <gtkmm/multiselection.h>
 #include <gtkmm/popovermenu.h>
 #else
 #include <gdkmm/display.h>
 #include <gdkmm/window.h>
+#include <gtkmm/container.h>
 #include <gtkmm/menu.h>
 #include <gtkmm/treeselection.h>
 #include <gtkmm/treeviewcolumn.h>
@@ -704,6 +706,26 @@ MainWindow::Impl::Impl(
     init_view(view_, filter_->get_filter_model());
     filter_->signal_visible_count_changed().connect(sigc::mem_fun(*this, &Impl::update_filter_notice));
 
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    auto const click = Gtk::GestureClick::create();
+    click->signal_pressed().connect([this](int const n_press, double /*x*/, double /*y*/) {
+        if (n_press == 2) {
+            filter_->clear();
+        }
+    });
+    filter_notice_->add_controller(click);
+#else
+    // the label's event box: a label gets no events
+    filter_notice_->get_parent()->signal_button_press_event().connect([this](GdkEventButton const* const event) {
+        if (event->type != GDK_2BUTTON_PRESS || event->button != GDK_BUTTON_PRIMARY) {
+            return false;
+        }
+
+        filter_->clear();
+        return true;
+    });
+#endif
+
     {
         // size the speed labels to fit any speed, so they keep their width as the speeds change
         auto width = 0;
@@ -824,15 +846,15 @@ void MainWindow::unselect_all()
     impl_->get_selection()->unselect_all();
 }
 
-void MainWindow::set_busy(bool isBusy)
+void MainWindow::set_busy(bool is_busy)
 {
     if (get_realized()) {
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-        auto const cursor = isBusy ? Gdk::Cursor::create(Glib::ustring("wait")) : Glib::RefPtr<Gdk::Cursor>();
+        auto const cursor = is_busy ? Gdk::Cursor::create(Glib::ustring("wait")) : Glib::RefPtr<Gdk::Cursor>();
         set_cursor(cursor);
 #else
         auto const display = get_display();
-        auto const cursor = isBusy ? Gdk::Cursor::create(display, Gdk::WATCH) : Glib::RefPtr<Gdk::Cursor>();
+        auto const cursor = is_busy ? Gdk::Cursor::create(display, Gdk::WATCH) : Glib::RefPtr<Gdk::Cursor>();
         get_window()->set_cursor(cursor);
         display->flush();
 #endif

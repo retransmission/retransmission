@@ -12,7 +12,7 @@ Usage (from the repository root)
 -------------------------------
 Run the helper through the transfer harness, supplying your local IPv4 address:
     mkdir -p .tmp/work
-    python3 tools/profiling/benchmark.py --daemon build/daemon/transmission-daemon --create build/utils/transmission-create --peer-address 192.168.2.21 --work-dir .tmp/work --disk-baseline --output .tmp/results/filesystem-baseline
+    python3 tools/profiling/benchmark.py --daemon build/daemon/retransmission-daemon --create build/utils/retransmission-create --peer-address 192.168.2.21 --work-dir .tmp/work --disk-baseline --output .tmp/results/filesystem-baseline
 
 run_fio(root, output, size_mib) requires the fio I/O benchmark executable and an
 existing disk-backed work/output directory. It runs 1 MiB sequential writes,

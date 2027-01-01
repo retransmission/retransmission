@@ -1,6 +1,6 @@
 "Other…" = "其他…";
 "Same as torrent file" = "与 Torrent 文件相同";
-"Adding" = "正在添加";
+"Adding" = "添加";
 "Management" = "管理";
 "Save to location:" = "默认位置：";
 "Settings:" = "设置：";
@@ -13,8 +13,8 @@
 "Stop seeding at ratio:" = "达到以下分享率停止做种：";
 "Limits:" = "限制：";
 "Ratio is amount uploaded to amount downloaded" = "分享率是上传量与下载量的比值";
-"Download with maximum of:" = "下载最大速度限制为：";
-"Seeding with maximum of:" = "做种最大速度限制为：";
+"Download with maximum of:" = "最多同时下载：";
+"Seeding with maximum of:" = "最多同时做种：";
 "minutes" = "分钟";
 "Torrent is stalled when inactive for:" = "传输在闲置时间达到以下时间时停滞：";
 "Display a window when opening a torrent file" = "打开 Torrent 文件时显示窗口";
@@ -32,4 +32,4 @@
 "Call script:" = "调用脚本：";
 "Remove from the torrent list when seeding completes" = "做种完成时从传输列表中移除";
 "Applies to newly added torrents" = "适用于新添加的传输";
-"Verify data when download completes" = "Verify data when download completes";
+"Verify data when download completes" = "下载完成时校验数据";

@@ -242,11 +242,11 @@ msgstr "mins heet os unchoked maar wee willen dr nichts van weiten"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "wee hubben deze mins unchoked, maar hee is neet geÏntresseerd"
+msgstr "wee hubben deze mins unchoked, maar hee is neet geïntresseerd"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
-msgstr "ontcyferde verbinding"
+msgstr "versleutelde verbinding"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
@@ -343,7 +343,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1822
 msgid "Queued to ask for more peers"
-msgstr "Op pauze gezet um mier meense te vroage"
+msgstr "In de wachrie um mier meense te vroage"
 
 #. {markup_begin} and {markup_end} should surround time_span_ago
 #: ../gtk/DetailsDialog.cc:1830
@@ -377,7 +377,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1893
 msgid "Queued to ask for peer counts"
-msgstr "Pauze um te vroage noar meense aantal"
+msgstr "In de wachrie um te vroage noar meense aantal"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
@@ -1163,7 +1163,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:34 ../gtk/transmission.ui:479
 msgid "_Start All"
-msgstr "_Start Allesh"
+msgstr "_Start Alles"
 
 #: ../gtk/transmission.ui:35 ../gtk/transmission.ui:480
 msgid "Start all torrents"
@@ -1299,7 +1299,7 @@ msgstr "sorteer bie naam"
 
 #: ../gtk/transmission.ui:218 ../gtk/transmission.ui:325
 msgid "Sort by _Progress"
-msgstr "sotteer bie veuroetgang"
+msgstr "sorteer bie veuroetgang"
 
 #: ../gtk/transmission.ui:223 ../gtk/transmission.ui:330
 msgid "Sort by _Queue"
@@ -1327,11 +1327,11 @@ msgstr "D_rej de sorteer volgorde um"
 
 #: ../gtk/transmission.ui:259
 msgid "Message _Log"
-msgstr "boadschap biehalder"
+msgstr "Berichtenlog"
 
 #: ../gtk/transmission.ui:263
 msgid "_Statistics"
-msgstr "_wie t dr noe met geit"
+msgstr "S_tatistieke"
 
 #: ../gtk/transmission.ui:269
 msgid "_Donate"
@@ -1395,7 +1395,7 @@ msgstr "stoat"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:134 ../gtk/ui/gtk4/DetailsDialog.ui:88
 msgid "Running time:"
-msgstr "Tied al bezug:"
+msgstr "Tied al bezig:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:146 ../gtk/ui/gtk4/DetailsDialog.ui:98
 msgid "Remaining time:"
@@ -1423,7 +1423,7 @@ msgstr "Hash:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:392 ../gtk/ui/gtk4/DetailsDialog.ui:306
 msgid "Privacy:"
-msgstr "alleinrecht:"
+msgstr "Privacy:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:404 ../gtk/ui/gtk4/DetailsDialog.ui:316
 msgid "Origin:"
@@ -1455,7 +1455,7 @@ msgstr "_verandere"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:773 ../gtk/ui/gtk4/DetailsDialog.ui:587
 msgid "Show _backup trackers"
-msgstr "Loat _backup trekkers zeen"
+msgstr "Loat _backup trackers zeen"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:834 ../gtk/ui/gtk4/DetailsDialog.ui:627
 msgid "File listing not available for combined torrent properties"
@@ -1511,7 +1511,7 @@ msgstr "meugelijkheden"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:67 ../gtk/ui/gtk4/EditTrackersDialog.ui:20
 msgid "Tracker Announce URLs"
-msgstr "Trekker aankondigins URLs"
+msgstr "Tracker-aankondigings-URLs"
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:83 ../gtk/ui/gtk3/MakeDialog.ui:294 ../gtk/ui/gtk4/EditTrackersDialog.ui:32 ../gtk/ui/gtk4/MakeDialog.ui:193
 msgid ""

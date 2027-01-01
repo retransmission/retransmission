@@ -1,0 +1,86 @@
+name: PPA
+
+# Uploads source packages to our Launchpad PPAs. Launchpad builds the Ubuntu
+# packages, and emails the signing key's owner if that fails.
+#
+# - `nightly` gets main once a day.
+# - `beta` gets each GitHub release when it is published.
+# - `stable` gets the same releases, except prereleases.
+#
+# To fix a release's packaging, fix it on main, then run this with the release's tag.
+#
+# The environments `ppa-nightly` and `ppa-release` each hold a PPA_SIGNING_KEY.
+# Launchpad lets either key upload to every PPA, so `ppa-release` needs a
+# reviewer, and `ppa-nightly` allows only the branch `main`.
+
+on:
+  schedule:
+    - cron: '17 7 * * *'
+  release:
+    types: [ published ]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release to upload again with new packaging. If empty, uploads to `nightly`.
+
+permissions:
+  contents: read
+
+jobs:
+  upload:
+    if: github.repository == 'retransmission/retransmission'
+    runs-on: ubuntu-26.04
+    environment: ${{ (inputs.tag || github.ref_type == 'tag') && 'ppa-release' || 'ppa-nightly' }}
+    env:
+      TAG: ${{ inputs.tag || github.event.release.tag_name }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          ref: ${{ inputs.tag && format('refs/tags/{0}', inputs.tag) || github.ref }}
+          submodules: recursive
+
+      - name: Get upload tools
+        run: |
+          sudo apt-get update
+          sudo apt-get install --yes --no-install-recommends devscripts dput libcurl4-openssl-dev libssl-dev
+
+      - name: Make source packages
+        run: |
+          git fetch --depth 1 origin "$GITHUB_SHA"
+          git checkout --no-overlay FETCH_HEAD -- dist/debian release/make-ubuntu-source.sh
+          release/make-ubuntu-source.sh "$REBUILD"
+        env:
+          REBUILD: ${{ inputs.tag && github.run_number }}
+
+      - name: Sign
+        run: |
+          gpg --batch --import <<< "$PPA_SIGNING_KEY"
+          debsign --no-conf -kpackaging@retransmission.org build/ubuntu/*.changes
+        env:
+          PPA_SIGNING_KEY: ${{ secrets.PPA_SIGNING_KEY }}
+
+      - name: Upload
+        run: |
+          set -o pipefail
+          ppas=nightly
+          if [ -n "$TAG" ]; then
+            ppas=beta
+            prerelease=$(gh release view "$TAG" --json isPrerelease --jq .isPrerelease)
+            if [[ $prerelease == false && $TAG != *-* ]]; then ppas='beta stable'; fi
+            # Stop if the tag isn't the version that was built.
+            [[ $(echo build/ubuntu/obj/*.tar.xz) =~ /retransmission-$TAG(\+|\.tar) ]]
+          fi
+          for ppa in $ppas; do
+            for changes in build/ubuntu/*.changes; do
+              # Launchpad refuses a version that the PPA already has.
+              found=$(curl --fail --silent --show-error --get \
+                --data-urlencode "version=$(sed -n 's/^Version: //p' "$changes")" \
+                "https://api.launchpad.net/devel/~retransmission/+archive/ubuntu/$ppa?ws.op=getPublishedSources&source_name=retransmission&exact_match=true" |
+                jq '.entries | length')
+              # With its log, dput would skip the second PPA.
+              [ "$found" != 0 ] || dput --no-upload-log "ppa:retransmission/$ppa" "$changes"
+            done
+          done
+        env:
+          GH_TOKEN: ${{ github.token }}

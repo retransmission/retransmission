@@ -44,7 +44,7 @@ using directory_filter_t = std::function<bool(std::string_view directory)>;
 
 [[nodiscard]] bool is_folder(std::string_view const path)
 {
-    auto const info = tr_sys_path_get_info(path);
+    auto const info = tr_sys_path_get_info(path, TR_SYS_PATH_NO_FOLLOW);
     return info && info->isFolder();
 }
 
@@ -114,7 +114,9 @@ void remove_junk(std::string_view const filename, bool const folder)
 void add_tree(std::set<std::string>& trees, std::string_view const base, std::string_view const subpath)
 {
     if (auto const slash = subpath.find('/'); slash != std::string_view::npos) {
-        trees.emplace(tr_pathbuf{ base, '/', subpath.substr(0, slash) }.sv());
+        if (auto const top = subpath.substr(0, slash); tr_torrent_files::is_valid_subpath_component(top)) {
+            trees.emplace(tr_pathbuf{ base, '/', top }.sv());
+        }
     }
 }
 
@@ -417,7 +419,6 @@ void tr_torrent_files::MoveLeftovers::remove() const
 
 void tr_torrent_files::remove(
     std::span<std::string_view const> const parents,
-    std::string_view const tmpdir_prefix,
     tr_torrent_remove_func const& func,
     tr_error* error,
     OnRemoveProgress const& on_progress) const
@@ -426,15 +427,8 @@ void tr_torrent_files::remove(
     error = error != nullptr ? error : &local_error;
 
     for (auto const parent : parents) {
-        // The single-root remove() also cleans junk and empty directories.
-        // Only run that cleanup when matching torrent files are found.
-        // This deliberately leaves empty directories and junk after manual data deletion;
-        // without matching files, we cannot distinguish them from unrelated directories.
-        if (!has_any_local_data(std::span{ &parent, 1U })) {
-            continue;
-        }
         auto root_error = tr_error{};
-        remove(parent, tmpdir_prefix, func, &root_error, on_progress);
+        remove(parent, func, &root_error, on_progress);
         // Process independent roots even when an earlier root reported an error,
         // and preserve the first error for the caller.
         if (root_error && !*error) {
@@ -454,7 +448,6 @@ void tr_torrent_files::remove(
  */
 void tr_torrent_files::remove(
     std::string_view parent_in,
-    std::string_view tmpdir_prefix,
     tr_torrent_remove_func const& func,
     tr_error* error,
     OnRemoveProgress const& on_progress) const
@@ -466,39 +459,35 @@ void tr_torrent_files::remove(
         return;
     }
 
-    // try to make a tmpdir
-    auto tmpdir = tr_pathbuf{ parent, '/', tmpdir_prefix, "__XXXXXX"sv };
-    if (!tr_sys_dir_create_temp(std::data(tmpdir), error)) {
-        return;
-    }
-
-    // move the local data to the tmpdir
+    // move the local data to a staging tmpdir and record each affected top-level tree for junk cleanup
     auto const paths = std::to_array<std::string_view>({ parent.sv() });
+    auto tmpdir = tr_pathbuf{};
+    auto top_files = std::set<std::string>{};
     auto n_found = size_t{};
     for (tr_file_index_t idx = 0, n_files = file_count(); idx < n_files; ++idx) {
         if (auto const found = find(idx, paths); found) {
+            if (std::empty(tmpdir)) {
+                // A fixed short template stays inside `parent` regardless of filename length.
+                tmpdir.assign(parent, "/.tr-remove-XXXXXX"sv);
+                if (!tr_sys_dir_create_temp(std::data(tmpdir), error)) {
+                    return;
+                }
+            }
+
             // if moving a file fails, give up and let the error propagate
             auto const from = found->filename<tr_pathbuf>();
             auto const to = found->filename_under<tr_pathbuf>(tmpdir);
             if (!tr_file_move(from, to, error)) {
                 return;
             }
+            add_tree(top_files, parent, found->subpath);
             ++n_found;
         }
     }
 
-    // Make a list of the top-level torrent files & folders
-    // because we'll need it below in the 'remove junk' phase
-    auto const path = tr_pathbuf{ parent, '/', tmpdir_prefix };
-    auto top_files = std::set<std::string>{ std::string{ path } };
-    depth_first_walk(
-        tmpdir,
-        [&parent, &tmpdir, &top_files](std::string_view const filename, bool /*folder*/) {
-            if (tmpdir != filename) {
-                top_files.emplace(tr_pathbuf{ parent, '/', tr_sys_path_basename(filename) });
-            }
-        },
-        1);
+    if (n_found == 0U) {
+        return;
+    }
 
     // The tree may hold other files too, so the count stops at the torrent's.
     // A folder that `func` removes whole isn't counted until the walks end.
@@ -570,9 +559,13 @@ namespace
         return false;
     }
 
-    auto in_upper = tr_pathbuf{ in };
-    std::ranges::for_each(in_upper, [](auto& ch) { ch = static_cast<char>(toupper(static_cast<unsigned char>(ch))); });
-    auto const in_upper_sv = in_upper.sv();
+    // Longest reserved name ("CONOUT$") is 7 bytes plus an optional '.' separator.
+    auto in_upper = std::array<char, 8U>{};
+    auto const prefix_len = std::min(std::size(in), std::size(in_upper));
+    for (size_t i = 0U; i < prefix_len; ++i) {
+        in_upper[i] = static_cast<char>(toupper(static_cast<unsigned char>(in[i])));
+    }
+    auto const in_upper_sv = std::string_view{ std::data(in_upper), prefix_len };
 
     static auto constexpr ReservedNames = std::to_array<std::string_view>({
         // clang-format off: related names on the same line
@@ -591,8 +584,8 @@ namespace
         "CONIN$"sv, "CONOUT$"sv,
         // clang-format on
     });
-    return std::ranges::any_of(ReservedNames, [in_upper_sv](auto const& name) {
-        return in_upper_sv.starts_with(name) && (in_upper_sv.size() == name.size() || in_upper_sv[name.size()] == '.');
+    return std::ranges::any_of(ReservedNames, [in, in_upper_sv](auto const& name) {
+        return in_upper_sv.starts_with(name) && (std::size(in) == std::size(name) || in_upper_sv[std::size(name)] == '.');
     });
 }
 
@@ -653,10 +646,9 @@ namespace
 #endif
 }
 
-} // namespace
-
-// https://en.wikipedia.org/wiki/Filename#Comparison_of_filename_limitations
-void tr_torrent_files::sanitize_subpath(std::string_view path, std::string& append_me, bool os_specific)
+[[nodiscard]] constexpr std::string_view trim_subpath_component(
+    std::string_view path,
+    [[maybe_unused]] bool const os_specific) noexcept
 {
 #ifndef _WIN32
     if (!os_specific)
@@ -666,14 +658,35 @@ void tr_torrent_files::sanitize_subpath(std::string_view path, std::string& appe
         // File and Folder names that begin or end with the ASCII Space (0x20) will be saved without these characters.
         // File and Folder names that end with the ASCII Period (0x2E) character will also be saved without this character.
         // All other trailing or leading whitespace characters are retained.
-        auto const it = std::ranges::find_if_not(path, [](char ch) { return ch == ' '; });
+        auto const it = std::ranges::find_if_not(path, [](char const ch) { return ch == ' '; });
         path = std::string_view{ it, std::ranges::end(path) };
 
-        auto const rit = std::ranges::find_if_not(std::ranges::rbegin(path), std::ranges::rend(path), [](char ch) {
+        auto const rit = std::ranges::find_if_not(std::ranges::rbegin(path), std::ranges::rend(path), [](char const ch) {
             return ch == '.' || ch == ' ';
         });
         path = std::string_view{ std::ranges::begin(path), rit.base() };
     }
+
+    return path;
+}
+
+} // namespace
+
+bool tr_torrent_files::is_valid_subpath_component(std::string_view const path, bool const os_specific) noexcept
+{
+    if (std::empty(path) || trim_subpath_component(path, os_specific) != path || is_reserved_file(path, os_specific)) {
+        return false;
+    }
+
+    return std::ranges::none_of(path, [os_specific](char const ch) {
+        return is_reserved_char(static_cast<unsigned char>(ch), os_specific);
+    });
+}
+
+// https://en.wikipedia.org/wiki/Filename#Comparison_of_filename_limitations
+void tr_torrent_files::sanitize_subpath(std::string_view path, std::string& append_me, bool os_specific)
+{
+    path = trim_subpath_component(path, os_specific);
 
     // replace reserved filenames with an underscore
     if (is_reserved_file(path, os_specific)) {

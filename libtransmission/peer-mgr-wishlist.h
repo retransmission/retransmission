@@ -41,12 +41,18 @@ public:
         [[nodiscard]] virtual tr_block_span_t block_span(tr_piece_index_t piece) const = 0;
         [[nodiscard]] virtual tr_piece_index_t piece_count() const = 0;
         [[nodiscard]] virtual tr_priority_t priority(tr_piece_index_t piece) const = 0;
+        // Blocks requested from any peer and not yet answered.
+        [[nodiscard]] virtual tr_bitfield active_requests() const = 0;
         virtual ~Mediator() = default;
     };
 
 private:
     struct Candidate {
-        Candidate(tr_piece_index_t piece_in, tr_piece_index_t salt_in, Mediator const* mediator);
+        Candidate(
+            tr_piece_index_t piece_in,
+            tr_piece_index_t salt_in,
+            Mediator const* mediator,
+            tr_bitfield const& active_requests);
 
         // Orders candidates from least wanted to most wanted.
         [[nodiscard]] constexpr auto operator<=>(Candidate const& that) const noexcept
@@ -141,9 +147,12 @@ public:
         }
     }
 
-    constexpr void on_got_choke(tr_bitfield const& requests)
+    constexpr void on_got_dont_have(tr_piece_index_t const piece)
     {
-        reset_blocks_bitfield(requests);
+        if (auto const iter = find_by_piece(piece); iter != std::end(candidates_)) {
+            --iter->replication;
+            resort_piece(iter);
+        }
     }
 
     constexpr void on_got_have(tr_piece_index_t const piece)
@@ -159,7 +168,7 @@ public:
         inc_replication();
     }
 
-    constexpr void on_got_reject(tr_block_index_t const block)
+    void on_got_reject(tr_block_index_t const block)
     {
         reset_block(block);
     }
@@ -176,11 +185,6 @@ public:
     }
 
     void on_priority_changed();
-
-    constexpr void on_sent_cancel(tr_block_index_t const block)
-    {
-        reset_block(block);
-    }
 
     constexpr void on_sent_request(tr_block_span_t const block_span)
     {
@@ -201,6 +205,9 @@ public:
     [[nodiscard]] std::vector<tr_block_span_t> next(
         size_t n_wanted_blocks,
         std::function<bool(tr_piece_index_t)> const& peer_has_piece);
+
+    // The blocks still under way, most wanted first, if peers have no others left to request.
+    [[nodiscard]] std::vector<tr_block_index_t> endgame_blocks() const;
 
 private:
     constexpr void dec_replication() noexcept
@@ -264,15 +271,9 @@ private:
                 break;
             }
 
+            // in descending order
             auto& unreq = it_p->unrequested;
-
-            auto it_b_end = std::end(unreq);
-            it_b_end = *std::prev(it_b_end) >= block_span.begin ? it_b_end : unreq.upper_bound(block_span.begin);
-
-            auto it_b_begin = std::begin(unreq);
-            it_b_begin = *it_b_begin < block_span.end ? it_b_begin : unreq.upper_bound(block_span.end);
-
-            unreq.erase(it_b_begin, it_b_end);
+            unreq.erase(unreq.upper_bound(block_span.end), unreq.upper_bound(block_span.begin));
 
             block = it_p->block_span.end;
 
@@ -280,8 +281,13 @@ private:
         }
     }
 
-    constexpr void reset_block(tr_block_index_t block)
+    // Offers a released block again unless we have it.
+    void reset_block(tr_block_index_t const block)
     {
+        if (mediator_.client_has_block(block)) {
+            return;
+        }
+
         if (auto const it_p = find_by_block(block); it_p != std::end(candidates_)) {
             it_p->unrequested.insert(block);
             resort_piece(it_p);

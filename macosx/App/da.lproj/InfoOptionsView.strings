@@ -2,7 +2,7 @@
 "Speed" = "Båndbredde";
 "KB/s" = "KB/s";
 "Ratio:" = "Forhold:";
-"Peer Connections" = "Avanceret";
+"Peer Connections" = "Modpartsforbindelser";
 "Maximum peers:" = "Max antal forbindelser:";
 "Unlimited" = "Ubegrænset";
 "Use Global Settings" = "Generel indstilling";

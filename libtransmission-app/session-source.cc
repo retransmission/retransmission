@@ -85,6 +85,7 @@ SessionSource SessionSource::normalized() const
 {
     auto source = *this;
     source.host = tr_strv_strip(host);
+    source.url_base_path = tr_strv_strip(url_base_path);
 
     if (!source.url_base_path.starts_with('/')) {
         source.url_base_path.insert(0U, 1U, '/');
@@ -127,23 +128,16 @@ std::optional<SessionSource::Problem> SessionSource::problem() const
 
 bool SessionSource::starts_same_session_as(SessionSource const& that) const
 {
-    auto const lhs = normalized();
-    auto const rhs = that.normalized();
-
-    if (lhs.remote != rhs.remote) {
-        return false;
-    }
-
-    if (!lhs.remote) {
-        return true; // the one embedded session
-    }
-
-    if (lhs.host != rhs.host || lhs.port != rhs.port || lhs.https != rhs.https || lhs.url_base_path != rhs.url_base_path ||
-        lhs.requires_authentication != rhs.requires_authentication) {
-        return false;
-    }
-
-    return !lhs.requires_authentication || (lhs.username == rhs.username && lhs.password == rhs.password);
+    // the fields that choose the session, normalized
+    auto const chosen = [](SessionSource const& source) {
+        auto ret = source.remote ? source.normalized() : SessionSource{};
+        if (!ret.requires_authentication) {
+            ret.username.clear();
+            ret.password.clear();
+        }
+        return ret;
+    };
+    return chosen(*this) == chosen(that);
 }
 
 } // namespace tr::app

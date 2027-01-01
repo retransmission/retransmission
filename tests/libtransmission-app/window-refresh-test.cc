@@ -7,11 +7,9 @@
 #include <chrono>
 #include <cstddef> // size_t
 #include <cstdint> // int64_t
-#include <ctime> // std::time()
 #include <iterator> // std::empty(), std::size()
 #include <optional>
 #include <ostream>
-#include <tuple> // std::ignore
 #include <utility> // std::move
 #include <vector>
 
@@ -30,8 +28,7 @@
 #include "libtransmission-app/window-refresh.h"
 
 #include "../libtransmission/fake-timer.h"
-#include "mock-rpc-server.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 #include "torrent-get-helpers.h"
 
 using namespace std::literals;
@@ -41,6 +38,7 @@ using tr::app::WindowParts;
 namespace tr::app
 {
 // so failures name the parts instead of printing bytes
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(WindowParts const& parts, std::ostream* os)
 {
     static auto constexpr Names = std::to_array<char const*>({ "Connection", "Status", "Actions" });
@@ -64,17 +62,15 @@ class AppWindowRefreshTest
     , public SessionUnderTest<>
 {
 protected:
-    // lists one torrent for each id, seeding, that may reannounce at `announce_at`
-    void list_torrents(std::vector<tr_torrent_id_t> const& ids, time_t const announce_at = 0)
+    // lists one torrent for each id, seeding, with `n_peers` peers
+    void list_torrents(std::vector<tr_torrent_id_t> const& ids, int64_t const n_peers = 0)
     {
         auto rows = tr_variant::Vector{};
         for (auto const id : ids) {
-            rows.emplace_back(make_row(
-                id,
-                kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_SEED)),
-                kv(TR_KEY_manual_announce_time, static_cast<int64_t>(announce_at))));
+            rows.emplace_back(
+                make_row(id, kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_SEED)), kv(TR_KEY_peers_connected, n_peers)));
         }
-        session_.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Complete, std::time(nullptr));
+        session_.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Complete);
     }
 
     // runs the UI loop's next turn, and returns what it refreshed; nullopt if nothing
@@ -146,13 +142,13 @@ TEST_F(AppWindowRefreshTest, eachSessionChangeRefreshesTheParts)
         WindowParts parts;
     };
 
-    auto const tests = std::array{
-        LocalTest{ session_.source_changed, { Connection } },
-        LocalTest{ session_.stopped, { Connection } },
-        LocalTest{ session_.connection_status_changed, { Connection } },
-        LocalTest{ session_.stats_updated, { Status, Actions } },
-        LocalTest{ session_.type_changed, { Actions } },
-    };
+    auto const tests = std::to_array<LocalTest>({
+        { .signal = session_.source_changed, .parts = { Connection } },
+        { .signal = session_.stopped, .parts = { Connection } },
+        { .signal = session_.connection_status_changed, .parts = { Connection } },
+        { .signal = session_.stats_updated, .parts = { Status } },
+        { .signal = session_.type_changed, .parts = { Actions } },
+    });
 
     for (auto const& test : tests) {
         test.signal();
@@ -167,17 +163,22 @@ TEST_F(AppWindowRefreshTest, theTorrentsRefreshTheSpeedsAndTheActions)
     list_torrents({ 1, 2 }); // rows inserted
     EXPECT_EQ(Parts, next_turn());
 
-    list_torrents({ 1, 2 }, std::time(nullptr) + 60); // fields changed
-    EXPECT_EQ(Parts, next_turn());
+    list_torrents({ 1, 2 }, 5); // a field neither part reads
+    EXPECT_EQ(std::nullopt, next_turn());
+
+    auto rows = tr_variant::Vector{};
+    rows.emplace_back(make_row(1, kv(TR_KEY_status, static_cast<int64_t>(TR_STATUS_STOPPED))));
+    session_.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Partial);
+    EXPECT_EQ(WindowParts{ WindowPart::Actions }, next_turn());
 
     // the speeds that the statusbar and the tray show come with the refresh
-    auto rows = tr_variant::Vector{};
+    rows.clear();
     rows.emplace_back(make_row(1, kv(TR_KEY_rate_download, int64_t{ 2000 })));
-    session_.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Partial, std::time(nullptr));
-    EXPECT_EQ(Parts, next_turn());
+    session_.torrents().update(make_args(std::move(rows)), tr::app::TorrentList::Coverage::Partial);
+    EXPECT_EQ(WindowParts{ WindowPart::Status }, next_turn());
     EXPECT_LT(0U, refresh_.transfer_stats().speed_down.base_quantity());
 
-    session_.torrents().clear(); // rows removed, e.g. as the session stops
+    session_.torrents().clear(); // rows cleared, e.g. as the session stops
     EXPECT_EQ(Parts, next_turn());
 }
 
@@ -188,23 +189,6 @@ TEST_F(AppWindowRefreshTest, thePrefsRefreshTheirParts)
 
     prefs_.set(TR_KEY_show_toolbar, !prefs_.get<bool>(TR_KEY_show_toolbar));
     EXPECT_EQ(std::nullopt, next_turn());
-}
-
-TEST_F(AppWindowRefreshTest, theTrayFollowsANetworkError)
-{
-    auto const server = MockRpcServer{ /*advertise_tr5=*/true, /*require_auth=*/false, "not json" };
-    rpc_.start(server.url());
-    std::ignore = exec_and_wait(rpc_, loop_, TR_KEY_session_stats);
-    ASSERT_TRUE(session_.has_network_error());
-    EXPECT_EQ((WindowParts{ WindowPart::Status, WindowPart::Connection }), next_turn());
-
-    // the same error again leaves the tray alone
-    session_.connection_status_changed();
-    EXPECT_EQ(WindowParts{ WindowPart::Connection }, next_turn());
-
-    rpc_.stop();
-    session_.connection_status_changed();
-    EXPECT_EQ((WindowParts{ WindowPart::Status, WindowPart::Connection }), next_turn());
 }
 
 TEST_F(AppWindowRefreshTest, nothingRefreshesOnceTheSessionShutsDown)

@@ -50,7 +50,7 @@
 "%lu Files" = "%lu Ficheiros";
 
 /* Inspector -> Peers tab -> peers */
-"%lu incoming" = "%lu a receber";
+"%lu incoming" = "%lu de entrada";
 
 /* Prefs -> blocklist -> message */
 "%lu IP address rules in list" = "%lu regras de endereços IP na lista";
@@ -716,7 +716,7 @@
 "Private Torrent, non-tracker peer discovery disabled" = "Torrent privado, pesquisa de peers extra-tracker desactivada";
 
 /* Message window -> table column */
-"Process" = "Processar";
+"Process" = "Processo";
 
 /* Blocklist -> message */
 "Processing blocklist" = "A processar lista de bloqueio";
@@ -1043,7 +1043,7 @@
 "Total Ratio" = "Rácio total";
 
 /* Status Bar -> status menu */
-"Total Transfer" = "Total de transferências";
+"Total Transfer" = "Transferência total";
 
 /* Message window -> level */
 "Trace" = "Rasto";
@@ -1052,7 +1052,7 @@
 "Tracker" = "Tracker";
 
 /* Torrent -> status string */
-"Tracker returned error" = "O tracker responder com erro";
+"Tracker returned error" = "O tracker respondeu com erro";
 
 /* Torrent -> status string */
 "Tracker returned warning" = "O tracker respondeu com aviso";

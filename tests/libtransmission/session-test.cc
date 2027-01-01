@@ -11,7 +11,7 @@
 #include <cstdlib>
 #include <cstring>
 #include <ctime>
-#include <functional>
+#include <filesystem>
 #include <future>
 #include <initializer_list>
 #include <map>
@@ -33,6 +33,7 @@
 #include <netinet/in.h>
 #include <sys/socket.h>
 #include <sys/time.h> // timeval
+#include <unistd.h> // symlink()
 #endif
 
 #ifdef __linux__
@@ -47,13 +48,14 @@
 #include <gtest/gtest.h>
 
 #ifdef WITH_UTP
-#include <libutp/utp.h> // UTP_UDP_DONTFRAG
+#include <libutp/utp.h>
 #endif
 
 #include <libtransmission/transmission.h>
 
 #include <libtransmission/announcer.h>
 #include <libtransmission/bandwidth.h>
+#include <libtransmission/clients.h>
 #include <libtransmission/constants.h>
 #include <libtransmission/crypto-utils.h>
 #include <libtransmission/file-utils.h> // tr_file_read(), tr_file_save()
@@ -62,6 +64,7 @@
 #include <libtransmission/macros.h>
 #include <libtransmission/net.h>
 #include <libtransmission/peer-mgr.h>
+#include <libtransmission/peer-socket-utp.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/session-id.h>
 #include <libtransmission/session.h>
@@ -74,7 +77,7 @@
 #include <libtransmission/version.h>
 
 #include "loopback-server.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using namespace std::literals;
 using namespace tr::Values;
@@ -282,6 +285,13 @@ TEST_F(SessionTest, peerId)
 
         EXPECT_EQ(0, val % 36);
     }
+
+    if (peer_id_prefix.starts_with("-" TR_PROJ_PEER_ID_CODE)) {
+        auto const peer_id = tr_peerIdInit();
+        auto client = std::array<char, 128>{};
+        tr_clientForId(client.data(), client.size(), peer_id);
+        EXPECT_TRUE(std::string_view{ client.data() }.starts_with(TR_PROJ_APPNAME_TITLECASE " "sv)) << client.data();
+    }
 }
 
 namespace current_time_mock
@@ -401,6 +411,106 @@ TEST_F(SessionTest, loadSettingsHonorsAppDefaults)
     flag = settings.value_if<bool>(TR_KEY_peer_port_random_on_start);
     ASSERT_TRUE(flag);
     EXPECT_FALSE(*flag);
+}
+
+TEST_F(SessionTest, keepsACopyOfASettingsFileItCanNotParse)
+{
+    auto const config_dir = fmt::format("{:s}/bad-settings", sandboxDir());
+    auto const filename = tr_sessionGetSettingsFilename(config_dir);
+    auto const copy = fmt::format("{:s}.bad", filename);
+    auto const contents_of = [](std::string_view const path) {
+        auto contents = std::vector<char>{};
+        EXPECT_TRUE(tr_file_read(path, contents)) << path;
+        return std::string{ std::data(contents), std::size(contents) };
+    };
+
+    // no copy of a file that is missing, or that parses
+    EXPECT_FALSE(std::empty(tr_sessionLoadSettings(config_dir)));
+    createFileWithContents(filename, R"({ "rpc_enabled": true })"sv);
+    EXPECT_FALSE(std::empty(tr_sessionLoadSettings(config_dir)));
+    EXPECT_FALSE(tr_sys_path_exists(copy));
+
+    // no comma after `true`, then no object
+    for (auto const contents : { R"({ "rpc_enabled": true "rpc_port": 1234 })"sv, R"([ "rpc_enabled" ])"sv }) {
+        createFileWithContents(filename, contents);
+        EXPECT_FALSE(tr_sessionLoadSettings(config_dir).value_if<bool>(TR_KEY_rpc_enabled).value_or(true));
+        EXPECT_EQ(contents, contents_of(copy));
+#ifndef _WIN32
+        // it may hold a plaintext RPC password
+        using std::filesystem::perms;
+        EXPECT_EQ(perms::owner_read | perms::owner_write, std::filesystem::status(copy).permissions());
+        std::filesystem::permissions(copy, perms::others_read, std::filesystem::perm_options::add);
+#endif
+        EXPECT_EQ(contents, contents_of(filename));
+    }
+
+    // edited while the session ran, so nothing has loaded it before the save replaces it
+    static auto constexpr Edited = R"({ "rpc_enabled": )"sv;
+    createFileWithContents(tr_sessionGetSettingsFilename(sandboxDir()), Edited);
+    tr_sessionSaveSettings(session_, sandboxDir(), {});
+    EXPECT_EQ(Edited, contents_of(fmt::format("{:s}.bad", tr_sessionGetSettingsFilename(sandboxDir()))));
+    EXPECT_NE(Edited, contents_of(tr_sessionGetSettingsFilename(sandboxDir())));
+}
+
+TEST_F(SessionTest, reloadKeepsSettingsIfTheFileCanNotBeLoaded)
+{
+    auto const filename = tr_sessionGetSettingsFilename(sandboxDir());
+    auto const app_defaults = tr_sessionGetSettings(session_);
+    auto const reload = [this, &app_defaults] {
+        tr_sessionReloadSettings(session_, app_defaults);
+        return tr_sessionGetPeerLimitPerTorrent(session_);
+    };
+    auto const n_logged = [&filename](auto const& func) {
+        tr_logClearQueue();
+        tr_logSetQueueEnabled(true);
+        func();
+        tr_logSetQueueEnabled(false);
+        return std::ranges::count_if(tr_logGetQueue(), [&filename](auto const& msg) {
+            return msg.message.find(filename) != std::string::npos;
+        });
+    };
+
+    // control case
+    createFileWithContents(filename, "{ \"peer_limit_per_torrent\": 11 }\n"sv);
+    EXPECT_EQ(11U, reload());
+
+    // empty, truncated, then closed too early
+    for (auto const contents : { ""sv, R"({ "peer_limit_per_torrent": 22, )"sv, R"({ }, "peer_limit_per_torrent": 22 })"sv }) {
+        createFileWithContents(filename, contents);
+        EXPECT_EQ(11U, reload()) << contents;
+    }
+
+    // missing, which is a failure only on a reload
+    EXPECT_TRUE(tr_sys_path_remove(filename));
+    EXPECT_EQ(1, n_logged([&reload] { EXPECT_EQ(11U, reload()); }));
+    EXPECT_EQ(0, n_logged([this] { EXPECT_FALSE(std::empty(tr_sessionLoadSettings(sandboxDir()))); }));
+
+    // can't be read
+    EXPECT_TRUE(tr_sys_dir_create(filename, 0, 0777));
+    EXPECT_EQ(1, n_logged([&reload] { EXPECT_EQ(11U, reload()); }));
+    EXPECT_TRUE(tr_sys_path_remove(filename));
+
+#ifndef _WIN32
+    // can't be looked up: a symlink to itself
+    EXPECT_EQ(0, symlink(filename.c_str(), filename.c_str()));
+    EXPECT_EQ(1, n_logged([&reload] { EXPECT_EQ(11U, reload()); }));
+    EXPECT_EQ(1, n_logged([this] { EXPECT_FALSE(std::empty(tr_sessionLoadSettings(sandboxDir()))); }));
+    EXPECT_TRUE(tr_sys_path_remove(filename));
+#endif
+
+    createFileWithContents(filename, R"({ "peer_limit_per_torrent": 22 })"sv);
+    EXPECT_EQ(22U, reload());
+}
+
+TEST_F(SessionTest, loadsSettingsUpToAStrayBrace)
+{
+    auto const config_dir = fmt::format("{:s}/stray-brace", sandboxDir());
+    createFileWithContents(
+        tr_sessionGetSettingsFilename(config_dir),
+        R"({ "peer_limit_per_torrent": 22 }, "peer_limit_global": 33 })"sv);
+    auto const settings = tr_sessionLoadSettings(config_dir);
+    EXPECT_EQ(22, settings.value_if<int64_t>(TR_KEY_peer_limit_per_torrent));
+    EXPECT_NE(33, settings.value_if<int64_t>(TR_KEY_peer_limit_global));
 }
 
 TEST_F(SessionTest, honorsSettings)
@@ -1095,24 +1205,24 @@ TEST_F(SessionTest, dontFragmentSendPutsTheSocketOptionBack)
 
         static auto constexpr Payload = std::array<char, 4>{ 'p', 'i', 'n', 'g' };
         auto buf = std::array<char, 16>{};
+        auto const send_and_receive = [&](tr_dont_fragment const dont_fragment, std::chrono::milliseconds const timeout) {
+            blockingRunInSessionThread([&] {
+                udpCore()->sendto(std::data(Payload), std::size(Payload), receiver.addr(), receiver.addrLen(), dont_fragment);
+            });
+            return receiver.receive(buf, timeout);
+        };
 
         // Windows can't send from the session's IPv6 address, a global one, to ::1
-        blockingRunInSessionThread(
-            [&] { udpCore()->sendto(std::data(Payload), std::size(Payload), receiver.addr(), receiver.addrLen(), false); });
-        if (receiver.receive(buf, 1s) != std::size(Payload)) {
+        if (send_and_receive(tr_dont_fragment::SocketDefault, 1s) != std::size(Payload)) {
             continue;
         }
 
-        auto const [before, after] = blockingRunInSessionThread([&] {
-            auto const old = get_option();
-            udpCore()->sendto(std::data(Payload), std::size(Payload), receiver.addr(), receiver.addrLen(), true);
-            return std::pair{ old, get_option() };
-        });
-        EXPECT_EQ(before, after);
-
-        // the datagram went out
-        ASSERT_EQ(std::size(Payload), receiver.receive(buf, 5s));
-        EXPECT_EQ(0, std::memcmp(std::data(Payload), std::data(buf), std::size(Payload)));
+        auto const before = blockingRunInSessionThread(get_option);
+        for (auto const dont_fragment : { tr_dont_fragment::Off, tr_dont_fragment::On }) {
+            ASSERT_EQ(std::size(Payload), send_and_receive(dont_fragment, 5s));
+            EXPECT_EQ(0, std::memcmp(std::data(Payload), std::data(buf), std::size(Payload)));
+            EXPECT_EQ(before, blockingRunInSessionThread(get_option));
+        }
         ++n_checked;
     }
 
@@ -1121,71 +1231,39 @@ TEST_F(SessionTest, dontFragmentSendPutsTheSocketOptionBack)
     }
 }
 
-namespace
+// Windows loopback delivers a datagram above its MTU whole, with or without don't-fragment.
+#if defined(WITH_UTP) && !defined(_WIN32)
+// libutp marks its MTU probes UTP_UDP_DONTFRAG, and packets built before the path narrowed UTP_UDP_FRAGMENT.
+TEST_F(SessionTest, utpSendHonorsFragmentFlags)
 {
-class DontFragmentTest : public SessionTest
-{
-protected:
-    void SetUp() override
-    {
-        SessionTest::SetUp();
-#ifdef _WIN32
-        GTEST_SKIP() << "Windows loopback delivers a datagram above its MTU whole, with or without don't-fragment";
-#endif
+    auto const receiver = LoopbackReceiver{ "::1" };
+    auto const sock = udpCore()->socket6();
+    if (!is_valid_socket(sock) || !receiver.ok()) {
+        GTEST_SKIP() << "no UDP IPv6 socket or no IPv6 loopback";
     }
 
-    // Sends `payload` to `to` from the session's UDP socket.
-    using Send = std::function<void(std::vector<char> const& payload, LoopbackReceiver const& to, bool dont_fragment)>;
+    // A 65548-byte IPv6 packet: above loopback's MTU on Linux (65536), macOS and FreeBSD (16384).
+    // IPv4 can't go above Linux's: its packets end at 65535 bytes.
+    auto const payload = std::vector<uint8_t>(65500U, 'x');
+    auto buf = std::vector<char>(std::size(payload) + 1U);
+    auto const send_and_receive = [&](uint32_t const flags) {
+        blockingRunInSessionThread([&] {
+            tr_utp_send_to(session_, std::data(payload), std::size(payload), receiver.addr(), receiver.addrLen(), flags);
+        });
+        return receiver.receive(buf, 500ms);
+    };
 
-    // A datagram larger than loopback's MTU goes out in fragments, unless `send` sets don't-fragment.
-    void expectDroppedOnlyWithDontFragment(Send const& send)
-    {
-        if (!is_valid_socket(udpCore()->socket6())) {
-            GTEST_SKIP() << "no UDP IPv6 socket";
-        }
-
-        auto const receiver = LoopbackReceiver{ "::1" };
-        if (!receiver.ok()) {
-            GTEST_SKIP() << "no IPv6 loopback";
-        }
-
-        // A 65548-byte IPv6 packet: above loopback's MTU on Linux (65536), macOS and FreeBSD (16384).
-        // IPv4 can't go above Linux's: its packets end at 65535 bytes.
-        auto const payload = std::vector<char>(65500U, 'x');
-        auto buf = std::vector<char>(std::size(payload) + 1U);
-        auto const send_and_receive = [&](bool const dont_fragment) {
-            blockingRunInSessionThread([&] { send(payload, receiver, dont_fragment); });
-            return receiver.receive(buf, 500ms);
-        };
-
-        if (send_and_receive(false) != std::size(payload)) {
-            GTEST_SKIP() << "this system doesn't send a fragmented datagram this large";
-        }
-        EXPECT_EQ(std::nullopt, send_and_receive(true));
+    if (send_and_receive(0U) != std::size(payload)) {
+        GTEST_SKIP() << "this system doesn't send a fragmented datagram this large";
     }
-};
-} // namespace
+    EXPECT_EQ(std::nullopt, send_and_receive(UTP_UDP_DONTFRAG));
 
-TEST_F(DontFragmentTest, udpSendIsNotFragmented)
-{
-    expectDroppedOnlyWithDontFragment([this](auto const& payload, auto const& to, bool const dont_fragment) {
-        udpCore()->sendto(std::data(payload), std::size(payload), to.addr(), to.addrLen(), dont_fragment);
-    });
-}
-
-#ifdef WITH_UTP
-// libutp marks its MTU probes UTP_UDP_DONTFRAG.
-TEST_F(DontFragmentTest, utpProbeIsNotFragmented)
-{
-    expectDroppedOnlyWithDontFragment([this](auto const& payload, auto const& to, bool const dont_fragment) {
-        tr_utp_send_to(
-            session_,
-            reinterpret_cast<uint8_t const*>(std::data(payload)),
-            std::size(payload),
-            to.addr(),
-            to.addrLen(),
-            dont_fragment ? uint32_t{ UTP_UDP_DONTFRAG } : 0U);
-    });
+    // UTP_UDP_FRAGMENT clears don't-fragment on a socket that has it set
+    auto const option = tr_net_dont_fragment_option(AF_INET6);
+    ASSERT_TRUE(option);
+    auto const* const value = reinterpret_cast<char const*>(&option->value);
+    ASSERT_EQ(0, setsockopt(sock, option->level, option->name, value, sizeof(option->value)));
+    EXPECT_EQ(std::size(payload), send_and_receive(UTP_UDP_FRAGMENT));
 }
 #endif
 
@@ -1379,7 +1457,6 @@ protected:
             for (int n = 0; n < 3; ++n) {
                 udpCore()->sendto_soon(std::data(buf), std::size(buf), reinterpret_cast<sockaddr const*>(&to), sizeof(to));
             }
-            udpCore()->flush();
         });
         for (int n = 0; n < 3; ++n) {
             auto buf = std::array<uint8_t, 65536>{};
@@ -1798,7 +1875,7 @@ TEST_F(UdpTest, sendsMoreDatagramsThanTheQueueHolds)
     auto addr = sockaddr_in{};
     ASSERT_NO_FATAL_FAILURE(bindReceiver(rx_, addr));
 
-    // Two full queues and two more: two flushes while adding, then one by the flush timer.
+    // Two full queues and two more: two flushes while adding, then one by the flush event.
     static auto constexpr Count = size_t{ (64U * 2U) + 2U };
     blockingRunInSessionThread([&] {
         for (size_t i = 0; i < Count; ++i) {
@@ -1817,6 +1894,21 @@ TEST_F(UdpTest, sendsMoreDatagramsThanTheQueueHolds)
         ASSERT_EQ(100, n) << "datagram " << i << ": " << tr_net_strerror(sockerrno);
         EXPECT_EQ(static_cast<uint8_t>(i), buf[0]) << "datagram " << i << " arrived out of order";
     }
+}
+
+// What one callback queues goes out before the next callback runs, even one that is already due.
+TEST_F(UdpTest, sendsQueuedDatagramsBeforeTheNextCallback)
+{
+    auto const receiver = LoopbackReceiver{ "127.0.0.1"sv };
+    ASSERT_TRUE(receiver.ok());
+
+    auto buf = std::array<char, 100>{};
+    auto received = std::promise<std::optional<size_t>>{};
+    session_->queue_session_thread([&] {
+        session_->queue_session_thread([&] { received.set_value(receiver.receive(buf, 2s)); });
+        udpCore()->sendto_soon(std::data(buf), std::size(buf), receiver.addr(), receiver.addrLen());
+    });
+    EXPECT_EQ(std::size(buf), received.get_future().get());
 }
 
 // A datagram the kernel refuses is dropped alone: the datagrams queued before and after it arrive.
@@ -1905,6 +1997,108 @@ TEST_F(UdpTest, stopsSegmentingWhenNineAddressesRefuse)
 #else
     GTEST_SKIP() << "no UDP_SEGMENT to refuse";
 #endif
+}
+#ifdef WITH_UTP
+// The UDP sockets open before the µTP context exists, so the context must still get the
+// receive window that fits them: a whole window may arrive at once.
+TEST_F(UdpTest, utpWindowsFitUdpSocketBuffers)
+{
+    struct Sizes {
+        int rcvbuf = 0;
+        int rcv_window = -1;
+    };
+    auto done = std::promise<Sizes>{};
+    session_->run_in_session_thread([&] {
+        auto sizes = Sizes{};
+        if (session_->udp_core_) {
+            sizes.rcvbuf = session_->udp_core_->receive_buffer();
+        }
+        if (session_->utp_context != nullptr) {
+            sizes.rcv_window = session_->utp_receive_window;
+        }
+        done.set_value(sizes);
+    });
+    auto const sizes = done.get_future().get();
+
+    ASSERT_GT(sizes.rcvbuf, 0);
+    auto const rcv_window = tr_peer_socket_utp::socket_window(sizes.rcvbuf);
+    if (rcv_window == tr_peer_socket_utp::socket_window(0)) {
+        // libutp starts at this window, so a match would not show that it was applied
+        GTEST_SKIP() << "the UDP sockets hold a full window (raised rmem_max, or CAP_NET_ADMIN)";
+    }
+    EXPECT_EQ(rcv_window, sizes.rcv_window);
+}
+
+// The same on any host: a receive buffer smaller than a full window lowers the receive
+// window to fit it. UTP_RCVBUF, the data a connection may hold unread, and UTP_SNDBUF stay
+// at libutp's full window.
+TEST_F(SessionTest, utpWindowsFollowSmallUdpBuffers)
+{
+    static auto constexpr RcvBuf = 2 * 64 * 1024;
+
+    struct Windows {
+        int rcv = -1;
+        int rcvbuf = -1;
+        int sndbuf = -1;
+    };
+    auto done = std::promise<Windows>{};
+    session_->run_in_session_thread([&] {
+        auto* const ctx = session_->utp_context;
+        if (ctx == nullptr) {
+            done.set_value({});
+            return;
+        }
+        tr_utp_set_udp_buffers(session_, RcvBuf);
+        done.set_value(
+            { .rcv = session_->utp_receive_window,
+              .rcvbuf = utp_context_get_option(ctx, UTP_RCVBUF),
+              .sndbuf = utp_context_get_option(ctx, UTP_SNDBUF) });
+    });
+    auto const windows = done.get_future().get();
+
+    EXPECT_EQ(tr_peer_socket_utp::socket_window(RcvBuf), windows.rcv);
+    EXPECT_EQ(tr_peer_socket_utp::socket_window(0), windows.rcvbuf);
+    EXPECT_EQ(tr_peer_socket_utp::socket_window(0), windows.sndbuf);
+}
+
+// libutp asks for the ceiling at the SYN. A loopback route is the same from any bind address.
+TEST_F(SessionTest, utpProbesUpToTheRouteMtu)
+{
+    if (!tr_net_dont_fragment_option(AF_INET) || !tr_net_dont_fragment_option(AF_INET6)) {
+        GTEST_SKIP() << "no don't-fragment option for probes";
+    }
+
+    for (auto const address : { "127.0.0.1"sv, "::1"sv }) {
+        auto const [ss, sslen] = tr_socket_address::to_sockaddr(*tr_address::from_string(address), tr_port::from_host(9));
+        auto const* const to = reinterpret_cast<sockaddr const*>(&ss);
+        auto args = utp_callback_arguments{};
+        args.address = to; // NOLINT(cppcoreguidelines-pro-type-union-access)
+        args.address_len = sslen; // NOLINT(cppcoreguidelines-pro-type-union-access)
+
+        auto const ceiling = blockingRunInSessionThread([this, to, sslen] {
+            auto* const sock = utp_create_socket(session_->utp_context);
+            EXPECT_EQ(0, utp_connect(sock, to, sslen));
+            auto const ret = utp_get_stats(sock)->mtu_ceiling;
+            utp_close(sock);
+            return ret;
+        });
+        EXPECT_EQ(utp_route_udp_mtu(&args), ceiling) << address;
+    }
+}
+#endif
+
+TEST_F(SessionTest, queuedTorrentStartsWhenASlotFrees)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);
+    ASSERT_NE(nullptr, tor);
+
+    tr_sessionSetQueueEnabled(session_, tr_direction::Down, true);
+    tr_sessionSetQueueSize(session_, tr_direction::Down, 0);
+    tr_torrentStart(tor);
+    EXPECT_TRUE(tor->is_queued(tr_direction::Down));
+
+    tr_sessionSetQueueSize(session_, tr_direction::Down, 1);
+    EXPECT_TRUE(waitForStart(tor));
 }
 
 } // namespace tr::test

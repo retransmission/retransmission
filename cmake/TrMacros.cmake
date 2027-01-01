@@ -350,23 +350,24 @@ function(tr_allow_compile_if)
     tr_disable_source_files_compile(${FILES_DISALLOWED})
 endfunction()
 
-function(tr_win32_app_info TGT DESCR INTNAME ORIGFNAME)
+# Embeds version info in a Windows program. TGT is both its target's name and its file name.
+function(tr_win32_app_info TGT DESCR)
     if(NOT WIN32)
         return()
     endif()
 
     set(TR_FILE_DESCRIPTION "${DESCR}")
-    set(TR_INTERNAL_NAME "${INTNAME}")
-    set(TR_ORIGINAL_FILENAME "${ORIGFNAME}")
+    set(TR_INTERNAL_NAME "${TGT}")
+    set(TR_ORIGINAL_FILENAME "${TGT}.exe")
     if(ARGN)
         set(TR_MAIN_ICON "${ARGN}")
     endif()
 
-    configure_file("${PROJECT_SOURCE_DIR}/cmake/app-info.rc.in" "${INTNAME}-app-info.rc")
+    configure_file("${PROJECT_SOURCE_DIR}/cmake/app-info.rc.in" "${TGT}-app-info.rc")
 
     target_sources(${TGT}
         PRIVATE
-            "${CMAKE_CURRENT_BINARY_DIR}/${INTNAME}-app-info.rc")
+            "${CMAKE_CURRENT_BINARY_DIR}/${TGT}-app-info.rc")
 endfunction()
 
 function(tr_select_library LIBNAMES FUNCNAME DIRS OVAR)
@@ -381,47 +382,6 @@ function(tr_select_library LIBNAMES FUNCNAME DIRS OVAR)
         endif()
     endforeach()
     set(${OVAR} "${LIBNAME}" PARENT_SCOPE)
-endfunction()
-
-function(tr_fixup_bundle_item BUNDLE_DIR BUNDLE_ITEMS DEP_DIRS)
-    while(BUNDLE_ITEMS)
-        list(GET BUNDLE_ITEMS 0 ITEM)
-        list(REMOVE_AT BUNDLE_ITEMS 0)
-
-        set(ITEM_FULL_BUNDLE_PATH "${BUNDLE_DIR}/${ITEM}")
-        get_filename_component(ITEM_FULL_BUNDLE_DIR "${ITEM_FULL_BUNDLE_PATH}" PATH)
-
-        unset(ITEM_DEPS)
-        get_prerequisites("${ITEM_FULL_BUNDLE_PATH}" ITEM_DEPS 1 0 "${ITEM_FULL_BUNDLE_PATH}" "${DEP_DIRS}")
-
-        foreach(DEP IN LISTS ITEM_DEPS)
-            gp_resolve_item("${ITEM_FULL_BUNDLE_PATH}" "${DEP}" "${ITEM_FULL_BUNDLE_DIR}" "${DEP_DIRS}" DEP_FULL_PATH)
-
-            if(DEP_FULL_PATH MATCHES "[.]dylib$")
-                get_filename_component(DEP_NAME "${DEP_FULL_PATH}" NAME)
-                file(COPY "${DEP_FULL_PATH}" DESTINATION "${BUNDLE_DIR}/Contents/MacOS/")
-                set(DEP_BUNDLE_PATH "Contents/MacOS/${DEP_NAME}")
-            elseif(DEP_FULL_PATH MATCHES "^(.+)/(([^/]+[.]framework)/.+)$")
-                set(DEP_NAME "${CMAKE_MATCH_2}")
-                file(
-                    COPY "${CMAKE_MATCH_1}/${CMAKE_MATCH_3}"
-                    DESTINATION "${BUNDLE_DIR}/Contents/Frameworks/"
-                    PATTERN "Headers" EXCLUDE)
-                set(DEP_BUNDLE_PATH "Contents/Frameworks/${DEP_NAME}")
-            else()
-                message(FATAL_ERROR "Don't know how to fixup '${DEP_FULL_PATH}'")
-            endif()
-
-            execute_process(COMMAND install_name_tool -change "${DEP}" "@rpath/${DEP_NAME}" "${ITEM_FULL_BUNDLE_PATH}")
-
-            set(DEP_FULL_BUNDLE_PATH "${BUNDLE_DIR}/${DEP_BUNDLE_PATH}")
-            execute_process(COMMAND chmod u+w "${DEP_FULL_BUNDLE_PATH}")
-            execute_process(COMMAND install_name_tool -id "@rpath/${DEP_NAME}" "${DEP_FULL_BUNDLE_PATH}")
-
-            list(REMOVE_ITEM BUNDLE_ITEMS "${DEP_BUNDLE_PATH}")
-            list(APPEND BUNDLE_ITEMS "${DEP_BUNDLE_PATH}")
-        endforeach()
-    endwhile()
 endfunction()
 
 function(tr_glib_compile_resources TGT NAME INPUT_DIR INPUT_FILE OUTPUT_FILE_BASE)

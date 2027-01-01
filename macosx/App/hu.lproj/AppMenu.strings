@@ -54,11 +54,11 @@
 "Verify Local Data" = "Helyi adatok ellenőrzése";
 "Set Location…" = "Adat fájl áthelyezése ide...";
 "Sort Torrents By" = "Átvitelek rendezése";
-"Progress" = "Folyamat";
+"Progress" = "Készültség";
 "State" = "Állapot";
 "Ascending" = "Növekvő";
 "Date Added" = "Hozzáadva";
-"Queue Order" = "Sor rendezése";
+"Queue Order" = "Várakozási sorrend";
 "Name" = "Név";
 "Create Torrent File…" = "Torrent fájl létrehozása...";
 "Tracker" = "Tracker";

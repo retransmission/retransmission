@@ -79,11 +79,8 @@ class RemoteWebMediator final : public tr_web::Mediator
 public:
     [[nodiscard]] std::optional<std::string_view> userAgent() const override
     {
-        return std::string_view{ user_agent_ };
+        return TR_USER_AGENT;
     }
-
-private:
-    std::string const user_agent_ = fmt::format("{:s}/{:s}", MyName, LONG_VERSION_STRING);
 };
 
 struct RemoteConfig {
@@ -2055,7 +2052,12 @@ void print_trackers_impl(tr_variant::Vector const& tracker_stats)
         }
         fmt::print("  Active in tier {:d}\n", *tier);
 
-        if (*has_announced && *announce_state != TR_TRACKER_INACTIVE) {
+        // an inactive tracker shows its last announce only if it was an error,
+        // which may be why nothing is scheduled; a success is stale, such as a
+        // stopped torrent's, and a timeout's "will retry" contradicts the
+        // "No updates scheduled" beside it
+        auto const is_error = !*last_announce_succeeded && !*last_announce_timed_out;
+        if (*has_announced && (*announce_state != TR_TRACKER_INACTIVE || is_error)) {
             auto const timestr = tr_strltime(now - *last_announce_time);
 
             if (*last_announce_succeeded) {

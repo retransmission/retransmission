@@ -5,9 +5,11 @@
 
 #pragma once
 
+#include <algorithm> // std::min()
 #include <cstddef> // size_t
 #include <cstdint>
-#include <ctime> // time_t
+#include <limits>
+#include <map>
 #include <memory>
 #include <optional>
 #include <ranges>
@@ -60,19 +62,17 @@ public:
         std::vector<size_t> inserted; // the rows the update inserted, ascending
         std::vector<TorrentChange> changed; // in row order
         TorrentFieldSet changed_fields; // the union of `changed[i].fields`
-        Ids added; // named torrents the session got within `AddedWindow` of `now`; each is reported once
-        Ids completed; // `left_until_done` reached zero after downloading something
+        Ids added; // by this client, or by another after a complete response listed some; each is reported once, when named
+        Ids completed; // `is_done()` became true, after downloading something
         Ids edited; // the session's copy of the metainfo changed: `edit_date` moved, or the metadata arrived
-        Ids need_info; // first seen without a name, e.g. a new magnet or a stats-only row; fetch their info
-        // the rows the response's `removed` named, those a complete response omitted,
-        // and those whose torrent a row lists under another id
+        Ids need_info; // nameless, e.g. a stats-only row: when first seen, and in each complete response; fetch their info
+        // the rows the response's `removed` named, those a complete response omitted, those whose
+        // torrent a row lists under another id, and those `remove()` dropped
         Ids removed;
+        bool cleared = false; // `clear()` emptied the list; the session keeps its torrents
 
         [[nodiscard]] bool any() const noexcept;
     };
-
-    // a torrent the session has had longer than this is not `added`, so a startup or renumbering list is quiet
-    static constexpr auto AddedWindow = time_t{ 60 };
 
     explicit TorrentList(Prefs const& prefs);
     ~TorrentList() = default;
@@ -81,27 +81,40 @@ public:
     TorrentList& operator=(TorrentList&&) = delete;
     TorrentList& operator=(TorrentList const&) = delete;
 
+    // Returns false, changing nothing, if the response shows that the session renumbered its torrents, as
+    // a restarted daemon may. The list then needs a `clear()` and a complete fetch.
+    // `fetch` numbers the response's request, in the order they were sent: replies can overtake each other,
+    // so a complete response doesn't remove a torrent that a later fetch was the first to list,
+    // and no response brings back a torrent that a later one, or `remove()`, has dropped.
     // Skips a row without a usable id, which also stops a complete response removing by absence,
     // and a row whose id `removed` names: the session is still closing it.
-    // A slot must not call `update()` or `clear()`.
-    // Returns false, changing nothing, if a row shows that the session renumbered its torrents, as a
-    // restarted daemon may: the row's id is listed with another info hash, or the row lists a listed
-    // torrent at a lower, unlisted id. The list then needs a `clear()` and a complete fetch. A row that
-    // lists a torrent at a higher, unlisted id, e.g. one removed and added again, replaces its old row:
-    // a session lists an info hash once.
-    bool update(tr_variant::Map const& args, Coverage coverage, time_t now);
+    // A slot must not call `update()`, `remove()` or `clear()`.
+    bool update(tr_variant::Map const& args, Coverage coverage, uint64_t fetch = 0U);
 
-    // for a removal this client asked for and the session confirmed; the rows are reported through
-    // `changed` as `removed`, as a response naming them would
-    void remove(Ids ids);
+    // For a removal this client asked for and the session confirmed; the rows are reported through
+    // `changed` as `removed`, as a response naming them would. `next_fetch` is the number of the next
+    // request, the first whose response can't be from before the removal.
+    void remove(Ids ids, uint64_t next_fetch = 0U);
 
-    // Removes every row as one run. Fires the row signals only: the session keeps its torrents.
+    // `id` is a torrent that this client has just added, so it is new even if the session's first list has it.
+    void expect(tr_torrent_id_t const id) noexcept
+    {
+        last_old_id_ = std::min(last_old_id_, id - 1);
+    }
+
+    // Removes every row as one run, then fires `changed` with `cleared` set: the session keeps its torrents.
     void clear();
 
     // Incremented by every `clear()`, so a fetch sent before it can drop its reply.
     [[nodiscard]] constexpr uint64_t generation() const noexcept
     {
         return generation_;
+    }
+
+    // Whether a complete response has listed the session's torrents since the last `clear()`.
+    [[nodiscard]] constexpr bool is_loaded() const noexcept
+    {
+        return is_loaded_;
     }
 
     [[nodiscard]] size_t size() const noexcept
@@ -133,7 +146,7 @@ public:
 
     [[nodiscard]] std::optional<size_t> row_of(tr_torrent_id_t id) const noexcept;
 
-    [[nodiscard]] auto torrents() const
+    [[nodiscard]] auto torrents() const noexcept
     {
         return entries_ | std::views::transform(&Entry::get);
     }
@@ -149,12 +162,13 @@ public:
     sigslot::signal<size_t /*row*/, size_t /*count*/> rows_removing;
     sigslot::signal<size_t /*row*/, size_t /*count*/> rows_removed;
 
-    // once per `update()` that did anything, and once per seed-ratio pref change a torrent follows
+    // once per `update()`, `remove()` or `clear()` that did anything, and once per seed-ratio pref change a torrent follows
     sigslot::signal<Changes const&> changed;
 
 private:
     struct Entry {
         std::unique_ptr<Torrent> torrent; // heap: a `Torrent` isn't assignable, and views hold its address
+        uint64_t first_fetch = 0U; // the `fetch` that listed it first
         bool added_reported = false;
 
         [[nodiscard]] Torrent const& get() const noexcept
@@ -198,21 +212,29 @@ private:
     void apply_rows(
         std::span<Row const> rows,
         std::span<tr_quark const> keys,
+        uint64_t fetch,
         std::vector<Entry>& newcomers,
         std::vector<Seen>& seen);
 
     // merges id-sorted `newcomers` into the list, one run per gap, in ascending row order
     void insert_runs(std::vector<Entry>& newcomers);
 
-    // erases the rows of ascending `ids`, one run at a time, in descending row order
-    void erase_runs(Ids const& ids);
+    // Erases the rows of `ids`, one run at a time, in descending row order; an earlier fetch than `fetch`
+    // won't bring any of them back. Returns the ids that had a row, ascending.
+    [[nodiscard]] Ids erase_runs(Ids ids, uint64_t fetch);
 
-    void report(std::span<Seen const> seen, Ids removed, time_t now);
+    void report(std::span<Seen const> seen, Ids removed, Coverage coverage);
     void report_seed_ratio_prefs_change();
 
     Prefs const& prefs_;
     std::vector<Entry> entries_; // sorted by id
+    std::map<tr_torrent_id_t, uint64_t> removed_; // since the last `clear()`: the first fetch that may list it again
     uint64_t generation_ = {};
+    bool is_loaded_ = false;
+    // A torrent with a higher id is new, since a session's ids only go up.
+    // None is until a complete response lists some, or `expect()` names one.
+    static constexpr auto NoneIsNew = std::numeric_limits<tr_torrent_id_t>::max();
+    tr_torrent_id_t last_old_id_ = NoneIsNew;
     bool updating_ = false; // a slot that re-entered `update()` would corrupt the runs
     sigslot::scoped_connection prefs_connection_;
 };

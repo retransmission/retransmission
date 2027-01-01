@@ -26,7 +26,7 @@
 #include "libtransmission-app/torrent.h"
 
 #include "mock-rpc-server.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 using namespace std::literals;
 using namespace tr::app;
@@ -141,6 +141,19 @@ TEST_F(AppAddPromptTest, namingTheSameSourceAgainChangesNothing)
     EXPECT_TRUE(std::empty(watcher.types));
 }
 
+// a field the user leaves alone has the name as the link spells it
+TEST_F(AppAddPromptTest, aNameMayStartOrEndWithSpaces)
+{
+    auto prompt = AddPrompt{ session_, AddData{ fmt::format("{:s}%20", MagnetLink) } };
+    auto const watcher = Watcher{ prompt };
+    EXPECT_EQ("Example "sv, prompt.source_text());
+
+    prompt.set_source("Example "sv);
+
+    EXPECT_TRUE(std::empty(watcher.types));
+    EXPECT_EQ(Type::Magnet, prompt.add().type);
+}
+
 TEST_F(AppAddPromptTest, aListedTorrentIsDroppedAndReported)
 {
     add_and_list(Arch);
@@ -195,27 +208,54 @@ TEST_F(AppAddPromptTest, aClearedSourceLeavesNothingToAccept)
 }
 
 // e.g. a dialog accepted by a mnemonic while its text field has focus
-TEST_F(AppAddPromptTest, acceptingTypedTextShowsItsSourceFirst)
+TEST_F(AppAddPromptTest, acceptNamesTypedTextFirst)
 {
     auto prompt = AddPrompt{ session_, AddData{} };
-    auto const watcher = Watcher{ prompt };
 
     prompt.edit_source(" \t"sv);
     EXPECT_FALSE(prompt.can_accept());
 
-    auto const source = copy_asset(Arch);
-    prompt.edit_source(source);
+    prompt.edit_source(copy_asset(Arch));
     EXPECT_TRUE(prompt.can_accept());
-    EXPECT_TRUE(std::empty(watcher.types));
-
-    // the user's file choices were for no files
-    EXPECT_FALSE(prompt.accept({}, false));
-    EXPECT_EQ(std::vector{ Type::File }, watcher.types);
-    EXPECT_EQ(source, prompt.source_text());
-
-    prompt.edit_source(source);
     EXPECT_TRUE(prompt.accept({}, false));
     ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().size() == 1U; }));
+}
+
+// A download link may work only once.
+TEST_F(AppAddPromptTest, acceptLeavesATypedUrlToTheSession)
+{
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    server.serve_on_get(asset_contents(Arch));
+
+    auto prompt = AddPrompt{ session_, AddData{} };
+    prompt.edit_source(fmt::format("http://127.0.0.1:{:d}/x.torrent", server.port()));
+    EXPECT_TRUE(prompt.accept({}, false));
+    ASSERT_TRUE(loop_.pump_until([this] { return session_.torrents().size() == 1U; }));
+    EXPECT_EQ(1U, std::size(server.request_bodies()));
+}
+
+// e.g. the user leaves the field to copy the rest of a link, or to cancel
+TEST_F(AppAddPromptTest, typedTextThatCantBeAddedWaitsForAccept)
+{
+    add_and_list(Arch);
+
+    for (auto const& text : { "magnet:?xt=urn:btih:0123"s, sandbox_dir(), copy_asset(Arch, "again.torrent"sv) }) {
+        auto prompt = AddPrompt{ session_, AddData{} };
+        auto const watcher = Watcher{ prompt };
+
+        prompt.edit_source(text);
+        prompt.set_source(text);
+        loop_.drain();
+        EXPECT_TRUE(std::empty(watcher.types)) << text;
+        EXPECT_TRUE(std::empty(reports_)) << text;
+        EXPECT_FALSE(prompt.should_clear_source_field()) << text;
+        EXPECT_TRUE(prompt.can_accept()) << text;
+
+        EXPECT_FALSE(prompt.accept({}, false)) << text;
+        EXPECT_TRUE(prompt.should_clear_source_field()) << text;
+        ASSERT_TRUE(loop_.pump_until([this] { return !std::empty(reports_); })) << text;
+        reports_.clear();
+    }
 }
 
 TEST_F(AppAddPromptTest, typingOverASourceAndClearingItLeavesNothingToAccept)
@@ -245,6 +285,31 @@ TEST_F(AppAddPromptTest, aUrlShowsAtOnceAndAgainOnceFetched)
     EXPECT_EQ(Type::Metainfo, watcher.types.back());
     EXPECT_EQ(url, prompt.source_text());
     EXPECT_FALSE(std::empty(prompt.add().files()));
+}
+
+TEST_F(AppAddPromptTest, aDroppedSourceClearsTheFieldUnlessTheUserIsTyping)
+{
+    add_and_list(Arch);
+
+    auto server = MockRpcServer{ /*advertise_tr5=*/true };
+    server.serve_on_get(asset_contents(Arch));
+    auto const url = fmt::format("http://127.0.0.1:{:d}/x.torrent", server.port());
+
+    for (auto const typing : { false, true }) {
+        auto prompt = AddPrompt{ session_, AddData{} };
+        auto const watcher = Watcher{ prompt };
+        prompt.set_source(url);
+        EXPECT_FALSE(prompt.should_clear_source_field());
+
+        if (typing) {
+            prompt.edit_source("magnet:"sv);
+        }
+
+        ASSERT_TRUE(loop_.pump_until([&watcher] { return std::size(watcher.types) == 2U; }));
+        EXPECT_EQ(Type::None, watcher.types.back());
+        EXPECT_EQ(!typing, prompt.should_clear_source_field());
+        EXPECT_EQ(typing, prompt.can_accept());
+    }
 }
 
 TEST_F(AppAddPromptTest, acceptSendsTheAddWithTheUsersChoices)
@@ -300,7 +365,7 @@ TEST_F(AppAddPromptTest, anEndedPromptIgnoresItsUser)
     auto prompt = AddPrompt{ session_, AddData{ MagnetLink } };
     auto const watcher = Watcher{ prompt };
 
-    prompt.cancel();
+    prompt.end();
     prompt.edit_source(copy_asset(Arch));
     prompt.set_source(copy_asset(Debian));
 
@@ -322,7 +387,7 @@ TEST_F(AppAddPromptTest, aFetchThatLandsAfterTheEndDoesNothing)
     auto prompt = AddPrompt{ session_, AddData{} };
     auto const watcher = Watcher{ prompt };
     prompt.set_source(fmt::format("http://127.0.0.1:{:d}/x.torrent", server.port()));
-    prompt.cancel();
+    prompt.end();
 
     ASSERT_TRUE(loop_.pump_until([&server] { return !std::empty(server.request_bodies()); }));
     loop_.drain(std::chrono::milliseconds{ 200 });

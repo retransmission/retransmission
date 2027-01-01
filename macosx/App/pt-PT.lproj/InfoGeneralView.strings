@@ -1,11 +1,11 @@
 "Pieces:" = "Pedaços:";
 "N/A" = "N/D";
-"Privacy:" = "Seguro:";
-"Location:" = "Ficheiro:";
+"Privacy:" = "Privacidade:";
+"Location:" = "Localização:";
 "Location" = "Localização";
 "Creator:" = "Criador:";
 "Created On:" = "Criado em:";
 "Comment:" = "Comentário:";
 "Hash:" = "Hash:";
 "Details" = "Informação do torrent";
-"Was:" = "Was:";
+"Was:" = "Antes:";

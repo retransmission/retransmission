@@ -322,6 +322,40 @@ TEST_F(CompletionTest, sizeWhenDone)
     EXPECT_EQ(block_info.total_size() - (uint64_t{ 16U } * block_info.piece_size()), completion.size_when_done());
 }
 
+TEST_F(CompletionTest, sizeWhenDoneCache)
+{
+    auto constexpr PieceSize = TrBlockSize + (TrBlockSize / 2U);
+    auto const block_info = tr_block_info{ 2U * uint64_t{ PieceSize }, PieceSize };
+    auto wanted_checks = size_t{};
+    auto completion = tr_completion{ [&wanted_checks](tr_piece_index_t const piece) {
+                                        ++wanted_checks;
+                                        return piece == 0U;
+                                    },
+                                     &block_info };
+
+    EXPECT_EQ(PieceSize, completion.size_when_done());
+    completion.add_block(0);
+    wanted_checks = 0;
+    EXPECT_EQ(PieceSize - TrBlockSize, completion.left_until_done());
+    EXPECT_EQ(0U, wanted_checks);
+
+    completion.remove_piece(0);
+    wanted_checks = 0;
+    EXPECT_EQ(PieceSize, completion.left_until_done());
+    EXPECT_EQ(0U, wanted_checks);
+
+    // Block 1 spans both pieces.
+    completion.add_block(1);
+    EXPECT_EQ(PieceSize + (TrBlockSize / 2U), completion.size_when_done());
+    completion.remove_piece(0);
+    EXPECT_EQ(PieceSize, completion.size_when_done());
+
+    completion.add_block(2);
+    EXPECT_EQ(PieceSize + TrBlockSize, completion.size_when_done());
+    completion.remove_piece(1);
+    EXPECT_EQ(PieceSize, completion.size_when_done());
+}
+
 TEST_F(CompletionTest, createPieceBitfield)
 {
     auto torrent = TestTorrent{};

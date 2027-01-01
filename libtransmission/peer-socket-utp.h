@@ -25,14 +25,17 @@ class TimerMaker;
 class tr_peer_socket_utp : public tr_peer_socket
 {
 public:
+    // `receive_window` caps the window the connection advertises; UTP_RCVBUF caps the data it holds unread.
     [[nodiscard]] static std::shared_ptr<tr_peer_socket_utp> create(
         tr_socket_address const& socket_address,
         UTPSocket* sock,
-        tr::TimerMaker& timer_maker);
+        tr::TimerMaker& timer_maker,
+        int receive_window);
     [[nodiscard]] static std::shared_ptr<tr_peer_socket_utp> create(
         tr_socket_address const& socket_address,
         struct_utp_context* ctx,
-        tr::TimerMaker& timer_maker);
+        tr::TimerMaker& timer_maker,
+        int receive_window);
 
     static void init(struct_utp_context* ctx);
 
@@ -40,6 +43,10 @@ public:
     // peer IOs, so that the ACKs which follow advertise the window after that read.
     // Call it after a batch of incoming UDP packets, before issuing deferred ACKs.
     static void read_received();
+
+    // The receive window of a µTP connection on a UDP socket whose SO_RCVBUF, as getsockopt()
+    // reports it, is `udp_buffer`; 0 or less means unknown.
+    [[nodiscard]] static int socket_window(int udp_buffer) noexcept;
 
 protected:
     explicit tr_peer_socket_utp(tr_socket_address const& socket_address);

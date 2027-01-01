@@ -25,11 +25,11 @@
 "Add window:" = "Übertragungseinstellungen:";
 "Only when there are multiple files" = "Nur wenn die Übertragung mehrere Dateien enthält";
 "Only when adding manually" = "Nur beim manuellen Hinzufügen einer Übertragung";
-"Append \".part\" to incomplete files' names" = "„.part“ an Dateinamen unvollständer Übertragungen anhängen";
+"Append \".part\" to incomplete files' names" = "„.part“ an Dateinamen unvollständiger Übertragungen anhängen";
 "Display a window when opening a magnet link" = "Übertragungseinstellungen beim Öffnen von magnet-Links anzeigen";
 "Stop seeding if idle for:" = "nach";
 "When download completes, run script:" = "Nach Download-Abschluss Skript ausführen:";
 "Call script:" = "Skript ausführen:";
 "Remove from the torrent list when seeding completes" = "nach automatischem Anhalten aus der Liste entfernen";
 "Applies to newly added torrents" = "Für neu hinzugefügte Übertragungen.";
-"Verify data when download completes" = "Verify data when download completes";
+"Verify data when download completes" = "Daten nach Abschluss des Downloads überprüfen";

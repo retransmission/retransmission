@@ -31,13 +31,15 @@
 
 #include <fmt/format.h>
 
+#include "libtransmission/announcer.h"
 #include "libtransmission/crypto-utils.h" // tr_base64_encode()
+#include "libtransmission/ip-cache.h"
 #include "libtransmission/log.h"
 #include "libtransmission/net.h"
 #include "libtransmission/session.h"
-#include "libtransmission/string-utils.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/macros.h"
+#include "libtransmission/tr-dht.h"
 #include "libtransmission/tr-utp.h"
 #include "libtransmission/utils.h" // tr_time()
 
@@ -46,16 +48,32 @@ namespace
 // Loopback needs no source address in its IP protocol.
 [[nodiscard]] bool has_route(tr_session const& session, sockaddr const* const to)
 {
-    if (session.has_source_address(tr_af_to_ip_protocol(to->sa_family))) {
+    if (session.ip_cache().has_source_addr(tr_af_to_ip_protocol(to->sa_family))) {
         return true;
     }
     auto const addrport = tr_socket_address::from_sockaddr(to);
     return addrport && (addrport->address().is_ipv4_loopback() || addrport->address().is_ipv6_loopback());
 }
 
+// Sets a socket buffer size. With `force` on Linux, a process with CAP_NET_ADMIN may
+// exceed net.core.rmem_max and wmem_max with the *FORCE options; others fall back to the
+// plain option, which the kernel caps at those limits. Only the large µTP buffers force:
+// each *FORCE attempt is a capability check, which an LSM may audit.
+int set_buffer_size(tr_socket_t fd, int optname, int size, [[maybe_unused]] bool force)
+{
+#ifdef __linux__
+    auto const force_optname = optname == SO_RCVBUF ? SO_RCVBUFFORCE : SO_SNDBUFFORCE;
+    if (force && setsockopt(fd, SOL_SOCKET, force_optname, reinterpret_cast<char const*>(&size), sizeof(size)) == 0) {
+        return 0;
+    }
+#endif
+    return setsockopt(fd, SOL_SOCKET, optname, reinterpret_cast<char const*>(&size), sizeof(size));
+}
+
 // Since we use a single UDP socket in order to implement multiple
-// µTP sockets, try to set up huge buffers.
-void set_socket_buffers(tr_socket_t fd, bool large)
+// µTP sockets, try to set up huge buffers. Returns the receive buffer
+// getsockopt() reports, 0 for small buffers or when it is unknown.
+int set_socket_buffers(tr_socket_t fd, bool large)
 {
     static auto constexpr RecvBufferSize = 4 * 1024 * 1024;
     static auto constexpr SendBufferSize = 1 * 1024 * 1024;
@@ -67,12 +85,19 @@ void set_socket_buffers(tr_socket_t fd, bool large)
     socklen_t sbuf_len = sizeof(sbuf);
 
     int size = large ? RecvBufferSize : SmallBufferSize;
-    if (setsockopt(fd, SOL_SOCKET, SO_RCVBUF, reinterpret_cast<char const*>(&size), sizeof(size)) < 0) {
+    auto ret = set_buffer_size(fd, SO_RCVBUF, size, large);
+    // The BSDs refuse a size above kern.ipc.maxsockbuf, where Linux caps it at rmem_max.
+    // Halve it down to SendBufferSize, which FreeBSD's default limit of 2 MiB still holds.
+    while (ret < 0 && large && size > SendBufferSize) {
+        size /= 2;
+        ret = set_buffer_size(fd, SO_RCVBUF, size, large);
+    }
+    if (ret < 0) {
         tr_logAddDebug(fmt::format("Couldn't set receive buffer: {}", tr_net_strerror(sockerrno)));
     }
 
     size = large ? SendBufferSize : SmallBufferSize;
-    if (setsockopt(fd, SOL_SOCKET, SO_SNDBUF, reinterpret_cast<char const*>(&size), sizeof(size)) < 0) {
+    if (set_buffer_size(fd, SO_SNDBUF, size, large) < 0) {
         tr_logAddDebug(fmt::format("Couldn't set send buffer: {}", tr_net_strerror(sockerrno)));
     }
 
@@ -85,13 +110,6 @@ void set_socket_buffers(tr_socket_t fd, bool large)
             sbuf = 0;
         }
 
-        if (rbuf < RecvBufferSize) {
-            tr_logAddDebug(fmt::format("Couldn't set receive buffer: requested {}, got {}", RecvBufferSize, rbuf));
-#ifdef __linux__
-            tr_logAddDebug(fmt::format("Please add the line 'net.core.rmem_max = {}' to /etc/sysctl.conf", RecvBufferSize));
-#endif
-        }
-
         if (sbuf < SendBufferSize) {
             tr_logAddDebug(fmt::format("Couldn't set send buffer: requested {}, got {}", SendBufferSize, sbuf));
 #ifdef __linux__
@@ -99,6 +117,8 @@ void set_socket_buffers(tr_socket_t fd, bool large)
 #endif
         }
     }
+
+    return rbuf;
 }
 
 // Hands one datagram to its protocol. Returns true for a µTP packet.
@@ -416,9 +436,6 @@ void event_callback(evutil_socket_t s, [[maybe_unused]] short type, void* vsessi
         // we can, then send one ACK for each µTP socket that received packet(s).
         tr_utp_issue_deferred_acks(session);
     }
-    // Before the next poll: libevent runs the next pass's socket callbacks before its timers,
-    // so the flush timer would hold these ACKs while another batch is read.
-    session->udp_core_->flush();
 }
 
 [[nodiscard]] std::string display_name(sockaddr const* const to)
@@ -448,9 +465,11 @@ void log_send_error(sockaddr const* const to, int const error_code)
     size_t const buflen,
     sockaddr const* const to,
     socklen_t const tolen,
-    bool const dont_fragment)
+    tr_dont_fragment const dont_fragment)
 {
-    auto const option = dont_fragment ? tr_net_dont_fragment_option(to->sa_family) : std::nullopt;
+    auto const option = dont_fragment == tr_dont_fragment::SocketDefault ?
+        std::nullopt :
+        tr_net_dont_fragment_option(to->sa_family, dont_fragment == tr_dont_fragment::On);
     auto const set_to = [sock, &option](int const& value) {
         return setsockopt(sock, option->level, option->name, reinterpret_cast<char const*>(&value), sizeof(value)) == 0;
     };
@@ -465,8 +484,8 @@ void log_send_error(sockaddr const* const to, int const error_code)
     auto const err = sent == -1 ? sockerrno : 0;
 
     if (set && !set_to(old)) {
-        // the DHT and UDP trackers now send with don't-fragment too
-        tr_logAddWarn(fmt::format("Couldn't clear don't-fragment on the UDP socket: {}", tr_net_strerror(sockerrno)));
+        // the DHT and UDP trackers now send with this datagram's setting
+        tr_logAddWarn(fmt::format("Couldn't restore don't-fragment on the UDP socket: {}", tr_net_strerror(sockerrno)));
     }
 
     return err;
@@ -804,120 +823,83 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
     , session_{ session }
     , send_queue4_{ SendQueue::is_available() ? std::make_unique<SendQueue>() : nullptr }
     , send_queue6_{ SendQueue::is_available() ? std::make_unique<SendQueue>() : nullptr }
-    , flush_timer_{ session.timerMaker().create([this] {
-        is_flush_scheduled_ = false;
-        flush();
-    }) }
+    , flush_event_{ event_new(
+          session.event_base(),
+          -1,
+          0,
+          [](evutil_socket_t, short, void* const vself) { static_cast<tr_udp_core*>(vself)->flush(); },
+          this) }
 {
+    // Ahead of RPC (1) and everything else (2), so that it runs next after the callback that activates it.
+    event_priority_set(flush_event_.get(), 0);
+
     if (std::empty(udp_port_)) {
         return;
     }
 
-    if (!session.has_ip_protocol(TR_AF_INET)) {
-        // no IPv4; do nothing
-    } else if (tr_socket_t const sock = socket(PF_INET, SOCK_DGRAM, 0); is_valid_socket(sock)) {
-        (void)evutil_make_listen_socket_reuseable(static_cast<evutil_socket_t>(sock));
-
-        auto const addr = session_.bind_address(TR_AF_INET);
-        auto const [ss, sslen] = tr_socket_address::to_sockaddr(addr, udp_port_);
-
-        if (!tr_netSetSocketInterface(sock, TR_AF_INET, session_.bind_interface())) {
-            tr_net_close_socket(sock);
-        } else if (evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(sock)) != 0) {
-            auto const error_code = errno;
-            tr_logAddWarn(
-                fmt::format(
-                    "Couldn't make IPv4 socket non-blocking {address}: {error} ({error_code})",
-                    fmt::arg("address", tr_socket_address::display_name(addr, udp_port_)),
-                    fmt::arg("error", tr_strerror(error_code)),
-                    fmt::arg("error_code", error_code)));
-
-            tr_net_close_socket(sock);
-        } else if (bind(sock, reinterpret_cast<sockaddr const*>(&ss), sslen) != 0) {
-            auto const error_code = errno;
-            tr_logAddWarn(
-                fmt::format(
-                    "Couldn't bind IPv4 socket {address}: {error} ({error_code})",
-                    fmt::arg("address", tr_socket_address::display_name(addr, udp_port_)),
-                    fmt::arg("error", tr_strerror(error_code)),
-                    fmt::arg("error_code", error_code)));
-
-            tr_net_close_socket(sock);
-        } else {
-            tr_logAddInfo(fmt::format("Bound UDP IPv4 address {:s}", tr_socket_address::display_name(addr, udp_port_)));
-            session_.setSocketDiffServ(sock, TR_AF_INET);
-            set_socket_buffers(sock, session_.allowsUTP());
-            enable_receive_coalescing(sock);
-            if (send_queue4_) {
-                send_queue4_->enable_segmentation(sock);
-            }
-            udp4_socket_ = sock;
-#ifdef UDP_COALESCED_INFO
-            wsa_recvmsg4_ = find_wsa_recvmsg(sock);
-#endif
-            udp4_event_.reset(
-                tr::evhelpers::event_new_pri2(
-                    session_.event_base(),
-                    static_cast<evutil_socket_t>(udp4_socket_),
-                    EV_READ | EV_PERSIST,
-                    event_callback,
-                    &session_));
-            event_add(udp4_event_.get(), nullptr);
+    for (auto const type : { TR_AF_INET, TR_AF_INET6 }) {
+        auto const sock = session_.has_ip_protocol(type) ? socket(tr_ip_protocol_to_af(type), SOCK_DGRAM, 0) : TR_BAD_SOCKET;
+        if (!is_valid_socket(sock)) {
+            continue;
         }
-    }
 
-    if (!session.has_ip_protocol(TR_AF_INET6)) {
-        // no IPv6; do nothing
-    } else if (tr_socket_t const sock = socket(PF_INET6, SOCK_DGRAM, 0); is_valid_socket(sock)) {
         (void)evutil_make_listen_socket_reuseable(static_cast<evutil_socket_t>(sock));
-        (void)tr_make_listen_socket_ipv6only(static_cast<evutil_socket_t>(sock));
-
-        auto const addr = session_.bind_address(TR_AF_INET6);
-        auto const [ss, sslen] = tr_socket_address::to_sockaddr(addr, udp_port_);
-
-        if (!tr_netSetSocketInterface(sock, TR_AF_INET6, session_.bind_interface())) {
-            tr_net_close_socket(sock);
-        } else if (evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(sock)) != 0) {
-            auto const error_code = errno;
-            tr_logAddWarn(
-                fmt::format(
-                    "Couldn't make IPv6 socket non-blocking {address}: {error} ({error_code})",
-                    fmt::arg("address", tr_socket_address::display_name(addr, udp_port_)),
-                    fmt::arg("error", tr_strerror(error_code)),
-                    fmt::arg("error_code", error_code)));
-
-            tr_net_close_socket(sock);
-        } else if (bind(sock, reinterpret_cast<sockaddr const*>(&ss), sslen) != 0) {
-            auto const error_code = errno;
-            tr_logAddWarn(
-                fmt::format(
-                    "Couldn't bind IPv6 socket {address}: {error} ({error_code})",
-                    fmt::arg("address", tr_socket_address::display_name(addr, udp_port_)),
-                    fmt::arg("error", tr_strerror(error_code)),
-                    fmt::arg("error_code", error_code)));
-
-            tr_net_close_socket(sock);
-        } else {
-            tr_logAddInfo(fmt::format("Bound UDP IPv6 address {:s}", tr_socket_address::display_name(addr, udp_port_)));
-            session_.setSocketDiffServ(sock, TR_AF_INET6);
-            set_socket_buffers(sock, session_.allowsUTP());
-            enable_receive_coalescing(sock);
-            if (send_queue6_) {
-                send_queue6_->enable_segmentation(sock);
-            }
-            udp6_socket_ = sock;
-#ifdef UDP_COALESCED_INFO
-            wsa_recvmsg6_ = find_wsa_recvmsg(sock);
-#endif
-            udp6_event_.reset(
-                tr::evhelpers::event_new_pri2(
-                    session_.event_base(),
-                    static_cast<evutil_socket_t>(udp6_socket_),
-                    EV_READ | EV_PERSIST,
-                    event_callback,
-                    &session_));
-            event_add(udp6_event_.get(), nullptr);
+        if (type == TR_AF_INET6) {
+            (void)tr_make_listen_socket_ipv6only(static_cast<evutil_socket_t>(sock));
         }
+
+        if (!tr_netSetSocketInterface(sock, type, session_.bind_interface())) {
+            tr_net_close_socket(sock);
+            continue;
+        }
+
+        auto const protocol = tr_ip_protocol_to_sv(type);
+        auto const addr = session_.bind_address(type);
+        auto const [ss, sslen] = tr_socket_address::to_sockaddr(addr, udp_port_);
+        auto const nonblocking = evutil_make_socket_nonblocking(static_cast<evutil_socket_t>(sock)) == 0;
+
+        if (!nonblocking || bind(sock, reinterpret_cast<sockaddr const*>(&ss), sslen) != 0) {
+            auto const error_code = sockerrno;
+            tr_logAddWarn(
+                fmt::format(
+                    fmt::runtime(
+                        nonblocking ? "Couldn't bind {protocol} socket {address}: {error} ({error_code})" :
+                                      "Couldn't make {protocol} socket non-blocking {address}: {error} ({error_code})"),
+                    fmt::arg("protocol", protocol),
+                    fmt::arg("address", tr_socket_address::display_name(addr, udp_port_)),
+                    fmt::arg("error", tr_net_strerror(error_code)),
+                    fmt::arg("error_code", error_code)));
+
+            tr_net_close_socket(sock);
+            continue;
+        }
+
+        tr_logAddInfo(fmt::format("Bound UDP {:s} address {:s}", protocol, tr_socket_address::display_name(addr, udp_port_)));
+        session_.setSocketDiffServ(sock, type);
+
+        // keeps the smallest known size: every µTP connection may use either socket
+        auto const size = set_socket_buffers(sock, session_.allowsUTP());
+        if (size > 0 && (receive_buffer_ == 0 || size < receive_buffer_)) {
+            receive_buffer_ = size;
+        }
+
+        enable_receive_coalescing(sock);
+        if (auto const& queue = type == TR_AF_INET ? send_queue4_ : send_queue6_) {
+            queue->enable_segmentation(sock);
+        }
+        (type == TR_AF_INET ? udp4_socket_ : udp6_socket_) = sock;
+#ifdef UDP_COALESCED_INFO
+        (type == TR_AF_INET ? wsa_recvmsg4_ : wsa_recvmsg6_) = find_wsa_recvmsg(sock);
+#endif
+        auto& event = type == TR_AF_INET ? udp4_event_ : udp6_event_;
+        event.reset(
+            tr::evhelpers::event_new_pri2(
+                session_.event_base(),
+                static_cast<evutil_socket_t>(sock),
+                EV_READ | EV_PERSIST,
+                event_callback,
+                &session_));
+        event_add(event.get(), nullptr);
     }
 
     // a "blocked" binding refuses both sockets by design, and the session logs that policy once
@@ -925,11 +907,15 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
         !tr_net_interface_is_blocked(session_.bind_interface())) {
         tr_logAddError("Couldn't create any UDP sockets.");
     }
+
+    // At session start, tr_utp_init() applies them instead: the µTP context doesn't exist yet.
+    if (session_.allowsUTP()) {
+        tr_utp_set_udp_buffers(&session_, receive_buffer_);
+    }
 }
 
 tr_session::tr_udp_core::~tr_udp_core()
 {
-    flush_timer_.reset();
     flush();
 
     udp6_event_.reset();
@@ -952,7 +938,7 @@ void tr_session::tr_udp_core::sendto(
     size_t buflen,
     struct sockaddr const* to,
     socklen_t const tolen,
-    bool const dont_fragment) const
+    tr_dont_fragment const dont_fragment) const
 {
     auto err = int{};
     if (to->sa_family != AF_INET && to->sa_family != AF_INET6) {
@@ -965,7 +951,7 @@ void tr_session::tr_udp_core::sendto(
         return;
     } else if (err = send_datagram(sock, buf, buflen, to, tolen, dont_fragment); err == 0) {
         return;
-    } else if (dont_fragment && err == EMSGSIZE) {
+    } else if (dont_fragment == tr_dont_fragment::On && err == EMSGSIZE) {
         // Too large for the interface, or for a learnt IPv4 path MTU. Dropped here like a probe dropped
         // further along the path.
         return;
@@ -979,7 +965,7 @@ void tr_session::tr_udp_core::sendto_soon(
     size_t buflen,
     struct sockaddr const* to,
     socklen_t const tolen,
-    bool const dont_fragment)
+    tr_dont_fragment const dont_fragment)
 {
     auto* queue = static_cast<SendQueue*>(nullptr);
     if (to->sa_family == AF_INET) {
@@ -988,18 +974,17 @@ void tr_session::tr_udp_core::sendto_soon(
         queue = send_queue6_.get();
     }
     auto const sock = to->sa_family == AF_INET ? udp4_socket_ : udp6_socket_;
-    if (dont_fragment || queue == nullptr || !is_valid_socket(sock) || !SendQueue::fits(buflen, tolen) ||
-        !has_route(session_, to)) {
-        // nothing to batch: sendto() sends it or explains why not, and sets don't-fragment for this one send
+    if (dont_fragment != tr_dont_fragment::SocketDefault || queue == nullptr || !is_valid_socket(sock) ||
+        !SendQueue::fits(buflen, tolen) || !has_route(session_, to)) {
+        // nothing to batch: sendto() sends it or explains why not, and applies `dont_fragment` to this one send
         sendto(buf, buflen, to, tolen, dont_fragment);
         return;
     }
 
     if (queue->add(buf, buflen, to, tolen)) {
         queue->flush(sock);
-    } else if (!is_flush_scheduled_) {
-        is_flush_scheduled_ = true;
-        flush_timer_->start_single_shot(std::chrono::milliseconds::zero());
+    } else {
+        event_active(flush_event_.get(), 0, 0);
     }
 }
 

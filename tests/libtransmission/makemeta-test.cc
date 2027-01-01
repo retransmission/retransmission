@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
+#include <cerrno>
 #include <cstddef> // size_t, std::byte
 #include <cstdint> // uint32_t
 #include <ctime>
@@ -12,10 +13,13 @@
 #include <utility>
 #include <vector>
 
+#include <fmt/format.h>
 #include <gtest/gtest.h>
 
 #include <libtransmission/announce-list.h>
+#include <libtransmission/block-info.h>
 #include <libtransmission/crypto-utils.h>
+#include <libtransmission/error.h>
 #include <libtransmission/file.h>
 #include <libtransmission/macros.h>
 #include <libtransmission/makemeta.h>
@@ -23,6 +27,7 @@
 #include <libtransmission/torrent-metainfo.h>
 #include <libtransmission/tr-strbuf.h>
 #include <libtransmission/variant.h>
+#include <libtransmission/version.h>
 
 #include "test-fixtures.h"
 
@@ -175,7 +180,7 @@ TEST_F(MakemetaTest, anonymizeFalse)
     auto builder = tr_metainfo_builder{ filename };
     builder.set_anonymize(false);
     auto const metainfo = testBuilder(builder);
-    EXPECT_TRUE(metainfo.creator().sv().contains(TR_PROJ_APPNAME_TITLECASE)) << metainfo.creator().sv();
+    EXPECT_EQ(TR_USER_AGENT, metainfo.creator().sv());
     auto const now = time(nullptr);
     EXPECT_LE(metainfo.date_created(), now);
     EXPECT_LE(now - 60, metainfo.date_created());
@@ -332,6 +337,47 @@ TEST_F(MakemetaTest, privateAndSourceHasDifferentInfoHash)
     auto private_source_metainfo = testBuilder(builder);
     EXPECT_NE(base_metainfo.info_hash(), private_source_metainfo.info_hash());
     EXPECT_NE(private_metainfo.info_hash(), private_source_metainfo.info_hash());
+}
+
+TEST_F(MakemetaTest, rejectsOversizedTorrent)
+{
+    auto const top = tr_pathbuf{ sandboxDir(), "/oversized"sv };
+    ASSERT_TRUE(tr_sys_dir_create(top, 0, 0755));
+
+    // Five 15 TiB sparse files: each is below ext4's 16 TiB file limit, and together they pass the 64 TiB torrent limit.
+    auto constexpr SparseFileSize = uint64_t{ 15 } << 40;
+    for (int i = 0; i < 5; ++i) {
+        auto const path = tr_pathbuf{ top, '/', fmt::format("file-{}.bin", i) };
+        auto error = tr_error{};
+        auto const fd = tr_sys_file_open(path, TR_SYS_FILE_WRITE | TR_SYS_FILE_CREATE, 0644, &error);
+        ASSERT_NE(TR_BAD_SYS_FILE, fd) << error;
+#ifdef _WIN32
+        // Windows files are sparse only on request
+        auto const ok = tr_sys_file_preallocate(fd, SparseFileSize, TR_SYS_FILE_PREALLOC_FAST, &error);
+#else
+        auto const ok = tr_sys_file_truncate(fd, SparseFileSize, &error);
+#endif
+        tr_sys_file_close(fd);
+        if (!ok) {
+            GTEST_SKIP() << "filesystem does not support 15 TiB sparse files: " << error;
+        }
+        auto const info = tr_sys_path_get_info(path);
+        if (!info || info->size != SparseFileSize) {
+            GTEST_SKIP() << "filesystem truncated sparse file size";
+        }
+    }
+
+    auto builder = tr_metainfo_builder{ top };
+    EXPECT_EQ(5U * SparseFileSize, builder.total_size());
+    EXPECT_TRUE(tr_metainfo_builder::is_legal_piece_size(builder.piece_size()));
+    EXPECT_EQ(0U, builder.piece_count());
+    EXPECT_TRUE(builder.set_piece_size(1U << 25));
+    EXPECT_EQ(1U << 25, builder.piece_size());
+    EXPECT_EQ(0U, builder.piece_count());
+
+    auto const checksums = builder.make_checksums().get();
+    EXPECT_EQ(EFBIG, checksums.error.code());
+    EXPECT_TRUE(std::empty(checksums.piece_hashes));
 }
 
 } // namespace tr::test

@@ -12,7 +12,7 @@
 
 #include <sigslot/signal.hpp>
 
-#include <libtransmission/transmission.h> // tr_torrent_id_t
+#include <libtransmission/quark.h>
 #include <libtransmission/types.h> // tr_priority_t
 
 #include "libtransmission-app/file-tree.h"
@@ -39,6 +39,7 @@ public:
 
     // A details dialog's: shows the files of `details.single_torrent()`, or none, and sends
     // the user's edits to it. While `details.edits_pending(DetailsPart::Files)`, keeps showing them.
+    // Follows `details` only while it shows `DetailsPart::Files`.
     // `details` owns this, and tells it when its torrents change.
     FileTreeController(Session& session, TorrentDetails& details) noexcept;
 
@@ -108,8 +109,7 @@ public:
 private:
     friend class TorrentDetails;
 
-    // Shows the files of `details_`'s one torrent: a new tree for another torrent,
-    // else their new names and values.
+    // Shows the files of `details_`'s one torrent: a new tree for another torrent, else their new names and values.
     void follow();
 
     void replace(FileTree tree);
@@ -117,6 +117,9 @@ private:
     // gives `files` `wanted`, and sends that to the session
     void edit_wanted(std::vector<tr_file_index_t> const& files, bool wanted);
     void edit_priority(std::vector<tr_file_index_t> const& files, tr_priority_t priority);
+
+    // sends `edit` to the session as `key`'s files, then fires `changed`
+    void send(FileTree::Edit edit, tr_quark key);
 
     // the details dialog's one torrent; nullptr unless it shows exactly one, or in a preview
     [[nodiscard]] Torrent const* torrent() const noexcept;

@@ -239,7 +239,7 @@
 "Bandwidth" = "Sávszélesség";
 
 /* notification description */
-"Bandwidth settings changed" = "Sávszélesség beállítások megváltozott";
+"Bandwidth settings changed" = "Sávszélesség-beállítások megváltoztak";
 
 /* Groups -> Name */
 "Blue" = "Kék";
@@ -260,7 +260,7 @@
 "Change transfer settings" = "Átviteli beállítás megváltoztatása";
 
 /* File Outline -> Menu */
-"Check Selected" = "Kiválasztottak ellenőrzése";
+"Check Selected" = "Kiválasztottak bejelölése";
 
 /* Torrent -> status string */
 "Checking existing data" = "Meglévő adatok ellenőrzése";
@@ -435,7 +435,7 @@
 "Global download limit" = "Globális letöltési korlát";
 
 /* Status Bar -> speed tooltip */
-"Global upload limit" = "Globális fetöltési korlát";
+"Global upload limit" = "Globális feltöltési korlát";
 
 /* Tracker last announce */
 "got %lu peers" = "%lu partner elérhető";
@@ -508,7 +508,7 @@
 "Last Scrape" = "Utolsó scrape";
 
 /* Prefs -> blocklist -> message */
-"Last updated" = "Utóljára frissítve";
+"Last updated" = "Utoljára frissítve";
 
 /* tracker peer stat */
 "Leechers" = "Letöltők";
@@ -565,7 +565,7 @@
 "New Tier" = "Új szint";
 
 /* Tracker next announce */
-"Next announce in %@" = "Következő bejelentés %@";
+"Next announce in %@" = "Következő bejelentés %@ múlva";
 
 /* Group table row */
 "No Group" = "Nincs csoport";
@@ -725,7 +725,7 @@
 "Program Started" = "Program elindult";
 
 /* Inspector -> Peers tab -> table row tooltip */
-"Progress: %@" = "Folyamat: %@";
+"Progress: %@" = "Készültség: %@";
 
 /* Inspector -> Peers tab -> table row tooltip */
 "Protocol: %@" = "Protokoll: %@";
@@ -859,7 +859,7 @@
 "Select the name and location for the torrent file." = "Válassza ki a torrent fájl nevét és helyét.";
 
 /* Move torrent -> select destination folder */
-"Select the new folder for %lu data files." = "Új mappa kiválasztása %lu adatfájloknak. ";
+"Select the new folder for %lu data files." = "Új mappa kiválasztása %lu adatfájlnak.";
 
 /* Move torrent -> select destination folder */
 "Select the new folder for \"%@\"." = "Új mappa választása \"%@\" számára.";
@@ -878,7 +878,7 @@
 "Share torrent file" = "Torrent fájl megosztása";
 
 /* Main window -> 1st bottom left button (action) tooltip */
-"Shortcuts for changing global settings." = "Gyorsbillentyűk a globális beállítások módosításához.";
+"Shortcuts for changing global settings." = "Gyorselérés a globális beállítások módosításához.";
 
 /* notification button */
 "Show" = "Mutat";
@@ -921,7 +921,7 @@
 "Statistics" = "Statisztika";
 
 /* Torrent cell -> button info */
-"Stop waiting to start" = "Várakozás elkezdésének leállítása";
+"Stop waiting to start" = "Indításra való várakozás leállítása";
 
 /* Transfer speed (terabytes per second) */
 "TB/s" = "TB/s";
@@ -946,7 +946,7 @@
 "The specified blocklist file did not contain any valid rules." = "A megadott tiltólista fájl nem tartalmaz érvényes szabályokat.";
 
 /* Torrent download failed -> message */
-"The torrent could not be downloaded from %@: %@." = "A torrent nem tölthető le innen :%1$@: %2$@.";
+"The torrent could not be downloaded from %@: %@." = "A torrent nem tölthető le innen: %1$@: %2$@.";
 
 /* Torrent file copy alert -> message */
 "The torrent file (%@) cannot be found." = "A torrent fájl (%@) nem található.";

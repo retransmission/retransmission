@@ -74,39 +74,51 @@ TEST_F(PeerInfoTest, mergeConnectable)
     }
 }
 
-TEST_F(PeerInfoTest, mergeUploadOnlyFromConnected)
+TEST_F(PeerInfoTest, mergeKeepsUploadOnly)
 {
-    // that's upload-only hint, that's seed status, this' upload-only hint -> this' merged hint
-    static auto constexpr Tests = std::array{
-        std::pair{ std::tuple{ std::optional<bool>{}, std::optional<bool>{}, std::optional<bool>{} }, std::optional<bool>{} },
-        std::pair{ std::tuple{ std::optional<bool>{}, std::optional{ false }, std::optional{ true } }, std::optional<bool>{} },
-        std::pair{ std::tuple{ std::optional{ false }, std::optional{ false }, std::optional{ true } },
-                   std::optional{ false } },
-        std::pair{ std::tuple{ std::optional{ true }, std::optional<bool>{}, std::optional<bool>{} }, std::optional{ true } },
-        std::pair{ std::tuple{ std::optional<bool>{}, std::optional{ true }, std::optional{ false } }, std::optional{ true } },
-    };
-
-    for (auto const& [condition, result] : Tests) {
-        auto const& [that_hint, that_seed, this_hint] = condition;
-
-        auto info_this = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_PEX, {} };
-        auto info_that = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_PEX, {} };
-
-        if (this_hint) {
-            info_this.set_upload_only(*this_hint);
+    for (auto const connected : { true, false }) {
+        for (auto const answer : { true, false }) {
+            auto info_this = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_PEX, {} };
+            auto info_that = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_PEX, {} };
+            info_this.set_connected(time_t{});
+            info_this.set_upload_only(answer);
+            info_that.set_connected(time_t{}, connected);
+            info_that.set_upload_only(!answer);
+            info_this.merge(info_that);
+            EXPECT_EQ(std::optional{ answer }, info_this.upload_only_hint());
         }
-        if (that_hint) {
-            info_that.set_upload_only(*that_hint);
-        }
-        if (that_seed) {
-            info_that.set_seed(*that_seed);
-        }
-        info_that.set_connected(time_t{});
-
-        info_this.merge(info_that);
-
-        EXPECT_EQ(info_this.upload_only_hint(), result);
     }
+}
+
+TEST_F(PeerInfoTest, connectedPeersUploadOnlyOutranksHints)
+{
+    auto info = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_PEX, {} };
+    info.set_connected(time_t{});
+    info.set_upload_only(false);
+    info.set_pex_flags(ADDED_F_UPLOAD_ONLY_FLAG);
+    EXPECT_EQ(std::optional{ false }, info.upload_only_hint());
+
+    // once it disconnects, its answer is an old one
+    info.set_connected(time_t{}, false);
+    EXPECT_EQ(std::optional{ false }, info.upload_only_hint());
+    info.set_pex_flags(ADDED_F_UPLOAD_ONLY_FLAG);
+    EXPECT_EQ(std::optional{ true }, info.upload_only_hint());
+}
+
+TEST_F(PeerInfoTest, hintsApplyUntilAConnectedPeerSaysWhetherItIsUploadOnly)
+{
+    auto info = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_PEX, {} };
+
+    // its answer from an earlier connection doesn't count
+    info.set_connected(time_t{});
+    info.set_upload_only(false);
+    info.set_connected(time_t{}, false);
+
+    info.set_connected(time_t{});
+    info.set_pex_flags(ADDED_F_UPLOAD_ONLY_FLAG);
+    EXPECT_EQ(std::optional{ true }, info.upload_only_hint());
+    info.set_upload_only(false);
+    EXPECT_EQ(std::optional{ false }, info.upload_only_hint());
 }
 
 TEST_F(PeerInfoTest, updateCanonicalPriority)
@@ -196,18 +208,31 @@ TEST_F(PeerInfoTest, holepunchAttemptFlag)
     EXPECT_FALSE(info.is_holepunch_attempt());
 
     // entering holepunch mode sets counter to 1
-    info.on_holepunch_attempt();
+    info.on_holepunch_attempt(false);
     EXPECT_TRUE(info.is_holepunch_attempt());
     EXPECT_TRUE(info.can_fast_retry_holepunch());
 
     // cannot attempt again after this one
-    info.on_holepunch_attempt();
+    info.on_holepunch_attempt(false);
     EXPECT_TRUE(info.is_holepunch_attempt());
     EXPECT_FALSE(info.can_fast_retry_holepunch());
 
     // reset clears holepunch mode
     info.reset_holepunch_attempts();
     EXPECT_FALSE(info.is_holepunch_attempt());
+}
+
+TEST_F(PeerInfoTest, unsolicitedHolepunchFlag)
+{
+    auto info = tr_peer_info{ tr_address{}, 0, TR_PEER_FROM_PEX, {} };
+    EXPECT_FALSE(info.is_unsolicited_holepunch());
+
+    info.on_holepunch_attempt(true);
+    EXPECT_TRUE(info.is_unsolicited_holepunch());
+
+    // leaving holepunch mode forgets it
+    info.reset_holepunch_attempts();
+    EXPECT_FALSE(info.is_unsolicited_holepunch());
 }
 
 TEST_F(PeerInfoTest, downloadingTorrentRetriesAnUnansweredDialSooner)
@@ -257,4 +282,33 @@ TEST_F(PeerInfoTest, peerThatNeverAnswersKeepsTheLongestWait)
         EXPECT_FALSE(info.reconnect_interval_has_passed(DialedAt + TwoHours - 1, torrent_is_downloading));
         EXPECT_TRUE(info.reconnect_interval_has_passed(DialedAt + TwoHours, torrent_is_downloading));
     }
+}
+
+TEST_F(PeerInfoTest, peerThatWantedNothingIsTurnedAwayLongerEachTime)
+{
+    auto closed_at = time_t{ 1000000 };
+    auto info = std::make_unique<tr_peer_info>(tr_address{}, 0, TR_PEER_FROM_PEX, [] { return tr_port{}; });
+    EXPECT_FALSE(info->is_turned_away(closed_at));
+
+    for (auto const wait : { 120, 480, 1920, 7200, 7200 }) {
+        // The peer comes back from another port, so we know it only after a merge.
+        auto returned = std::make_unique<tr_peer_info>(tr_address{}, 0, TR_PEER_FROM_INCOMING, [] { return tr_port{}; });
+        returned->set_connected(closed_at - 60);
+        returned->merge(*info);
+        info = std::move(returned);
+        info->on_wanted_nothing();
+        EXPECT_FALSE(info->is_turned_away(closed_at)) << "it's still connected";
+
+        info->set_connected(closed_at, false);
+        EXPECT_TRUE(info->is_turned_away(closed_at + wait - 1));
+        EXPECT_FALSE(info->is_turned_away(closed_at + wait));
+
+        // A downloading torrent may have a use for the peer.
+        EXPECT_EQ(closed_at + wait, info->next_connection_attempt_time(closed_at, false));
+        EXPECT_EQ(closed_at, info->next_connection_attempt_time(closed_at, true));
+        closed_at += wait + 60;
+    }
+
+    info->on_wanted_something();
+    EXPECT_FALSE(info->is_turned_away(closed_at));
 }

@@ -19,6 +19,18 @@ const copyright =
 // If the format changes, we'll just update this script.
 const url = 'https://cdn.jsdelivr.net/gh/jshttp/mime-db@master/db.json';
 
+// code-unit order, which matches the C++ byte order the tables are binary-searched in
+const compare = (lhs, rhs) => (lhs < rhs ? -1 : lhs > rhs ? 1 : 0);
+
+// Common audio and video types whose first extension in mime-db is a rare spelling,
+// mapped to the suffix their files usually have
+const preferred_suffix_overrides = {
+  'audio/aac': 'aac',
+  'audio/mpeg': 'mp3',
+  'audio/ogg': 'ogg',
+  'video/quicktime': 'mov',
+};
+
 async function main() {
   const response = await fetch(url);
   const mime_types = await response.json()
@@ -32,7 +44,7 @@ async function main() {
     }, [])
     .sort((lhs, rhs) => {
       // Sort by extension
-      const extension_order = lhs.extension.localeCompare(rhs.extension);
+      const extension_order = compare(lhs.extension, rhs.extension);
       if (extension_order !== 0)
         return extension_order;
 
@@ -55,10 +67,35 @@ async function main() {
       const rhs_is_iana = rhs.info?.source === 'iana' ? 0 : 1;
       return lhs_is_iana - rhs_is_iana;
     })
-    .filter(({ extension }, pos, arr) => pos === 0 || extension !== arr[pos - 1].extension);
+    .filter(({ extension }, pos, arr) => pos === 0 || extension !== arr[pos - 1].extension)
+    // https://github.com/transmission/transmission/issues/5965#issuecomment-1704421231
+    // An mp4 file's correct mime-type depends on the codecs used in the file,
+    // which we have no way of inspecting and which might not be downloaded yet.
+    // Let's use `video/mp4` since that's by far the most common use case for torrents.
+    .map((entry) => (entry.mime_type === 'application/mp4' ? { ...entry, mime_type: 'video/mp4' } : entry));
 
-  const mime_type_lines = extensions
-    .map(({ extension, mime_type }) => `    { .suffix = R"(${extension})", .mime_type = R"(${mime_type})" },`)
+  const mime_type_of = new Map(extensions.map(({ extension, mime_type }) => [extension, mime_type]));
+  for (const [mime_type, extension] of Object.entries(preferred_suffix_overrides)) {
+    if (mime_type_of.get(extension) !== mime_type)
+      throw new Error(`preferred suffix '${extension}' does not map to '${mime_type}'`);
+  }
+
+  // Each type's preferred suffix: its override, else the first of its mime-db
+  // extensions that maps back to it
+  const preferred_suffix = (mime_type) => {
+    const suffix =
+      preferred_suffix_overrides[mime_type] ??
+      mime_types[mime_type].extensions.find((extension) => mime_type_of.get(extension) === mime_type);
+    if (suffix === undefined)
+      throw new Error(`none of the mime-db extensions of '${mime_type}' maps back to it`);
+    return suffix;
+  };
+
+  const to_line = ({ extension, mime_type }) => `    { .suffix = R"(${extension})", .mime_type = R"(${mime_type})" },`;
+  const mime_type_lines = extensions.map(to_line).join('\n').trim();
+  const preferred_suffix_lines = [...new Set(mime_type_of.values())]
+    .sort(compare)
+    .map((mime_type) => to_line({ extension: preferred_suffix(mime_type), mime_type }))
     .join('\n')
     .trim();
 
@@ -74,8 +111,14 @@ struct mime_type_suffix {
     std::string_view mime_type;
 };
 
+// sorted by suffix
 inline auto constexpr MimeTypeSuffixes = std::to_array<mime_type_suffix>({
     ${mime_type_lines}
+});
+
+// each mime type's preferred suffix, sorted by mime type
+inline auto constexpr MimeTypePreferredSuffixes = std::to_array<mime_type_suffix>({
+    ${preferred_suffix_lines}
 });
 `);
 }

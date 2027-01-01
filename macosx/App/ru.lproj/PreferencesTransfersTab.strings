@@ -1,6 +1,6 @@
 "Other…" = "Выбрать…";
 "Same as torrent file" = "Ту же папку, где торрент-файл";
-"Adding" = "Основные";
+"Adding" = "Добавление";
 "Management" = "Управление";
 "Save to location:" = "Скачивать в:";
 "Settings:" = "Новые раздачи:";
@@ -25,11 +25,11 @@
 "Add window:" = "При добавлении:";
 "Only when there are multiple files" = "Только при наличии нескольких файлов";
 "Only when adding manually" = "Только если добавлены вручную";
-"Append \".part\" to incomplete files' names" = "Добавлять .part к незавершенный файлам";
+"Append \".part\" to incomplete files' names" = "Добавлять «.part» к именам незавершённых файлов";
 "Display a window when opening a magnet link" = "Показывать окно при открытии магнит-ссылки";
 "Stop seeding if idle for:" = "После неактивности в течение";
 "When download completes, run script:" = "По завершении скачивания:";
-"Call script:" = "Сценарий вызова:";
+"Call script:" = "Вызывать сценарий:";
 "Remove from the torrent list when seeding completes" = "Удалить из списка раздач по завершении раздачи";
 "Applies to newly added torrents" = "Применяется к новым добавленным передачам";
-"Verify data when download completes" = "Verify data when download completes";
+"Verify data when download completes" = "Проверять данные по завершении скачивания";

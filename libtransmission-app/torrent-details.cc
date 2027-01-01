@@ -19,9 +19,11 @@
 #include <fmt/ranges.h> // fmt::join()
 
 #include "libtransmission/quark.h"
+#include "libtransmission/serializer.h"
 #include "libtransmission/string-utils.h"
 #include "libtransmission/timer.h"
-#include "libtransmission/transmission.h" // tr_torrent_id_t
+#include "libtransmission/types.h" // tr_torrent_id_t
+#include "libtransmission/variant.h"
 
 #include "libtransmission-app/session.h"
 #include "libtransmission-app/torrent-info.h"
@@ -42,23 +44,6 @@ namespace
     return static_cast<int>(std::min(speed.count(Torrent::Speed::Units::KByps), Max));
 }
 
-// what a poll asks for while the view shows `part`; everything until the view says
-[[nodiscard]] constexpr TorrentKeySet poll_keys(std::optional<DetailsPart> const part) noexcept
-{
-    if (!part) {
-        return TorrentKeySet::DetailStats;
-    }
-
-    switch (*part) {
-    case DetailsPart::Peers:
-        return TorrentKeySet::DetailPollPeers;
-    case DetailsPart::Trackers:
-        return TorrentKeySet::DetailPollTrackers;
-    default:
-        return TorrentKeySet::DetailPoll;
-    }
-}
-
 [[nodiscard]] DetailsParts parts_showing(TorrentFieldSet const& fields) noexcept
 {
     auto const shows = [&fields](TorrentFieldSet const& part_fields) {
@@ -69,6 +54,9 @@ namespace
     if (shows(Torrent::fields<TR_KEY_name>())) {
         parts |= { DetailsPart::Title };
     }
+    if (shows(Torrent::fields<TR_KEY_labels>())) {
+        parts |= { DetailsPart::Labels };
+    }
     if (shows(TorrentInfo::Fields)) {
         parts |= { DetailsPart::Info };
     }
@@ -78,7 +66,7 @@ namespace
     if (shows(Torrent::fields<TR_KEY_peers, TR_KEY_webseeds_ex>())) {
         parts |= { DetailsPart::Peers };
     }
-    if (shows(Torrent::fields<TR_KEY_tracker_stats>())) {
+    if (shows(Torrent::fields<TR_KEY_tracker_list, TR_KEY_tracker_stats>())) {
         parts |= { DetailsPart::Trackers };
     }
     if (shows(Torrent::fields<TR_KEY_files>())) {
@@ -100,20 +88,17 @@ std::string LabelsField::text() const
 
 std::optional<std::vector<std::string>> LabelsField::commit(std::string_view const text)
 {
-    // `editable()`, spelled out so the optional access below is visibly checked
-    if (!labels_ || labels_->mixed) {
+    if (!has_typed(text)) {
         return {};
     }
 
-    // against the held labels as `parse()` reads them, so an untouched field sends
-    // nothing even when a label has surrounding whitespace
-    auto typed = parse(text);
-    if (typed == parse(this->text())) {
-        return {};
-    }
+    labels_ = TorrentLabels{ .labels = parse(text) };
+    return labels_->labels;
+}
 
-    labels_->labels = typed;
-    return typed;
+bool LabelsField::has_typed(std::string_view const text) const
+{
+    return editable() && parse(text) != parse(this->text());
 }
 
 std::vector<std::string> LabelsField::parse(std::string_view text)
@@ -142,30 +127,23 @@ TorrentDetails::TorrentDetails(Session& session, tr::TimerMaker& timer_maker)
     timer_->start_repeating(PollInterval);
 }
 
-bool TorrentDetails::set_ids(Ids ids)
+bool TorrentDetails::set_ids(Ids ids, std::optional<std::string_view> const typed_labels)
 {
     TorrentList::normalize(ids);
     if (ids == ids_) {
         return false;
+    }
+
+    if (typed_labels) {
+        set_labels(*typed_labels);
     }
 
     ids_ = std::move(ids);
     pending_.clear(); // they edit other torrents
     session_.refresh_torrents(ids_, TorrentKeySet::DetailAll);
-    files_.follow();
+    sync_files();
     ids_changed();
     return true;
-}
-
-bool TorrentDetails::set_ids(Ids ids, LabelsField& labels_field, std::string_view const typed_labels)
-{
-    TorrentList::normalize(ids);
-    if (ids == ids_) {
-        return false;
-    }
-
-    set_labels(labels_field, typed_labels);
-    return set_ids(std::move(ids));
 }
 
 bool TorrentDetails::is_shown(tr_torrent_id_t const id) const noexcept
@@ -234,17 +212,48 @@ std::optional<TorrentLabels> TorrentDetails::labels() const
     return result;
 }
 
-void TorrentDetails::set_labels(LabelsField& field, std::string_view const text)
+void TorrentDetails::set_labels(std::string_view const text)
 {
     auto ids = listed_ids();
     if (std::empty(ids)) {
         return;
     }
 
-    if (auto const labels = field.commit(text)) {
-        // nothing holds for it: the labels field keeps what the user typed
-        std::ignore = session_.set_torrents(std::move(ids), TR_KEY_labels, *labels);
+    if (auto const labels = labels_field_.commit(text)) {
+        auto params = tr_variant::Map{ 2U };
+        params.insert_or_assign(TR_KEY_labels, tr::serializer::to_variant(*labels));
+        set_torrents(std::move(ids), std::move(params), DetailsPart::Labels);
     }
+}
+
+void TorrentDetails::set_torrents(tr_variant::Map params, DetailsPart const part, tr_variant::Map then)
+{
+    set_torrents(listed_ids(), std::move(params), part, std::move(then));
+}
+
+void TorrentDetails::set_torrents(Ids ids, tr_variant::Map params, DetailsPart const part, tr_variant::Map then)
+{
+    // 0 means nothing was sent, and never fires
+    if (auto const tag = session_.set_torrents(
+            std::move(ids),
+            std::move(params),
+            poll_keys(part),
+            Session::RefusalReport::Session,
+            std::move(then));
+        tag != Session::Tag{}) {
+        pending_.push_back({ .tag = tag, .part = part });
+    }
+}
+
+bool TorrentDetails::show_labels(std::string_view const text)
+{
+    auto labels = this->labels();
+    if (labels && (labels_field_.holds(*labels) || labels_field_.has_typed(text) || edits_pending(DetailsPart::Labels))) {
+        return false;
+    }
+
+    labels_field_.show(std::move(labels));
+    return true;
 }
 
 TorrentDetails::Ids TorrentDetails::listed_ids() const
@@ -260,28 +269,48 @@ TorrentDetails::Ids TorrentDetails::listed_ids() const
     return ids;
 }
 
+TorrentKeySet TorrentDetails::poll_keys(DetailsPart const part) const noexcept
+{
+    switch (part) {
+    case DetailsPart::Info:
+        return TorrentKeySet::DetailPollFiles;
+    case DetailsPart::Files: // it shows only a single torrent's
+        return std::size(ids_) == 1U ? TorrentKeySet::DetailPollFiles : TorrentKeySet::DetailPoll;
+    case DetailsPart::Peers:
+        return TorrentKeySet::DetailPollPeers;
+    case DetailsPart::Trackers:
+        return TorrentKeySet::DetailPollTrackers;
+    default:
+        return TorrentKeySet::DetailPoll;
+    }
+}
+
 void TorrentDetails::show_part(DetailsPart const part)
 {
-    auto const was = std::exchange(shown_part_, part);
-    if (was == part) {
+    auto const old_part = std::exchange(shown_part_, part);
+    if (old_part == part) {
         return;
     }
 
-    // what the poll skipped while the part was hidden
-    if (auto const keys = poll_keys(part); keys != TorrentKeySet::DetailPoll) {
+    // until now, the polls skipped what only this part shows
+    if (auto const keys = poll_keys(part); keys != poll_keys(old_part) && keys != TorrentKeySet::DetailPoll) {
         session_.refresh_torrents(ids_, keys);
     }
+    sync_files();
+    redraw_times();
 }
 
 void TorrentDetails::poll()
 {
-    if (std::empty(ids_)) {
-        return;
-    }
-
     session_.refresh_torrents(ids_, poll_keys(shown_part_));
+    redraw_times();
+}
 
-    notify(DetailsParts{ DetailsPart::Info, DetailsPart::Trackers });
+void TorrentDetails::redraw_times()
+{
+    if (!std::empty(ids_) && (shown_part_ == DetailsPart::Info || shown_part_ == DetailsPart::Trackers)) {
+        notify(DetailsParts{ shown_part_ });
+    }
 }
 
 void TorrentDetails::on_set_done(Session::Tag const tag)
@@ -332,7 +361,7 @@ void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
         if (std::empty(ids_)) {
             pending_.clear();
         }
-        files_.follow();
+        sync_files();
         ids_changed();
         return;
     }
@@ -354,10 +383,17 @@ void TorrentDetails::on_torrents_changed(TorrentList::Changes const& changes)
     }
 }
 
+void TorrentDetails::sync_files()
+{
+    if (shown_part_ == DetailsPart::Files) {
+        files_.follow();
+    }
+}
+
 void TorrentDetails::notify(DetailsParts const parts)
 {
     if (parts.contains(DetailsPart::Files)) {
-        files_.follow();
+        sync_files();
     }
 
     changed(parts);

@@ -15,7 +15,6 @@
 
 #include <libtransmission/file.h>
 #include <libtransmission/lock-file.h>
-#include <libtransmission/log.h>
 #include <libtransmission/tr-assert.h>
 #include <libtransmission/tr-strbuf.h>
 
@@ -37,29 +36,10 @@ enum class StartupDecision : uint8_t {
     Busy,
 };
 
-// `ours_canonical`: `config_dir` canonical, which the caller computes once rather than re-resolving per candidate
-[[nodiscard]] bool matches(Instance& other, std::string_view const config_dir, std::string_view const ours_canonical)
-{
-    auto const theirs = other.config_dir();
-
-    // a release too old to have ConfigDir(): take it rather than start a second instance
-    if (std::empty(theirs)) {
-        return true;
-    }
-
-    // when both dirs exist, sees through bind mounts and hard links, which comparing resolved paths doesn't
-    if (tr_sys_path_is_same(theirs, config_dir)) {
-        return true;
-    }
-
-    return canonical_config_dir(theirs) == ours_canonical;
-}
-
 // One attempt to hand this launch over. Start means nobody took it.
 [[nodiscard]] StartupDecision try_delegate(
     Transport& transport,
     std::string_view const config_dir,
-    std::string_view const ours_canonical,
     Intent const intent,
     MetainfoProvider const& metainfos,
     std::string_view const activation_token)
@@ -68,12 +48,11 @@ enum class StartupDecision : uint8_t {
         return StartupDecision::Start;
     }
 
+    // one that names no dir may be serving any
     auto const other = transport.find_other_instance();
-    if (!other || !matches(*other, config_dir, ours_canonical)) {
+    if (!other || !tr_sys_path_is_same(other->config_dir(), config_dir)) {
         return StartupDecision::Start;
     }
-
-    tr_logAddDebug(fmt::format("handing this launch to {:s}", other->description()));
 
     // only silence, or an instance that has gone, leaves the launch with us
     switch (intent) {
@@ -99,7 +78,7 @@ enum class StartupDecision : uint8_t {
                     break;
 
                 case Reply::No:
-                    // one refusal decides the launch: a file the user named went nowhere
+                    // one refusal makes the launch fail, even if the other files were taken
                     decision = StartupDecision::Refused;
                     break;
 
@@ -179,106 +158,64 @@ enum class StartupDecision : uint8_t {
     return {};
 }
 
-} // namespace
-
-class StartupCoordinator::Impl
+[[nodiscard]] StartupDecision arbitrate(
+    Transport& transport,
+    tr_lock_file& lock,
+    std::string_view const config_dir,
+    Intent const intent,
+    MetainfoProvider const& metainfos,
+    std::string_view const activation_token,
+    std::chrono::milliseconds const patience)
 {
-public:
-    Impl(std::string config_dir, std::unique_ptr<Transport> transport)
-        : config_dir_{ std::move(config_dir) }
-        , ours_canonical_{ canonical_config_dir(config_dir_) }
-        , transport_{ std::move(transport) }
-        , lock_{ tr_pathbuf{ config_dir_, '/', StartupLockFilename } }
-    {
-        TR_ASSERT(transport_ != nullptr);
+    using namespace std::chrono_literals;
 
-        (void)lock_.try_acquire();
-    }
-
-    Impl(Impl&&) = delete;
-    Impl(Impl const&) = delete;
-    Impl& operator=(Impl&&) = delete;
-    Impl& operator=(Impl const&) = delete;
-    ~Impl() = default;
-
-    [[nodiscard]] StartupDecision arbitrate(
-        Intent const intent,
-        MetainfoProvider const& metainfos,
-        std::string_view const activation_token,
-        std::chrono::milliseconds const patience)
-    {
-        using namespace std::chrono_literals;
-
-        // at most once: the retry after the lock wait would re-read files and re-print reports
-        auto encoded = std::optional<std::vector<std::string>>{};
-        auto const metainfos_once = MetainfoProvider{ [&] {
-            if (!encoded) {
-                encoded = metainfos ? metainfos() : std::vector<std::string>{};
-            }
-
-            return *encoded;
-        } };
-
-        auto const delegate = [&] {
-            return try_delegate(*transport_, config_dir_, ours_canonical_, intent, metainfos_once, activation_token);
-        };
-
-        if (auto const decision = delegate(); decision != StartupDecision::Start) {
-            return decision;
+    // at most once: the retry after the lock wait would re-read files and re-print reports
+    auto encoded = std::optional<std::vector<std::string>>{};
+    auto const metainfos_once = MetainfoProvider{ [&] {
+        if (!encoded) {
+            encoded = metainfos ? metainfos() : std::vector<std::string>{};
         }
 
-        if (lock_.status() != tr_lock_file::Status::Contended) {
-            return StartupDecision::Start;
+        return *encoded;
+    } };
+
+    auto const delegate = [&] {
+        return try_delegate(transport, config_dir, intent, metainfos_once, activation_token);
+    };
+
+    if (auto const decision = delegate(); decision != StartupDecision::Start) {
+        return decision;
+    }
+
+    if (lock.status() != tr_lock_file::Status::Contended) {
+        return StartupDecision::Start;
+    }
+
+    // another launch releases this lock just after it publishes; wait for that, or for it to exit
+    auto const deadline = std::chrono::steady_clock::now() + patience;
+    while (!lock.try_acquire()) {
+        if (std::chrono::steady_clock::now() >= deadline) {
+            return StartupDecision::Busy;
         }
 
-        // another launch releases this lock just after it publishes; wait for that, or for it to exit
-        auto const deadline = std::chrono::steady_clock::now() + patience;
-        while (!lock_.try_acquire()) {
-            if (std::chrono::steady_clock::now() >= deadline) {
-                return StartupDecision::Busy;
-            }
-
-            std::this_thread::sleep_for(50ms);
-        }
-
-        // whoever released the lock published first, so give that peer one last chance
-        return delegate();
+        std::this_thread::sleep_for(50ms);
     }
 
-    [[nodiscard]] std::optional<int> delegate(
-        Intent const intent,
-        MetainfoProvider const& metainfos,
-        std::string_view const activation_token,
-        std::chrono::milliseconds const patience)
-    {
-        return report_startup_decision(arbitrate(intent, metainfos, activation_token, patience), intent, config_dir_);
-    }
-
-    void publish(Instance& self)
-    {
-        transport_->publish(self);
-        lock_.release();
-    }
-
-    void withdraw()
-    {
-        (void)lock_.try_acquire();
-        transport_.reset();
-    }
-
-private:
-    std::string const config_dir_;
-    std::string const ours_canonical_;
-    std::unique_ptr<Transport> transport_;
-    tr_lock_file lock_;
-};
-
-StartupCoordinator::StartupCoordinator(std::string config_dir, std::unique_ptr<Transport> transport)
-    : impl_{ std::make_unique<Impl>(std::move(config_dir), std::move(transport)) }
-{
+    // whoever held the lock may have published before letting go, so give that peer one last chance
+    return delegate();
 }
 
-StartupCoordinator::~StartupCoordinator() = default;
+} // namespace
+
+StartupCoordinator::StartupCoordinator(std::string config_dir, std::unique_ptr<Transport> transport)
+    : config_dir_{ std::move(config_dir) }
+    , transport_{ std::move(transport) }
+    , lock_{ tr_pathbuf{ config_dir_, '/', StartupLockFilename } }
+{
+    TR_ASSERT(transport_ != nullptr);
+
+    (void)lock_.try_acquire();
+}
 
 std::optional<int> StartupCoordinator::delegate(
     Intent const intent,
@@ -286,7 +223,8 @@ std::optional<int> StartupCoordinator::delegate(
     std::string_view const activation_token,
     std::chrono::milliseconds const patience)
 {
-    return impl_->delegate(intent, metainfos, activation_token, patience);
+    auto const decision = arbitrate(*transport_, lock_, config_dir_, intent, metainfos, activation_token, patience);
+    return report_startup_decision(decision, intent, config_dir_);
 }
 
 int report_config_dir_busy(std::string_view const config_dir)
@@ -297,12 +235,14 @@ int report_config_dir_busy(std::string_view const config_dir)
 
 void StartupCoordinator::publish(Instance& self)
 {
-    impl_->publish(self);
+    transport_->publish(self);
+    lock_.release();
 }
 
 void StartupCoordinator::withdraw()
 {
-    impl_->withdraw();
+    (void)lock_.try_acquire();
+    transport_.reset();
 }
 
 } // namespace tr::interop

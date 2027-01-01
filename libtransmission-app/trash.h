@@ -17,7 +17,7 @@ namespace tr::app
 // returns false when the trash can refuses, with the reason in `why`
 using TrashFunc = std::function<bool(std::string_view path, std::string& why)>;
 
-// Deletes `path` when the trash can refuses; fits tr_sessionInit()'s remove func.
+// Moves `path` to the trash can, or deletes it when the trash can refuses.
 // A refused folder is deleted whole, without following symlinks, so tr_torrent_files::remove()'s
 // bottom-up pass finds it empty: one trash try and one warning per refused folder.
 // A failed delete goes into `error`, or into the log when `error` is null.

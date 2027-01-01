@@ -27,6 +27,7 @@ using Phrase = TrackerStatusLine::Phrase;
 namespace tr::app
 {
 // so failures print the lines instead of their bytes
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(TrackerStatusLine const& line, std::ostream* os)
 {
     *os << "{ phrase " << static_cast<int>(line.phrase) << ", seconds " << line.seconds << ", peers " << line.peer_count
@@ -126,7 +127,7 @@ TEST(AppTrackerStatusTest, lastAnnounceError)
 {
     auto st = make_tracker();
     st.last_announce_succeeded = false;
-    st.last_announce_result = tr::shared_string{ "<b>Unregistered torrent</b>" };
+    st.last_announce_result = tr::shared_string{ "<b>Unregistered torrent</b>\n" }; // as some trackers end it
 
     auto const lines = tracker_status_lines(st, false, Now);
     ASSERT_EQ(2U, std::size(lines));
@@ -149,9 +150,27 @@ TEST(AppTrackerStatusTest, inactiveAnnounceHidesTheLastAnnounce)
     // e.g. a paused torrent
     auto st = make_tracker();
     st.announce_state = TR_TRACKER_INACTIVE;
-    st.last_announce_succeeded = false;
-    st.last_announce_result = tr::shared_string{ "Could not connect to tracker" };
     EXPECT_EQ(std::vector{ Phrase::AnnounceInactive }, phrases_of(st, false));
+
+    st.last_announce_succeeded = false;
+    st.last_announce_timed_out = true;
+    st.last_announce_result = tr::shared_string{ "Tracker announce timed out" };
+    EXPECT_EQ(std::vector{ Phrase::AnnounceInactive }, phrases_of(st, false));
+}
+
+TEST(AppTrackerStatusTest, inactiveAnnounceKeepsTheLastAnnounceError)
+{
+    // e.g. a tracker that doesn't know the torrent, and isn't asked again
+    auto st = make_tracker();
+    st.announce_state = TR_TRACKER_INACTIVE;
+    st.last_announce_succeeded = false;
+    st.last_announce_result = tr::shared_string{ "Unregistered torrent" };
+    auto const expected = std::vector{ Phrase::LastAnnounceError, Phrase::AnnounceInactive };
+    EXPECT_EQ(expected, phrases_of(st, false));
+
+    // e.g. a paused torrent whose last announce couldn't connect
+    st.last_announce_result = tr::shared_string{ "Could not connect to tracker" };
+    EXPECT_EQ(expected, phrases_of(st, false));
 }
 
 TEST(AppTrackerStatusTest, announceStates)
@@ -185,7 +204,7 @@ TEST(AppTrackerStatusTest, lastScrapeError)
 TEST(AppTrackerStatusTest, lastScrapeWithoutCounts)
 {
     // a tracker may omit either count from its scrape response
-    for (auto const [seeders, leechers] : { std::pair{ -1, 7 }, std::pair{ 12, -1 }, std::pair{ -1, -1 } }) {
+    for (auto const& [seeders, leechers] : { std::pair{ -1, 7 }, std::pair{ 12, -1 }, std::pair{ -1, -1 } }) {
         auto st = make_tracker();
         st.seeder_count = seeders;
         st.leecher_count = leechers;

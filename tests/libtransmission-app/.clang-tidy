@@ -1,0 +1,11 @@
+---
+InheritParentConfig: true
+HeaderFilterRegex: .*/tests/libtransmission-app/[^/]*$
+
+Checks:
+  - -bugprone-unchecked-optional-access
+  - readability-redundant-parentheses
+
+CheckOptions:
+  - { key: readability-identifier-naming.ClassMethodCase, value: lower_case }
+  - { key: readability-identifier-naming.FunctionCase, value: lower_case }

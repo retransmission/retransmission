@@ -14,7 +14,9 @@
 #include <iterator> // for std::back_inserter
 #include <limits> // std::numeric_limits
 #include <memory>
+#include <mutex>
 #include <optional>
+#include <span>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -30,11 +32,14 @@
 
 #include "libtransmission/transmission.h"
 
+#include "libtransmission/announcer.h"
 #include "libtransmission/bandwidth.h"
 #include "libtransmission/blocklist-download.h"
 #include "libtransmission/blocklist.h"
 #include "libtransmission/constants.h"
 #include "libtransmission/crypto-utils.h"
+#include "libtransmission/digest.h"
+#include "libtransmission/error.h"
 #include "libtransmission/file-utils.h"
 #include "libtransmission/file.h"
 #include "libtransmission/ip-cache.h"
@@ -109,7 +114,7 @@ void bandwidthGroupRead(tr_session* session, std::string_view const config_dir)
 {
     for (auto const& [key, group_var] : tr::settings::load(get_bandwidth_filename(config_dir))) {
         if (auto const* const group_map = group_var.get_if<tr_variant::Map>()) {
-            auto& group = session->getBandwidthGroup(tr_quark_get_string_view(key));
+            auto& group = session->getBandwidthGroup(key.sv());
             auto limits = tr_bandwidth_limits{};
 
             if (auto const val = group_map->value_if<bool>(TR_KEY_upload_limited); val) {
@@ -138,7 +143,11 @@ void bandwidthGroupRead(tr_session* session, std::string_view const config_dir)
     }
 }
 
-void bandwidthGroupWrite(tr_session const* session, std::string_view const config_dir)
+// Releases the session lock before it writes the file.
+void bandwidthGroupWrite(
+    tr_session const* session,
+    std::string_view const config_dir,
+    std::unique_lock<std::recursive_mutex> lock)
 {
     auto const& groups = session->bandwidthGroups();
     auto groups_map = tr::Settings{ std::size(groups) };
@@ -151,9 +160,10 @@ void bandwidthGroupWrite(tr_session const* session, std::string_view const confi
         group_map.try_emplace(TR_KEY_name, name.sv());
         group_map.try_emplace(TR_KEY_upload_limit, static_cast<int64_t>(limits.up_limit.count(Speed::Units::KByps)));
         group_map.try_emplace(TR_KEY_upload_limited, limits.up_limited);
-        groups_map.try_emplace(tr_quark_new(name.sv()), std::move(group_map));
+        groups_map.try_emplace(name, std::move(group_map));
     }
 
+    lock.unlock();
     tr::settings::save(get_bandwidth_filename(config_dir), groups_map);
 }
 } // namespace bandwidth_group_helpers
@@ -205,6 +215,206 @@ tr_peer_id_t tr_peerIdInit()
 
 // ---
 
+class tr_session::BlocklistMediator final : public tr::blocklist::Updater::Mediator
+{
+public:
+    explicit BlocklistMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    void fetch(tr_web::FetchOptions&& options) override
+    {
+        session_.fetch(std::move(options));
+    }
+
+    void run_in_session_thread(std::function<void()> func) override
+    {
+        session_.run_in_session_thread(std::move(func));
+    }
+
+    [[nodiscard]] time_t mtime() const override
+    {
+        return session_.blocklist_mtime();
+    }
+
+    [[nodiscard]] std::string blocklist_url() const override
+    {
+        return session_.blocklistUrl();
+    }
+
+    [[nodiscard]] std::optional<size_t> set_blocklist_content(std::string_view const content, std::string& error) override
+    {
+        // tr_blocklistSetContent() needs a source file, so persist the decompressed
+        // content into a tmpfile first, then clean it up.
+        auto const filename = tr_pathbuf{ session_.configDir(), "/blocklist.tmp"sv };
+        if (auto err = tr_error{}; !tr_file_save(filename, content, &err)) {
+            error = fmt::format(
+                fmt::runtime(_("Couldn't save '{path}': {error} ({error_code})")),
+                fmt::arg("path", filename),
+                fmt::arg("error", err.message()),
+                fmt::arg("error_code", err.code()));
+            return {};
+        }
+
+        auto const n_rules = tr_blocklistSetContent(&session_, filename);
+        tr_sys_path_remove(filename);
+        return n_rules;
+    }
+
+    [[nodiscard]] bool enabled() const noexcept override
+    {
+        return session_.blocklist_enabled();
+    }
+
+    [[nodiscard]] bool updates_enabled() const noexcept override
+    {
+        return session_.blocklist_updates_enabled();
+    }
+
+    [[nodiscard]] tr::TimerMaker& timer_maker() noexcept override
+    {
+        return session_.timerMaker();
+    }
+
+private:
+    tr_session& session_;
+};
+
+// ---
+
+class tr_session::IPCacheMediator final : public tr_ip_cache::Mediator
+{
+public:
+    explicit IPCacheMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    void fetch(tr_web::FetchOptions&& options) override
+    {
+        session_.fetch(std::move(options));
+    }
+
+    void source_addr_changed(tr_address_type const /*type*/) override
+    {
+        if (auto const& web = session_.web_; web) {
+            web->network_changed();
+        }
+    }
+
+    [[nodiscard]] std::string_view settings_bind_addr(tr_address_type const type) override
+    {
+        switch (type) {
+        case TR_AF_INET:
+            return session_.settings_.bind_address_ipv4;
+        case TR_AF_INET6:
+            return session_.settings_.bind_address_ipv6;
+        default:
+            TR_ASSERT_MSG(false, "Invalid type");
+            return {};
+        }
+    }
+
+    [[nodiscard]] std::string_view settings_bind_interface() override
+    {
+        return session_.settings_.bind_interface;
+    }
+
+    [[nodiscard]] std::span<std::string const> settings_ip_endpoint(tr_address_type const type) noexcept override
+    {
+        switch (type) {
+        case TR_AF_INET:
+            return session_.settings_.ip_endpoint_ipv4;
+        case TR_AF_INET6:
+            return session_.settings_.ip_endpoint_ipv6;
+        default:
+            TR_ASSERT_MSG(false, "Invalid type");
+            return {};
+        }
+    }
+
+    [[nodiscard]] tr::TimerMaker& timer_maker() override
+    {
+        return session_.timerMaker();
+    }
+
+private:
+    tr_session& session_;
+};
+
+// ---
+
+class tr_session::AnnouncerUdpMediator final : public tr_announcer_udp::Mediator
+{
+public:
+    explicit AnnouncerUdpMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    ~AnnouncerUdpMediator() noexcept override = default;
+
+    void sendto(void const* const buf, size_t const buflen, sockaddr const* const addr, socklen_t const addrlen) override
+    {
+        session_.udp_core_->sendto(buf, buflen, addr, addrlen);
+    }
+
+    [[nodiscard]] std::optional<tr_address> announce_ip() const override
+    {
+        if (!session_.useAnnounceIP()) {
+            return {};
+        }
+
+        return tr_address::from_string(session_.announceIP());
+    }
+
+    [[nodiscard]] std::string_view bind_interface() const override
+    {
+        return session_.settings_.bind_interface;
+    }
+
+private:
+    tr_session& session_;
+};
+
+// ---
+
+class tr_session::DhtMediator final : public tr_dht::Mediator
+{
+public:
+    explicit DhtMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    ~DhtMediator() noexcept override = default;
+
+    [[nodiscard]] std::vector<tr_torrent_id_t> torrents_allowing_dht() const override;
+
+    [[nodiscard]] tr_sha1_digest_t torrent_info_hash(tr_torrent_id_t id) const override;
+
+    [[nodiscard]] std::string_view config_dir() const override
+    {
+        return session_.config_dir_;
+    }
+
+    [[nodiscard]] bool may_write_config_dir() const override
+    {
+        return session_.mayWriteConfigDir();
+    }
+
+    [[nodiscard]] tr::TimerMaker& timer_maker() override
+    {
+        return session_.timerMaker();
+    }
+
+    void add_pex(tr_sha1_digest_t const& info_hash, std::span<tr_pex const> pex) override;
+
+private:
+    tr_session& session_;
+};
+
 std::vector<tr_torrent_id_t> tr_session::DhtMediator::torrents_allowing_dht() const
 {
     auto ids = std::vector<tr_torrent_id_t>{};
@@ -220,7 +430,7 @@ std::vector<tr_torrent_id_t> tr_session::DhtMediator::torrents_allowing_dht() co
     return ids;
 }
 
-tr_sha1_digest_t tr_session::DhtMediator::torrent_info_hash(tr_torrent_id_t id) const
+tr_sha1_digest_t tr_session::DhtMediator::torrent_info_hash(tr_torrent_id_t const id) const
 {
     if (auto const* const tor = session_.torrents().get(id); tor != nullptr) {
         return tor->info_hash();
@@ -238,6 +448,53 @@ void tr_session::DhtMediator::add_pex(tr_sha1_digest_t const& info_hash, std::sp
 
 // ---
 
+class tr_session::PortForwardingMediator final : public tr_port_forwarding::Mediator
+{
+public:
+    explicit PortForwardingMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    [[nodiscard]] tr_address incoming_peer_address() const override
+    {
+        return session_.bind_address(TR_AF_INET);
+    }
+
+    [[nodiscard]] std::string_view bind_interface() const override
+    {
+        return session_.settings_.bind_interface;
+    }
+
+    [[nodiscard]] tr_port advertised_peer_port() const override
+    {
+        return session_.advertisedPeerPort();
+    }
+
+    [[nodiscard]] tr_port local_peer_port() const override
+    {
+        return session_.localPeerPort();
+    }
+
+    [[nodiscard]] tr::TimerMaker& timer_maker() override
+    {
+        return session_.timerMaker();
+    }
+
+    void on_port_forwarded(tr_port const public_port) override
+    {
+        if (session_.advertised_peer_port_ != public_port) {
+            session_.advertised_peer_port_ = public_port;
+            session_.onAdvertisedPeerPortChanged();
+        }
+    }
+
+private:
+    tr_session& session_;
+};
+
+// ---
+
 std::string tr_session::QueueMediator::store_filename(tr_torrent_id_t id) const
 {
     auto const* const tor = session_.torrents().get(id);
@@ -245,6 +502,54 @@ std::string tr_session::QueueMediator::store_filename(tr_torrent_id_t id) const
 }
 
 // ---
+
+class tr_session::LpdMediator final : public tr_lpd::Mediator
+{
+public:
+    explicit LpdMediator(tr_session& session) noexcept
+        : session_{ session }
+    {
+    }
+
+    [[nodiscard]] tr_address bind_address(tr_address_type const type) const override
+    {
+        return session_.bind_address(type);
+    }
+
+    [[nodiscard]] std::string_view bind_interface() const override
+    {
+        return session_.settings_.bind_interface;
+    }
+
+    [[nodiscard]] std::optional<tr_address> source_address(tr_address_type const type) const override
+    {
+        return session_.source_address(type);
+    }
+
+    [[nodiscard]] tr_port port() const override
+    {
+        return session_.advertisedPeerPort();
+    }
+
+    [[nodiscard]] bool allowsLPD() const override
+    {
+        return session_.allowsLPD();
+    }
+
+    [[nodiscard]] tr::TimerMaker& timerMaker() override
+    {
+        return session_.timerMaker();
+    }
+
+    [[nodiscard]] std::vector<TorrentInfo> torrents() const override;
+
+    bool onPeerFound(std::string_view info_hash_str, tr_address address, tr_port port) override;
+
+    void setNextAnnounceTime(std::string_view info_hash_str, time_t announce_after) override;
+
+private:
+    tr_session& session_;
+};
 
 bool tr_session::LpdMediator::onPeerFound(std::string_view info_hash_str, tr_address address, tr_port port)
 {
@@ -305,7 +610,7 @@ std::optional<std::string> tr_session::WebMediator::cookieFile() const
 
 std::optional<std::string_view> tr_session::WebMediator::userAgent() const
 {
-    return TR_USER_AGENT_NAME "/" TR_USER_AGENT_VERSION;
+    return TR_USER_AGENT;
 }
 
 tr_web::BindAddresses tr_session::WebMediator::bind_addresses() const
@@ -351,6 +656,7 @@ size_t tr_session::WebMediator::clamp(int torrent_id, size_t byte_count) const
 
 std::optional<std::string> tr_session::WebMediator::proxyUrl() const
 {
+    auto const lock = session_->unique_lock();
     return session_->settings().proxy_url;
 }
 
@@ -364,9 +670,14 @@ std::chrono::steady_clock::time_point tr_session::WebMediator::now() const
     return std::chrono::steady_clock::now();
 }
 
-void tr_sessionFetch(tr_session* session, tr_web::FetchOptions&& options)
+void tr_sessionFetch(tr_session* const session, tr_web::FetchOptions&& options)
 {
-    session->fetch(std::move(options));
+    // Held by pointer so that moving the lambda can't throw: MSVC's `std::map` move constructor allocates.
+    auto shared_options = std::make_shared<tr_web::FetchOptions>(std::move(options));
+
+    // `tr_session::fetch()` takes the session lock to read the proxy and bind addresses
+    session->run_in_session_thread(
+        [session, shared_options = std::move(shared_options)] { session->fetch(std::move(*shared_options)); });
 }
 
 // ---
@@ -392,7 +703,7 @@ void tr_session::onIncomingPeerConnection(tr_socket_t fd, void* vsession)
 {
     auto* session = static_cast<tr_session*>(vsession);
 
-    if (auto const incoming_info = tr_netAccept(session, fd); incoming_info) {
+    if (auto const incoming_info = tr_netAccept(fd); incoming_info) {
         auto const& [socket_address, sock] = *incoming_info;
         tr_logAddTrace(fmt::format("new incoming connection {} ({})", sock, socket_address.display_name()));
         session->addIncoming(tr_peer_socket_tcp::create(*session, socket_address, sock));
@@ -437,6 +748,34 @@ tr_session::BoundSocket::~BoundSocket()
     }
 }
 
+bool tr_session::has_ip_protocol(tr_address_type const type) const noexcept
+{
+    return ip_cache_->has_ip_protocol(type);
+}
+
+std::optional<tr_address> tr_session::global_address(tr_address_type const type) const noexcept
+{
+    return ip_cache_->global_addr(type);
+}
+
+bool tr_session::set_global_address(tr_address const& addr) noexcept
+{
+    return ip_cache_->set_global_addr(addr);
+}
+
+std::optional<tr_address> tr_session::source_address(tr_address_type const type) const noexcept
+{
+    return ip_cache_->source_addr(type);
+}
+
+// NOLINTNEXTLINE(readability-make-member-function-const)
+void tr_session::maybe_add_dht_node(tr_address const& addr, tr_port const port)
+{
+    if (dht_) {
+        dht_->maybe_add_node(addr, port);
+    }
+}
+
 tr_address tr_session::bind_address(tr_address_type type) const noexcept
 {
     // with no user address and no interface binding, IPv6 uses the address
@@ -472,11 +811,19 @@ tr::Settings tr_sessionGetDefaultSettings()
     return ret;
 }
 
-tr::Settings tr_sessionGetSettings(tr_session const* session)
+tr::Settings tr_sessionGetSettings(tr_session* const session)
 {
-    auto settings = tr::serializer::save(session->settings_, session->alt_speeds_.settings(), session->rpc_server_->settings());
-    settings.insert_or_assign(TR_KEY_message_level, tr::serializer::to_variant(tr_logGetLevel()));
-    return settings;
+    auto settings_promise = std::promise<tr::Settings>{};
+    auto settings_future = settings_promise.get_future();
+    session->run_in_session_thread([session, &settings_promise] {
+        auto settings = tr::serializer::save(
+            session->settings_,
+            session->alt_speeds_.settings(),
+            session->rpc_server_->settings());
+        settings.insert_or_assign(TR_KEY_message_level, tr::serializer::to_variant(tr_logGetLevel()));
+        settings_promise.set_value(std::move(settings));
+    });
+    return settings_future.get();
 }
 
 std::string tr_sessionGetSettingsFilename(std::string_view const config_dir)
@@ -484,12 +831,87 @@ std::string tr_sessionGetSettingsFilename(std::string_view const config_dir)
     return fmt::format("{:s}/settings.json"sv, config_dir);
 }
 
-tr::Settings tr_sessionLoadSettings(std::string_view const config_dir, tr::Settings const& app_defaults)
+namespace
 {
-    auto settings = tr::settings::load(tr_sessionGetSettingsFilename(config_dir)); // file vals
+// What the settings file holds.
+// Logs why and sets `error` if the file can't be read, or can't be parsed to the end.
+// If `error` is null, a missing file isn't a failure: it holds no settings.
+// A later save replaces a file that can't be parsed, e.g. after a typo in a hand edit,
+// so this keeps a copy of it.
+[[nodiscard]] tr::Settings load_settings_file(std::string_view const config_dir, tr_error* const error = nullptr)
+{
+    auto const filename = tr_sessionGetSettingsFilename(config_dir);
+    if (error == nullptr) {
+        // tr_file_read_optional() would also skip a file whose folder can't be searched
+        if (auto info_error = tr_error{}; !tr_sys_path_get_info(filename, 0, &info_error) && info_error.is_enoent()) {
+            return {};
+        }
+    }
+
+    auto contents = std::vector<char>{};
+    if (!tr_file_read(filename, contents, error)) { // logs why
+        return {};
+    }
+
+    auto parse_error = tr_error{};
+    auto settings = tr::settings::parse({ std::data(contents), std::size(contents) }, parse_error);
+    if (!parse_error) {
+        return settings;
+    }
+
+    tr_logAddError(
+        fmt::format(
+            "Couldn't parse '{path}': {error} ({error_code})",
+            fmt::arg("path", filename),
+            fmt::arg("error", parse_error.message()),
+            fmt::arg("error_code", parse_error.code())));
+
+    auto const copy = fmt::format("{:s}.bad", filename);
+    if (auto save_error = tr_error{}; tr_file_save(copy, contents, &save_error, 0600U)) { // may hold a plaintext RPC password
+        tr_logAddWarn(fmt::format("Copied '{path}' to '{copy}'", fmt::arg("path", filename), fmt::arg("copy", copy)));
+    } else {
+        tr_logAddError(
+            fmt::format(
+                "Couldn't save '{path}': {error} ({error_code})",
+                fmt::arg("path", copy),
+                fmt::arg("error", save_error.message()),
+                fmt::arg("error_code", save_error.code())));
+    }
+
+    if (error != nullptr) {
+        *error = std::move(parse_error);
+    }
+
+    return settings;
+}
+
+[[nodiscard]] tr::Settings load_settings(
+    std::string_view const config_dir,
+    tr::Settings const& app_defaults,
+    tr_error* const error = nullptr)
+{
+    auto settings = load_settings_file(config_dir, error); // file vals
     settings.merge(app_defaults); // fallbacks from app defaults
     settings.merge(tr_sessionGetDefaultSettings()); // fallbacks from defaults
     return settings;
+}
+} // namespace
+
+tr::Settings tr_sessionLoadSettings(std::string_view const config_dir, tr::Settings const& app_defaults)
+{
+    return load_settings(config_dir, app_defaults);
+}
+
+void tr_sessionReloadSettings(tr_session* const session, tr::Settings const& app_defaults)
+{
+    auto error = tr_error{};
+    auto const settings = load_settings(session->configDir(), app_defaults, &error);
+    if (error) { // already logged
+        tr_logAddError("Couldn't reload settings. Keeping the current ones.");
+        return;
+    }
+
+    tr_sessionSet(session, settings);
 }
 
 void tr_sessionSaveSettings(tr_session* session, std::string_view const config_dir, tr::Settings const& app_settings)
@@ -501,7 +923,7 @@ void tr_sessionSaveSettings(tr_session* session, std::string_view const config_d
     auto const filename = tr_sessionGetSettingsFilename(config_dir);
     auto settings = tr_sessionGetSettings(session); // live vals
     settings.merge(app_settings); // user-provided vals
-    settings.merge(tr::settings::load(filename)); // fallbacks from pre-existing file
+    settings.merge(load_settings_file(config_dir)); // fallbacks from pre-existing file
     settings.merge(tr_sessionGetDefaultSettings()); // fallbacks from defaults
     tr::settings::save(filename, settings);
 }
@@ -565,6 +987,7 @@ void tr_session::on_now_timer()
     alt_speeds_.check_scheduler();
     busy_window_.store(compute_busy_window(), std::memory_order_relaxed);
     collect_files_created();
+    local_data.release_memory_sometimes();
 
     // A named interface can be absent when its sockets are bound (a VPN
     // not yet connected) or be recreated under a new index later. Either
@@ -681,6 +1104,14 @@ void tr_session::on_queue_timer()
 {
     using namespace queue_helpers;
 
+    // nothing to start, so skip the walks over every torrent
+    if (n_queued_torrents_ == 0) {
+        return;
+    }
+
+    // clients start torrents and change their wanted files on other threads
+    auto const lock = unique_lock();
+
     for (auto const dir : { tr_direction::Up, tr_direction::Down }) {
         if (!queueEnabled(dir)) {
             continue;
@@ -707,19 +1138,27 @@ void tr_session::on_save_timer()
         return;
     }
 
-    for (auto* const tor : torrents()) {
+    // Clients add and change torrents on other threads. Each step locks only
+    // to copy what it saves, so that no client waits for a file to be written.
+    // Torrents are freed on this thread, so the pointers outlast the lock.
+    auto const torrents = [this] {
+        auto const lock = unique_lock();
+        return torrents_.get_all();
+    }();
+    for (auto* const tor : torrents) {
         tor->save_resume_file();
     }
 
-    stats().save_if_dirty();
-    torrent_queue().to_file();
+    stats().save_if_dirty(unique_lock());
+    torrent_queue().to_file(unique_lock());
     save_bandwidth_groups_if_dirty();
 }
 
 void tr_session::save_bandwidth_groups_if_dirty()
 {
+    auto lock = unique_lock();
     if (std::exchange(bandwidth_groups_dirty_, false)) {
-        bandwidth_group_helpers::bandwidthGroupWrite(this, configDir());
+        bandwidth_group_helpers::bandwidthGroupWrite(this, configDir(), std::move(lock));
     }
 }
 
@@ -794,6 +1233,21 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
 
     if (force || new_settings.disk_write_budget_mib != old_settings.disk_write_budget_mib) {
         local_data.set_retained_bytes(effective_write_budget_bytes() / 2U);
+    }
+
+    if (force || new_settings.disk_write_budget_mib != old_settings.disk_write_budget_mib ||
+        new_settings.disk_write_batch_mib != old_settings.disk_write_batch_mib ||
+        new_settings.disk_write_batch_ms != old_settings.disk_write_batch_ms) {
+        static auto constexpr BytesPerMib = size_t{ 1024U * 1024U };
+        static auto constexpr MaxWriteBatchMib = size_t{ 32U };
+        static auto constexpr MaxWriteBatchMsec = size_t{ 5000U };
+        // Held writes count against the write budget: leave half of it, and one block, for the rest.
+        auto const max_batch = std::min(effective_write_budget_bytes() / 2U, uint64_t{ MaxWriteBatchMib * BytesPerMib }) -
+            TrBlockSize;
+        // Clamp the MiB count first, so a large setting cannot overflow the product.
+        auto const batch = uint64_t{ std::min(new_settings.disk_write_batch_mib, MaxWriteBatchMib) } * BytesPerMib;
+        auto const time = std::chrono::milliseconds{ std::min(new_settings.disk_write_batch_ms, MaxWriteBatchMsec) };
+        local_data.set_write_hold({ .bytes = std::min(batch, max_batch), .time = time });
     }
 
     if (auto const& val = new_settings.log_level; force || val != old_settings.log_level) {
@@ -993,7 +1447,7 @@ void tr_session::apply_network_bindings(
     if (!new_settings.dht_enabled || tr_net_interface_is_blocked(new_settings.bind_interface)) {
         dht_.reset();
     } else if (!dht_) {
-        dht_ = tr_dht::create(dht_mediator_, advertisedPeerPort(), udp_core_->socket4(), udp_core_->socket6());
+        dht_ = tr_dht::create(*dht_mediator_, advertisedPeerPort(), udp_core_->socket4(), udp_core_->socket6());
     }
 }
 
@@ -1004,7 +1458,7 @@ void tr_session::restart_lpd()
 
     // a "blocked" binding would refuse LPD's sockets, so don't try
     if (settings_.lpd_enabled && !tr_net_interface_is_blocked(settings_.bind_interface)) {
-        lpd_ = tr_lpd::create(lpd_mediator_, event_base());
+        lpd_ = tr_lpd::create(*lpd_mediator_, event_base());
     }
 }
 
@@ -1528,7 +1982,7 @@ void tr_session::closeImplPart1(std::promise<void>* const closed_promise, std::c
     bound_ipv4_.reset();
 
     if (mayWriteConfigDir()) {
-        torrent_queue().to_file();
+        torrent_queue().to_file(unique_lock());
         save_bandwidth_groups_if_dirty();
     }
 
@@ -1591,12 +2045,7 @@ void tr_session::closeImplPart2(std::promise<void>* const closed_promise)
         // here: the peer manager's pulse comes round too seldom to be
         // counted on before the disk is idle, and the next session finds
         // a seed from the start, with nothing left to notice.
-        {
-            auto const lock = unique_lock();
-            for (auto* const tor : torrents_.get_all()) {
-                tor->do_idle_work();
-            }
-        }
+        do_idle_work();
 
         if (!local_data.try_finish_shutdown()) {
             log_slow_close();
@@ -1995,13 +2444,6 @@ void tr_session::setDefaultTrackers(std::string_view trackers)
     }
 }
 
-void tr_sessionSetDefaultTrackers(tr_session* session, std::string_view const trackers)
-{
-    TR_ASSERT(session != nullptr);
-
-    session->setDefaultTrackers(trackers);
-}
-
 // ---
 
 tr_bandwidth& tr_session::getBandwidthGroup(std::string_view name)
@@ -2104,6 +2546,36 @@ void tr_session::useRpcWhitelist(bool enabled) const
 bool tr_session::useRpcWhitelist() const
 {
     return this->rpc_server_->is_whitelist_enabled();
+}
+
+size_t tr_session::get_anti_brute_force_limit() const
+{
+    return rpc_server_->get_anti_brute_force_limit();
+}
+
+void tr_session::set_anti_brute_force_limit(size_t const limit)
+{
+    rpc_server_->set_anti_brute_force_limit(limit);
+}
+
+bool tr_session::is_anti_brute_force_enabled() const
+{
+    return rpc_server_->is_anti_brute_force_enabled();
+}
+
+void tr_session::set_anti_brute_force_enabled(bool const enabled)
+{
+    rpc_server_->set_anti_brute_force_enabled(enabled);
+}
+
+size_t tr_session::get_max_request_body_size() const noexcept
+{
+    return rpc_server_->get_max_request_body_size();
+}
+
+void tr_session::set_max_request_body_size(size_t const max_request_body_size)
+{
+    rpc_server_->set_max_request_body_size(max_request_body_size);
 }
 
 void tr_sessionSetRPCEnabled(tr_session* session, bool is_enabled)
@@ -2331,24 +2803,33 @@ void tr_session::update_active_request_count(size_t const previous, size_t const
     }
 }
 
+void tr_session::defer_requests(tr_torrent_id_t const id)
+{
+    auto& ids = deferred_request_torrents_;
+    if (auto const iter = std::ranges::lower_bound(ids, id); iter == std::end(ids) || *iter != id) {
+        ids.insert(iter, id);
+    }
+}
+
 void tr_session::resume_deferred_requests()
 {
-    if (!requests_deferred_ || isClosing()) {
+    if (std::empty(deferred_request_torrents_) || isClosing()) {
         return;
     }
 
     // While writes are queued, wait for the refill threshold. A disk that
-    // keeps the budget full would otherwise get a pass over every peer per
-    // finished write, and the queued writes keep it busy meanwhile. Once
-    // the queue is empty, no later write will free more. With nothing
-    // spare, a pass could send no requests.
+    // keeps the budget full would otherwise get a pass over the waiting
+    // torrents' peers per finished write, and the queued writes keep it
+    // busy meanwhile. Once the queue is empty, no later write will free
+    // more. With nothing spare, a pass could send no requests.
     auto const spare = spare_request_blocks();
-    if (!spare || *spare == 0U || (*spare < request_refill_threshold_blocks() && local_data.enqueued_write_bytes() != 0U)) {
+    if (!spare || *spare == 0U || (*spare < request_refill_threshold_blocks() && local_data.has_unheld_writes())) {
         return;
     }
 
-    requests_deferred_ = false;
-    tr_peerMgrRefillRequests(peer_mgr_.get());
+    // Requesters that this refill turns away defer their torrents again.
+    auto const torrents = std::exchange(deferred_request_torrents_, {});
+    tr_peerMgrRefillRequests(peer_mgr_.get(), torrents);
 }
 
 std::optional<size_t> tr_session::spare_request_blocks() const noexcept
@@ -2389,7 +2870,7 @@ uint64_t tr::detail::write_budget_for_memory(std::optional<uint64_t> const memor
     static auto constexpr AssumedMemory = 512U * MiB;
 
     // A sixteenth of memory keeps the budget and the retained-block
-    // cache, which is half the budget, under a tenth of memory together.
+    // cache, at most half the budget, under a tenth of memory together.
     // 64 MiB keeps up with a gigabit link at a half-second request round
     // trip. One MiB is the least the setting itself can ask for.
     return std::clamp(memory.value_or(AssumedMemory) / 16U, MiB, 64U * MiB);
@@ -2444,6 +2925,7 @@ tr_session_stats tr_sessionGetCumulativeStats(tr_session const* session)
 
 void tr_sessionClearStats(tr_session* session)
 {
+    auto const lock = session->unique_lock();
     session->stats().clear();
 }
 
@@ -2502,10 +2984,22 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     , session_thread_{ tr_session_thread::create() }
     , timer_maker_{ std::make_unique<tr::EvTimerMaker>(event_base()) }
     , settings_{ settings }
+    , close_phase_{ tr_close_phase::None }
     , session_id_{ tr_time }
     , open_files_{ std::make_unique<tr_open_files>() }
+    , port_forwarding_mediator_{ std::make_unique<PortForwardingMediator>(*this) }
+    , port_forwarding_{ tr_port_forwarding::create(*port_forwarding_mediator_) }
     , remove_func{ std::move(func) }
+    , ip_cache_mediator_{ std::make_unique<IPCacheMediator>(*this) }
+    , ip_cache_{ tr_ip_cache::create(*ip_cache_mediator_) }
+    , blocklist_mediator_{ std::make_unique<BlocklistMediator>(*this) }
+    , blocklist_updater_{ std::make_unique<tr::blocklist::Updater>(*blocklist_mediator_) }
     , peer_mgr_{ tr_peerMgrNew(this), &tr_peerMgrFree }
+    , lpd_mediator_{ std::make_unique<LpdMediator>(*this) }
+    , announcer_udp_mediator_{ std::make_unique<AnnouncerUdpMediator>(*this) }
+    , dht_mediator_{ std::make_unique<DhtMediator>(*this) }
+    , announcer_udp_{ tr_announcer_udp::create(*announcer_udp_mediator_) }
+    , announcer_{ tr_announcer::create(this, *announcer_udp_) }
     , rpc_server_{ std::make_unique<tr_rpc_server>(this, tr_rpc_server::Settings{ settings }) }
     , now_timer_{ timer_maker_->create([this] { on_now_timer(); }) }
     , automatic_write_budget_{ tr::detail::write_budget_for_memory(tr::platform::get_memory_size()) }
@@ -2532,6 +3026,16 @@ tr_session::tr_session(std::string_view const config_dir, tr::Settings const& se
     }
 }
 
+bool tr_session::isClosing() const noexcept
+{
+    return close_phase_ != tr_close_phase::None;
+}
+
+void tr_session::setTorrentsLoadedTime() noexcept
+{
+    torrents_loaded_time_ = tr_time();
+}
+
 tr_session::~tr_session()
 {
     // Stop background callback producers and drain the session thread before
@@ -2550,8 +3054,19 @@ void tr_session::addTorrent(tr_torrent* tor)
 {
     tor->init_id(torrents().add(tor));
     torrent_queue_.add(tor->id());
+    tor->queue_idle_work();
 
     tr_peerMgrAddTorrent(peer_mgr_.get(), tor);
+}
+
+void tr_session::do_idle_work()
+{
+    auto const lock = unique_lock();
+    for (auto const id : std::exchange(idle_work_torrents_, {})) {
+        if (auto* const tor = torrents_.get(id); tor != nullptr) {
+            tor->do_idle_work();
+        }
+    }
 }
 
 namespace

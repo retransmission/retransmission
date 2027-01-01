@@ -1,0 +1,5 @@
+usr/bin/retransmission-qt
+usr/share/applications/retransmission-qt.desktop
+usr/share/icons/hicolor/*/apps/retransmission-qt*
+usr/share/man/man1/retransmission-qt.1
+usr/share/retransmission/translations

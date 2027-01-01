@@ -7,6 +7,7 @@
 #include <atomic>
 #include <chrono>
 #include <cstdint>
+#include <cstdlib>
 #include <future>
 #include <memory>
 #include <mutex>
@@ -15,6 +16,7 @@
 #include <string_view>
 #include <thread>
 #include <utility>
+#include <vector>
 
 #include <event2/http.h>
 
@@ -22,6 +24,7 @@
 
 #include <libtransmission/constants.h>
 #include <libtransmission/crypto-utils.h> // tr_base64_encode()
+#include <libtransmission/env.h>
 #include <libtransmission/net.h> // tr_net_interface_refuses_sockets()
 #include <libtransmission/utils.h> // tr_num_parse()
 #include <libtransmission/web.h>
@@ -73,6 +76,12 @@ private:
     bool open_ = false;
 };
 
+// curl's error, for failure messages
+[[nodiscard]] std::string errorOf(tr_web::FetchResponse const& response)
+{
+    return response.errmsg.value_or("no error");
+}
+
 TEST(FetchOptionsTest, effectiveMaxFileSize)
 {
     auto options = tr_web::FetchOptions{ "http://example.invalid/"s, nullptr, nullptr };
@@ -104,6 +113,18 @@ public:
     {
         auto const lock = std::scoped_lock{ mutex_ };
         bind_addresses_[type] = std::move(address);
+    }
+
+    [[nodiscard]] std::optional<std::string> proxyUrl() const override
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        return proxy_url_;
+    }
+
+    void setProxyUrl(std::optional<std::string> url)
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        proxy_url_ = std::move(url);
     }
 
     [[nodiscard]] std::optional<std::string_view> userAgent() const override
@@ -138,6 +159,7 @@ public:
 private:
     mutable std::mutex mutex_;
     tr_web::BindAddresses bind_addresses_;
+    std::optional<std::string> proxy_url_;
 };
 
 class WebTest : public ::tr::test::SandboxedTest
@@ -155,6 +177,34 @@ protected:
     std::future<tr_web::FetchResponse> fetchAsync(tr_web::FetchOptions options)
     {
         return fetchAsync(*web_, std::move(options));
+    }
+
+    // Returns true if a test should ignore this response because its connection was reset.
+    // Each reset counts toward MaxResets, and the test fails if there are more.
+    // The response doesn't say why curl couldn't connect, so any such failure counts.
+    [[nodiscard]] bool wasReset(tr_web::FetchResponse const& response)
+    {
+        if constexpr (MaxResets > 0U) {
+            if (response.failure == tr_web::FetchResponse::Failure::CouldNotConnect && !response.did_connect) {
+                ++n_resets_;
+                EXPECT_LE(n_resets_, MaxResets) << errorOf(response);
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    void expectUnfinished(std::vector<std::future<tr_web::FetchResponse>>& fetches)
+    {
+        for (auto& future : fetches) {
+            if (future.wait_for(0s) == std::future_status::timeout) {
+                continue;
+            }
+            if (auto const response = future.get(); !wasReset(response)) {
+                ADD_FAILURE() << "fetch ended early with status " << response.status << ": " << errorOf(response);
+            }
+        }
     }
 
     // Run a fetch synchronously and return the response. done_func is invoked
@@ -177,7 +227,17 @@ protected:
         return future;
     }
 
-    static tr_web::FetchResponse fetch(tr_web& web, tr_web::FetchOptions options)
+    // Fetches again if the first connection was reset.
+    tr_web::FetchResponse fetch(tr_web& web, tr_web::FetchOptions options)
+    {
+        auto response = fetchOnce(web, options);
+        if (wasReset(response)) {
+            response = fetchOnce(web, std::move(options));
+        }
+        return response;
+    }
+
+    [[nodiscard]] static tr_web::FetchResponse fetchOnce(tr_web& web, tr_web::FetchOptions options)
     {
         auto future = fetchAsync(web, std::move(options));
         if (future.wait_for(15s) != std::future_status::ready) {
@@ -185,6 +245,23 @@ protected:
             return {};
         }
         return future.get();
+    }
+
+    // the response, and when it arrived
+    using TimedResponse = std::pair<tr_web::FetchResponse, std::chrono::steady_clock::time_point>;
+
+    // Like fetchAsync(), but also records when the response arrived.
+    [[nodiscard]] std::future<TimedResponse> fetchTimed(tr_web::FetchOptions options)
+    {
+        auto const promise = std::make_shared<std::promise<TimedResponse>>();
+        auto future = promise->get_future();
+        options.done_func = [promise](tr_web::FetchResponse const& response) {
+            promise->set_value({ response, std::chrono::steady_clock::now() });
+        };
+
+        web_->fetch(std::move(options));
+
+        return future;
     }
 
     [[nodiscard]] tr_web::FetchOptions options(std::string_view path = "/"sv, void* user_data = nullptr) const
@@ -208,12 +285,24 @@ protected:
         return future;
     }
 
-    TestMediator mediator_;
-    std::unique_ptr<tr_web> web_ = tr_web::create(mediator_);
     std::unique_ptr<LoopbackServer> server4_ = LoopbackServer::create(TR_AF_INET);
     std::unique_ptr<LoopbackServer> server6_ = LoopbackServer::create(TR_AF_INET6);
+    TestMediator mediator_;
+    std::unique_ptr<tr_web> web_ = tr_web::create(mediator_);
 
     static auto constexpr TestMaxFileSize = 128U;
+
+    // How many reset connections a test may ignore. A test that needs every
+    // connection in use starts this many extra fetches to take their places.
+#ifdef __NetBSD__
+    // NetBSD sometimes resets a loopback connection as it opens.
+    // More than a few in one test are too many to be chance.
+    static auto constexpr MaxResets = size_t{ 4U };
+#else
+    static auto constexpr MaxResets = size_t{ 0U };
+#endif
+
+    size_t n_resets_ = 0U;
 };
 
 class WebTestIPv6 : public WebTest
@@ -480,6 +569,32 @@ TEST_F(WebTest, bindAddressChangeLetsInFlightFetchesComplete)
     EXPECT_EQ(second_response.body, third_response.body);
 }
 
+TEST_F(WebTest, stalledBindAddressDoesNotDelayNewBindAddress)
+{
+    server4_->setHandler([](evhttp_request* req) {
+        if (evhttp_request_get_uri(req) == "/live"sv) {
+            LoopbackServer::reply(req, HTTP_OK, "OK", "live"sv);
+        }
+    });
+
+    mediator_.setBindAddress(TR_AF_INET, "127.0.0.1");
+    auto stalled = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxTotalConnections; ++i) {
+        auto opts = options("/stalled"sv);
+        opts.timeout_secs = 60s;
+        stalled.push_back(fetchAsync(std::move(opts)));
+    }
+
+    // A new bind-address pair gets its own multi and connection budget, so even
+    // the same host answers immediately instead of waiting behind the old pair.
+    mediator_.setBindAddress(TR_AF_INET, std::nullopt);
+    auto const response = fetch(options("/live"sv));
+    EXPECT_EQ(200, response.status);
+    EXPECT_EQ("live"sv, response.body);
+
+    expectUnfinished(stalled);
+}
+
 TEST_F(WebTest, connectionsNotReusedAcrossBindAddresses)
 {
     mediator_.setBindAddress(TR_AF_INET, "127.0.0.1");
@@ -494,6 +609,7 @@ TEST_F(WebTest, connectionsNotReusedAcrossBindAddresses)
     EXPECT_FALSE(failure.did_connect);
     ASSERT_TRUE(failure.errmsg);
     EXPECT_NE(std::string::npos, failure.errmsg->find("curl error: "));
+    EXPECT_EQ(tr_web::FetchResponse::Failure::CouldNotConnect, failure.failure);
 }
 
 TEST_F(WebTest, bindAddressesCapturedWhenQueued)
@@ -665,6 +781,16 @@ TEST_F(WebTest, zeroMaxFileSizeDisablesLimit)
     EXPECT_EQ(std::size(body), std::size(response.body));
 }
 
+TEST_F(WebTest, aServerThatClosesBeforeItRepliesIsAConnectionLost)
+{
+    server4_->setHandler([](evhttp_request* const req) { evhttp_connection_free(evhttp_request_get_connection(req)); });
+
+    auto const response = fetch(options());
+    EXPECT_EQ(0, response.status);
+    EXPECT_TRUE(response.errmsg);
+    EXPECT_EQ(tr_web::FetchResponse::Failure::ConnectionLost, response.failure);
+}
+
 TEST_F(WebTest, timeoutIsReported)
 {
     // Handler that never replies, so the transfer exceeds the timeout.
@@ -799,6 +925,64 @@ TEST_F(WebTest, bindingChangeCancelsRunningFetches)
     EXPECT_EQ(200, later.get().status);
 }
 
+TEST_F(WebTest, bindingChangeCancelsFetchesWaitingForAConnection)
+{
+    // never replies, so the first fetches keep every connection the host may have
+    auto n_requests = std::atomic<size_t>{};
+    server4_->setHandler([&n_requests](evhttp_request* /*req*/) { ++n_requests; });
+
+    auto fetches = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxHostConnections * 2U; ++i) {
+        auto opts = options();
+        opts.timeout_secs = 60s;
+        fetches.push_back(fetchAsync(std::move(opts)));
+    }
+    ASSERT_TRUE(tr::test::waitFor([&n_requests] { return n_requests + MaxResets >= tr_web::MaxHostConnections; }, 5s));
+
+    web_->binding_changed(++mediator_.generation_);
+
+    for (auto& future : fetches) {
+        ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+        auto const response = future.get();
+        EXPECT_EQ(0, response.status);
+        EXPECT_FALSE(response.did_connect);
+        EXPECT_FALSE(response.did_timeout);
+    }
+    EXPECT_LE(n_requests, tr_web::MaxHostConnections + MaxResets);
+}
+
+TEST_F(WebTest, fetchAfterIdleBindingChangeCompletes)
+{
+    EXPECT_EQ(200, fetch(options()).status);
+    ASSERT_TRUE(tr::test::waitFor([this] { return web_->is_idle(); }, 5s));
+
+    for (auto i = 0; i < 20; ++i) {
+        // let the web thread go back to sleep before the next fetch must wake it
+        web_->binding_changed(++mediator_.generation_);
+        std::this_thread::sleep_for(5ms);
+        EXPECT_EQ(200, fetch(options()).status);
+    }
+}
+
+// fetch() can read the binding just before it changes, and queue just after
+TEST_F(WebTest, fetchMadeWithAnOldBindingIsCanceled)
+{
+    web_->binding_changed(mediator_.generation_ + 1U);
+
+    auto const response = fetchOnce(*web_, options("/old"sv));
+    EXPECT_EQ(0, response.status);
+    EXPECT_FALSE(response.did_connect);
+    EXPECT_TRUE(response.errmsg);
+    EXPECT_NE("/old"sv, server4_->lastRequest().uri);
+
+    auto opts = options("/stopped"sv);
+    opts.finish_at_shutdown = true;
+    EXPECT_EQ(200, fetch(std::move(opts)).status);
+
+    ++mediator_.generation_;
+    EXPECT_EQ(200, fetch(options()).status);
+}
+
 TEST_F(WebTest, connectionsNotReusedAcrossBindInterfaces)
 {
     auto const response = fetch(options());
@@ -835,6 +1019,397 @@ TEST_F(WebTest, cookiesNotSharedAcrossBindings)
     mediator_.setBindAddress(TR_AF_INET, {});
     EXPECT_EQ(200, fetch(*web, options()).status);
     EXPECT_FALSE(server4_->lastRequest().headers.contains("cookie"));
+}
+
+TEST_F(WebTest, fetchWaitingForConnectionTimesOutFromFetch)
+{
+    // never replies, so every fetch holds its connection until it times out
+    server4_->setHandler([](evhttp_request* /*req*/) {});
+
+    static auto constexpr ShortTimeout = 1s;
+    static auto constexpr LongTimeout = 2s;
+    static auto constexpr ClockSlack = 50ms;
+    static auto constexpr Slack = 800ms;
+
+    // more fetches than the host may have connections, so the last ones wait for one
+    auto const start = std::chrono::steady_clock::now();
+    auto short_fetches = std::vector<std::future<TimedResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxHostConnections + MaxResets + 2U; ++i) {
+        auto opts = options();
+        opts.timeout_secs = ShortTimeout;
+        short_fetches.push_back(fetchTimed(std::move(opts)));
+    }
+    auto opts = options();
+    opts.timeout_secs = LongTimeout;
+    auto long_fetch = fetchTimed(std::move(opts));
+
+    // the wait counts toward each fetch's timeout
+    for (auto& future : short_fetches) {
+        ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+        auto const [response, done_at] = future.get();
+        if (wasReset(response)) {
+            continue;
+        }
+        EXPECT_TRUE(response.did_timeout);
+        EXPECT_EQ(0, response.status);
+        ASSERT_TRUE(response.errmsg);
+        EXPECT_NE(std::string::npos, response.errmsg->find("curl error: ")) << *response.errmsg;
+        EXPECT_GE(done_at - start, ShortTimeout - ClockSlack);
+        EXPECT_LT(done_at - start, ShortTimeout + Slack);
+    }
+
+    // a fetch that gets a connection late has only the rest of its timeout left
+    ASSERT_EQ(std::future_status::ready, long_fetch.wait_for(15s));
+    if (auto const [response, done_at] = long_fetch.get(); !wasReset(response)) {
+        EXPECT_TRUE(response.did_timeout);
+        EXPECT_GE(done_at - start, LongTimeout - ClockSlack);
+        EXPECT_LT(done_at - start, LongTimeout + Slack);
+    }
+}
+
+TEST_F(WebTest, hostWithBacklogDoesNotDelayOtherHosts)
+{
+    auto const other = LoopbackServer::create();
+    if (!other) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+
+    // more fetches than every host together may have connections, none of which finishes
+    server4_->setHandler([](evhttp_request* /*req*/) {});
+    auto stalled = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxTotalConnections * 2U; ++i) {
+        auto opts = options("/stalled"sv);
+        opts.timeout_secs = 60s;
+        stalled.push_back(fetchAsync(std::move(opts)));
+    }
+
+    auto const response = fetch({ other->url(), nullptr, nullptr });
+    EXPECT_EQ(200, response.status);
+    EXPECT_FALSE(response.errmsg);
+
+    expectUnfinished(stalled);
+}
+
+TEST_F(WebTest, nonAsciiAndUserinfoUrlsShareTheirHost)
+{
+    auto const other = LoopbackServer::create();
+    if (!other) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+
+    // Distinct non-ASCII paths and user:pass@ credentials on one host still share
+    // its per-host limit, and matching user:123pass@ credentials on another host
+    // do not collide with it.
+    server4_->setHandler([](evhttp_request* /*req*/) {});
+    auto stalled = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxTotalConnections + MaxResets; ++i) {
+        auto opts = tr_web::FetchOptions{
+            fmt::format("http://admin:123pass@127.0.0.1:{:d}/caf\xC3\xA9/{:d}", server4_->port(), i),
+            nullptr,
+            nullptr
+        };
+        opts.timeout_secs = 60s;
+        stalled.push_back(fetchAsync(std::move(opts)));
+    }
+
+    auto const other_url = fmt::format("http://admin:123pass@127.0.0.1:{:d}/", other->port());
+    auto const response = fetch({ other_url, nullptr, nullptr });
+    EXPECT_EQ(200, response.status);
+    EXPECT_FALSE(response.errmsg);
+
+    expectUnfinished(stalled);
+}
+
+#ifndef _WIN32
+TEST_F(WebTest, envProxyAndNoProxyMatchCurl)
+{
+    class EnvRestore
+    {
+    public:
+        EnvRestore(std::unique_ptr<tr_web>& web, char const* const name)
+            : web_{ web }
+            , name_{ name }
+            , had_value_{ tr_env_key_exists(name) }
+            , old_value_{ tr_env_get_string(name) }
+        {
+        }
+
+        EnvRestore(EnvRestore const&) = delete;
+        EnvRestore(EnvRestore&&) = delete;
+        EnvRestore& operator=(EnvRestore const&) = delete;
+        EnvRestore& operator=(EnvRestore&&) = delete;
+
+        ~EnvRestore()
+        {
+            if (web_) {
+                web_->stop();
+            }
+            if (had_value_) {
+                setenv(name_, old_value_.c_str(), 1);
+            } else {
+                unsetenv(name_);
+            }
+        }
+
+    private:
+        std::unique_ptr<tr_web>& web_;
+        char const* const name_;
+        bool const had_value_;
+        std::string const old_value_;
+    };
+
+    auto const other = LoopbackServer::create();
+    if (!other) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+
+    auto const restore_http_proxy = EnvRestore{ web_, "http_proxy" };
+    auto const restore_no_proxy = EnvRestore{ web_, "no_proxy" };
+    auto const restore_upper_no_proxy = EnvRestore{ web_, "NO_PROXY" };
+    web_->stop();
+    setenv("http_proxy", fmt::format("127.0.0.1:{:d}", server4_->port()).c_str(), 1);
+    setenv("no_proxy", "127.0.0.1", 1);
+    unsetenv("NO_PROXY");
+    web_ = tr_web::create(mediator_);
+
+    // Plain-http fetches through http_proxy share the proxy's limit, while a
+    // host listed in no_proxy bypasses the stalled proxy directly.
+    server4_->setHandler([](evhttp_request* /*req*/) {});
+    auto stalled = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxTotalConnections + MaxResets; ++i) {
+        auto opts = tr_web::FetchOptions{ fmt::format("http://host{:d}.invalid/", i), nullptr, nullptr };
+        opts.timeout_secs = 60s;
+        stalled.push_back(fetchAsync(std::move(opts)));
+    }
+
+    auto const response = fetch({ other->url(), nullptr, nullptr });
+    EXPECT_EQ(200, response.status);
+    EXPECT_FALSE(response.errmsg);
+
+    expectUnfinished(stalled);
+}
+#endif
+
+TEST_F(WebTest, plainHttpThroughProxyDoesNotDelayTunnels)
+{
+    for (auto const* const key : { "NO_PROXY", "no_proxy" }) {
+        if (auto const hosts = tr_env_get_string(key); hosts == "*" || hosts.contains("invalid")) {
+            GTEST_SKIP() << key << " makes curl bypass the proxy";
+        }
+    }
+
+    // the proxy never answers plain-http requests, and refuses CONNECT
+    server4_->setHandler([](evhttp_request* /*req*/) {});
+    mediator_.setProxyUrl(server4_->url());
+
+    // more hosts than may have connections, if each had its own
+    auto stalled = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxTotalConnections + MaxResets; ++i) {
+        auto opts = tr_web::FetchOptions{ fmt::format("http://host{:d}.invalid/", i), nullptr, nullptr };
+        opts.timeout_secs = 60s;
+        stalled.push_back(fetchAsync(std::move(opts)));
+    }
+
+    // all of those share the proxy's connections, so a tunnel still gets one
+    auto opts = tr_web::FetchOptions{ "https://tunnel.invalid/", nullptr, nullptr };
+    opts.timeout_secs = 5s;
+    // (not fetch(): curl can report the refusal as a failure to connect, which looks like a reset)
+    auto const response = fetchOnce(*web_, std::move(opts));
+    EXPECT_FALSE(response.did_timeout);
+    EXPECT_TRUE(response.errmsg);
+
+    expectUnfinished(stalled);
+}
+
+TEST_F(WebTest, emptyProxyUrlMeansNoProxy)
+{
+    auto const other = LoopbackServer::create();
+    if (!other) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+
+    // curl connects directly, so each host keeps its own connections
+    mediator_.setProxyUrl("");
+
+    // enough fetches to use all of a host's connections, none of which finishes
+    server4_->setHandler([](evhttp_request* /*req*/) {});
+    auto stalled = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxHostConnections + MaxResets; ++i) {
+        auto opts = options("/stalled"sv);
+        opts.timeout_secs = 60s;
+        stalled.push_back(fetchAsync(std::move(opts)));
+    }
+
+    auto const response = fetch({ other->url(), nullptr, nullptr });
+    EXPECT_EQ(200, response.status);
+    EXPECT_FALSE(response.errmsg);
+
+    expectUnfinished(stalled);
+}
+
+TEST_F(WebTest, waitingFetchesKeepTheirProxyWhenProxyChanges)
+{
+    for (auto const* const key : { "NO_PROXY", "no_proxy" }) {
+        if (auto const hosts = tr_env_get_string(key); hosts == "*" || hosts.contains("invalid")) {
+            GTEST_SKIP() << key << " makes curl bypass the proxy";
+        }
+    }
+
+    auto const proxy = LoopbackServer::create();
+    if (!proxy) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+    proxy->setHandler([](evhttp_request* req) { LoopbackServer::reply(req, HTTP_OK, "OK", "proxy"sv); });
+
+    auto direct_gate = ThreadGate{};
+    server4_->setHandler([resume = direct_gate.future()](evhttp_request* req) {
+        resume.wait();
+        LoopbackServer::reply(req, HTTP_OK, "OK", "direct"sv);
+    });
+
+    // fill server4_'s connections, even if some are reset, so one more direct fetch has to wait
+    static auto constexpr NHeld = tr_web::MaxHostConnections + MaxResets;
+    mediator_.setProxyUrl("");
+    auto held_direct = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < NHeld; ++i) {
+        held_direct.push_back(fetchAsync(options("/held"sv)));
+    }
+    auto waiting_direct = fetchAsync(options("/waiting"sv));
+    ASSERT_TRUE(fetch({ "unsupported://127.0.0.1:1/", nullptr, nullptr }).errmsg);
+
+    // setting a proxy afterwards applies to new fetches, not the waiting direct one
+    mediator_.setProxyUrl(proxy->url());
+    auto const proxied = fetch({ "http://example.invalid/proxied", nullptr, nullptr });
+    EXPECT_EQ(200, proxied.status);
+    EXPECT_EQ("proxy"sv, proxied.body);
+
+    direct_gate.open();
+    ASSERT_EQ(std::future_status::ready, waiting_direct.wait_for(15s));
+    auto const direct_response = waiting_direct.get();
+    EXPECT_EQ(200, direct_response.status) << errorOf(direct_response);
+    EXPECT_EQ("direct"sv, direct_response.body);
+    for (auto& future : held_direct) {
+        ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+        if (auto const response = future.get(); !wasReset(response)) {
+            EXPECT_EQ(200, response.status) << errorOf(response);
+        }
+    }
+
+    // now fill the proxy's connections so one more proxied fetch has to wait
+    auto proxy_gate = ThreadGate{};
+    proxy->setHandler([resume = proxy_gate.future()](evhttp_request* req) {
+        resume.wait();
+        LoopbackServer::reply(req, HTTP_OK, "OK", "proxy"sv);
+    });
+    auto held_proxied = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < NHeld; ++i) {
+        held_proxied.push_back(fetchAsync({ fmt::format("http://host{:d}.invalid/", i), nullptr, nullptr }));
+    }
+    auto waiting_proxied = fetchAsync({ "http://waiting.invalid/", nullptr, nullptr });
+    ASSERT_TRUE(fetch({ "unsupported://127.0.0.1:1/", nullptr, nullptr }).errmsg);
+
+    // clearing the proxy applies to new fetches, while the waiting proxied one still uses the proxy
+    mediator_.setProxyUrl("");
+    auto const direct_after = fetch(options("/direct-after"sv));
+    EXPECT_EQ(200, direct_after.status);
+    EXPECT_EQ("direct"sv, direct_after.body);
+
+    proxy_gate.open();
+    ASSERT_EQ(std::future_status::ready, waiting_proxied.wait_for(15s));
+    auto const waiting_proxied_response = waiting_proxied.get();
+    EXPECT_EQ(200, waiting_proxied_response.status) << errorOf(waiting_proxied_response);
+    EXPECT_EQ("proxy"sv, waiting_proxied_response.body);
+    for (auto& future : held_proxied) {
+        ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+        if (auto const response = future.get(); !wasReset(response)) {
+            EXPECT_EQ(200, response.status) << errorOf(response);
+        }
+    }
+}
+
+TEST_F(WebTest, fetchesThatFailAtOnceDoNotHoldUpTheirHost)
+{
+    // curl fails these as soon as it runs them, with no socket to wait on
+    static auto constexpr N = tr_web::MaxHostConnections * 8U;
+    auto const start = std::chrono::steady_clock::now();
+    auto futures = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < N; ++i) {
+        futures.push_back(fetchAsync({ "unsupported://127.0.0.1:1/", nullptr, nullptr }));
+    }
+
+    for (auto& future : futures) {
+        ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+        EXPECT_TRUE(future.get().errmsg);
+    }
+
+    // each group of MaxHostConnections starts as soon as the group before it fails,
+    // not after the 1 s poll timeout
+    EXPECT_LT(std::chrono::steady_clock::now() - start, 3s);
+}
+
+TEST_F(WebTest, shutdownStartsWaitingFetchesToFinish)
+{
+    auto const dead = LoopbackServer::create();
+    if (!dead) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+    dead->setHandler([](evhttp_request* /*req*/) {});
+
+    // queue everything while the web thread is busy, so that shutdown
+    // begins with all of it still waiting for a connection
+    auto gate = ThreadGate{};
+    auto const paused = pauseWebThread(gate.future());
+    ASSERT_EQ(std::future_status::ready, paused.wait_for(15s));
+
+    static auto constexpr N = tr_web::MaxTotalConnections * 2U;
+    auto live_stops = std::vector<std::future<tr_web::FetchResponse>>{};
+    auto dead_stops = std::vector<std::future<tr_web::FetchResponse>>{};
+    auto others = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < N; ++i) {
+        auto opts = options("/announce"sv);
+        opts.finish_at_shutdown = true;
+        live_stops.push_back(fetchAsync(std::move(opts)));
+
+        opts = tr_web::FetchOptions{ dead->url("/announce"), nullptr, nullptr };
+        opts.finish_at_shutdown = true;
+        dead_stops.push_back(fetchAsync(std::move(opts)));
+
+        others.push_back(fetchAsync(options("/scrape"sv)));
+    }
+
+    static auto constexpr Deadline = 3s;
+    auto const start = std::chrono::steady_clock::now();
+    web_->startShutdown(Deadline);
+    gate.open();
+
+    // fetches that needn't finish are cancelled without being sent
+    for (auto& future : others) {
+        ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+        auto const response = future.get();
+        EXPECT_EQ(0, response.status);
+        EXPECT_FALSE(response.did_connect);
+        EXPECT_TRUE(response.errmsg);
+    }
+
+    // every fetch to finish reaches a live host before the deadline,
+    // although a host that never answers holds some of the connections
+    for (auto& future : live_stops) {
+        ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+        if (auto const response = future.get(); !wasReset(response)) {
+            EXPECT_FALSE(response.did_timeout);
+            EXPECT_EQ(200, response.status) << errorOf(response);
+        }
+    }
+
+    // the deadline ends the rest, whether or not they got a connection
+    for (auto& future : dead_stops) {
+        ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+        if (auto const response = future.get(); !wasReset(response)) {
+            EXPECT_TRUE(response.did_timeout) << errorOf(response);
+        }
+    }
+    EXPECT_GE(std::chrono::steady_clock::now() - start, Deadline - 50ms);
+    EXPECT_TRUE(tr::test::waitFor([this]() { return web_->is_idle(); }, 5s));
 }
 
 TEST_F(WebTest, shutdownCancelsAllButFetchesToFinish)

@@ -35,6 +35,7 @@ list(APPEND CMAKE_MODULE_PATH
 
 set(CMAKE_MACOSX_RPATH ON)
 
+include(CMakeDependentOption)
 include(CheckIncludeFile)
 include(CheckIncludeFiles)
 include(CheckFunctionExists)
@@ -74,6 +75,7 @@ set(PSL_MINIMUM 0.21.0)
 set(QT_MINIMUM 5.15)
 set(SIGSLOT_MINIMUM 1.2.3)
 set(SMALL_MINIMUM 0.2.2)
+set(YYJSON_MINIMUM 0.10.0)
 # simdutf's version file is configured with `COMPATIBILITY SameMinorVersion`
 # and does not support version range.
 # set(SIMDUTF_MINIMUM 5.2.0)
@@ -81,7 +83,6 @@ set(SMALL_MINIMUM 0.2.2)
 option(ENABLE_DAEMON "Build daemon" ON)
 tr_auto_option(ENABLE_GTK "Build GTK client" AUTO)
 tr_auto_option(ENABLE_QT "Build Qt client" AUTO)
-tr_auto_option(ENABLE_MAC "Build Mac client" AUTO)
 option(REBUILD_WEB "Rebuild the web client's generated assets. Requires esbuild." OFF)
 option(INSTALL_WEB "Install the web client's generated assets." ON)
 option(ENABLE_UTILS "Build utils (create, edit, show)" ON)
@@ -93,6 +94,9 @@ option(ENABLE_WERROR "Treat warnings as errors" OFF)
 option(ENABLE_NLS "Enable native language support" ON)
 tr_auto_option(ENABLE_IPO "Enable interprocedural optimization" AUTO)
 option(INSTALL_DOC "Build/install documentation" ON)
+cmake_dependent_option(INSTALL_TRANSMISSION_SYMLINKS
+    "Also install symlinks from Transmission's program names, e.g. transmission-daemon. Conflicts with Transmission's own packages."
+    OFF "NOT WIN32" OFF)
 tr_auto_option(USE_SYSTEM_DEFAULT "Default value for USE_SYSTEM_* options" AUTO)
 tr_auto_option(RUN_CLANG_TIDY "Run clang-tidy on the code" ${USE_SYSTEM_DEFAULT})
 tr_auto_option(USE_SYSTEM_ARCHIVE "Use system libarchive library" ${USE_SYSTEM_DEFAULT})
@@ -105,6 +109,7 @@ tr_auto_option(USE_SYSTEM_NATPMP "Use system natpmp library" ${USE_SYSTEM_DEFAUL
 tr_auto_option(USE_SYSTEM_SIGSLOT "Use system sigslot library" ${USE_SYSTEM_DEFAULT})
 tr_auto_option(USE_SYSTEM_SIMDUTF "Use system simdutf library" ${USE_SYSTEM_DEFAULT})
 tr_auto_option(USE_SYSTEM_SMALL "Use system small library" ${USE_SYSTEM_DEFAULT})
+tr_auto_option(USE_SYSTEM_YYJSON "Use system yyjson library" ${USE_SYSTEM_DEFAULT})
 tr_auto_option(USE_SYSTEM_PSL "Use system psl library" ${USE_SYSTEM_DEFAULT})
 tr_list_option(USE_GTK_VERSION "Use specific GTK version" AUTO 3 4)
 tr_list_option(USE_QT_VERSION "Use specific Qt version" AUTO 5 6)
@@ -120,12 +125,12 @@ set(TR_NAME ${PROJECT_NAME})
 
 # The app's names, read from libtransmission/macros.h.
 # The code looks up installed data under TR_PROJ_APPNAME, e.g. <datadir>/retransmission/public_html.
-foreach(NAME IN ITEMS TR_PROJ_APPNAME TR_PROJ_APPNAME_TITLECASE TR_PROJ_DOMAIN_TLD TR_PROJ_DOMAIN_SLD)
+foreach(NAME IN ITEMS TR_PROJ_APPNAME TR_PROJ_APPNAME_TITLECASE TR_PROJ_DOMAIN_TLD TR_PROJ_DOMAIN_SLD TR_PROJ_PEER_ID_CODE)
     tr_read_header_define(${PROJECT_SOURCE_DIR}/libtransmission/macros.h ${NAME} ${NAME})
 endforeach()
 
-# The reverse-DNS app ID, built as macros.h builds TR_PROJ_APPNAME_RDNS.
-# The macOS bundle ID and the GTK app ID both use it.
+# Build the GTK app ID the same way as TR_PROJ_APPNAME_RDNS in macros.h.
+# Xcode sets PRODUCT_BUNDLE_IDENTIFIER separately in macosx/Configs/.
 set(TR_PROJ_APPNAME_RDNS ${TR_PROJ_DOMAIN_TLD}.${TR_PROJ_DOMAIN_SLD}.${TR_PROJ_APPNAME})
 
 # The app's installed data, such as the web client and the Qt client's translations.
@@ -202,11 +207,11 @@ endif()
 # derived from above: peer-id prefix. https://www.bittorrent.org/beps/bep_0020.html
 # chars 4, 5, 6 are major, minor, patch in https://en.wikipedia.org/wiki/Base62
 # char 7 is '0' for a stable release, 'B' for a beta release, or 'Z' for a dev build
-# '-TR400B-' (4.0.0 Beta)
-# '-TR400Z-' (4.0.0 Dev)
-# '-TR4000-' (4.0.0)
+# '-RE400B-' (4.0.0 Beta)
+# '-RE400Z-' (4.0.0 Dev)
+# '-RE4000-' (4.0.0)
 if(NOT DEFINED TR_PEER_ID_PREFIX)
-    set(TR_PEER_ID_PREFIX "-TR")
+    set(TR_PEER_ID_PREFIX "-${TR_PROJ_PEER_ID_CODE}")
     set(BASE62 "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz")
     string(SUBSTRING "${BASE62}" "${TR_VERSION_MAJOR}" 1 TMPSTR)
     string(APPEND TR_PEER_ID_PREFIX "${TMPSTR}")
@@ -224,7 +229,14 @@ if(NOT DEFINED TR_PEER_ID_PREFIX)
     string(APPEND TR_PEER_ID_PREFIX "-")
 endif()
 
-set(TR_VCS_REVISION_FILE "${PROJECT_SOURCE_DIR}/REVISION")
+if(APPLE AND TR_XCODE_CORE)
+    if(CMAKE_VERSION VERSION_LESS 3.30)
+        message(FATAL_ERROR "The native Xcode build needs CMake 3.30 or later for transitive link properties.")
+    endif()
+    set(TR_VCS_REVISION_FILE "${PROJECT_BINARY_DIR}/REVISION")
+else()
+    set(TR_VCS_REVISION_FILE "${PROJECT_SOURCE_DIR}/REVISION")
+endif()
 
 ## Compiler standard version
 
@@ -251,7 +263,9 @@ elseif(GIT_FOUND)
     unset(TR_REFSPEC)
 endif()
 
-if("${TR_VCS_REVISION}" STREQUAL "" AND EXISTS "${TR_VCS_REVISION_FILE}")
+if(APPLE AND TR_XCODE_CORE AND "${TR_VCS_REVISION}" STREQUAL "" AND EXISTS "${PROJECT_SOURCE_DIR}/REVISION")
+    file(READ "${PROJECT_SOURCE_DIR}/REVISION" TR_VCS_REVISION)
+elseif("${TR_VCS_REVISION}" STREQUAL "" AND EXISTS "${TR_VCS_REVISION_FILE}")
     file(READ "${TR_VCS_REVISION_FILE}" TR_VCS_REVISION)
 endif()
 
@@ -324,8 +338,6 @@ endif()
 set(CMAKE_FOLDER "${TR_THIRD_PARTY_DIR_NAME}")
 
 set(SOURCE_ICONS_DIR "${PROJECT_SOURCE_DIR}/icons")
-
-find_package(RapidJSON)
 
 find_package(Threads)
 find_package(PkgConfig QUIET)
@@ -555,142 +567,132 @@ if(QT_FOUND)
             ${QT_TARGETS})
 endif()
 
-if(ENABLE_MAC)
-    tr_get_required_flag(ENABLE_MAC MAC_IS_REQUIRED)
+if(APPLE AND TR_XCODE_CORE)
+    include(cmake/XcodeDependencies.cmake)
+    add_subdirectory(third-party/libpsl EXCLUDE_FROM_ALL)
+else()
+    # libarchive gives us cross-platform tar/zip/gzip decompression. Built via
+    # ExternalProject (not a subdirectory) because its CMakeLists.txt mutates global
+    # CMAKE_* variables. Only the tar/zip/raw formats + the gzip (zlib) filter are
+    # enabled; everything else is turned off to keep it lean. Its gzip support needs
+    # zlib, so forward our prefix path (where the Windows build stages zlib) to the
+    # sub-build's find_package(ZLIB).
+    tr_add_external_auto_library(ARCHIVE libarchive
+        LIBNAME archive
+        TARGET libarchive::libarchive
+        CMAKE_ARGS
+            "-DCMAKE_PREFIX_PATH:STRING=${CMAKE_PREFIX_PATH}"
+            -DBUILD_SHARED_LIBS:BOOL=OFF
+            -DENABLE_INSTALL:BOOL=ON
+            -DENABLE_TEST:BOOL=OFF
+            -DENABLE_COVERAGE:BOOL=OFF
+            # libarchive's own code is warning-noisy (its ENABLE_WERROR defaults ON
+            # in Debug); don't let its warnings fail our build (e.g. Android/NDK).
+            -DENABLE_WERROR:BOOL=OFF
+            -DENABLE_TAR:BOOL=OFF
+            -DENABLE_CPIO:BOOL=OFF
+            -DENABLE_CAT:BOOL=OFF
+            -DENABLE_UNZIP:BOOL=OFF
+            -DENABLE_ACL:BOOL=OFF
+            -DENABLE_XATTR:BOOL=OFF
+            -DENABLE_ICONV:BOOL=OFF
+            -DENABLE_ZLIB:BOOL=ON
+            -DENABLE_BZip2:BOOL=OFF
+            -DENABLE_LZMA:BOOL=OFF
+            -DENABLE_LZO:BOOL=OFF
+            -DENABLE_LZ4:BOOL=OFF
+            -DENABLE_ZSTD:BOOL=OFF
+            -DENABLE_LIBB2:BOOL=OFF
+            -DENABLE_OPENSSL:BOOL=OFF
+            -DENABLE_MBEDTLS:BOOL=OFF
+            -DENABLE_NETTLE:BOOL=OFF
+            -DENABLE_LIBXML2:BOOL=OFF
+            -DENABLE_EXPAT:BOOL=OFF
+            # We don't use libarchive's match/regex API; disabling POSIX regex
+            # detection avoids its libgcc-fallback FATAL on MSVC (which has no
+            # libc regex, so AUTO falls through to the PCRE/libgcc path).
+            -DPOSIX_REGEX_LIB:STRING=NONE
+            -DENABLE_PCREPOSIX:BOOL=OFF
+            -DENABLE_PCRE2POSIX:BOOL=OFF
+            -DENABLE_LIBGCC:BOOL=OFF
+            -DENABLE_CNG:BOOL=OFF
+            -DENABLE_WIN32_XMLLITE:BOOL=OFF)
 
-    if(APPLE)
-        set(MAC_FOUND ON)
-    else()
-        set(MAC_FOUND OFF)
-        if(MAC_IS_REQUIRED)
-            message(SEND_ERROR "Mac build is impossible on non-Mac system.")
-        endif()
+    # archive.h decorates its API with __declspec(dllimport) on Windows unless this
+    # is defined. We always link the static libarchive, so tell consumers not to
+    # expect a DLL (harmless elsewhere; only __declspec on MSVC cares).
+    target_compile_definitions(libarchive::libarchive
+        INTERFACE
+            LIBARCHIVE_STATIC)
+
+    if(WIN32)
+        # libarchive's archive_util.c seeds its RNG with BCryptGenRandom (bcrypt.h),
+        # so anything linking the static archive.lib must also link bcrypt.
+        target_link_libraries(libarchive::libarchive
+            INTERFACE
+                bcrypt)
     endif()
 
-    tr_fixup_auto_option(ENABLE_MAC MAC_FOUND MAC_IS_REQUIRED)
-endif()
+    tr_add_external_auto_library(EVENT2 Libevent
+        SUBPROJECT
+        SOURCE_DIR libevent
+        COMPONENTS core extra
+        CMAKE_ARGS
+            -DEVENT__DISABLE_OPENSSL:BOOL=ON
+            -DEVENT__DISABLE_BENCHMARK:BOOL=ON
+            -DEVENT__DISABLE_TESTS:BOOL=ON
+            -DEVENT__DISABLE_REGRESS:BOOL=ON
+            -DEVENT__DISABLE_SAMPLES:BOOL=ON
+            -DEVENT__LIBRARY_TYPE:STRING=STATIC)
+    # Workaround, perm fix: https://github.com/libevent/libevent/pull/1791
+    if(NOT TARGET libevent::core)
+        add_library(libevent::core ALIAS event_core)
+        add_library(libevent::extra ALIAS event_extra)
+    endif()
 
-# libarchive gives us cross-platform tar/zip/gzip decompression. Built via
-# ExternalProject (not a subdirectory) because its CMakeLists.txt mutates global
-# CMAKE_* variables. Only the tar/zip/raw formats + the gzip (zlib) filter are
-# enabled; everything else is turned off to keep it lean. Its gzip support needs
-# zlib, so forward our prefix path (where the Windows build stages zlib) to the
-# sub-build's find_package(ZLIB).
-tr_add_external_auto_library(ARCHIVE libarchive
-    LIBNAME archive
-    TARGET libarchive::libarchive
-    CMAKE_ARGS
-        "-DCMAKE_PREFIX_PATH:STRING=${CMAKE_PREFIX_PATH}"
-        -DBUILD_SHARED_LIBS:BOOL=OFF
-        -DENABLE_INSTALL:BOOL=ON
-        -DENABLE_TEST:BOOL=OFF
-        -DENABLE_COVERAGE:BOOL=OFF
-        # libarchive's own code is warning-noisy (its ENABLE_WERROR defaults ON
-        # in Debug); don't let its warnings fail our build (e.g. Android/NDK).
-        -DENABLE_WERROR:BOOL=OFF
-        -DENABLE_TAR:BOOL=OFF
-        -DENABLE_CPIO:BOOL=OFF
-        -DENABLE_CAT:BOOL=OFF
-        -DENABLE_UNZIP:BOOL=OFF
-        -DENABLE_ACL:BOOL=OFF
-        -DENABLE_XATTR:BOOL=OFF
-        -DENABLE_ICONV:BOOL=OFF
-        -DENABLE_ZLIB:BOOL=ON
-        -DENABLE_BZip2:BOOL=OFF
-        -DENABLE_LZMA:BOOL=OFF
-        -DENABLE_LZO:BOOL=OFF
-        -DENABLE_LZ4:BOOL=OFF
-        -DENABLE_ZSTD:BOOL=OFF
-        -DENABLE_LIBB2:BOOL=OFF
-        -DENABLE_OPENSSL:BOOL=OFF
-        -DENABLE_MBEDTLS:BOOL=OFF
-        -DENABLE_NETTLE:BOOL=OFF
-        -DENABLE_LIBXML2:BOOL=OFF
-        -DENABLE_EXPAT:BOOL=OFF
-        # We don't use libarchive's match/regex API; disabling POSIX regex
-        # detection avoids its libgcc-fallback FATAL on MSVC (which has no
-        # libc regex, so AUTO falls through to the PCRE/libgcc path).
-        -DPOSIX_REGEX_LIB:STRING=NONE
-        -DENABLE_PCREPOSIX:BOOL=OFF
-        -DENABLE_PCRE2POSIX:BOOL=OFF
-        -DENABLE_LIBGCC:BOOL=OFF
-        -DENABLE_CNG:BOOL=OFF
-        -DENABLE_WIN32_XMLLITE:BOOL=OFF)
+    tr_add_external_auto_library(NATPMP libnatpmp
+        LIBNAME natpmp
+        TARGET natpmp::natpmp
+        CMAKE_ARGS
+            -DBUILD_SHARED_LIBS=OFF)
+    if(NOT USE_SYSTEM_NATPMP)
+        target_compile_definitions(natpmp::natpmp
+            INTERFACE
+                NATPMP_STATICLIB)
+    endif()
 
-# archive.h decorates its API with __declspec(dllimport) on Windows unless this
-# is defined. We always link the static libarchive, so tell consumers not to
-# expect a DLL (harmless elsewhere; only __declspec on MSVC cares).
-target_compile_definitions(libarchive::libarchive
-    INTERFACE
-        LIBARCHIVE_STATIC)
+    if(WIN32)
+        # https://github.com/miniupnp/miniupnp/pull/304
+        set(TR_MINIUPNPC_LIBNAME libminiupnpc)
+    else()
+        set(TR_MINIUPNPC_LIBNAME miniupnpc)
+    endif()
+    tr_add_external_auto_library(MINIUPNPC miniupnpc
+        LIBNAME ${TR_MINIUPNPC_LIBNAME}
+        SOURCE_DIR miniupnp/miniupnpc
+        TARGET miniupnpc::miniupnpc
+        CMAKE_ARGS
+            -DUPNPC_BUILD_STATIC=ON
+            -DUPNPC_BUILD_SHARED=OFF
+            -DUPNPC_BUILD_TESTS=OFF)
+    if(NOT USE_SYSTEM_MINIUPNPC)
+        target_compile_definitions(miniupnpc::miniupnpc
+            INTERFACE
+                MINIUPNP_STATICLIB)
+    endif()
+    unset(TR_MINIUPNPC_LIBNAME)
 
-if(WIN32)
-    # libarchive's archive_util.c seeds its RNG with BCryptGenRandom (bcrypt.h),
-    # so anything linking the static archive.lib must also link bcrypt.
-    target_link_libraries(libarchive::libarchive
-        INTERFACE
-            bcrypt)
-endif()
+    tr_add_external_auto_library(DHT dht
+        LIBNAME dht
+        TARGET dht::dht)
 
-tr_add_external_auto_library(EVENT2 Libevent
-    SUBPROJECT
-    SOURCE_DIR libevent
-    COMPONENTS core extra
-    CMAKE_ARGS
-        -DEVENT__DISABLE_OPENSSL:BOOL=ON
-        -DEVENT__DISABLE_BENCHMARK:BOOL=ON
-        -DEVENT__DISABLE_TESTS:BOOL=ON
-        -DEVENT__DISABLE_REGRESS:BOOL=ON
-        -DEVENT__DISABLE_SAMPLES:BOOL=ON
-        -DEVENT__LIBRARY_TYPE:STRING=STATIC)
-# Workaround, perm fix: https://github.com/libevent/libevent/pull/1791
-if(NOT TARGET libevent::core)
-    add_library(libevent::core ALIAS event_core)
-    add_library(libevent::extra ALIAS event_extra)
+    tr_add_external_auto_library(PSL libpsl
+        LIBNAME psl
+        TARGET psl::psl)
 endif()
-
-tr_add_external_auto_library(NATPMP libnatpmp
-    LIBNAME natpmp
-    TARGET natpmp::natpmp
-    CMAKE_ARGS
-        -DBUILD_SHARED_LIBS=OFF)
-if(NOT USE_SYSTEM_NATPMP)
-    target_compile_definitions(natpmp::natpmp
-        INTERFACE
-            NATPMP_STATICLIB)
-endif()
-
-if(WIN32)
-    # https://github.com/miniupnp/miniupnp/pull/304
-    set(TR_MINIUPNPC_LIBNAME libminiupnpc)
-else()
-    set(TR_MINIUPNPC_LIBNAME miniupnpc)
-endif()
-tr_add_external_auto_library(MINIUPNPC miniupnpc
-    LIBNAME ${TR_MINIUPNPC_LIBNAME}
-    SOURCE_DIR miniupnp/miniupnpc
-    TARGET miniupnpc::miniupnpc
-    CMAKE_ARGS
-        -DUPNPC_BUILD_STATIC=ON
-        -DUPNPC_BUILD_SHARED=OFF
-        -DUPNPC_BUILD_TESTS=OFF)
-if(NOT USE_SYSTEM_MINIUPNPC)
-    target_compile_definitions(miniupnpc::miniupnpc
-        INTERFACE
-            MINIUPNP_STATICLIB)
-endif()
-unset(TR_MINIUPNPC_LIBNAME)
 
 add_subdirectory(${TR_THIRD_PARTY_SOURCE_DIR}/madler-crcany)
 add_subdirectory(${TR_THIRD_PARTY_SOURCE_DIR}/wildmat)
-
-tr_add_external_auto_library(DHT dht
-    LIBNAME dht
-    TARGET dht::dht)
-
-tr_add_external_auto_library(PSL libpsl
-    LIBNAME psl
-    TARGET psl::psl)
 
 if(ENABLE_UTP)
     # always our libutp fork, which has performance fixes that system copies lack,
@@ -762,6 +764,29 @@ target_compile_definitions(transmission::small
     INTERFACE
         SMALL_DISABLE_EXCEPTIONS=1)
 
+# The bundled yyjson is never installed, so it must be static.
+set(BUILD_SHARED_LIBS OFF)
+tr_add_external_auto_library(YYJSON yyjson
+    SUBPROJECT
+    CMAKE_ARGS
+        -DYYJSON_BUILD_TESTS=OFF
+        -DYYJSON_BUILD_FUZZER=OFF
+        -DYYJSON_BUILD_MISC=OFF
+        -DYYJSON_BUILD_DOC=OFF
+        -DYYJSON_DISABLE_INCR_READER=ON
+        -DYYJSON_DISABLE_FILE=ON
+        -DYYJSON_DISABLE_UTILS=ON
+        -DYYJSON_DISABLE_NON_STANDARD=ON
+        -DYYJSON_INSTALL=OFF)
+unset(BUILD_SHARED_LIBS)
+if(NOT TARGET transmission::yyjson)
+    add_library(transmission::yyjson INTERFACE IMPORTED)
+    target_link_libraries(transmission::yyjson
+        INTERFACE
+            $<IF:$<TARGET_EXISTS:yyjson::yyjson>,yyjson::yyjson,yyjson>
+    )
+endif()
+
 set(TR_WEB_ASSETS ${PROJECT_SOURCE_DIR}/web/public_html)
 if(REBUILD_WEB)
     add_subdirectory(web)
@@ -816,7 +841,11 @@ set(CXX_WARNING_FLAGS)
 include(CheckCCompilerFlag)
 include(CheckCXXCompilerFlag)
 
-if(MSVC)
+if(APPLE AND TR_XCODE_CORE)
+    # AppleClang supports these without per-flag compiler probes.
+    set(C_WARNING_FLAGS -Wall -Wextra)
+    set(CXX_WARNING_FLAGS -Wall -Wextra)
+elseif(MSVC)
     set(WARNING_CANDIDATES /W4)
 
     foreach(FLAG ${WARNING_CANDIDATES})
@@ -986,6 +1015,36 @@ set(TR_GTK_APP_ID ${TR_PROJ_APPNAME_RDNS} CACHE INTERNAL "the app id the client 
 set(TR_GTK_ICON_NAME ${TR_PROJ_APPNAME}-gtk)
 set(TR_QT_ICON_NAME ${TR_PROJ_APPNAME}-qt)
 
+# Installs a symlink to FILE, which is installed in DESTINATION, under Transmission's name for it.
+function(tr_install_transmission_symlink FILE DESTINATION)
+    if(NOT INSTALL_TRANSMISSION_SYMLINKS)
+        return()
+    endif()
+
+    string(REPLACE "${TR_PROJ_APPNAME}-" "transmission-" LINK "${FILE}")
+    # A relative link, so that it still works after a DESTDIR install is moved into place.
+    file(CREATE_LINK ${FILE} ${CMAKE_CURRENT_BINARY_DIR}/${LINK} SYMBOLIC)
+    install(
+        FILES ${CMAKE_CURRENT_BINARY_DIR}/${LINK}
+        DESTINATION ${DESTINATION})
+endfunction()
+
+# Installs a program, its man page, and, if INSTALL_TRANSMISSION_SYMLINKS is on, a symlink to each.
+# PROGRAM is both its target's name and its file name.
+function(tr_install_program PROGRAM)
+    install(
+        TARGETS ${PROGRAM}
+        DESTINATION ${CMAKE_INSTALL_BINDIR})
+    tr_install_transmission_symlink(${PROGRAM} ${CMAKE_INSTALL_BINDIR})
+
+    if(INSTALL_DOC)
+        install(
+            FILES ${PROGRAM}.1
+            DESTINATION ${CMAKE_INSTALL_MANDIR}/man1)
+        tr_install_transmission_symlink(${PROGRAM}.1 ${CMAKE_INSTALL_MANDIR}/man1)
+    endif()
+endfunction()
+
 # Installs the app's icons into the hicolor theme, renamed to ICON_NAME.
 # Source files are named <theme>_<context>_<size>_transmission<variant>.svg.
 function(tr_install_app_icons ICON_NAME)
@@ -1013,21 +1072,20 @@ function(tr_install_web DST_DIR)
 endfunction()
 
 add_subdirectory(libtransmission)
+if(APPLE AND TR_XCODE_CORE)
+    include(cmake/XcodeCore.cmake)
+    return()
+endif()
 add_subdirectory(libtransmission-app)
-
-set(MAC_PROJECT_DIR macosx)
 
 if(ENABLE_GTK AND ENABLE_NLS)
     find_package(Gettext 0.19.7 REQUIRED)
     add_subdirectory(po)
 endif()
 
-foreach(P cli daemon gtk mac qt utils)
+foreach(P cli daemon gtk qt utils)
     string(TOUPPER "${P}" P_ID)
     if(ENABLE_${P_ID})
-        if(DEFINED ${P_ID}_PROJECT_DIR)
-            set(P ${${P_ID}_PROJECT_DIR})
-        endif()
         add_subdirectory(${P})
     endif()
 endforeach()
@@ -1055,12 +1113,8 @@ if(INSTALL_DOC)
         DESTINATION ${CMAKE_INSTALL_DOCDIR})
 endif()
 
-if(MSVC AND ENABLE_DAEMON AND ENABLE_QT AND ENABLE_UTILS AND WITH_CRYPTO STREQUAL "openssl" AND INSTALL_WEB)
-    add_subdirectory(dist/msi)
-endif()
-
 set(CPACK_SOURCE_GENERATOR TXZ)
-set(CPACK_SOURCE_PACKAGE_FILE_NAME "${TR_NAME}-${TR_SEMVER}")
+set(CPACK_SOURCE_PACKAGE_FILE_NAME "${TR_PROJ_APPNAME}-${TR_SEMVER}")
 if(NOT TR_STABLE_RELEASE AND NOT "${TR_VCS_REVISION}" STREQUAL "")
     # https://semver.org/#spec-item-11
     # Build metadata MAY be denoted by appending a plus sign and a series of dot
@@ -1073,6 +1127,10 @@ list(APPEND CPACK_SOURCE_IGNORE_FILES
     "${PROJECT_BINARY_DIR}"
     "[.]git"
     "node_modules")
+
+if(MSVC AND ENABLE_DAEMON AND ENABLE_QT AND ENABLE_UTILS AND WITH_CRYPTO STREQUAL "openssl" AND INSTALL_WEB)
+    add_subdirectory(dist/inno)
+endif()
 
 ## Code Formatting
 

@@ -4,7 +4,7 @@ GenericName=BitTorrent Client
 Comment=Download and share files over BitTorrent
 # Translators: Search terms to find this application. Do NOT translate or localize the semicolons! The list MUST also end with a semicolon!
 Keywords=torrents;downloading;uploading;share;sharing;
-Exec=@TR_NAME@-qt %U
+Exec=@TR_PROJ_APPNAME@-qt %U
 Icon=@TR_QT_ICON_NAME@
 Terminal=false
 Type=Application
@@ -15,5 +15,5 @@ Actions=Minimize;
 
 [Desktop Action Minimize]
 Name=Start Retransmission Minimized
-Exec=@TR_NAME@-qt --minimized
+Exec=@TR_PROJ_APPNAME@-qt --minimized
 

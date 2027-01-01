@@ -40,27 +40,6 @@ enum class PrefCommit : uint8_t {
     Finished, // text or a path: when its editing finishes, i.e. a pick, Enter, or focus leaving it
 };
 
-struct PrefNumber {
-    double min = 0.0;
-    double max = 0.0;
-    double step = 1.0;
-    int decimals = 0;
-
-    template<typename T>
-    [[nodiscard]] static constexpr PrefNumber from(
-        OptionRange<T> const& range,
-        double const arrow_step,
-        int const n_decimals = 0) noexcept
-    {
-        return {
-            .min = static_cast<double>(range.min),
-            .max = static_cast<double>(range.max),
-            .step = arrow_step,
-            .decimals = n_decimals,
-        };
-    }
-};
-
 enum class PrefGate : uint8_t {
     None,
     RpcServer, // `Session::has_rpc_server_settings()`
@@ -68,22 +47,13 @@ enum class PrefGate : uint8_t {
     TrayIcon, // the client can show a tray icon
 };
 
-// What a control shows while its gate is closed: it hides, or else it stays, disabled, and says why.
-[[nodiscard]] constexpr bool hides_when_unsupported(PrefGate const gate) noexcept
-{
-    return gate == PrefGate::InhibitSleep || gate == PrefGate::TrayIcon;
-}
-
 struct PrefControl {
     tr_quark key = TR_KEY_NONE;
     PrefCommit commit = PrefCommit::Now;
-    PrefNumber number = {}; // for a number control
+    OptionRange number = {}; // for a number control
     std::array<tr_quark, 2> enabled_by = {}; // enabled iff each of these prefs is true; unused entries are TR_KEY_NONE
     PrefGate gate = PrefGate::None; // and this gate is open
 };
-
-// minutes since midnight, for the alt-speed schedule's start and end
-inline constexpr auto ScheduleTimeNumber = PrefNumber{ .min = 0.0, .max = (24.0 * 60.0) - 1.0, .step = 15.0 };
 
 // a schedule time, in minutes since midnight, as 24-hour "hh:mm"
 [[nodiscard]] std::string schedule_time_text(int minutes);
@@ -115,21 +85,13 @@ inline constexpr auto ScheduleWeekDays = std::array{
     return iter != std::end(ScheduleWeekDays) ? static_cast<int>(std::distance(std::begin(ScheduleWeekDays), iter)) + 1 : 0;
 }
 
-// every day, weekdays, weekends, then each day from `first_iso_weekday`, or else Monday
+// every day, weekdays, weekends, then each day from `first_iso_weekday`: Monday = 1 to Sunday = 7
 [[nodiscard]] constexpr std::array<tr_sched_day, 10> schedule_day_choices(int const first_iso_weekday) noexcept
 {
-    auto choices = std::array<tr_sched_day, 10>{
-        TR_SCHED_ALL, TR_SCHED_WEEKDAY, TR_SCHED_WEEKEND, TR_SCHED_MON, TR_SCHED_TUES,
-        TR_SCHED_WED, TR_SCHED_THURS,   TR_SCHED_FRI,     TR_SCHED_SAT, TR_SCHED_SUN,
+    auto const day = [first = static_cast<size_t>(first_iso_weekday) - 1U](size_t const i) {
+        return ScheduleWeekDays[(first + i) % std::size(ScheduleWeekDays)];
     };
-
-    auto const is_weekday = 1 <= first_iso_weekday && std::cmp_less_equal(first_iso_weekday, std::size(ScheduleWeekDays));
-    auto const first = is_weekday ? static_cast<size_t>(first_iso_weekday - 1) : size_t{ 0U };
-    for (size_t i = 0U; i < std::size(ScheduleWeekDays); ++i) {
-        choices[3U + i] = ScheduleWeekDays[(first + i) % std::size(ScheduleWeekDays)];
-    }
-
-    return choices;
+    return { TR_SCHED_ALL, TR_SCHED_WEEKDAY, TR_SCHED_WEEKEND, day(0), day(1), day(2), day(3), day(4), day(5), day(6) };
 }
 
 // A preferences dialog's edits, between its controls and `Prefs`:
@@ -208,8 +170,12 @@ public:
     sigslot::signal<tr_quark> enabled_changed;
 
 private:
+    friend class PrefsFormBinder;
+
+    [[nodiscard]] bool is_supported(PrefControl const& ctrl) const noexcept;
+    [[nodiscard]] bool is_enabled(PrefControl const& ctrl) const;
+
     void stage(tr_quark key, std::function<void()> commit_edit);
-    void commit(tr_quark key);
     void on_pref_changed(tr_quark key);
 
     Prefs& prefs_;

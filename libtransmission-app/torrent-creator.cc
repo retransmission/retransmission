@@ -4,11 +4,12 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm>
-#include <cerrno> // ECANCELED
+#include <cerrno> // ECANCELED, EEXIST
 #include <chrono>
 #include <cstdint>
 #include <future>
 #include <optional>
+#include <ranges>
 #include <string>
 #include <string_view>
 #include <utility>
@@ -49,6 +50,16 @@ using namespace std::literals;
 {
     auto const sep = std::empty(destination_dir) || ends_with_separator(destination_dir) ? ""sv : "/"sv;
     return fmt::format("{:s}{:s}{:s}.torrent", destination_dir, sep, name);
+}
+
+// whether `path` is one of the files that `builder` makes a torrent of
+[[nodiscard]] bool has_file(tr_metainfo_builder const& builder, std::string_view const path)
+{
+    auto const parent = tr_sys_path_dirname(builder.top());
+    return tr_sys_path_exists(path) &&
+        std::ranges::any_of(std::views::iota(tr_file_index_t{ 0U }, builder.file_count()), [&](tr_file_index_t const file) {
+               return tr_sys_path_is_same(fmt::format("{:s}/{:s}", parent, builder.path(file)), path);
+           });
 }
 
 } // namespace
@@ -136,6 +147,13 @@ std::optional<tr_announce_list::ParseError> TorrentCreator::start(Choices const&
     builder_.set_private(choices.is_private);
 
     torrent_file_ = make_torrent_path(choices.destination_dir, builder_.name());
+    if (has_file(builder_, torrent_file_)) {
+        progress_.error.set_from_errno(EEXIST);
+        progress_.state = Progress::State::Failed;
+        progress_changed();
+        return {};
+    }
+
     checksums_ = builder_.make_checksums();
     progress_.state = Progress::State::Hashing;
     timer_->start_repeating(PollInterval);

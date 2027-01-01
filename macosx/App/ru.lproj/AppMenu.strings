@@ -56,7 +56,7 @@
 "Sort Torrents By" = "Сортировать раздачи по";
 "Progress" = "Прогрессу";
 "State" = "Состоянию";
-"Ascending" = "Возрастающей";
+"Ascending" = "Возрастанию";
 "Date Added" = "Дате добавления";
 "Queue Order" = "Порядку в очереди";
 "Name" = "Имени";
@@ -68,13 +68,13 @@
 "Activity" = "Активности";
 "Group" = "Группа";
 "Use Groups" = "Использовать группы";
-"Quick Look" = "Быстрый ";
+"Quick Look" = "Быстрый просмотр";
 "Support & Development" = "Retransmission wiki и разработка";
 "Donate" = "Сделать пожертвование…";
 "Copy Magnet Link to Clipboard" = "Копировать магнит-ссылку в буфер";
 "Undo" = "Отменить";
 "Redo" = "Повторить";
-"Descending" = "Убывающей";
+"Descending" = "Убыванию";
 "Remove All Completed From List" = "Удалить все завершенные из списка";
 "Size" = "Размеру";
 "Rename…" = "Переименовать файл…";

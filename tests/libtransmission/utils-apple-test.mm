@@ -72,7 +72,7 @@ TEST_F(UtilsTest, trStrvToUtf8StringMixedInvalid)
     constexpr auto input = "hello \xF0\x28\x8C\x28 world"sv;
     auto const out = tr_strv_to_utf8_string(input);
     EXPECT_FALSE(out.empty());
-    EXPECT_EQ(out, tr_strv_replace_invalid(out));
+    EXPECT_EQ(out, tr_strv_replace_invalid(out, false));
     EXPECT_EQ(out, tr_strv_to_utf8_string(out));
 }
 
@@ -84,11 +84,11 @@ TEST_F(UtilsTest, trStrvToUtf8StringAutodetectImproves)
         "\x93\xC1\x96\xBD\x8C\x57\x92\xB7\x81\x45\x91\xFC\x96\xEC\x90\x6D"
         "\x83\x8A\x83\x5E\x81\x5B\x83\x93\x83\x59 (D-ABC 704x396 DivX511).avi"sv;
 
-    auto const replace_only = tr_strv_replace_invalid(input);
+    auto const replace_only = tr_strv_replace_invalid(input, false);
     auto const autodetect = tr_strv_to_utf8_string(input);
 
     EXPECT_FALSE(autodetect.empty());
-    EXPECT_EQ(autodetect, tr_strv_replace_invalid(autodetect));
+    EXPECT_EQ(autodetect, tr_strv_replace_invalid(autodetect, false));
 
     // Autodetect should preserve more readable text than replacement-only.
     EXPECT_LT(count_replacement_char(autodetect), count_replacement_char(replace_only));

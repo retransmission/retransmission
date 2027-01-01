@@ -641,7 +641,7 @@ class SetupTest(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             create = root / "create"
-            # Stands in for transmission-create: writes the --outfile it is given.
+            # Stands in for retransmission-create: writes the --outfile it is given.
             create.write_text("#!/bin/sh\nwhile [ $# -gt 1 ]; do [ \"$1\" = --outfile ] && echo torrent > \"$2\"; shift; done\n")
             create.chmod(0o755)
             results = root / "results"
@@ -668,7 +668,7 @@ class SetupTest(unittest.TestCase):
             self.assertEqual(json.loads((results / "setup.json").read_text())["content_root"], str(root / "seeds"))
             self.assertEqual((root / "seeds" / "payload.bin").stat().st_size, 2 * MIB)
             self.assertEqual(os.listdir(args.library), [])
-            # transmission-create gets the directory of files.
+            # retransmission-create gets the directory of files.
             create.write_text(f"#!/bin/sh\necho \"$@\" > {root}/arguments\n" + create.read_text().partition("\n")[2])
             args.library, args.seed_payload, args.files = root / "library" / "swarm-3", root / "more-seeds", 3
             args.seed_payload.mkdir()

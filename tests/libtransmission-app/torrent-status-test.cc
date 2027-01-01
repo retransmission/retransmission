@@ -17,7 +17,6 @@
 #include <libtransmission/values.h>
 
 #include "libtransmission-app/prefs.h"
-#include "libtransmission-app/torrent-icon.h"
 #include "libtransmission-app/torrent-status.h"
 #include "libtransmission-app/torrent.h"
 
@@ -25,7 +24,6 @@
 #include "torrent-get-helpers.h"
 
 using namespace std::literals;
-using tr::app::RemainingTime;
 using tr::app::RowLook;
 using tr::app::RowPart;
 using tr::app::RowParts;
@@ -43,6 +41,7 @@ using Tone = RowLook::Tone;
 namespace tr::app
 {
 // so failures print the values instead of their bytes
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(TorrentStatus const& status, std::ostream* const os)
 {
     *os << "{ phrase " << static_cast<int>(status.phrase) << ", active " << status.active_count << ", connected "
@@ -50,11 +49,13 @@ void PrintTo(TorrentStatus const& status, std::ostream* const os)
         << ", message '" << status.message << "' }";
 }
 
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(RowPart const part, std::ostream* const os)
 {
     *os << static_cast<int>(part);
 }
 
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(TorrentProgress const& progress, std::ostream* const os)
 {
     *os << "{ phrase " << static_cast<int>(progress.phrase) << ", have " << progress.have.base_quantity() << ", size "
@@ -63,11 +64,13 @@ void PrintTo(TorrentProgress const& progress, std::ostream* const os)
         << progress.seed_ratio.to_string() << " }";
 }
 
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(RowLook::Tone const tone, std::ostream* const os)
 {
     *os << static_cast<int>(tone);
 }
 
+// NOLINTNEXTLINE(misc-use-internal-linkage, readability-identifier-naming): ADL for gtest
 void PrintTo(RowLook const& look, std::ostream* const os)
 {
     *os << "{ tone " << static_cast<int>(look.tone) << ", bar " << look.bar.to_string() << ", dimmed " << look.dimmed
@@ -496,7 +499,7 @@ TEST_F(AppTorrentStatusTest, aSeedsProgressIsItsSize)
     expected.seed_ratio = Ratio::from_double(3.0);
     EXPECT_EQ(expected, tr::app::torrent_progress(make_seed(TR_RATIOLIMIT_GLOBAL)));
 
-    // before `total_size` arrives from a `MainInfo` fetch, a seed still knows how much it has
+    // before `total_size` arrives from a `MainAll` fetch, a seed still knows how much it has
     auto const before_info = make_torrent(
         has_metadata(),
         status(TR_STATUS_SEED),
@@ -543,26 +546,6 @@ TEST_F(AppTorrentStatusTest, theTimeLeftShowsWhileDownloadingOrSeedingTowardAGoa
                 status(activity),
                 seed_ratio_mode(TR_RATIOLIMIT_SINGLE),
                 kv(TR_KEY_seed_ratio_limit, 2.0))));
-    }
-}
-
-// --- remaining_time()
-
-TEST_F(AppTorrentStatusTest, theRemainingTimeIsTheEta)
-{
-    for (auto const seconds : { int64_t{ 0 }, int64_t{ 300 } }) {
-        EXPECT_EQ(
-            (RemainingTime{ .phrase = RemainingTime::Phrase::Duration, .seconds = seconds }),
-            tr::app::remaining_time(make_torrent(kv(TR_KEY_eta, seconds))));
-    }
-}
-
-TEST_F(AppTorrentStatusTest, anEtaWithoutADurationIsAnUnknownRemainingTime)
-{
-    for (auto const eta : { int64_t{ TR_ETA_NOT_AVAIL }, int64_t{ TR_ETA_UNKNOWN }, int64_t{ -3 } }) {
-        EXPECT_EQ(
-            (RemainingTime{ .phrase = RemainingTime::Phrase::Unknown }),
-            tr::app::remaining_time(make_torrent(kv(TR_KEY_eta, eta))));
     }
 }
 
@@ -689,24 +672,4 @@ TEST_F(AppTorrentStatusTest, torrentsDoingDifferentThingsHaveNoActivityPhrase)
 
     EXPECT_EQ(std::nullopt, tr::app::activity_status(std::vector<Torrent const*>{ &downloading, &seeding }));
     EXPECT_EQ(std::nullopt, tr::app::activity_status(std::vector<Torrent const*>{}));
-}
-
-TEST_F(AppTorrentStatusTest, rowFieldsCoverEveryPartOfARowButNoDetailsTab)
-{
-    using tr::app::TorrentRowFields;
-
-    auto const covers = [](tr::app::TorrentFieldSet const& fields) {
-        return (TorrentRowFields & fields) == fields;
-    };
-    EXPECT_TRUE(covers(tr::app::CompactLineFields));
-    EXPECT_TRUE(covers(tr::app::ProgressLineFields));
-    EXPECT_TRUE(covers(tr::app::StatusLineFields));
-    EXPECT_TRUE(covers(tr::app::TorrentIconFields));
-    EXPECT_TRUE(covers(Torrent::activity_percent_done_fields()));
-
-    // a details dialog's poll leaves the rows alone
-    EXPECT_FALSE(
-        (TorrentRowFields &
-         Torrent::fields<TR_KEY_activity_date, TR_KEY_file_stats, TR_KEY_peers, TR_KEY_tracker_stats, TR_KEY_webseeds_ex>())
-            .any());
 }

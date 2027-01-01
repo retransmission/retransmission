@@ -221,7 +221,7 @@ msgstr "Fazi ebet"
 
 #: ../gtk/DetailsDialog.cc:1038
 msgid "Never"
-msgstr "Biken"
+msgstr "Biskoazh"
 
 #: ../gtk/DetailsDialog.cc:1042
 msgid "Active now"
@@ -1376,7 +1376,7 @@ msgstr ""
 
 #: ../gtk/transmission.ui:189
 msgid "_Toolbar"
-msgstr "Barrenn_Ostilhoù"
+msgstr "Barrenn _ostilhoù"
 
 #: ../gtk/transmission.ui:193
 msgid "_Filterbar"

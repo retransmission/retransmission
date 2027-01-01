@@ -65,8 +65,13 @@ jobs:
     - name: Configure Project
       if: ${{ matrix.language == 'cpp' }}
       run: |
+        # CodeQL analyzes what the compiler reads, not what it writes, so
+        # optimizing would only take time.
         cmake -S . -B _build -G Ninja \
-            -DCMAKE_BUILD_TYPE=RelWithDebInfo \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_C_FLAGS_RELEASE='-O0 -DNDEBUG' \
+            -DCMAKE_CXX_FLAGS_RELEASE='-O0 -DNDEBUG' \
+            -DENABLE_IPO=OFF \
             -DENABLE_TESTS=OFF \
             -DENABLE_NLS=OFF \
             -DRUN_CLANG_TIDY=OFF
@@ -81,7 +86,7 @@ jobs:
 
     - name: Initialize CodeQL
       if: ${{ matrix.language == 'javascript' }}
-      uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
       with:
         languages: ${{ matrix.language }}
         config-file: ./.github/codeql/codeql-config-js.yml
@@ -89,7 +94,7 @@ jobs:
 
     - name: Initialize CodeQL
       if: ${{ matrix.language == 'cpp' }}
-      uses: github/codeql-action/init@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      uses: github/codeql-action/init@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
       with:
         languages: ${{ matrix.language }}
         trap-caching: false
@@ -100,6 +105,6 @@ jobs:
         ninja -C _build
 
     - name: Perform CodeQL Analysis
-      uses: github/codeql-action/analyze@819595899d1cfe1cc8699600736abce75d59edb3 # v4.39.6
+      uses: github/codeql-action/analyze@536ab0cf61cdc964bbc218ac93b5274e7c297b2c # v4.39.7
       with:
         category: "/language:${{matrix.language}}"

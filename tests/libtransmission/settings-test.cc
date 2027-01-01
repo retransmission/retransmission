@@ -3,10 +3,13 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <chrono>
 #include <cstddef> // size_t
 #include <cstdint> // int64_t
 #include <memory>
+#include <optional>
 #include <string_view>
+#include <utility>
 
 #include <small/vector.hpp>
 

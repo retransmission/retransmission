@@ -29,7 +29,6 @@ namespace
 {
 
 using namespace std::literals;
-using tr::app::RemainingTime;
 using tr::app::Torrent;
 using tr::app::TorrentInfo;
 using tr::app::TorrentStatus;
@@ -215,23 +214,25 @@ TEST_F(AppTorrentInfoTest, runningTimeOfPausedAndRunningTorrentsIsMixedInAnyOrde
     EXPECT_FALSE(info_of({ running, paused }).running_time);
 }
 
-TEST_F(AppTorrentInfoTest, remainingTimeIsTheSharedEta)
+using SharedEta = decltype(TorrentInfo::eta);
+
+TEST_F(AppTorrentInfoTest, etaIsTheSharedEta)
 {
     auto const* const a = add(1, kv(TR_KEY_eta, int64_t{ 300 }));
     auto const* const b = add(2, kv(TR_KEY_eta, int64_t{ 300 }));
     auto const* const unknown = add(3, kv(TR_KEY_eta, int64_t{ TR_ETA_UNKNOWN }));
 
-    EXPECT_EQ((RemainingTime{ .phrase = RemainingTime::Phrase::Duration, .seconds = 300 }), info_of({ a, b }).remaining_time);
-    EXPECT_EQ((RemainingTime{ .phrase = RemainingTime::Phrase::Unknown }), info_of({ unknown }).remaining_time);
-    EXPECT_FALSE(info_of({ a, unknown }).remaining_time);
+    EXPECT_EQ(SharedEta{ time_t{ 300 } }, info_of({ a, b }).eta);
+    EXPECT_EQ(SharedEta{ std::in_place }, info_of({ unknown }).eta) << "they agree that it is unknown";
+    EXPECT_FALSE(info_of({ a, unknown }).eta);
 }
 
-TEST_F(AppTorrentInfoTest, remainingTimesWithoutADurationAgree)
+TEST_F(AppTorrentInfoTest, etasWithoutADurationAgree)
 {
     auto const* const not_available = add(1, kv(TR_KEY_eta, int64_t{ TR_ETA_NOT_AVAIL }));
     auto const* const unknown = add(2, kv(TR_KEY_eta, int64_t{ TR_ETA_UNKNOWN }));
 
-    EXPECT_EQ((RemainingTime{ .phrase = RemainingTime::Phrase::Unknown }), info_of({ not_available, unknown }).remaining_time);
+    EXPECT_EQ(SharedEta{ std::in_place }, info_of({ not_available, unknown }).eta);
 }
 
 TEST_F(AppTorrentInfoTest, lastActivityIsTheLatestTorrents)
@@ -420,10 +421,9 @@ TEST_F(AppTorrentInfoTest, transfersAreSummed)
     EXPECT_EQ((Ratio{ 300, 200 }), info.ratio);
 }
 
-TEST_F(AppTorrentInfoTest, originPhraseFollowsTheTrimmedCreatorAndTheDate)
+TEST_F(AppTorrentInfoTest, originIsTheTrimmedCreatorAndTheDate)
 {
     using Origin = TorrentInfo::Origin;
-    using Phrase = Origin::Phrase;
 
     auto const* const both = add(1, kv(TR_KEY_creator, " mktorrent 1.1 "sv), kv(TR_KEY_date_created, int64_t{ Now }));
     auto const* const blank_creator = add(2, kv(TR_KEY_creator, "  "sv), kv(TR_KEY_date_created, int64_t{ Now }));
@@ -431,12 +431,12 @@ TEST_F(AppTorrentInfoTest, originPhraseFollowsTheTrimmedCreatorAndTheDate)
     auto const* const neither = add(4);
     auto const* const negative_date = add(5, kv(TR_KEY_date_created, int64_t{ -5 }));
 
-    EXPECT_EQ((Origin{ .phrase = Phrase::CreatedByOn, .creator = "mktorrent 1.1"sv, .date = Now }), info_of({ both }).origin);
-    EXPECT_EQ((Origin{ .phrase = Phrase::CreatedOn, .date = Now }), info_of({ blank_creator }).origin);
-    EXPECT_EQ((Origin{ .phrase = Phrase::CreatedBy, .creator = "mktorrent 1.1"sv }), info_of({ creator_only }).origin);
-    EXPECT_EQ((Origin{ .phrase = Phrase::Unknown }), info_of({ neither }).origin);
-    EXPECT_EQ((Origin{ .phrase = Phrase::Unknown }), info_of({ negative_date }).origin);
-    EXPECT_EQ((Origin{ .phrase = Phrase::Unknown }), info_of({ neither, negative_date }).origin) << "unknown dates agree";
+    EXPECT_EQ((Origin{ .creator = "mktorrent 1.1"sv, .date = Now }), info_of({ both }).origin);
+    EXPECT_EQ(Origin{ .date = Now }, info_of({ blank_creator }).origin);
+    EXPECT_EQ(Origin{ .creator = "mktorrent 1.1"sv }, info_of({ creator_only }).origin);
+    EXPECT_EQ(Origin{}, info_of({ neither }).origin);
+    EXPECT_EQ(Origin{}, info_of({ negative_date }).origin);
+    EXPECT_EQ(Origin{}, info_of({ neither, negative_date }).origin) << "unknown dates agree";
     EXPECT_EQ(info_of({ both }).origin, info_of({ both, both }).origin);
     EXPECT_FALSE(info_of({ both, creator_only }).origin) << "the dates differ";
 }

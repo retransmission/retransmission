@@ -526,7 +526,7 @@ msgstr "सर्व"
 
 #: ../gtk/FilterBar.cc:476
 msgid "Active"
-msgstr "सक्रीय"
+msgstr "सक्रिय"
 
 #: ../gtk/FilterBar.cc:481
 msgctxt "Verb"
@@ -1216,7 +1216,7 @@ msgstr "टोरंट सुरु करा"
 
 #: ../gtk/transmission.ui:104 ../gtk/transmission.ui:373
 msgid "Start _Now"
-msgstr "सुरु करा"
+msgstr "आता सुरू करा (_N)"
 
 #: ../gtk/transmission.ui:106 ../gtk/transmission.ui:375
 msgid "Start torrent now"
@@ -1228,7 +1228,7 @@ msgstr "ट्रॅकर्सला अधिक पिअर्ससाठ�
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
-msgstr "अग्रक्रम द्या"
+msgstr "सर्वात वर सरकवा"
 
 #: ../gtk/transmission.ui:124 ../gtk/transmission.ui:393
 msgid "Move _Up"
@@ -1320,7 +1320,7 @@ msgstr "स्थितीनुसार क्रमवारी"
 
 #: ../gtk/transmission.ui:243 ../gtk/transmission.ui:350
 msgid "Sort by Time _Left"
-msgstr "ैशिल्लक वेळेनुसार क्रमवारी"
+msgstr "शिल्लक वेळेनुसार क्रमवारी"
 
 #: ../gtk/transmission.ui:250 ../gtk/transmission.ui:357
 msgid "Re_verse Sort Order"

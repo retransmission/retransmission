@@ -59,9 +59,9 @@ msgstr[2] "Nu s-au putut adăuga torentele corupte"
 #: ../gtk/Application.cc:1071
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
-msgstr[0] "Nu s-a putut adăugat torentul de două ori"
-msgstr[1] "Nu s-au putut adăuga torenții de două ori"
-msgstr[2] "Nu s-au putut adăuga torenții de două ori"
+msgstr[0] "Nu s-a putut adăuga torentul duplicat"
+msgstr[1] "Nu s-au putut adăuga torentele duplicate"
+msgstr[2] "Nu s-au putut adăuga torentele duplicate"
 
 #: ../gtk/Application.cc:1396
 msgid "A fast and easy BitTorrent client"
@@ -148,12 +148,12 @@ msgstr "Se descarcă"
 
 #: ../gtk/DetailsDialog.cc:539 ../gtk/Torrent.cc:437
 msgid "Queued for seeding"
-msgstr "În așteptare pentru încărcare"
+msgstr "În așteptare pentru contribuire"
 
 #: ../gtk/DetailsDialog.cc:542 ../gtk/FilterBar.cc:478
 msgctxt "Verb"
 msgid "Seeding"
-msgstr "Încărcare"
+msgstr "Contribuire"
 
 #: ../gtk/DetailsDialog.cc:545 ../gtk/FilterBar.cc:480 ../gtk/Torrent.cc:428
 msgid "Finished"
@@ -173,7 +173,7 @@ msgstr "Mixte"
 
 #: ../gtk/DetailsDialog.cc:581
 msgid "No Torrents Selected"
-msgstr "Nici un torent selectat"
+msgstr "Niciun torent selectat"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
@@ -284,7 +284,7 @@ msgstr "Parteneri găsiți în timpul schimbului (PEX)"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
-msgstr "Parteneri gasiți în cadrul DHT"
+msgstr "Partener găsit prin DHT"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
@@ -292,7 +292,7 @@ msgstr "Partenerul este o conexiune de primire"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"
-msgstr "Partenerii sunt conectați în µTP"
+msgstr "Partenerul este conectat prin µTP"
 
 #: ../gtk/DetailsDialog.cc:1570
 msgid "Address"
@@ -518,7 +518,7 @@ msgstr ""
 
 #: ../gtk/Dialogs.cc:121 ../gtk/ui/gtk3/DetailsDialog.ui:729 ../gtk/ui/gtk3/PrefsDialog.ui:1897 ../gtk/ui/gtk4/DetailsDialog.ui:567 ../gtk/ui/gtk4/PrefsDialog.ui:1411
 msgid "_Remove"
-msgstr "Ște_rge"
+msgstr "Elimin_ă"
 
 #: ../gtk/FileList.cc:643 ../gtk/Utils.cc:741
 msgid "High"
@@ -762,15 +762,15 @@ msgstr ""
 
 #: ../gtk/PrefsDialog.cc:314
 msgid "Allow encryption"
-msgstr "Permite torente criptate"
+msgstr "Permite criptarea"
 
 #: ../gtk/PrefsDialog.cc:315
 msgid "Prefer encryption"
-msgstr "Preferă torente criptate"
+msgstr "Preferă criptarea"
 
 #: ../gtk/PrefsDialog.cc:316
 msgid "Require encryption"
-msgstr "Folosește doar torente criptate"
+msgstr "Necesită criptare"
 
 #: ../gtk/PrefsDialog.cc:382
 msgid "Every Day"
@@ -778,7 +778,7 @@ msgstr "Zilnic"
 
 #: ../gtk/PrefsDialog.cc:383
 msgid "Weekdays"
-msgstr "Zile din săptămână"
+msgstr "Zile lucrătoare"
 
 #: ../gtk/PrefsDialog.cc:384
 msgid "Weekends"
@@ -842,7 +842,7 @@ msgstr ""
 
 #: ../gtk/RelocateDialog.cc:98
 msgid "Couldn't move torrent"
-msgstr "Nu se poate muta torrentul"
+msgstr "Nu se poate muta torentul"
 
 #: ../gtk/RelocateDialog.cc:149
 msgid "This may take a moment…"
@@ -1114,7 +1114,7 @@ msgstr "Porneşte cu toate torentele suspendate"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"
-msgstr "Afișează dialogul cu _opțiuni"
+msgstr "Pornește minimizat în zona de notificare"
 
 #: ../gtk/main.cc:82
 msgid "Show version number and exit"
@@ -1327,7 +1327,7 @@ msgstr "Elimină torentul"
 
 #: ../gtk/transmission.ui:172 ../gtk/transmission.ui:441
 msgid "_Delete Files and Remove"
-msgstr "Șter_ge fișierele și elimină-le"
+msgstr "Șter_ge fișierele și elimină torentul"
 
 #: ../gtk/transmission.ui:182
 msgid "_Compact View"
@@ -1515,7 +1515,7 @@ msgstr "_Editare"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:773 ../gtk/ui/gtk4/DetailsDialog.ui:587
 msgid "Show _backup trackers"
-msgstr "Arată trac_kerele pentru care există copii de rezervă"
+msgstr "Arată trac_kerele de rezervă"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:834 ../gtk/ui/gtk4/DetailsDialog.ui:627
 msgid "File listing not available for combined torrent properties"
@@ -1551,7 +1551,7 @@ msgstr "Limite de seed"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1013 ../gtk/ui/gtk4/DetailsDialog.ui:761
 msgid "_Ratio:"
-msgstr "_Rație"
+msgstr "_Raport:"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1027 ../gtk/ui/gtk4/DetailsDialog.ui:773
 msgid "_Idle:"
@@ -1800,11 +1800,11 @@ msgstr "Limite"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:776 ../gtk/ui/gtk4/PrefsDialog.ui:557
 msgid "Stop seeding at _ratio:"
-msgstr "Oprește trimiterea la _rația:"
+msgstr "Oprește trimiterea la _raportul:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:791 ../gtk/ui/gtk4/PrefsDialog.ui:569
 msgid "Stop seeding if idle for _N minutes:"
-msgstr "Oprește trimiterea dacă este inactiv pentru _N minute:"
+msgstr "Oprește contribuirea dacă este inactiv pentru _N minute:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:806 ../gtk/ui/gtk4/PrefsDialog.ui:581
 msgid "Call scrip_t when done seeding:"
@@ -1813,7 +1813,7 @@ msgstr ""
 #: ../gtk/ui/gtk3/PrefsDialog.ui:874 ../gtk/ui/gtk4/PrefsDialog.ui:631
 msgctxt "Gerund"
 msgid "Seeding"
-msgstr "Se trimite"
+msgstr "Contribuire"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:896 ../gtk/ui/gtk3/PrefsDialog.ui:1083 ../gtk/ui/gtk4/PrefsDialog.ui:648 ../gtk/ui/gtk4/PrefsDialog.ui:783
 msgid "Privacy"
@@ -1841,7 +1841,7 @@ msgstr "Act_ualizează"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1106 ../gtk/ui/gtk4/PrefsDialog.ui:801
 msgid "Listening Port"
-msgstr "Se ascultă portul"
+msgstr "Port de ascultare"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1122 ../gtk/ui/gtk4/PrefsDialog.ui:813
 msgid "_Port used for incoming connections:"
@@ -1885,7 +1885,7 @@ msgstr "Folosește PE_X pentru a găsi mai mulți parteneri"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1364 ../gtk/ui/gtk4/PrefsDialog.ui:1002
 msgid "PEX is a tool for exchanging peer lists with the peers you're connected to."
-msgstr "PEX este un instrument de schimb a listelor de parteneri, cu partenerii la care sunteți conectat."
+msgstr "PEX este un instrument pentru schimbul listelor de parteneri cu partenerii la care sunteți conectat."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1378 ../gtk/ui/gtk4/PrefsDialog.ui:1015
 msgid "Use _DHT to find more peers"
@@ -1893,7 +1893,7 @@ msgstr "Folosește _DHT pentru a găsi mai mulți parteneri"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1382 ../gtk/ui/gtk4/PrefsDialog.ui:1017
 msgid "DHT is a tool for finding peers without a tracker."
-msgstr "DHT este un instrument de găsire parteneri fără ajutorul trackerului."
+msgstr "DHT este un instrument de găsire a partenerilor fără ajutorul trackerului."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1396 ../gtk/ui/gtk4/PrefsDialog.ui:1030
 msgid "Use _Local Peer Discovery to find more peers"
@@ -1941,11 +1941,11 @@ msgstr "Arată o notificare când sunt a_dăugate torente"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1603 ../gtk/ui/gtk4/PrefsDialog.ui:1184
 msgid "Show a notification when torrents _finish"
-msgstr "Arată o notificare când _torenții sunt finalizați"
+msgstr "Arată o notificare când _torentele sunt finalizate"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1620 ../gtk/ui/gtk4/PrefsDialog.ui:1198
 msgid "Play a _sound when torrents finish"
-msgstr "Redă un _sunet la finalizarea torenților"
+msgstr "Redă un _sunet la finalizarea torentelor"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1675 ../gtk/ui/gtk4/PrefsDialog.ui:1235
 msgid "Remote Control"

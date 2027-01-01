@@ -6,80 +6,8 @@
 #include <CommonCrypto/CommonDigest.h>
 #include <CommonCrypto/CommonRandom.h>
 
-#include <fmt/format.h>
-
 #include "libtransmission/crypto-utils.h"
-#include "libtransmission/log.h"
 #include "libtransmission/types.h"
-
-// ---
-
-namespace
-{
-
-char const* ccrypto_error_to_str(CCCryptorStatus error_code)
-{
-    switch (error_code) {
-    case kCCSuccess:
-        return "Operation completed normally";
-
-    case kCCParamError:
-        return "Illegal parameter value";
-
-    case kCCBufferTooSmall:
-        return "Insufficient buffer provided for specified operation";
-
-    case kCCMemoryFailure:
-        return "Memory allocation failure";
-
-    case kCCAlignmentError:
-        return "Input size was not aligned properly";
-
-    case kCCDecodeError:
-        return "Input data did not decode or decrypt properly";
-
-    case kCCUnimplemented:
-        return "Function not implemented for the current algorithm";
-
-    case kCCOverflow:
-        return "Buffer overflow";
-
-    case kCCRNGFailure:
-        return "Random number generator failure";
-    }
-
-    return "Unknown error";
-}
-
-void log_ccrypto_error(CCCryptorStatus error_code, char const* file, long line)
-{
-    if (tr_logLevelIsActive(TR_LOG_ERROR)) {
-        tr_logAddMessage(
-            file,
-            line,
-            TR_LOG_ERROR,
-            fmt::format(
-                "{crypto_library} error: {error} ({error_code})",
-                fmt::arg("crypto_library", "CCrypto"),
-                fmt::arg("error", ccrypto_error_to_str(error_code)),
-                fmt::arg("error_code", error_code)));
-    }
-}
-
-bool check_ccrypto_result(CCCryptorStatus result, char const* file, long line)
-{
-    bool const ret = result == kCCSuccess;
-
-    if (!ret) {
-        log_ccrypto_error(result, file, line);
-    }
-
-    return ret;
-}
-
-#define check_result(result) check_ccrypto_result((result), __FILE__, __LINE__)
-
-} // namespace
 
 // --- sha1
 
@@ -155,5 +83,5 @@ bool tr_rand_buffer_crypto(std::span<std::byte> const buffer)
         return true;
     }
 
-    return check_result(CCRandomGenerateBytes(buffer.data(), buffer.size()));
+    return CCRandomGenerateBytes(buffer.data(), buffer.size()) == kCCSuccess;
 }

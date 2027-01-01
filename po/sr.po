@@ -159,7 +159,7 @@ msgstr "Нема изабраних торента"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Private to this tracker -- DHT and PEX disabled"
-msgstr "Приватно на овом трагачу — онемогући DHT и PEX"
+msgstr "Приватно на овом трагачу — DHT и PEX су онемогућени"
 
 #: ../gtk/DetailsDialog.cc:610
 msgid "Public torrent"
@@ -250,11 +250,11 @@ msgstr "Слали бисмо овом парњаку ако би он то за
 
 #: ../gtk/DetailsDialog.cc:1476
 msgid "Peer has unchoked us, but we're not interested"
-msgstr "Парњак нас је понудио, али ми нисмо заинтресовани"
+msgstr "Парњак нам је дозволио преузимање, али ми нисмо заинтересовани"
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Понудили смо овог парњака, али он није заинтресован"
+msgstr "Дозволили смо преузимање овом парњаку, али он није заинтересован"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -392,7 +392,7 @@ msgstr ""
 
 #: ../gtk/DetailsDialog.cc:1893
 msgid "Queued to ask for peer counts"
-msgstr "Потраживање парњака учесника на чекању"
+msgstr "Потраживање броја парњака на чекању"
 
 #: ../gtk/DetailsDialog.cc:1900
 msgid "Asked for peer counts {markup_begin}{time_span_ago}{markup_end}"
@@ -894,7 +894,7 @@ msgstr "Није познато колико времена преостаје"
 
 #: ../gtk/Torrent.cc:634
 msgid "Stalled"
-msgstr "Заустављено"
+msgstr "У застоју"
 
 #: ../gtk/Torrent.cc:645
 msgid "Tracker warning: '{warning}'"
@@ -1276,11 +1276,11 @@ msgstr "Премести на _врх"
 
 #: ../gtk/transmission.ui:124 ../gtk/transmission.ui:393
 msgid "Move _Up"
-msgstr "Премести на го_ре"
+msgstr "П_ремести нагоре"
 
 #: ../gtk/transmission.ui:129 ../gtk/transmission.ui:398
 msgid "Move _Down"
-msgstr "Премести на до_ле"
+msgstr "Премести надо_ле"
 
 #: ../gtk/transmission.ui:134 ../gtk/transmission.ui:403
 msgid "Move to _Bottom"
@@ -1500,7 +1500,7 @@ msgstr "_Уређивање"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:773 ../gtk/ui/gtk4/DetailsDialog.ui:587
 msgid "Show _backup trackers"
-msgstr "Прикажи _сачуване трагаче"
+msgstr "Прикажи резервне _трагаче"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:834 ../gtk/ui/gtk4/DetailsDialog.ui:627
 msgid "File listing not available for combined torrent properties"
@@ -1696,7 +1696,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:159 ../gtk/ui/gtk4/PrefsDialog.ui:93
 msgid "Alternative Speed Limits"
-msgstr "Заменско ограничењe брзине"
+msgstr "Заменско ограничење брзине"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
@@ -1886,7 +1886,7 @@ msgstr "Користи месно _откривање парњака да про
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."
-msgstr "ЛОП је алат за проналажење парњака на вашој локалној мрежи."
+msgstr "LPD је алат за проналажење парњака на вашој локалној мрежи."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1429 ../gtk/ui/gtk4/PrefsDialog.ui:1051
 msgid "Default Public Trackers"

@@ -28,6 +28,7 @@
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/tr-buffer.h"
 #include "libtransmission/types.h"
+#include "libtransmission/utils.h" // tr_time()
 #include "libtransmission/web-utils.h"
 #include "libtransmission/web.h"
 #include "libtransmission/webseed.h"
@@ -240,6 +241,9 @@ public:
     void ban() override
     {
         is_banned_ = true;
+
+        // offer the blocks its tasks won't deliver to others
+        on_rejection({ .begin = 0U, .end = tor.block_count() });
         stop();
     }
 
@@ -414,7 +418,7 @@ void tr_webseed_task::on_data_received(size_t const n_bytes)
 
 void tr_webseed_task::on_partial_data_fetched(tr_web::FetchResponse const& web_response)
 {
-    auto const& [url, errmsg, status, headers, body, primary_ip, did_connect, did_timeout, vtask] = web_response;
+    auto const& [url, errmsg, status, headers, body, primary_ip, did_connect, did_timeout, failure, vtask] = web_response;
 
     // We don't care about curl error codes here as long as there is data
     // coming in. The piece hash verifier will catch any corrupt data.

@@ -570,6 +570,8 @@ void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value)
             return;
         }
     }
+
+    combo.unset_active();
 }
 
 void gtr_combo_box_set_enum(Gtk::ComboBox& combo, std::vector<std::pair<Glib::ustring, int>> const& items)
@@ -614,7 +616,7 @@ void gtr_priority_combo_init(Gtk::ComboBox& combo)
 
 void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible)
 {
-    static auto const ChildHiddenKey = Glib::Quark("gtr-child-hidden");
+    static auto const child_hidden_key = Glib::Quark("gtr-child-hidden");
 
     auto* const widget_as_window = dynamic_cast<Gtk::Window*>(&widget);
     if (widget_as_window == nullptr) {
@@ -650,11 +652,11 @@ void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible)
             continue;
         }
 
-        if (is_visible && window->get_data(ChildHiddenKey) != nullptr) {
-            window->steal_data(ChildHiddenKey);
+        if (is_visible && window->get_data(child_hidden_key) != nullptr) {
+            window->steal_data(child_hidden_key);
             window->set_visible(true);
         } else if (!is_visible) {
-            window->set_data(ChildHiddenKey, GINT_TO_POINTER(1));
+            window->set_data(child_hidden_key, GINT_TO_POINTER(1));
             window->set_visible(false);
         }
 
@@ -1018,8 +1020,6 @@ std::string gtr_request_error_text(tr::app::RequestError const& error)
         return _("This magnet link appears to be intended for something other than BitTorrent.");
     case Kind::NotConnected:
         return _("not connected to a session");
-    case Kind::SessionStopped:
-        return _("session stopped");
     case Kind::TimedOut:
         return _("request timed out");
     case Kind::CouldNotConnect:

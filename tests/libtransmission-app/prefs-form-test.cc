@@ -30,7 +30,7 @@
 #include "libtransmission-app/session.h"
 
 #include "../libtransmission/fake-timer.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 namespace
 {
@@ -55,7 +55,7 @@ protected:
         signal.connect([&keys](tr_quark const key) { keys.push_back(key); });
     }
 
-    TestToolkit toolkit_{ [](std::function<void()> fn) { fn(); } };
+    TestToolkit toolkit_{ [](std::function<void()> const& fn) { fn(); } };
     Prefs prefs_;
     TypedSession session_{ std::string{}, prefs_, toolkit_ };
     FakeTimerMaker timer_maker_;
@@ -342,7 +342,6 @@ TEST_F(AppPrefsFormTest, theTrayIconPrefsNeedATray)
     auto const trayless = PrefsForm{ prefs_, session_, timer_maker_, false };
     EXPECT_FALSE(trayless.is_supported(TR_KEY_show_notification_area_icon));
     EXPECT_FALSE(trayless.is_supported(TR_KEY_start_minimized));
-    EXPECT_TRUE(tr::app::hides_when_unsupported(PrefsForm::control(TR_KEY_start_minimized).gate));
 }
 
 TEST_F(AppPrefsFormTest, aPrefWithoutAControlRefreshesNothing)
@@ -392,7 +391,7 @@ TEST_F(AppPrefsFormTest, seedLimitsOfferTheSharedRangesAndSteps)
 {
     auto const& ratio = PrefsForm::control(TR_KEY_seed_ratio_limit).number;
     EXPECT_DOUBLE_EQ(SeedRatioLimitRange.max, ratio.max);
-    EXPECT_DOUBLE_EQ(SeedRatioLimitStep, ratio.step);
+    EXPECT_DOUBLE_EQ(SeedRatioLimitRange.step, ratio.step);
     EXPECT_EQ(2, ratio.decimals);
 
     auto const& idle = PrefsForm::control(TR_KEY_idle_seeding_limit).number;
@@ -637,8 +636,7 @@ TEST(AppScheduleTimeTest, parsesAClockTime)
 TEST(AppScheduleTimeTest, everyTimeReadsBackAsItself)
 {
     for (
-        auto minutes = static_cast<int>(ScheduleTimeNumber.min); minutes <= static_cast<int>(ScheduleTimeNumber.max);
-        ++minutes) {
+        auto minutes = static_cast<int>(ScheduleTimeRange.min); minutes <= static_cast<int>(ScheduleTimeRange.max); ++minutes) {
         EXPECT_EQ(minutes, parse_schedule_time(schedule_time_text(minutes)));
     }
 }
@@ -670,12 +668,6 @@ TEST(AppScheduleDayChoicesTest, listsTheGroupsThenTheWeekFromItsFirstDay)
                      TR_SCHED_THURS,
                      TR_SCHED_FRI }),
         schedule_day_choices(6)); // Saturday
-}
-
-TEST(AppScheduleDayChoicesTest, startsOnMondayForANumberThatIsNoWeekday)
-{
-    EXPECT_EQ(schedule_day_choices(1), schedule_day_choices(0));
-    EXPECT_EQ(schedule_day_choices(1), schedule_day_choices(8));
 }
 
 // as Glib::Date::Weekday and Qt::DayOfWeek count them

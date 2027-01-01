@@ -11,7 +11,6 @@
 #include <optional>
 #include <string>
 #include <string_view>
-#include <variant> // std::monostate
 
 #include <sigslot/signal.hpp>
 
@@ -60,18 +59,15 @@ public:
     // the free bytes at `path()` when `Known`, else 0
     [[nodiscard]] constexpr uint64_t bytes() const noexcept
     {
-        return status_ == Status::Known ? bytes_ : 0U;
+        return bytes_;
     }
 
     sigslot::signal<> changed;
 
 private:
-    // cancels any request in flight, asks when started with a path, and updates state
+    // after the path or the session changed
     void ask_anew();
-    // forgets any request in flight, then asks about `path_` when started and non-empty
     void ask();
-    // forgets any request in flight, stops the timer, and resets to `Idle`
-    void on_stopped();
     // forgets any request in flight and stops the timer
     void cancel();
     void on_answer(std::optional<uint64_t> bytes);
@@ -84,7 +80,7 @@ private:
     Status status_ = Status::Idle;
 
     // replaced by each `cancel()`; a reply whose token has expired is stale
-    std::shared_ptr<std::monostate const> request_ = std::make_shared<std::monostate const>();
+    std::shared_ptr<bool const> request_ = std::make_shared<bool const>(true);
 
     sigslot::scoped_connection source_changed_connection_;
     sigslot::scoped_connection reconnected_connection_;

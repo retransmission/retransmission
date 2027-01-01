@@ -1232,7 +1232,7 @@ msgstr "_Cychwyn Popeth"
 
 #: ../gtk/transmission.ui:35 ../gtk/transmission.ui:480
 msgid "Start all torrents"
-msgstr "Cychwyn torrentiau"
+msgstr "Cychwyn pob torrent"
 
 #: ../gtk/transmission.ui:40 ../gtk/transmission.ui:473
 msgid "_Pause All"
@@ -1384,11 +1384,11 @@ msgstr "Trefnu yn ôl Cyfl_wr"
 
 #: ../gtk/transmission.ui:243 ../gtk/transmission.ui:350
 msgid "Sort by Time _Left"
-msgstr "Trefnu yn ôl _amser weddill"
+msgstr "Trefnu yn ôl _amser sy'n weddill"
 
 #: ../gtk/transmission.ui:250 ../gtk/transmission.ui:357
 msgid "Re_verse Sort Order"
-msgstr "Gwrthdroi'r Trefn"
+msgstr "Gwrthdroi'r Drefn"
 
 #: ../gtk/transmission.ui:259
 msgid "Message _Log"
@@ -1564,7 +1564,7 @@ msgstr ""
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1125 ../gtk/ui/gtk4/DetailsDialog.ui:831
 msgid "Peer Connections"
-msgstr "Cysyllitiad â Chyfoedion"
+msgstr "Cysylltiadau â Chyfoedion"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:1141 ../gtk/ui/gtk4/DetailsDialog.ui:843
 msgid "_Maximum peers:"

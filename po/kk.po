@@ -59,7 +59,7 @@ msgstr[1] "Зақымдалған торренттерді қосу мүмкін
 #: ../gtk/Application.cc:1071
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
-msgstr[0] "Қайталанатын торренттерді қосу мүмкін емес"
+msgstr[0] "Қайталанатын торрентті қосу мүмкін емес"
 msgstr[1] "Қайталанатын торренттерді қосу мүмкін емес"
 
 #: ../gtk/Application.cc:1396
@@ -245,7 +245,7 @@ msgstr "Торап мәліметтерді бере алады, бірақ бі
 
 #: ../gtk/DetailsDialog.cc:1480
 msgid "We unchoked this peer, but they're not interested"
-msgstr "Торапқа беруге рұсқат бар, бірақ ол қызықпаған"
+msgstr "Торапқа беруге рұқсат бар, бірақ ол қызықпаған"
 
 #: ../gtk/DetailsDialog.cc:1484
 msgid "Encrypted connection"
@@ -261,7 +261,7 @@ msgstr "Торап DHT арқылы табылды"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
-msgstr "Торап қабылдау режимінде жұмыс істеп тұр"
+msgstr "Торап кіріс байланысы арқылы қосылған"
 
 #: ../gtk/DetailsDialog.cc:1500
 msgid "Peer is connected over µTP"
@@ -444,7 +444,7 @@ msgstr[1] "Өшірілсе, торренті қайта жалғастыру ү
 
 #: ../gtk/Dialogs.cc:75
 msgid "This torrent has not finished downloading."
-msgstr "Бұл торренттердің жүктелуі аяқталмаған."
+msgstr "Бұл торренттің жүктелуі аяқталмаған."
 
 #: ../gtk/Dialogs.cc:75
 msgid "These torrents have not finished downloading."
@@ -452,7 +452,7 @@ msgstr "Бұл торренттердің жүктелуі аяқталмаға�
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "Бұл торренттер тораптарға қосулы тұр."
+msgstr "Бұл торрент тораптарға қосулы тұр."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
@@ -460,7 +460,7 @@ msgstr "Бұл торренттер тораптарға қосулы тұр."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "Бұл торренттердің кейбіреулері тораптарға қосулы тұр."
+msgstr "Бұл торренттердің біреуі тораптарға қосулы тұр."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -468,7 +468,7 @@ msgstr "Бұл торренттердің кейбіреулері торапт�
 
 #: ../gtk/Dialogs.cc:101
 msgid "One of these torrents has not finished downloading."
-msgstr "Бұл торренттердің кейбіреулерінің жүктелуі аяқталмаған."
+msgstr "Бұл торренттердің біреуінің жүктелуі аяқталмаған."
 
 #: ../gtk/Dialogs.cc:101
 msgid "Some of these torrents have not finished downloading."
@@ -597,11 +597,11 @@ msgstr "Сессия рейтингі"
 
 #: ../gtk/MainWindow.cc:601
 msgid "Total Transfer"
-msgstr "Жалпы таратылған"
+msgstr "Жалпы трафик"
 
 #: ../gtk/MainWindow.cc:602
 msgid "Session Transfer"
-msgstr "Осы сессияда таратылған"
+msgstr "Осы сессиядағы трафик"
 
 #: ../gtk/MainWindow.cc:767 ../gtk/MainWindow.cc:788 ../gtk/Torrent.cc:450
 msgid "Ratio: {ratio}"
@@ -728,7 +728,7 @@ msgstr ""
 
 #: ../gtk/PrefsDialog.cc:314
 msgid "Allow encryption"
-msgstr "Шифрлеуге рұсқат беру"
+msgstr "Шифрлеуге рұқсат беру"
 
 #: ../gtk/PrefsDialog.cc:315
 msgid "Prefer encryption"
@@ -807,7 +807,7 @@ msgstr ""
 
 #: ../gtk/RelocateDialog.cc:98
 msgid "Couldn't move torrent"
-msgstr "Торренті жылжыту мүмкін емес"
+msgstr "Торрентті жылжыту мүмкін емес"
 
 #: ../gtk/RelocateDialog.cc:149
 msgid "This may take a moment…"
@@ -843,7 +843,7 @@ msgstr "_Нөлдеу"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "Бұл статистика тек сізге мәлімет беру арналған. Оны нөлдеу кезінде BitTorrent трекерлеріндегі статистикаға әсер етілмейді."
+msgstr "Бұл статистика тек сізге мәлімет беруге арналған. Оны нөлдеу кезінде BitTorrent трекерлеріндегі статистикаға әсер етілмейді."
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format
@@ -1053,7 +1053,7 @@ msgstr "Баптаулар файлдарын іздейтін орын"
 
 #: ../gtk/main.cc:80
 msgid "Start with all torrents paused"
-msgstr "Аялдатылған торрентермен бастау"
+msgstr "Барлық торренттер аялдатылған күйде бастау"
 
 #: ../gtk/main.cc:81
 msgid "Start minimized in notification area"
@@ -1170,7 +1170,7 @@ msgstr "_Барлығын жіберу"
 
 #: ../gtk/transmission.ui:35 ../gtk/transmission.ui:480
 msgid "Start all torrents"
-msgstr "Барлық торрентерді жіберу"
+msgstr "Барлық торренттерді жіберу"
 
 #: ../gtk/transmission.ui:40 ../gtk/transmission.ui:473
 msgid "_Pause All"
@@ -1214,7 +1214,7 @@ msgstr "Ба_стау"
 
 #: ../gtk/transmission.ui:99 ../gtk/transmission.ui:368 ../gtk/ui/gtk3/MainWindow.ui:37 ../gtk/ui/gtk4/MainWindow.ui:42
 msgid "Start torrent"
-msgstr "Торренті жіберу"
+msgstr "Торрентті жіберу"
 
 #: ../gtk/transmission.ui:104 ../gtk/transmission.ui:373
 msgid "Start _Now"
@@ -1230,7 +1230,7 @@ msgstr "Тре_керден тағы тораптарды сұрау"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
-msgstr "Үстін_не апару"
+msgstr "Үсті_не апару"
 
 #: ../gtk/transmission.ui:124 ../gtk/transmission.ui:393
 msgid "Move _Up"
@@ -1250,7 +1250,7 @@ msgstr "А_ялдату"
 
 #: ../gtk/transmission.ui:143 ../gtk/transmission.ui:412 ../gtk/ui/gtk3/MainWindow.ui:52 ../gtk/ui/gtk4/MainWindow.ui:52
 msgid "Pause torrent"
-msgstr "Торренті аялдату"
+msgstr "Торрентті аялдату"
 
 #: ../gtk/transmission.ui:149 ../gtk/transmission.ui:418
 msgid "Set _Location…"
@@ -1314,7 +1314,7 @@ msgstr "Ре_йтингі бойынша сұрыптау"
 
 #: ../gtk/transmission.ui:233 ../gtk/transmission.ui:340
 msgid "Sort by Si_ze"
-msgstr "Ө_лшемі ойынша сұрыптау"
+msgstr "Ө_лшемі бойынша сұрыптау"
 
 #: ../gtk/transmission.ui:238 ../gtk/transmission.ui:345
 msgid "Sort by Stat_e"
@@ -1322,7 +1322,7 @@ msgstr "Қал_ып-күйі бойынша сұрыптау"
 
 #: ../gtk/transmission.ui:243 ../gtk/transmission.ui:350
 msgid "Sort by Time _Left"
-msgstr "Тре_кері бойынша сұрыптау"
+msgstr "_Қалған уақыты бойынша сұрыптау"
 
 #: ../gtk/transmission.ui:250 ../gtk/transmission.ui:357
 msgid "Re_verse Sort Order"
@@ -1474,7 +1474,7 @@ msgstr "Жылдамдығы"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:887 ../gtk/ui/gtk4/DetailsDialog.ui:663
 msgid "Honor global _limits"
-msgstr "Глобалды шектеу_лерді елемеу"
+msgstr "Глобалды шектеу_лерді ескеру"
 
 #: ../gtk/ui/gtk3/DetailsDialog.ui:903 ../gtk/ui/gtk4/DetailsDialog.ui:676
 msgid "Limit _download speed ({speed_units}):"
@@ -1658,7 +1658,7 @@ msgstr "Жылдамдықты альтернативті шектеу"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:193 ../gtk/ui/gtk4/PrefsDialog.ui:114
 msgid "Override normal speed limits manually or at scheduled times"
-msgstr "Қалыпты жылдамдық шектеулерін қолмен не жоспарланған уақытта сөндіреді"
+msgstr "Қалыпты жылдамдық шектеулерін қолмен не жоспарланған уақытта алмастыру"
 
 #. Labels a spinbutton for alternate upload speed limits
 #: ../gtk/ui/gtk3/PrefsDialog.ui:216 ../gtk/ui/gtk4/PrefsDialog.ui:130
@@ -1784,7 +1784,7 @@ msgstr "_Жаңарту"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1106 ../gtk/ui/gtk4/PrefsDialog.ui:801
 msgid "Listening Port"
-msgstr "Портты тындау"
+msgstr "Тыңдау порты"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1122 ../gtk/ui/gtk4/PrefsDialog.ui:813
 msgid "_Port used for incoming connections:"
@@ -1796,7 +1796,7 @@ msgstr "Әр р_ет Transmission қосылғанда, кездейсоқ по�
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1151 ../gtk/ui/gtk4/PrefsDialog.ui:839
 msgid "Use UPnP or NAT-PMP port _forwarding from my router"
-msgstr "UPnP немес NAT-PMP порттарды бағ_дарлауды қолдану"
+msgstr "UPnP немесе NAT-PMP порттарды бағ_дарлауды қолдану"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1213 ../gtk/ui/gtk4/PrefsDialog.ui:891
 msgid "Te_st Port"

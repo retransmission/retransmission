@@ -62,9 +62,9 @@ msgstr[2] "Impossibile aggiungere torrent danneggiati"
 #: ../gtk/Application.cc:1071
 msgid "Couldn't add duplicate torrent"
 msgid_plural "Couldn't add duplicate torrents"
-msgstr[0] "Impossbile aggiungere un torrent duplicato"
-msgstr[1] "Impossbile aggiungere torrent duplicati"
-msgstr[2] "Impossbile aggiungere torrent duplicati"
+msgstr[0] "Impossibile aggiungere un torrent duplicato"
+msgstr[1] "Impossibile aggiungere torrent duplicati"
+msgstr[2] "Impossibile aggiungere torrent duplicati"
 
 #: ../gtk/Application.cc:1396
 msgid "A fast and easy BitTorrent client"
@@ -285,11 +285,11 @@ msgstr "Connessione cifrata"
 
 #: ../gtk/DetailsDialog.cc:1488
 msgid "Peer was found through Peer Exchange (PEX)"
-msgstr "Il nodo è strato trovato attraverso PEX (Peer Exchange)"
+msgstr "Il nodo è stato trovato attraverso PEX (Peer Exchange)"
 
 #: ../gtk/DetailsDialog.cc:1492
 msgid "Peer was found through DHT"
-msgstr "Il nodo è strato trovato attraverso DHT"
+msgstr "Il nodo è stato trovato attraverso DHT"
 
 #: ../gtk/DetailsDialog.cc:1496
 msgid "Peer is an incoming connection"
@@ -443,7 +443,7 @@ msgstr "Server traccia"
 
 #: ../gtk/DetailsDialog.cc:2593
 msgid "{torrent_name} Properties"
-msgstr "{torrent_name} Proprietà"
+msgstr "Proprietà di {torrent_name}"
 
 #: ../gtk/DetailsDialog.cc:2598
 msgid "Properties - {torrent_count:L} Torrent"
@@ -884,7 +884,7 @@ msgstr "A_zzera"
 
 #: ../gtk/StatsDialog.cc:115
 msgid "These statistics are for your information only. Resetting them doesn't affect the statistics logged by your BitTorrent trackers."
-msgstr "Queste statistiche sono solo per informazione personale. Azzerandole non si modifica in alcun modo le statistiche registrate dai server traccia BitTorrent."
+msgstr "Queste statistiche sono solo per informazione personale. Azzerandole non si modificano in alcun modo le statistiche registrate dai server traccia BitTorrent."
 
 #: ../gtk/Torrent.cc:442
 #, no-c-format
@@ -1093,7 +1093,7 @@ msgstr "Impossibile aprire il torrent"
 
 #: ../gtk/Utils.cc:865 ../libtransmission/announcer.cc:186 ../libtransmission/announcer.cc:205
 msgid "Unsupported URL: '{url}'"
-msgstr "UL non supportato: «{url}»"
+msgstr "URL non supportato: «{url}»"
 
 #. modal
 #: ../gtk/Utils.cc:871
@@ -1583,7 +1583,7 @@ msgid ""
 "To add a backup URL, add it on the next line after a primary URL.\n"
 "To add a new primary URL, add it after a blank line."
 msgstr ""
-"Per aggiungere un URL di backup, aggiungerlo sulla nuova riga successivo dopo l'URL principale.\n"
+"Per aggiungere un URL di backup, aggiungerlo sulla riga successiva all'URL principale.\n"
 "Per aggiungere un nuovo URL principale, aggiungerlo dopo una riga vuota."
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:118 ../gtk/ui/gtk4/EditTrackersDialog.ui:63
@@ -1923,7 +1923,7 @@ msgid ""
 msgstr ""
 "Server traccia da usare per tutti i torrent pubblici.\n"
 "\n"
-"Per aggiungere un URL di backup, aggiungerlo sulla nuova riga successivo dopo l'URL principale.\n"
+"Per aggiungere un URL di backup, aggiungerlo sulla riga successiva all'URL principale.\n"
 "Per aggiungere un nuovo URL principale, aggiungerlo dopo una riga vuota."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1487 ../gtk/ui/gtk4/PrefsDialog.ui:1095
@@ -1940,7 +1940,7 @@ msgstr "Ini_bire l'ibernazione quando i torrent sono attivi"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1540 ../gtk/ui/gtk4/PrefsDialog.ui:1138
 msgid "Show {appname} icon in the _notification area"
-msgstr "Mostrare l'icona nell'area di _notifica"
+msgstr "Mostrare l'icona di {appname} nell'area di _notifica"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1572 ../gtk/ui/gtk4/PrefsDialog.ui:1158
 msgid "Notification"

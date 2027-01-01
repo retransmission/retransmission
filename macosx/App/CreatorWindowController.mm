@@ -844,7 +844,7 @@ static NSMutableSet* creatorWindowControllerSet;
 
     if (!is_done) {
         auto const [current, total] = self.fBuilder->checksum_status();
-        self.fProgressIndicator.doubleValue = static_cast<double>(current) / total;
+        self.fProgressIndicator.doubleValue = total > 0U ? static_cast<double>(current) / total : 0.0;
 
         if (!self.fStarted) {
             self.fStarted = YES;

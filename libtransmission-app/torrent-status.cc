@@ -53,26 +53,15 @@ using ProgressPhrase = TorrentProgress::Phrase;
     return finished ? Phrase::SeedingComplete : Phrase::Paused;
 }
 
-[[nodiscard]] constexpr RowLook::Tone row_tone(tr_torrent_activity const activity) noexcept
+[[nodiscard]] constexpr RowLook::Tone row_tone(Torrent const& tor) noexcept
 {
     using Tone = RowLook::Tone;
 
-    switch (activity) {
-    case TR_STATUS_DOWNLOAD:
+    if (tor.is_downloading()) {
         return Tone::Downloading;
-
-    case TR_STATUS_SEED:
-        return Tone::Seeding;
-
-    case TR_STATUS_STOPPED:
-    case TR_STATUS_CHECK_WAIT:
-    case TR_STATUS_CHECK:
-    case TR_STATUS_DOWNLOAD_WAIT:
-    case TR_STATUS_SEED_WAIT:
-        break;
     }
 
-    return Tone::Idle;
+    return tor.is_seeding() ? Tone::Seeding : Tone::Idle;
 }
 
 [[nodiscard]] constexpr std::optional<Phrase> error_phrase(tr_stat::Error const error) noexcept
@@ -223,15 +212,6 @@ bool shows_time_left(Torrent const& tor)
     return tor.is_downloading() || tor.is_seeding_toward_ratio();
 }
 
-RemainingTime remaining_time(Torrent const& tor) noexcept
-{
-    if (auto const eta = tor.eta()) {
-        return { .phrase = RemainingTime::Phrase::Duration, .seconds = *eta };
-    }
-
-    return { .phrase = RemainingTime::Phrase::Unknown };
-}
-
 RowParts progress_line(Torrent const& tor)
 {
     auto parts = RowParts{ RowPart::Progress };
@@ -266,7 +246,7 @@ RowParts compact_line(Torrent const& tor)
 RowLook row_look(Torrent const& tor)
 {
     return {
-        .tone = row_tone(tor.activity()),
+        .tone = row_tone(tor),
         .bar = tor.activity_percent_done(),
         .dimmed = tor.is_paused(),
         .error = tor.has_error(),

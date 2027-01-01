@@ -24,14 +24,12 @@ GTK, CLI and daemon (both on a Mac and Linux) use a [JSON](https://www.json.org/
 
 ### Reload Settings
 You can make the daemon reload the settings file by sending it the `SIGHUP` signal.
-Or simply run either of the following commands:
+Or simply run:
 ```console
-$ killall -HUP transmission-daemon
+$ killall -HUP retransmission-daemon
 ```
-Or:
-```console
-$ pkill -HUP transmission-daemon
-```
+
+If the file is missing, or can't be read or parsed, e.g. because of a typo, the daemon logs an error and keeps its current settings.
 
 ### Formatting
 Here is a sample of the three basic types: respectively Boolean, Number and String:
@@ -60,7 +58,7 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
  * **speed_limit_down_enabled:** Boolean (default = false)
  * **speed_limit_up:** Number (kB/s, default = 100)
  * **speed_limit_up_enabled:** Boolean (default = false)
- * **upload_slots_per_torrent:** Number (default = 8)
+ * **upload_slots_per_torrent:** Number (default = 8): how many interested peers each torrent uploads to at once, plus one picked at random. A finished torrent uploads to more when its peers download fast enough.
 
 #### [Blocklists](./Blocklists.md)
 
@@ -81,23 +79,25 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
  * **umask:** String (default = "022") Sets Retransmission's file mode creation mask. See [the umask(2) manpage](https://man7.org/linux/man-pages/man2/umask.2.html) for more information.
  * **watch_dir:** String
  * **watch_dir_enabled:** Boolean (default = false) Watch a directory for torrent files and add them to Retransmission.
-   _Note: When `watch_dir_enabled` is true, only the transmission-daemon, transmission-gtk, and transmission-qt applications will monitor `watch_dir` for new .torrent files and automatically load them._
+   _Note: When `watch_dir_enabled` is true, only the retransmission-daemon, retransmission-gtk, and retransmission-qt applications will monitor `watch_dir` for new .torrent files and automatically load them._
  * **watch_dir_force_generic**: Boolean (default = false) Force to use a watch directory implementation that does not rely on OS-specific mechanisms. Useful when your watch directory is on a network location, such as CIFS or NFS.
-   _Note: transmission-daemon only._
+   _Note: retransmission-daemon only._
 
 #### Misc
  * **cache_size_mib:** Number (default = 4) **DEPRECATED** and has no effect: Retransmission's memory cache has been removed. The key is kept only for backwards compatibility and will be removed in the future.
  * **default_trackers:** String (default = "") A list of double-newline separated tracker announce URLs. These are used for all torrents in addition to the per torrent trackers specified in the torrent file. If a tracker is only meant to be a backup, it should be separated from its main tracker by a single newline character. If a tracker should be used additionally to another tracker it should be separated by two newlines. (e.g. "udp://tracker.example.invalid:1337/announce\n\nudp://tracker.another-example.invalid:6969/announce\nhttps://backup-tracker.another-example.invalid:443/announce\n\nudp://tracker.yet-another-example.invalid:1337/announce", in this case tracker.example.invalid, tracker.another-example.invalid and tracker.yet-another-example.invalid would be used as trackers and backup-tracker.another-example.invalid as backup in case tracker.another-example.invalid is unreachable.
  * **dht_enabled:** Boolean (default = true) Enable [Distributed Hash Table (DHT)](https://wiki.theory.org/BitTorrentSpecification#Distributed_Hash_Table).
  * **disk_io_threads:** Number (default = 4) Number of background threads for reading and writing torrent data and checking pieces. With them, a slow disk doesn't stall the network or the UI, and downloads settle at the disk's speed with bounded buffering. 0 does that work on Retransmission's main network thread instead. Changes take effect after a restart. Values above 64 are treated as 64.
- * **disk_write_budget_mib:** Number (default = 0) When `disk_io_threads` is above 0, the most memory, in MiB, that downloaded data may occupy while it waits for the disk: blocks requested from peers but not yet received, plus blocks received but not yet written. When the disk can't keep up with the swarm, downloads slow to the disk's speed instead of buffering without limit. Requests in flight count against the budget too, so it also caps the data in transit from peers: throughput cannot exceed the budget divided by the request round-trip time. 0 sizes it for the machine: 1/16 of its memory, or of its Linux container's memory limit if that is lower, from 1 to 64 MiB. Set a size if that holds back a fast link: 64 keeps up with a gigabit. The separate cache of already-written blocks for piece hashing is sized at half the effective budget, capped at 32 MiB. Both limits follow a change to this setting at runtime. Pieces larger than the cache must be read back from disk. These limits exclude worker buffers, hashes in progress, and other process memory.
+ * **disk_write_batch_mib:** Number (default = 16) When `disk_io_threads` is above 0, workers hold downloaded data until this many MiB are waiting for the disk or `disk_write_batch_ms` has passed, so that blocks arriving one at a time share a disk write. Held data counts against `disk_write_budget_mib`. A batch can use at most half that budget or 32 MiB, whichever is smaller, with room for one block left over. A worker then writes adjacent data together, up to 16 MiB whatever this setting. That takes one write call on most systems; on Windows each call writes at most 1 MiB. A batch can be larger than the cache of already-written blocks (see `disk_write_budget_mib`). Only its newest pieces then stay in the cache, and the others are read back to be checked. 0 disables the hold. Updates at runtime.
+ * **disk_write_batch_ms:** Number (default = 1000) When `disk_io_threads` is above 0, the longest, in milliseconds, that workers hold downloaded data before writing it (see `disk_write_batch_mib`). 0 ends the hold at the first block. Values above 5000 are treated as 5000. Updates at runtime.
+ * **disk_write_budget_mib:** Number (default = 0) When `disk_io_threads` is above 0, the most memory, in MiB, that downloaded data may occupy while it waits for the disk: blocks requested from peers but not yet received, plus blocks received but not yet written, including those gathered into a batch (see `disk_write_batch_mib`). When the disk can't keep up with the swarm, downloads slow to the disk's speed instead of buffering without limit. Requests in flight count against the budget too, so it also caps the data in transit from peers: throughput cannot exceed the budget divided by the request round-trip time. 0 sizes it for the machine: 1/16 of its memory, or of its Linux container's memory limit if that is lower, from 1 to 64 MiB. Set a size if that holds back a fast link: 64 keeps up with a gigabit. The separate cache of already-written blocks for piece hashing is sized at half the effective budget, capped at 8 MiB. Both limits follow a change to this setting at runtime. Pieces larger than the cache must be read back from disk. These limits exclude worker buffers, hashes in progress, and other process memory.
  * **encryption:** String ("allowed" = Prefer unencrypted connections, "preferred" = Prefer encrypted connections, "required" = Require encrypted connections; default = "preferred") [Encryption](https://wiki.vuze.com/w/Message_Stream_Encryption) preference. Encryption may help get around some ISP filtering, but at the cost of slightly higher CPU use.
  * **ip_endpoints_ipv4** String[] (default = ["https://ipv4.retransmission.org"]) A list of IP query endpoints to be tried in order, and the first valid result will be cached as the client's global IPv4 address. Specifying an empty array disables IP query for IPv4, but Retransmission might not be able to announce your IPv4 address via legacy BEP-7 `&ipv4=` query parameter.
  * **ip_endpoints_ipv6** String[] (default = ["https://ipv6.retransmission.org"]) Same as `ip_endpoints_ipv4`, but for IPv6.
  * **lpd_enabled:** Boolean (default = true) Enable [Local Peer Discovery (LPD)](https://en.wikipedia.org/wiki/Local_Peer_Discovery).
  * **message_level:** Number (0 = None, 1 = Critical, 2 = Error, 3 = Warn, 4 = Info, 5 = Debug, 6 = Trace; default = 4) Set verbosity of Retransmission's log messages.
  * **pex_enabled:** Boolean (default = true) Enable [Peer Exchange (PEX)](https://en.wikipedia.org/wiki/Peer_exchange).
- * **pidfile:** String Path to file in which daemon PID will be stored (_transmission-daemon only_)
+ * **pidfile:** String Path to file in which daemon PID will be stored (_retransmission-daemon only_)
  * **proxy_url:** String? (default = null) Proxy for HTTP(S) requests (for example, requests to tracker). Format `[scheme]://[host]:[port]`, where `scheme` is one of: `http`, `https`, `socks4`, `socks4h`, `socks5`, `socks5h`. If null, Retransmission respects the CURL environment variables. If empty string, no proxy is used. For more information see [curl proxy documentation](https://curl.se/libcurl/c/CURLOPT_PROXY.html)
  * **scrape_paused_torrents_enabled:** Boolean (default = true)
  * **script_torrent_added_enabled:** Boolean (default = false) Run a script when a torrent is added to Retransmission. Environmental variables are passed in as detailed on the [Scripts](./Scripts.md) page.
@@ -106,7 +106,7 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
  * **script_torrent_done_filename:** String (default = "") Path to script.
  * **script_torrent_done_seeding_enabled:** Boolean (default = false) Run a script when a torrent is done seeding. Environmental variables are passed in as detailed on the [Scripts](./Scripts.md) page.
  * **script_torrent_done_seeding_filename:** String (default = "") Path to script.
- * **start_paused**: Boolean (default = false) Pause the torrents when daemon starts. _Note: transmission-daemon only._
+ * **start_paused**: Boolean (default = false) Pause the torrents when daemon starts. _Note: retransmission-daemon only._
  * **tcp_enabled:** Boolean (default = true) **DEPRECATED**, use `preferred_transports` instead. Leave it at default and let Retransmission manage this value to minimize accidents.
  * **torrent_added_verify_mode:** String ("fast", "full", default: "fast") Whether newly-added torrents' local data should be fully verified when added, or wait and verify them on-demand later. See [#2626](https://github.com/transmission/transmission/pull/2626) for more discussion.
  * **torrent_complete_verify_enabled**: Boolean (default = false) Whether to verify the torrent once it finishes downloading.
@@ -142,11 +142,11 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
  * **seed_queue_size:** Number (default = 10) See `seed_queue_enabled`.
 
 #### [RPC](rpc-spec.md)
- * **anti_brute_force_enabled:**: Boolean (default = false) Enable a very basic brute force protection for the RPC server. See `anti_brute_force_threshold` below.
- * **anti_brute_force_threshold:**: Number (default = 100) After this amount of failed authentication attempts is surpassed, the RPC server will deny any further authentication attempts until it is restarted. This is not tracked per IP but in total.
+ * **anti_brute_force_enabled:** Boolean (default = false) Enable per-address brute-force protection for the RPC server when `rpc_authentication_required` is enabled. Turning either setting off, or changing `rpc_username` or `rpc_password`, clears all recorded lockouts, failures, and trusted addresses, including on a settings reload (`SIGHUP`). Behind a reverse proxy every client shares the proxy's address (Retransmission never trusts `X-Forwarded-For`), so rate limiting belongs at the proxy instead. See `anti_brute_force_threshold` below.
+ * **anti_brute_force_threshold:** Number (default = 100, 0 is treated as 1) Failed authentication attempts from one address (IPv6 addresses are grouped by `/64`, and IPv4-mapped IPv6 counts as IPv4) before that address is locked out for 15 minutes (HTTP 403). Requests without credentials are not counted. A successful login, or 15 minutes without a failure, clears that address's failure count. If total failures across all addresses reach twice this threshold within 10 minutes of the first one, addresses that have not logged in while protection is enabled are locked out for 10 minutes.
  * **rpc_authentication_required:** Boolean (default = false)
  * **rpc_bind_address:** String (default = "0.0.0.0") Where to listen for RPC connections
- * **rpc_enabled:** Boolean (default = true \[transmission-daemon\], false \[others\])
+ * **rpc_enabled:** Boolean (default = true \[retransmission-daemon\], false \[others\])
  * **rpc_host_whitelist:** String (Comma-delimited list of domain names. Wildcards allowed using '\*'. Example: "*.foo.org,example.com", Default: "", Always allowed: "localhost", "localhost.", all the IP addresses. Added in v2.93)
  * **rpc_host_whitelist_enabled:** Boolean (default = true. Added in v2.93)
  * **rpc_max_request_body_size:** Number (default = 16777216, 16 MiB) Respond with HTTP 413 if the request body is larger than this number in bytes.

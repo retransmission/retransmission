@@ -90,21 +90,10 @@ void SessionDialog::Impl::resensitize() const
 
 void SessionDialog::Impl::on_response(int const response)
 {
-    using SourceChange = tr::app::Session::SourceChange;
-
     if (response == TR_GTK_RESPONSE_TYPE(OK)) {
         port_spin_->update(); // a typed port counts before the spin button commits it
-        switch (core_.change_source(source())) {
-        case SourceChange::Applied:
-            break;
-
-        case SourceChange::Invalid:
-        case SourceChange::ConfigDirTaken: // already said on this dialog
-            return;
-
-        case SourceChange::ConfigDirBusy:
-            show_config_dir_busy();
-            return;
+        if (!core_.change_source(source())) {
+            return; // `config_dir_contended` has said why on this dialog
         }
     }
 

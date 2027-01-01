@@ -2,7 +2,7 @@
 "Speed" = "傳輸頻寬";
 "KB/s" = "KB/秒";
 "Ratio:" = "分享率：";
-"Peer Connections" = "進階";
+"Peer Connections" = "節點連線";
 "Maximum peers:" = "最大連線數：";
 "Unlimited" = "無限制";
 "Use Global Settings" = "全域設定";

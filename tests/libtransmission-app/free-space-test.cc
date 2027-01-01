@@ -18,7 +18,7 @@
 
 #include "../libtransmission/fake-timer.h"
 #include "mock-rpc-server.h"
-#include "test-fixtures.h"
+#include "session-fixtures.h"
 
 namespace
 {
@@ -83,7 +83,6 @@ TEST_F(AppFreeSpaceTest, asksWhenThePathIsSetThenAgainAfterAnInterval)
     // a refresh asks without going back to `Asking`
     auto const n_starts = timer().startCount();
     timer().fire();
-    EXPECT_FALSE(timer().isRunning());
     EXPECT_EQ(Status::Known, free_space.status());
     ASSERT_TRUE(loop_.pump_until([this, n_starts] { return timer().startCount() > n_starts; }));
     EXPECT_EQ(Status::Known, free_space.status());
@@ -202,8 +201,7 @@ class AppFreeSpaceRemoteTest : public TransmissionTest
 {
 };
 
-// A real remote restart answers the in-flight request via RpcClient::stop() and drops the late reply,
-// asks the restarted session at once, and keeps polling.
+// A real remote restart drops the late reply, asks the restarted session at once, and keeps polling.
 TEST_F(AppFreeSpaceRemoteTest, aRestartDropsTheStaleReplyAndResumesPolling)
 {
     auto server = MockRpcServer{ /*advertise_tr5=*/true,
@@ -211,19 +209,13 @@ TEST_F(AppFreeSpaceRemoteTest, aRestartDropsTheStaleReplyAndResumesPolling)
                                  R"({"jsonrpc":"2.0","id":1,"result":{"size_bytes":123456}})" };
     auto remote = RemoteSession{ server };
 
-    auto stale_landed = false;
     auto free_space = FreeSpace{ remote.session_, remote.timer_maker_ };
     free_space.set_path("/downloads");
-    remote.session_.send(TR_KEY_session_stats, {}, [&stale_landed](tr::app::RpcResponse const& response) {
-        EXPECT_FALSE(response.success());
-        stale_landed = true;
-    });
     EXPECT_EQ(Status::Asking, free_space.status());
 
     remote.session_.restart();
     EXPECT_EQ(Status::Asking, free_space.status());
     ASSERT_TRUE(remote.answered(free_space));
-    ASSERT_TRUE(remote.loop_.pump_until([&stale_landed] { return stale_landed; }));
     remote.loop_.drain();
     EXPECT_EQ(Status::Known, free_space.status());
     EXPECT_EQ(uint64_t{ 123456U }, free_space.bytes());

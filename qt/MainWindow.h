@@ -5,8 +5,6 @@
 
 #pragma once
 
-#include <memory>
-
 #include <sigslot/signal.hpp>
 
 #include <QtCore/QPointer>
@@ -15,6 +13,7 @@
 #include <QtWidgets/QMainWindow>
 #include <QtWidgets/QSystemTrayIcon>
 
+#include <libtransmission-app/add-data.h>
 #include <libtransmission-app/closing-status.h>
 #include <libtransmission-app/torrent-actions.h>
 #include <libtransmission-app/torrent-list.h>
@@ -36,12 +35,10 @@ class Session;
 
 class AboutDialog;
 class DetailsDialog;
-class ListViewProxyStyle;
 class PrefsDialog;
 class SessionDialog;
 class StatsDialog;
 class TorrentDelegate;
-class TorrentDelegateMin;
 class TorrentModel;
 
 class MainWindow : public QMainWindow
@@ -69,7 +66,6 @@ public:
     // Runs `action` on the selected torrents, if the selection enables it.
     void runTorrentAction(tr::app::TorrentAction action);
 
-public slots:
     void openSession();
 
 protected:
@@ -81,24 +77,12 @@ protected:
     void showEvent(QShowEvent* event) override;
     bool event(QEvent* e) override;
 
-private slots:
-    void addTorrents(QStringList const& filenames);
-    void newTorrent();
-    void onSortModeChanged(QAction const* action);
-    void onStatsModeChanged(QAction const* action);
-    void openAbout();
-    void openDonate() const;
-    void openHelp() const;
-    void openPreferences();
-    void openStats();
+private:
     void openTorrent();
     void openURL();
     void refreshPref(tr_quark key);
-    void toggleSpeedMode();
     void toggleWindow();
     void trayActivated(QSystemTrayIcon::ActivationReason reason);
-
-private:
     [[nodiscard]] tr::app::TorrentList::Ids getSelectedTorrents() const;
     void removeTorrents(tr::app::TorrentList::Ids const& ids, bool delete_files);
 
@@ -106,6 +90,8 @@ private:
     [[nodiscard]] QMenu* createStatsModeMenu();
     void initStatusBar();
 
+    void requestAdd(tr::app::AddData add);
+    void addTorrents(QStringList const& filenames, bool show_options);
     void addTorrentFromClipboard();
 
     // opens the connection dialog, which says that no local session can start
@@ -114,14 +100,6 @@ private:
     tr::app::Session& session_;
     tr::app::Prefs& prefs_;
     TorrentModel& model_;
-
-    std::shared_ptr<ListViewProxyStyle> lvp_style_;
-
-    QPixmap pixmap_network_error_;
-    QPixmap pixmap_network_idle_;
-    QPixmap pixmap_network_receive_;
-    QPixmap pixmap_network_transmit_;
-    QPixmap pixmap_network_transmit_receive_;
 
     Ui_MainWindow ui_ = {};
 
@@ -133,17 +111,17 @@ private:
     QSystemTrayIcon tray_icon_;
     TorrentFilter filter_model_;
     TorrentDelegate* torrent_delegate_ = {};
-    TorrentDelegateMin* torrent_delegate_min_ = {};
     QWidget* filter_bar_ = {};
     QAction* alt_speed_action_ = {};
-    bool auto_add_clipboard_links_ = {};
     QStringList clipboard_processed_keys_;
     bool header_refresh_pending_ = false;
 
-    QString const show_options_checkbox_name_ = QStringLiteral("show-options-checkbox");
-
-    QtTimerMaker timer_maker_;
-    tr::app::WindowRefresh window_refresh_{ session_, prefs_, timer_maker_, [this] { return getSelectedTorrents(); } };
+    tr::app::WindowRefresh window_refresh_{
+        session_,
+        prefs_,
+        QtTimerMaker::instance(),
+        [this] { return getSelectedTorrents(); },
+    };
     sigslot::scoped_connection window_refresh_connection_;
     sigslot::scoped_connection credentials_rejected_connection_;
     sigslot::scoped_connection contended_connection_;
@@ -152,7 +130,7 @@ private:
     // paints what `window_refresh_` names
     void refreshWindow(tr::app::WindowParts parts);
     void refreshActionSensitivity();
-    void refreshIcons();
+    void refreshIcons() const;
     void refreshNetworkIndicator() const;
     void refreshStatusBar(tr::app::TransferStats const& stats);
     void refreshTitle();

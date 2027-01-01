@@ -11,7 +11,6 @@
 #include <string>
 #include <string_view>
 #include <utility>
-#include <variant> // std::monostate
 
 #include "libtransmission/quark.h"
 #include "libtransmission/timer.h"
@@ -28,7 +27,7 @@ FreeSpace::FreeSpace(Session& session, tr::TimerMaker& timer_maker)
     , timer_{ timer_maker.create([this] { ask(); }) }
     , source_changed_connection_{ session.source_changed.connect_scoped([this] { ask_anew(); }) }
     , reconnected_connection_{ session.reconnected.connect_scoped([this] { ask_anew(); }) }
-    , stopped_connection_{ session.stopped.connect_scoped([this] { on_stopped(); }) }
+    , stopped_connection_{ session.stopped.connect_scoped([this] { ask_anew(); }) }
 {
 }
 
@@ -42,42 +41,31 @@ void FreeSpace::set_path(std::string_view const path)
 
 void FreeSpace::ask_anew()
 {
-    auto const next_status = !std::empty(path_) && session_.is_started() ? Status::Asking : Status::Idle;
-    auto const did_change = status_ != next_status || bytes_ != 0U;
-    status_ = next_status;
-    bytes_ = 0U;
-    ask();
-    if (did_change) {
-        changed();
-    }
-}
-
-void FreeSpace::on_stopped()
-{
     cancel();
-    set_state(Status::Idle, 0U);
+
+    if (std::empty(path_) || !session_.is_started()) {
+        set_state(Status::Idle, 0U);
+        return;
+    }
+
+    ask();
+    set_state(Status::Asking, 0U);
 }
 
 void FreeSpace::cancel()
 {
     timer_->stop();
-    request_ = std::make_shared<std::monostate const>();
+    request_ = std::make_shared<bool const>(true);
 }
 
 void FreeSpace::ask()
 {
-    cancel();
-
-    if (std::empty(path_) || !session_.is_started()) {
-        return;
-    }
-
     auto params = tr_variant::Map{ 1U };
     params.try_emplace(TR_KEY_path, path_);
     session_.send(
         TR_KEY_free_space,
         std::move(params),
-        [this, request = std::weak_ptr<std::monostate const>{ request_ }](RpcResponse const& response) {
+        [this, request = std::weak_ptr<bool const>{ request_ }](RpcResponse const& response) {
             if (request.expired()) {
                 return;
             }

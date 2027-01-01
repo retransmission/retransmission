@@ -6,19 +6,22 @@
 #include "TrackerDelegate.h"
 
 #include <ctime> // time()
+#include <tuple>
+#include <utility>
 
 #include <QtGui/QAbstractTextDocumentLayout>
+#include <QtGui/QGuiApplication>
+#include <QtGui/QIcon>
 #include <QtGui/QPainter>
 #include <QtGui/QPixmap>
-#include <QtGui/QTextDocument>
+#include <QtGui/QTextOption>
 
-#include <QtWidgets/QApplication>
+#include <QtWidgets/QStyle>
 
 #include <libtransmission-app/favicon-cache.h>
 #include <libtransmission-app/torrent.h>
 #include <libtransmission-app/tracker-status.h>
 
-#include "Application.h"
 #include "Formatter.h"
 #include "TrackerModel.h"
 #include "TrFormat.h"
@@ -31,113 +34,74 @@ namespace
 auto constexpr Spacing = 6;
 
 auto constexpr Margin = QSize{ 10, 10 };
+} // namespace
 
-class ItemLayout
-{
-public:
-    QRect icon_rect;
-    QRect text_rect;
-
-    ItemLayout(QString const& text, bool suppress_colors, Qt::LayoutDirection direction, QPoint const& top_left, int width);
-
-    [[nodiscard]] QSize size() const
-    {
-        return (icon_rect | text_rect).size();
-    }
-
-    [[nodiscard]] QAbstractTextDocumentLayout* textLayout() const
-    {
-        return text_document_.documentLayout();
-    }
-
-private:
-    QTextDocument text_document_;
-};
-
-ItemLayout::ItemLayout(
+TrackerDelegate::Layout TrackerDelegate::layOut(
     QString const& text,
-    bool suppress_colors,
-    Qt::LayoutDirection direction,
+    bool const suppress_colors,
+    Qt::LayoutDirection const direction,
     QPoint const& top_left,
-    int width)
+    int const width) const
 {
     auto const icon_size = QSize{ FaviconCache<QPixmap>::Width, FaviconCache<QPixmap>::Height };
 
-    QRect base_rect{ top_left, QSize{ width, 0 } };
-
-    icon_rect = QStyle::alignedRect(direction, Qt::AlignLeft | Qt::AlignTop, icon_size, base_rect);
+    auto base_rect = QRect{ top_left, QSize{ width, 0 } };
+    auto const icon_rect = QStyle::alignedRect(direction, Qt::AlignLeft | Qt::AlignTop, icon_size, base_rect);
     Utils::narrowRect(base_rect, icon_size.width() + Spacing, 0, direction);
 
-    text_document_.setDocumentMargin(0);
-    text_document_.setTextWidth(base_rect.width());
+    auto const font = QGuiApplication::font();
+    if (auto key = std::tuple{ text, base_rect.width(), direction, suppress_colors, font }; key != text_document_key_) {
+        text_document_key_ = std::move(key);
 
-    QTextOption text_option;
-    text_option.setTextDirection(direction);
+        text_document_.clear(); // or each setter lays out the old text again
+        text_document_.setDefaultFont(font);
+        text_document_.setDocumentMargin(0);
+        text_document_.setTextWidth(base_rect.width());
 
-    if (suppress_colors) {
-        text_option.setFlags(QTextOption::SuppressColors);
+        auto text_option = QTextOption{};
+        text_option.setTextDirection(direction);
+        if (suppress_colors) {
+            text_option.setFlags(QTextOption::SuppressColors);
+        }
+        text_document_.setDefaultTextOption(text_option);
+        text_document_.setHtml(text);
     }
 
-    text_document_.setDefaultTextOption(text_option);
-    text_document_.setHtml(text);
-
-    text_rect = base_rect;
+    auto text_rect = base_rect;
     text_rect.setSize(text_document_.size().toSize());
-}
-
-} // namespace
-
-QSize TrackerDelegate::sizeHint(QStyleOptionViewItem const& option, TrackerStat const& tracker) const
-{
-    ItemLayout const layout{ getText(tracker),
-                             true,
-                             option.direction,
-                             QPoint{ 0, 0 },
-                             option.rect.width() - (Margin.width() * 2) };
-    return layout.size() + Margin * 2;
+    return { .icon_rect = icon_rect, .text_rect = text_rect };
 }
 
 QSize TrackerDelegate::sizeHint(QStyleOptionViewItem const& option, QModelIndex const& index) const
 {
-    return sizeHint(option, index.data(TrackerModel::TrackerRole).value<TrackerStat>());
+    auto const& tracker = *index.data(TrackerModel::TrackerRole).value<TrackerStat const*>();
+    auto const width = option.rect.width() - (Margin.width() * 2);
+    auto const layout = layOut(getText(tracker), false, option.direction, QPoint{}, width);
+    return (layout.icon_rect | layout.text_rect).size() + Margin * 2;
 }
 
-void TrackerDelegate::paint(QPainter* painter, QStyleOptionViewItem const& option, QModelIndex const& index) const
+void TrackerDelegate::paint(QPainter* const painter, QStyleOptionViewItem const& option, QModelIndex const& index) const
 {
-    auto const tracker = index.data(TrackerModel::TrackerRole).value<TrackerStat>();
-    painter->save();
-    painter->setClipRect(option.rect);
-    drawBackground(painter, option, index);
-    drawTracker(painter, option, tracker);
-    drawFocus(painter, option, option.rect);
-    painter->restore();
-}
-
-void TrackerDelegate::drawTracker(QPainter* painter, QStyleOptionViewItem const& option, TrackerStat const& tracker) const
-{
-    bool const is_item_selected((option.state & QStyle::State_Selected) != 0);
-    bool const is_item_enabled((option.state & QStyle::State_Enabled) != 0);
-    bool const is_item_active((option.state & QStyle::State_Active) != 0);
-
-    QIcon const tracker_icon{ trApp->favicon_cache().find(tracker.sitename.sv()) };
+    bool const is_item_selected = (option.state & QStyle::State_Selected) != 0;
+    auto const& tracker = *index.data(TrackerModel::TrackerRole).value<TrackerStat const*>();
+    auto const icon = index.data(Qt::DecorationRole).value<QIcon>();
 
     QRect const content_rect(option.rect.adjusted(Margin.width(), Margin.height(), -Margin.width(), -Margin.height()));
-    ItemLayout const layout(getText(tracker), is_item_selected, option.direction, content_rect.topLeft(), content_rect.width());
+    auto const layout = layOut(
+        getText(tracker),
+        is_item_selected,
+        option.direction,
+        content_rect.topLeft(),
+        content_rect.width());
 
     painter->save();
+    painter->setClipRect(option.rect);
 
-    if (is_item_selected) {
-        QPalette::ColorGroup cg = is_item_enabled ? QPalette::Normal : QPalette::Disabled;
+    auto background_option = option;
+    background_option.showDecorationSelected = true; // fills the whole row when it's selected
+    drawBackground(painter, background_option, index);
 
-        if (cg == QPalette::Normal && !is_item_active) {
-            cg = QPalette::Inactive;
-        }
-
-        painter->fillRect(option.rect, option.palette.brush(cg, QPalette::Highlight));
-    }
-
-    tracker_icon
-        .paint(painter, layout.icon_rect, Qt::AlignCenter, is_item_selected ? QIcon::Selected : QIcon::Normal, QIcon::On);
+    icon.paint(painter, layout.icon_rect, Qt::AlignCenter, is_item_selected ? QIcon::Selected : QIcon::Normal, QIcon::On);
 
     QAbstractTextDocumentLayout::PaintContext paint_context;
     paint_context.clip = layout.text_rect.translated(-layout.text_rect.topLeft());
@@ -145,8 +109,10 @@ void TrackerDelegate::drawTracker(QPainter* painter, QStyleOptionViewItem const&
         QPalette::Text,
         option.palette.color(is_item_selected ? QPalette::HighlightedText : QPalette::Text));
     painter->translate(layout.text_rect.topLeft());
-    layout.textLayout()->draw(painter, paint_context);
+    text_document_.documentLayout()->draw(painter, paint_context);
+    painter->translate(-layout.text_rect.topLeft());
 
+    drawFocus(painter, option, option.rect);
     painter->restore();
 }
 
@@ -176,11 +142,9 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line)
     using Phrase = TrackerStatusLine::Phrase;
 
     auto const err_markup_begin = QStringLiteral("<span style=\"color:red\">");
-    auto const err_markup_end = QStringLiteral("</span>");
     auto const timeout_markup_begin = QStringLiteral("<span style=\"color:#224466\">");
-    auto const timeout_markup_end = QStringLiteral("</span>");
     auto const success_markup_begin = QStringLiteral("<span style=\"color:#008B00\">");
-    auto const success_markup_end = QStringLiteral("</span>");
+    auto const markup_end = QStringLiteral("</span>");
 
     auto const time_span = [&line] {
         return Formatter::timeToString(line.seconds);
@@ -194,10 +158,10 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line)
         //: {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration
         return TR_FORMAT_N(
             "Got a list of{markup_begin} {peer_count:L} peer(s){markup_end} {time_span} ago",
-            static_cast<int>(line.peer_count),
+            line.peer_count,
             fmt::arg("markup_begin", success_markup_begin),
             fmt::arg("peer_count", line.peer_count),
-            fmt::arg("markup_end", success_markup_end),
+            fmt::arg("markup_end", markup_end),
             fmt::arg("time_span", time_span()));
 
     case Phrase::LastAnnounceTimedOut:
@@ -205,7 +169,7 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line)
         return TR_FORMAT(
             "Peer list request {markup_begin}timed out{markup_end} {time_span} ago; will retry",
             fmt::arg("markup_begin", timeout_markup_begin),
-            fmt::arg("markup_end", timeout_markup_end),
+            fmt::arg("markup_end", markup_end),
             fmt::arg("time_span", time_span()));
 
     case Phrase::LastAnnounceError:
@@ -215,7 +179,7 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line)
             "Got an error {markup_begin}\"{error}\"{markup_end} {time_span} ago",
             fmt::arg("markup_begin", err_markup_begin),
             fmt::arg("error", message()),
-            fmt::arg("markup_end", err_markup_end),
+            fmt::arg("markup_end", markup_end),
             fmt::arg("time_span", time_span()));
 
     case Phrase::AnnounceInactive:
@@ -239,7 +203,7 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line)
             "Got a scrape error {markup_begin}\"{error}\"{markup_end} {time_span} ago",
             fmt::arg("markup_begin", err_markup_begin),
             fmt::arg("error", message()),
-            fmt::arg("markup_end", err_markup_end),
+            fmt::arg("markup_end", markup_end),
             fmt::arg("time_span", time_span()));
 
     case Phrase::LastScrapeGotCounts:
@@ -248,19 +212,19 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line)
             //: {markup_begin} and {markup_end} are replaced with HTML markup
             auto str = TR_FORMAT_N(
                 "Tracker had{markup_begin} {seeder_count:L} seeder(s){markup_end}",
-                static_cast<int>(line.seeder_count),
+                line.seeder_count,
                 fmt::arg("markup_begin", success_markup_begin),
                 fmt::arg("seeder_count", line.seeder_count),
-                fmt::arg("markup_end", success_markup_end));
+                fmt::arg("markup_end", markup_end));
             //: Second part of phrase "Tracker had ... seeder(s) and ... leecher(s) ... ago",
             //: {markup_begin} and {markup_end} are replaced with HTML markup, {time_span} is duration;
             //: notice that leading space (before "and") is included here
             str += TR_FORMAT_N(
                 " and{markup_begin} {leecher_count:L} leecher(s){markup_end} {time_span} ago",
-                static_cast<int>(line.leecher_count),
+                line.leecher_count,
                 fmt::arg("markup_begin", success_markup_begin),
                 fmt::arg("leecher_count", line.leecher_count),
-                fmt::arg("markup_end", success_markup_end),
+                fmt::arg("markup_end", markup_end),
                 fmt::arg("time_span", time_span()));
             return str;
         }
@@ -270,7 +234,7 @@ QString TrackerDelegate::getLineText(TrackerStatusLine const& line)
         return TR_FORMAT(
             "Tracker had {markup_begin}no information{markup_end} on peer counts {time_span} ago",
             fmt::arg("markup_begin", success_markup_begin),
-            fmt::arg("markup_end", success_markup_end),
+            fmt::arg("markup_end", markup_end),
             fmt::arg("time_span", time_span()));
 
     case Phrase::ScrapeWaiting:

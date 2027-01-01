@@ -40,8 +40,8 @@ Start it through run-swarm.sh, which also runs the setup and starts the leechers
     bash tools/profiling/swarm/run-swarm.sh
     python3 tools/profiling/swarm/swarm_benchmark.py --help
 
-Requires Python 3.11+, Linux, and the daemon image's transmission-daemon and
-transmission-create. Imports benchmark.py's helpers; no third-party modules.
+Requires Python 3.11+, Linux, and the daemon image's retransmission-daemon and
+retransmission-create. Imports benchmark.py's helpers; no third-party modules.
 
 Outputs
 -------
@@ -320,7 +320,7 @@ def check_room(copies, size_bytes, available, free_space):
 
 
 def make_torrent(create, payload, piece_size_kib, output, timeout):
-    """A torrent with no tracker. transmission-create refuses a private one without a tracker."""
+    """A torrent with no tracker. retransmission-create refuses a private one without a tracker."""
     torrent = output / "payload.torrent"
     # Seeds read the torrent as soon as it appears.
     temporary = torrent.with_name(f".{torrent.name}.{os.getpid()}.tmp")
@@ -1257,8 +1257,8 @@ def main():
                         help="swarm_route.c, which gives our daemon's container a default route for µTP runs")
     parser.add_argument("--shim", type=Path, default=Path("/build/swarm-shim.so"),
                         help="swarm_shim.c, preloaded into the daemon when a shim setting asks for it")
-    parser.add_argument("--daemon", type=Path, default=Path("/build/daemon/transmission-daemon"))
-    parser.add_argument("--create", type=Path, default=Path("/build/utils/transmission-create"))
+    parser.add_argument("--daemon", type=Path, default=Path("/build/daemon/retransmission-daemon"))
+    parser.add_argument("--create", type=Path, default=Path("/build/utils/retransmission-create"))
     args = parser.parse_args()
     args.evict_cache = args.evict_cache == "1"
     args.sync_on_close = args.sync_on_close == "1"

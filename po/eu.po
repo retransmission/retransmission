@@ -98,11 +98,11 @@ msgstr "Erabili ezarpen orokorrak"
 
 #: ../gtk/DetailsDialog.cc:477
 msgid "Seed regardless of ratio"
-msgstr "Igorri maila kontuan izan gabe"
+msgstr "Igorri partekatze-tasa kontuan izan gabe"
 
 #: ../gtk/DetailsDialog.cc:478
 msgid "Stop seeding at ratio:"
-msgstr "Gelditu igortzen maila honetan:"
+msgstr "Gelditu igortzea partekatze-tasa honetan:"
 
 #: ../gtk/DetailsDialog.cc:495
 msgid "Seed regardless of activity"
@@ -205,7 +205,7 @@ msgstr "{current_size} (%{percent_done} eskuragarri dagoen %{percent_available}(
 
 #: ../gtk/DetailsDialog.cc:913
 msgid "{current_size} ({percent_done}% of {percent_available}% available; {unverified_size} unverified)"
-msgstr "{current_size} (%{percent_done}eskuragarri dagoen %{percent_available}(e)tik; {unverified_size} egiaztatu gabe)"
+msgstr "{current_size} (%{percent_done} eskuragarri dagoen %{percent_available}(e)tik; {unverified_size} egiaztatu gabe)"
 
 #: ../gtk/DetailsDialog.cc:947
 msgid "{downloaded_size} (+{discarded_size} discarded after failed checksum)"
@@ -374,13 +374,13 @@ msgstr[1] "igorleak"
 #: ../gtk/DetailsDialog.cc:1860
 msgid "leecher"
 msgid_plural "leechers"
-msgstr[0] "leecher-a"
-msgstr[1] "izainak"
+msgstr[0] "leecher"
+msgstr[1] "leecher"
 
 #. {markup_begin} and {markup_end} should surround the error text
 #: ../gtk/DetailsDialog.cc:1869
 msgid "Got a scrape error '{markup_begin}{error}{markup_end}' {time_span_ago}"
-msgstr "Zuriketa errorea gertatu da '{markup_begin}{error}{markup_end}' {time_span_ago}"
+msgstr "Scrape errorea gertatu da '{markup_begin}{error}{markup_end}' {time_span_ago}"
 
 #: ../gtk/DetailsDialog.cc:1886
 msgid "Asking for peer counts in {time_span_from_now}"
@@ -441,7 +441,7 @@ msgstr "Ezabatu torrent honek deskargatutako fitxategiak?"
 #: ../gtk/Dialogs.cc:59
 msgid "Delete this {count:L} torrent's downloaded files?"
 msgid_plural "Delete these {count:L} torrents' downloaded files?"
-msgstr[0] "Ezabatu jeitsitako {count:L} torrent hauen agiriak?"
+msgstr[0] "Ezabatu {count:L} torrent honek deskargatutako fitxategiak?"
 msgstr[1] "Ezabatu {count:L} torrent hauek deskargatutako fitxategiak?"
 
 #: ../gtk/Dialogs.cc:68
@@ -460,7 +460,7 @@ msgstr "Torrent hauek ez dute oraindik deskarga amaitu."
 
 #: ../gtk/Dialogs.cc:81
 msgid "This torrent is connected to peers."
-msgstr "Torrent hau pareekin konektatuta dago."
+msgstr "Torrent hau kideekin konektatuta dago."
 
 #: ../gtk/Dialogs.cc:81
 msgid "These torrents are connected to peers."
@@ -468,7 +468,7 @@ msgstr "Torrent hauek kideekin konektatuta daude."
 
 #: ../gtk/Dialogs.cc:88
 msgid "One of these torrents is connected to peers."
-msgstr "Torrent hauetako bat pareekin konektatuta dago."
+msgstr "Torrent hauetako bat kideekin konektatuta dago."
 
 #: ../gtk/Dialogs.cc:88
 msgid "Some of these torrents are connected to peers."
@@ -570,7 +570,7 @@ msgid ""
 "Click to disable Alternative Speed Limits\n"
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
-"Egin klik Abiadura Mugak desgaitzeko\n"
+"Egin klik abiadura-muga alternatiboak desgaitzeko\n"
 " ({download_speed} deskarga, {upload_speed} igoera)"
 
 #: ../gtk/MainWindow.cc:386
@@ -578,7 +578,7 @@ msgid ""
 "Click to enable Alternative Speed Limits\n"
 " ({download_speed} down, {upload_speed} up)"
 msgstr ""
-"Egin klik Abiadura Mugak gaitzeko\n"
+"Egin klik abiadura-muga alternatiboak gaitzeko\n"
 " ({download_speed} deskarga, {upload_speed} igoera)"
 
 #: ../gtk/MainWindow.cc:438
@@ -603,7 +603,7 @@ msgstr "Gelditu igortzen maila honetan"
 
 #: ../gtk/MainWindow.cc:585
 msgid "Stop at Ratio ({ratio})"
-msgstr "Gelditu Maila honetan ({ratio})"
+msgstr "Gelditu partekatze-tasa honetan ({ratio})"
 
 #: ../gtk/MainWindow.cc:599
 msgid "Total Ratio"
@@ -853,7 +853,7 @@ msgstr[1] " {count:L} aldiz hasi da"
 
 #: ../gtk/StatsDialog.cc:107
 msgid "Reset your statistics?"
-msgstr "Zure estatistiak berrezarri?"
+msgstr "Zure estatistikak berrezarri?"
 
 #: ../gtk/StatsDialog.cc:113 ../gtk/ui/gtk3/StatsDialog.ui:21 ../gtk/ui/gtk4/StatsDialog.ui:276
 msgid "_Reset"
@@ -912,13 +912,13 @@ msgstr "Errore lokala: '{error}'"
 #, no-c-format
 msgid "Downloading metadata from {active_count:L} connected peer ({percent_done}% done)"
 msgid_plural "Downloading metadata from {active_count:L} connected peers ({percent_done}% done)"
-msgstr[0] "Metadatuak deskargatzen  {active_count:L} konektatutako hartzaileatik  (%{percent_done}eginda)"
-msgstr[1] "Metadatuak deskargatzen {active_count:L} konektatu kidetatik (%{percent_done} eginda)"
+msgstr[0] "Metadatuak deskargatzen konektatutako kide {active_count:L}etik (%{percent_done} eginda)"
+msgstr[1] "Metadatuak deskargatzen konektatutako {active_count:L} kidetatik (%{percent_done} eginda)"
 
 #: ../gtk/Torrent.cc:686
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer and webseed"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers and webseeds"
-msgstr[0] "Deskargatzen {active_count:L} / {connected_count:L} konektatutako hartzaile eta web-igorleatik"
+msgstr[0] "Deskargatzen {active_count:L} / {connected_count:L} konektatutako kide eta web-igorletik"
 msgstr[1] "Deskargatzen {active_count:L} / {connected_count:L} konektatutako kide eta web-igorleetatik"
 
 #: ../gtk/Torrent.cc:697
@@ -930,14 +930,14 @@ msgstr[1] "Deskargatzen {active_count:L} web-igorleetatik"
 #: ../gtk/Torrent.cc:705
 msgid "Downloading from {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Downloading from {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] "Deskargatzen {active_count:L} / {connected_count:L} konektatutako hartzaileatik"
+msgstr[0] "Deskargatzen {active_count:L} / {connected_count:L} konektatutako kidetik"
 msgstr[1] "Deskargatzen {active_count:L} / {connected_count:L} konektatutako kideetatik"
 
 #: ../gtk/Torrent.cc:714
 msgid "Seeding to {active_count:L} of {connected_count:L} connected peer"
 msgid_plural "Seeding to {active_count:L} of {connected_count:L} connected peers"
-msgstr[0] " {active_count:L} / {connected_count:L} konektatutako hartzailera igortzen"
-msgstr[1] " {active_count:L} / {connected_count:L} konektatutako kidetara igortzen"
+msgstr[0] "{active_count:L} / {connected_count:L} konektatutako kidera igortzen"
+msgstr[1] "{active_count:L} / {connected_count:L} konektatutako kidetara igortzen"
 
 #: ../gtk/Utils.cc:135
 msgid "{days_from_now:L} day from now"
@@ -1200,7 +1200,7 @@ msgstr "Pausatu torrent guztiak"
 
 #: ../gtk/transmission.ui:49 ../gtk/transmission.ui:493
 msgid "_Quit"
-msgstr "_Utzi"
+msgstr "I_rten"
 
 #: ../gtk/transmission.ui:59
 msgid "Select _All"
@@ -1244,7 +1244,7 @@ msgstr "Abiarazi torrenta orain"
 
 #: ../gtk/transmission.ui:111 ../gtk/transmission.ui:380
 msgid "Ask Tracker for _More Peers"
-msgstr "Galdetu Aztarnariari _Pare Gehiagorako"
+msgstr "E_skatu kide gehiago aztarnariari"
 
 #: ../gtk/transmission.ui:119 ../gtk/transmission.ui:388
 msgid "Move to _Top"
@@ -1280,7 +1280,7 @@ msgstr "_Egiaztatu tokiko datuak"
 
 #: ../gtk/transmission.ui:159 ../gtk/transmission.ui:428
 msgid "Copy _Magnet Link to Clipboard"
-msgstr "Kopiatu _Magnet Lotura Gakora"
+msgstr "Kopiatu _magnet esteka arbelera"
 
 #: ../gtk/transmission.ui:166 ../gtk/transmission.ui:435 ../gtk/ui/gtk3/MainWindow.ui:67 ../gtk/ui/gtk3/MainWindow.ui:69 ../gtk/ui/gtk4/MainWindow.ui:62 ../gtk/ui/gtk4/MainWindow.ui:64
 msgid "Remove torrent"
@@ -1539,7 +1539,7 @@ msgid ""
 "To add a backup URL, add it on the next line after a primary URL.\n"
 "To add a new primary URL, add it after a blank line."
 msgstr ""
-"Segurtasun-kopiarako URL bat gehitzeko, URL nagusiaren ondorengo errenkadan gehitu ezazu.\n"
+"Ordezko URL bat gehitzeko, URL nagusiaren ondorengo errenkadan gehitu ezazu.\n"
 "Beste URL nagusi bat gehitzeko, errenkada huts baten ondoren gehitu ezazu."
 
 #: ../gtk/ui/gtk3/EditTrackersDialog.ui:118 ../gtk/ui/gtk4/EditTrackersDialog.ui:63
@@ -1564,7 +1564,7 @@ msgstr "_Berria"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:85 ../gtk/ui/gtk4/MakeDialog.ui:32
 msgid "Sa_ve to:"
-msgstr "Go_rde honela:"
+msgstr "Go_rde hemen:"
 
 #: ../gtk/ui/gtk3/MakeDialog.ui:110 ../gtk/ui/gtk4/MakeDialog.ui:54
 msgid "Source F_older:"
@@ -1734,7 +1734,7 @@ msgstr "Deskarga aktiboen Mu_ga :"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:587 ../gtk/ui/gtk4/PrefsDialog.ui:413
 msgid "Downloads sharing data in the last _N minutes are active:"
-msgstr "Datuak partekatzen egindako deskargak azken _N minutuetan aktibo segitzen dute:"
+msgstr "Azken _N minutuetan datuak partekatu dituzten deskargak aktibotzat hartzen dira:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:636 ../gtk/ui/gtk4/PrefsDialog.ui:451
 msgid "Incomplete"
@@ -1864,7 +1864,7 @@ msgstr "Erabili Kideen Aurkikuntza Lokala (LPD) kide gehiago aurkitzeko"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1400 ../gtk/ui/gtk4/PrefsDialog.ui:1032
 msgid "LPD is a tool for finding peers on your local network."
-msgstr "LDP zure sare lokalean kideak aurkitzeko tresna bat da."
+msgstr "LPD zure sare lokalean kideak aurkitzeko tresna bat da."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1429 ../gtk/ui/gtk4/PrefsDialog.ui:1051
 msgid "Default Public Trackers"
@@ -1879,7 +1879,7 @@ msgid ""
 msgstr ""
 "Torrent publiko guztietan erabili beharreko aztarnariak.\n"
 "\n"
-"Segurtasun-kopiarako URL bat gehitzeko, URL nagusiaren ondorengo errenkadan gehitu ezazu.\n"
+"Ordezko URL bat gehitzeko, URL nagusiaren ondorengo errenkadan gehitu ezazu.\n"
 "URL nagusi berri bat gehitzeko, errenkada huts baten ondoren gehitu ezazu."
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1487 ../gtk/ui/gtk4/PrefsDialog.ui:1095
@@ -1944,7 +1944,7 @@ msgstr "Pa_sahitza:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1795 ../gtk/ui/gtk4/PrefsDialog.ui:1329
 msgid "Only allow these IP a_ddresses:"
-msgstr "Onartue IP he_lbide hau, ez besterik:"
+msgstr "Baimendu IP he_lbide hauek bakarrik:"
 
 #: ../gtk/ui/gtk3/PrefsDialog.ui:1817 ../gtk/ui/gtk4/PrefsDialog.ui:1345
 msgid "Addresses:"

@@ -4,16 +4,9 @@
 
 @import AppKit;
 
-typedef NS_ENUM(NSUInteger, TRMenuItemRole) {
-    TRMenuItemRoleOpenIgnoreDownloadFolder,
-    TRMenuItemRoleNextFilter,
-    TRMenuItemRoleNextInfo,
-    TRMenuItemRolePrevInfo
-};
-
 @interface NSMenuItem (NSMenuItemAdditions)
 + (NSMenuItem*)createItemWithTitle:(NSString*)title target:(id)target action:(SEL)action symbolName:(NSString*)symbolName;
-+ (NSMenuItem*)createItemWithTitle:(NSString*)title action:(SEL)action tag:(NSInteger)tag;
++ (NSMenuItem*)createItemWithTitle:(NSString*)title action:(SEL)action identifier:(NSString*)identifier;
 @property(nonatomic) NSString* symbolName;
 @end
 
@@ -26,12 +19,4 @@ typedef NS_ENUM(NSUInteger, TRMenuItemRole) {
 + (instancetype)makeShareSubmenu;
 @property(nonatomic, readonly) BOOL isGroupsSubmenu;
 @property(nonatomic, readonly) BOOL isShareSubmenu;
-@end
-
-@interface NSMenuItem (TRMenuItemsRoles)
-- (void)setMenuItemRole:(TRMenuItemRole)role;
-@property(nonatomic, readonly) BOOL isOpenIgnoreDownloadFolderItem;
-@property(nonatomic, readonly) BOOL isNextFilterItem;
-@property(nonatomic, readonly) BOOL isNextInfoTabItem;
-@property(nonatomic, readonly) BOOL isPrevInfoTabItem;
 @end

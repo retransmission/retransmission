@@ -9,11 +9,13 @@
 #error only libtransmission should #include this header.
 #endif
 
+#include <algorithm> // std::ranges::any_of
 #include <cstddef> // size_t
 #include <cstdint> // uintX_t
 #include <deque>
 #include <memory>
 #include <optional>
+#include <ratio>
 #include <utility> // std::pair
 
 #include <small/vector.hpp>
@@ -115,6 +117,12 @@ public:
 
     void clear();
 
+    // Whether `reconnect(false)` has another transport to try
+    [[nodiscard]] auto has_next_transport() const noexcept
+    {
+        return std::size(socket_factories_) > 1U;
+    }
+
     [[nodiscard]] bool reconnect(bool keep_transport);
 
     void set_enabled(tr_direction dir, bool is_enabled);
@@ -164,6 +172,11 @@ public:
     ///
 
     [[nodiscard]] size_t get_write_buffer_space(uint64_t now) const noexcept;
+
+    [[nodiscard]] bool has_piece_data_to_write() const noexcept
+    {
+        return std::ranges::any_of(outbuf_info_, [](auto const& info) { return info.second; });
+    }
 
     // When a write is sent.
     enum class Flush : uint8_t {
@@ -411,7 +424,11 @@ private:
     tr_sha1_digest_t info_hash_;
 
     PeerBuffer inbuf_;
-    PeerBuffer outbuf_;
+    // A fast peer's output fills up to 2 MiB (see get_desired_output_buffer_size()).
+    // Buffers never shrink: with 3/2 growth from PeerBufferSize, growth stops between 2.1 and 2.8 MB,
+    // depending on the sizes of the writes that grow the buffer.
+    // Before changing the GrowthFactor, work out which size the growth would stop at.
+    tr::RingBuffer<tr_peer_socket::PeerBufferSize, std::byte, std::ratio<3, 2>> outbuf_;
 
     tr_session* const session_;
 
