@@ -7,6 +7,7 @@
 #include <ctime>
 #include <functional>
 #include <memory>
+#include <string_view>
 #include <vector>
 
 #include <gtest/gtest.h>
@@ -45,6 +46,11 @@ public:
         return tr_address::any(TR_AF_INET);
     }
 
+    [[nodiscard]] std::string_view port_forwarding_protocol() const override
+    {
+        return protocol_;
+    }
+
     [[nodiscard]] tr::TimerMaker& timer_maker() override
     {
         return timer_maker_;
@@ -56,6 +62,7 @@ public:
     }
 
     tr_port local_port_ = LocalPort;
+    std::string_view protocol_ = "auto";
     FakeTimerMaker timer_maker_;
     std::vector<tr_port> forwarded_ports_;
 };
@@ -103,11 +110,9 @@ private:
     Script& script_;
 };
 
-[[nodiscard]] tr_port_forwarding::Factory scripted(Script& script)
+[[nodiscard]] tr_port_forwarding::Factory scripted(std::string_view name, Script& script)
 {
-    return [&script] {
-        return std::make_unique<ScriptedProtocol>(script);
-    };
+    return { .name = name, .create = [&script] { return std::make_unique<ScriptedProtocol>(script); } };
 }
 
 class PortForwardingTest : public TransmissionTest
@@ -191,7 +196,7 @@ protected:
     Script second_;
     std::unique_ptr<tr_port_forwarding> forwarding_ = tr_port_forwarding::create(
         mediator_,
-        { scripted(first_), scripted(second_) });
+        { scripted("natpmp", first_), scripted("upnp", second_) });
 };
 
 TEST_F(PortForwardingTest, runsOnlyTheFirstWhileItMaps)
@@ -304,10 +309,12 @@ TEST_F(PortForwardingTest, givesARenewalTheWholeAttemptTime)
 
 TEST_F(PortForwardingTest, releasesTheFirstBeforeTheSecondWhenARenewalIsRefused)
 {
-    forwarding_ = tr_port_forwarding::create(mediator_, { scripted(first_), [this] {
-                                                             expectReleased(first_);
-                                                             return std::make_unique<ScriptedProtocol>(second_);
-                                                         } });
+    auto second = scripted("upnp", second_);
+    second.create = [this, create = second.create] {
+        expectReleased(first_);
+        return create();
+    };
+    forwarding_ = tr_port_forwarding::create(mediator_, { scripted("natpmp", first_), second });
     first_.result = Mapped;
     second_.result = Mapped;
     forwarding_->set_enabled(true);
@@ -366,6 +373,24 @@ TEST_F(PortForwardingTest, portChangeStartsTheRoundNow)
 TEST_F(PortForwardingTest, forwardingOnStartsTheRoundNow)
 {
     expectStartsTheRoundNow([this] { forwarding_->set_enabled(true); });
+}
+
+TEST_F(PortForwardingTest, startsTheRoundNowWhenTheChoiceChangesInBackOff)
+{
+    expectStartsTheRoundNow([this] {
+        mediator_.protocol_ = "natpmp";
+        forwarding_->protocol_changed();
+    });
+}
+
+TEST_F(PortForwardingTest, ignoresANewChoiceWhileOff)
+{
+    mediator_.protocol_ = "upnp";
+    forwarding_->protocol_changed();
+
+    EXPECT_EQ(0, first_.created);
+    EXPECT_EQ(0, second_.created);
+    EXPECT_TRUE(std::empty(mediator_.timer_maker_.timers()));
 }
 
 TEST_F(PortForwardingTest, portChangePulsesOnlyTheActiveOne)
@@ -466,12 +491,76 @@ TEST_F(PortForwardingTest, publishesThePortAProtocolMapped)
     auto mediator = FakeMediator{};
     auto script = Script{};
     script.result = { .state = TR_PORT_MAPPED, .local_port = LocalPort, .advertised_port = MappedPort };
-    auto const forwarding = tr_port_forwarding::create(mediator, { scripted(script) });
+    auto const forwarding = tr_port_forwarding::create(mediator, { scripted("natpmp", script) });
 
     forwarding->set_enabled(true);
 
     EXPECT_EQ(std::vector{ MappedPort }, mediator.forwarded_ports_);
     EXPECT_EQ(TR_PORT_MAPPED, forwarding->state());
+}
+
+TEST_F(PortForwardingTest, runsOnlyTheNamedProtocol)
+{
+    mediator_.protocol_ = "upnp";
+    second_.result = Mapped;
+    forwarding_->set_enabled(true);
+    timer().fire();
+
+    EXPECT_EQ(0, first_.created);
+    EXPECT_EQ(1, second_.created);
+    EXPECT_EQ(TR_PORT_MAPPED, forwarding_->state());
+}
+
+TEST_F(PortForwardingTest, doesNotHandOverFromANamedProtocol)
+{
+    mediator_.protocol_ = "natpmp";
+    first_.result = Error;
+    forwarding_->set_enabled(true);
+
+    EXPECT_EQ(TR_PORT_ERROR, forwarding_->state());
+    EXPECT_EQ(8s, timer().interval());
+
+    fireAfter(8);
+    EXPECT_EQ(2, first_.created);
+    EXPECT_EQ(0, second_.created);
+}
+
+TEST_F(PortForwardingTest, keepsTheActiveProtocolThatTheNewChoiceAllows)
+{
+    first_.result = Mapped;
+    forwarding_->set_enabled(true);
+
+    mediator_.protocol_ = "natpmp";
+    forwarding_->protocol_changed();
+
+    EXPECT_EQ(1, first_.created);
+    EXPECT_EQ(0, first_.destroyed);
+    EXPECT_EQ(0, second_.created);
+}
+
+TEST_F(PortForwardingTest, releasesTheActiveProtocolThatTheNewChoiceForbids)
+{
+    first_.result = Mapped;
+    second_.result = Mapped;
+    forwarding_->set_enabled(true);
+
+    mediator_.protocol_ = "upnp";
+    forwarding_->protocol_changed();
+
+    expectReleased(first_);
+    EXPECT_EQ(1, second_.created);
+    EXPECT_EQ(TR_PORT_MAPPED, forwarding_->state());
+}
+
+TEST_F(PortForwardingTest, takesAnUnknownChoiceAsAuto)
+{
+    mediator_.protocol_ = "igd";
+    first_.result = Error;
+    second_.result = Mapped;
+    forwarding_->set_enabled(true);
+
+    EXPECT_EQ(1, first_.created);
+    EXPECT_EQ(1, second_.created);
 }
 
 } // namespace

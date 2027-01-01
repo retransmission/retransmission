@@ -2359,6 +2359,15 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
         });
 
     map.try_emplace(
+        TR_KEY_port_forwarding_protocol,
+        [](tr_session const& src) -> tr_variant { return src.port_forwarding_protocol(); },
+        [](tr_session& tgt, tr_variant const& src, ErrorInfo& err) {
+            if (auto const val = src.value_if<std::string_view>(); !val || !tgt.set_port_forwarding_protocol(*val)) {
+                err = { JsonRpc::Error::INVALID_PARAMS, "port_forwarding_protocol must be auto, natpmp or upnp" };
+            }
+        });
+
+    map.try_emplace(
         TR_KEY_preferred_transports,
         [](tr_session const& src) -> tr_variant { return src.save_preferred_transports(); },
         [](tr_session& tgt, tr_variant const& src, ErrorInfo& err) {

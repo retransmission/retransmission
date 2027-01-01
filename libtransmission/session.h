@@ -343,6 +343,15 @@ public:
         return settings_;
     }
 
+    [[nodiscard]] constexpr auto const& port_forwarding_protocol() const noexcept
+    {
+        return settings().port_forwarding_protocol;
+    }
+
+    // returns false, leaving the setting unchanged, unless `protocol` is one of
+    // tr_port_forwarding::ProtocolChoices
+    bool set_port_forwarding_protocol(std::string_view protocol);
+
     // paths
 
     [[nodiscard]] constexpr std::string const& configDir() const noexcept

@@ -111,6 +111,24 @@ public:
         }
     }
 
+    void protocol_changed() override
+    {
+        if (!is_enabled_) {
+            return;
+        }
+
+        if (active_) {
+            if (isAllowed(factories_[active_index_].name)) {
+                return;
+            }
+
+            releaseActive();
+        }
+
+        active_index_ = 0;
+        startForwarding();
+    }
+
     void set_enabled(bool enabled) override
     {
         is_enabled_ = enabled;
@@ -259,6 +277,15 @@ private:
               .bindaddr = mediator_.incoming_peer_address().display_name() });
     }
 
+    // whether the port_forwarding_protocol setting lets `name` run.
+    // A choice that names no protocol, such as "auto", allows them all
+    [[nodiscard]] bool isAllowed(std::string_view name) const
+    {
+        auto const chosen = mediator_.port_forwarding_protocol();
+        return chosen == name ||
+            std::ranges::none_of(factories_, [chosen](Factory const& factory) { return factory.name == chosen; });
+    }
+
     // removes the active protocol's mapping
     void releaseActive()
     {
@@ -275,7 +302,11 @@ private:
 
         for (; active_index_ < std::size(factories_); ++active_index_) {
             if (!active_) {
-                active_ = factories_[active_index_]();
+                if (!isAllowed(factories_[active_index_].name)) {
+                    continue;
+                }
+
+                active_ = factories_[active_index_].create();
                 attempt_began_at_ = tr_time();
             }
 
@@ -326,7 +357,8 @@ private:
 std::unique_ptr<tr_port_forwarding> tr_port_forwarding::create(Mediator& mediator, std::vector<Factory> factories)
 {
     if (std::empty(factories)) {
-        factories = { [] { return std::make_unique<NatpmpProtocol>(); }, [] { return std::make_unique<UpnpProtocol>(); } };
+        factories = { { .name = "natpmp", .create = [] { return std::make_unique<NatpmpProtocol>(); } },
+                      { .name = "upnp", .create = [] { return std::make_unique<UpnpProtocol>(); } } };
     }
 
     return std::make_unique<tr_port_forwarding_impl>(mediator, std::move(factories));

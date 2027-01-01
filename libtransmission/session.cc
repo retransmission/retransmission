@@ -450,6 +450,11 @@ public:
         return session_.bind_address(TR_AF_INET);
     }
 
+    [[nodiscard]] std::string_view port_forwarding_protocol() const override
+    {
+        return session_.port_forwarding_protocol();
+    }
+
     [[nodiscard]] tr_port advertised_peer_port() const override
     {
         return session_.advertisedPeerPort();
@@ -1235,6 +1240,10 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
 
     if (auto const& val = new_settings.port_forwarding_enabled; force || val != old_settings.port_forwarding_enabled) {
         tr_sessionSetPortForwardingEnabled(this, val);
+    }
+
+    if (!force && new_settings.port_forwarding_protocol != old_settings.port_forwarding_protocol) {
+        port_forwarding_->protocol_changed();
     }
 
     if (port_changed) {
@@ -2255,6 +2264,21 @@ tr_bandwidth& tr_session::getBandwidthGroup(std::string_view name)
 }
 
 // ---
+
+bool tr_session::set_port_forwarding_protocol(std::string_view protocol)
+{
+    auto const& choices = tr_port_forwarding::ProtocolChoices;
+    if (std::ranges::find(choices, protocol) == std::end(choices)) {
+        return false;
+    }
+
+    if (settings_.port_forwarding_protocol != protocol) {
+        settings_.port_forwarding_protocol = protocol;
+        port_forwarding_->protocol_changed();
+    }
+
+    return true;
+}
 
 void tr_sessionSetPortForwardingEnabled(tr_session* session, bool enabled)
 {

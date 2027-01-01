@@ -470,6 +470,7 @@ enum // NOLINT(performance-enum-size)
     TR_KEY_port_is_open_kebab_APICOMPAT,
     TR_KEY_port_test_kebab_APICOMPAT,
     TR_KEY_port_forwarding_enabled,
+    TR_KEY_port_forwarding_protocol,
     TR_KEY_port_is_open,
     TR_KEY_port_test,
     TR_KEY_preallocation,

@@ -9,10 +9,12 @@
 #error only libtransmission should #include this header.
 #endif
 
+#include <array>
 #include <ctime> // for time_t
 #include <functional>
 #include <memory> // for std::unique_ptr
 #include <string>
+#include <string_view>
 #include <vector>
 
 #include "libtransmission/net.h"
@@ -62,11 +64,18 @@ public:
         [[nodiscard]] virtual tr_port advertised_peer_port() const = 0;
         [[nodiscard]] virtual tr_port local_peer_port() const = 0;
         [[nodiscard]] virtual tr_address incoming_peer_address() const = 0;
+        [[nodiscard]] virtual std::string_view port_forwarding_protocol() const = 0;
         [[nodiscard]] virtual tr::TimerMaker& timer_maker() = 0;
         virtual void on_port_forwarded(tr_port advertised_port) = 0;
     };
 
-    using Factory = std::function<std::unique_ptr<tr_port_forwarding_protocol>()>;
+    struct Factory {
+        std::string_view name; // one of `ProtocolChoices`
+        std::function<std::unique_ptr<tr_port_forwarding_protocol>()> create;
+    };
+
+    // the values of the port_forwarding_protocol setting
+    static auto constexpr ProtocolChoices = std::array<std::string_view, 3>{ "auto", "natpmp", "upnp" };
 
     // no factories means NAT-PMP and UPnP
     [[nodiscard]] static std::unique_ptr<tr_port_forwarding> create(Mediator& mediator, std::vector<Factory> factories = {});
@@ -76,5 +85,6 @@ public:
     [[nodiscard]] virtual tr_port_forwarding_state state() const = 0;
 
     virtual void local_port_changed() = 0;
+    virtual void protocol_changed() = 0;
     virtual void set_enabled(bool enabled) = 0;
 };
