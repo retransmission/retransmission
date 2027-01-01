@@ -228,22 +228,47 @@ TEST_F(TorrentTest, restartKeepsSeedRatioLimit)
     EXPECT_EQ(TR_RATIOLIMIT_SINGLE, ratio_mode);
 }
 
-TEST_F(TorrentTest, restartLeavesPendingStop)
+TEST_F(TorrentTest, restartFinishesPendingStop)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
     ASSERT_NE(nullptr, tor);
     tr_torrentStartNow(tor);
     ASSERT_TRUE(waitForInSessionThread([tor] { return tor->activity() == TR_STATUS_SEED; }, 5000));
 
-    // RPC and the seed limits stop a torrent on the next pulse; a restart
-    // in between must not cancel that stop
-    auto const is_stopping = blockingRunInSessionThread([tor] {
+    // The seed limits stop a torrent on the next pulse. A restart in
+    // between must stop it at once, and leave it stopped.
+    auto const is_running = blockingRunInSessionThread([tor] {
         tor->stop_soon();
         EXPECT_FALSE(tor->stop_for_restart());
-        return tor->is_stopping();
+        return tor->is_running();
     });
-    EXPECT_TRUE(is_stopping);
-    EXPECT_TRUE(waitForInSessionThread([tor] { return !tor->is_running(); }, 5000));
+    EXPECT_FALSE(is_running);
+}
+
+// A restart that interrupts start()'s search for the files must not skip it.
+TEST_F(TorrentTest, restartKeepsMissingFilesCheck)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    ASSERT_NE(0U, tor->has_total());
+    for (tr_file_index_t i = 0U, n = tor->file_count(); i < n; ++i) {
+        auto const path = tr_torrentFindFile(tor, i);
+        ASSERT_FALSE(std::empty(path));
+        ASSERT_TRUE(tr_sys_path_remove(path));
+    }
+
+    auto const date_started = blockingRunInSessionThread([tor] {
+        auto const before = tr_torrentStat(tor).start_date;
+        tr_torrentStartNow(tor);
+        EXPECT_TRUE(tor->is_running());
+        EXPECT_TRUE(tor->stop_for_restart());
+        tor->start_after_restart();
+        return before;
+    });
+
+    EXPECT_TRUE(waitForInSessionThread([tor] { return tor->error().is_local_error(); }, 5000));
+    EXPECT_FALSE(blockingRunInSessionThread([tor] { return tor->is_running(); }));
+    EXPECT_EQ(date_started, blockingRunInSessionThread([tor] { return tr_torrentStat(tor).start_date; }));
 }
 
 TEST_F(TorrentTest, restartLeavesRemovedTorrentStopped)

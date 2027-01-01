@@ -75,7 +75,7 @@ namespace global_source_ip_helpers
 {
     TR_ASSERT(dst_addr.type == bind_addr.type);
 
-    [[maybe_unused]] auto const save = sockerrno;
+    auto const save = sockerrno;
 
     auto const [dst_ss, dst_sslen] = tr_socket_address::to_sockaddr(dst_addr, dst_port);
     auto const [bind_ss, bind_sslen] = tr_socket_address::to_sockaddr(bind_addr, {});

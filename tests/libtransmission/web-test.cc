@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <future>
@@ -124,8 +125,14 @@ public:
         return cookie_file_;
     }
 
+    [[nodiscard]] tr_web::Binding binding() const override
+    {
+        return { .bind_addresses = bind_addresses(), .bind_interface = bind_interface(), .generation = generation_ };
+    }
+
     std::optional<std::string> user_agent_;
     std::optional<std::string> bind_interface_;
+    uint64_t generation_ = 0U; // as bind_interface_, read on the caller's thread
     std::optional<std::string> cookie_file_; // read when a tr_web is created
 
 private:
@@ -726,24 +733,70 @@ TEST_F(WebTest, blockedInterfaceIsRefused)
     EXPECT_NE("/blocked"sv, server4_->lastRequest().uri);
 }
 
-TEST_F(WebTest, bindInterfaceCapturedWhenQueued)
+TEST_F(WebTest, bindingChangeCancelsQueuedFetches)
 {
-    if (tr_net_interface_refuses_sockets(LoopbackInterface)) {
-        GTEST_SKIP() << "this platform can't bind a socket to an interface";
-    }
-
-    // the fetch succeeds only if it keeps the binding it was queued with
-    mediator_.bind_interface_ = std::string{ LoopbackInterface };
     auto gate = ThreadGate{};
     auto paused = pauseWebThread(gate.future());
     ASSERT_EQ(std::future_status::ready, paused.wait_for(15s));
 
-    auto response = fetchAsync(options());
+    auto plain = fetchAsync(options("/plain"sv));
+    auto opts = options("/stopped"sv);
+    opts.finish_at_shutdown = true;
+    auto stopped = fetchAsync(std::move(opts));
+
     mediator_.bind_interface_ = "blocked";
+    web_->binding_changed(++mediator_.generation_);
     gate.open();
 
-    ASSERT_EQ(std::future_status::ready, response.wait_for(15s));
-    EXPECT_EQ(200, response.get().status);
+    ASSERT_EQ(std::future_status::ready, plain.wait_for(15s));
+    auto const response = plain.get();
+    EXPECT_EQ(0, response.status);
+    EXPECT_FALSE(response.did_connect);
+    EXPECT_FALSE(response.did_timeout);
+    EXPECT_TRUE(response.errmsg);
+
+    // the other keeps the binding it was queued with
+    ASSERT_EQ(std::future_status::ready, stopped.wait_for(15s));
+    EXPECT_EQ(200, stopped.get().status);
+}
+
+TEST_F(WebTest, bindingChangeCancelsRunningFetches)
+{
+    // neither early fetch gets a reply until the gate opens
+    auto gate = ThreadGate{};
+    auto n_requests = std::atomic<int>{};
+    server4_->setHandler([&n_requests, resume = gate.future()](evhttp_request* req) {
+        ++n_requests;
+        if (evhttp_request_get_uri(req) == "/plain"sv) {
+            return;
+        }
+        resume.wait();
+        LoopbackServer::reply(req, HTTP_OK, "OK", "late"sv);
+    });
+
+    auto plain = fetchAsync(options("/plain"sv));
+    ASSERT_TRUE(tr::test::waitFor([&n_requests] { return n_requests == 1; }, 5s));
+    auto opts = options("/stopped"sv);
+    opts.finish_at_shutdown = true;
+    auto stopped = fetchAsync(std::move(opts));
+    ASSERT_TRUE(tr::test::waitFor([&n_requests] { return n_requests == 2; }, 5s));
+
+    web_->binding_changed(++mediator_.generation_);
+
+    // the change wakes the curl thread rather than waiting out its 1s poll
+    ASSERT_EQ(std::future_status::ready, plain.wait_for(500ms));
+    auto const response = plain.get();
+    EXPECT_FALSE(response.did_connect);
+    EXPECT_FALSE(response.did_timeout);
+
+    // the "stopped" and a fetch made after the change run on
+    auto later = fetchAsync(options("/later"sv));
+    EXPECT_EQ(std::future_status::timeout, stopped.wait_for(300ms));
+    gate.open();
+    ASSERT_EQ(std::future_status::ready, stopped.wait_for(15s));
+    EXPECT_EQ(200, stopped.get().status);
+    ASSERT_EQ(std::future_status::ready, later.wait_for(15s));
+    EXPECT_EQ(200, later.get().status);
 }
 
 TEST_F(WebTest, connectionsNotReusedAcrossBindInterfaces)

@@ -345,7 +345,8 @@ auto constexpr Options = std::to_array<tr_option>({
       .argName = "<ipv6 addr>" },
     { .val = 996,
       .longName = "bind-interface",
-      .description = "Network interface for BitTorrent and tracker traffic on supported platforms",
+      .description =
+          "Network interface for BitTorrent and tracker traffic. Only macOS supports this; elsewhere, naming one blocks that traffic",
       .shortName = nullptr,
       .arg = Arg::Required,
       .argName = "<ifname>" },

@@ -1189,3 +1189,20 @@ TEST_F(NetTest, missingInterfaceWarnsOncePerOutage)
     tr_logSetLevel(old_level);
 #endif
 }
+
+// The IP cache gives up on an address family for good after EAFNOSUPPORT,
+// so a refusal must not leave behind the error of an earlier call.
+TEST_F(NetTest, refusedInterfaceSetsSocketError)
+{
+    for (auto const name : { TrBindInterfaceBlocked, "tr-no-such-interface"sv }) {
+        auto const sock = socket(PF_INET, SOCK_DGRAM, 0);
+        ASSERT_TRUE(is_valid_socket(sock));
+        set_sockerrno(EAFNOSUPPORT);
+        auto const is_bound = tr_netSetSocketInterface(sock, TR_AF_INET, name);
+        auto const err = sockerrno;
+        tr_net_close_socket(sock);
+        EXPECT_FALSE(is_bound) << name;
+        EXPECT_NE(0, err) << name;
+        EXPECT_NE(EAFNOSUPPORT, err) << name;
+    }
+}

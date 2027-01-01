@@ -226,20 +226,20 @@ bool tr_netSetSocketInterface(
     // a deliberate "bind to nothing" setting: refuse quietly, since
     // the session logs the policy once when the setting changes
     if (tr_net_interface_is_blocked(name)) {
-        set_sockerrno(ENETDOWN);
         tr_logAddTrace(fmt::format("Refusing socket {}: interface binding is '{}'", sock, name));
+        set_sockerrno(ENETDOWN); // last, since logging may change it
         return false;
     }
 
 #ifdef __APPLE__
     auto const if_index = tr_net_interface_index(name);
     if (if_index == 0U) {
-        set_sockerrno(ENXIO);
         if (!suppress_msgs && should_warn_missing_interface(name)) {
             tr_logAddWarn(fmt::format("Couldn't bind socket to interface '{}': interface not found", name));
         } else {
             tr_logAddTrace(fmt::format("Couldn't bind socket {} to interface '{}': interface not found", sock, name));
         }
+        set_sockerrno(ENXIO); // last, since logging may change it
         return false;
     }
 
@@ -259,10 +259,10 @@ bool tr_netSetSocketInterface(
     return true;
 #else
     // the session warns once when the setting changes; per-socket failures stay quiet
-    set_sockerrno(ENXIO);
     if (!suppress_msgs) {
         tr_logAddDebug(fmt::format("Interface binding is not supported on this platform: '{}'", name));
     }
+    set_sockerrno(EOPNOTSUPP); // last, since logging may change it
     return false;
 #endif
 }

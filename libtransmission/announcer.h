@@ -79,9 +79,12 @@ public:
     // Sends every torrent's "stopped" and stops announcing and scraping.
     virtual void startShutdown() = 0;
 
-    // Send now every "stopped" that is the only event left in its tier's queue,
-    // bypassing upkeep()'s per-pass limit. An HTTP stop is bound to the network
-    // binding of the moment; a UDP one, only if its tracker connection is live.
+    // Call before the network binding changes, once every torrent is stopped.
+    // Sends every queued "stopped" now, bypassing upkeep()'s per-pass limit, and
+    // drops any "completed" still ahead of it. The answers to earlier announces
+    // and scrapes, which the change may cancel, are ignored from then on.
+    // An HTTP stop is bound to the binding of the moment; a UDP one goes out on
+    // it only if its tracker connection is live.
     virtual void flushStops() = 0;
 
     // "stopped" announces sent since startShutdown(), and how many trackers answered
@@ -173,8 +176,11 @@ public:
 
     [[nodiscard]] virtual bool is_idle() const noexcept = 0;
 
-    // Forget every tracker's connection ID; the next request reconnects.
+    // Fail every request still waiting for its tracker, with did_connect
+    // saying whether it was sent, and forget every
+    // tracker's connection ID; the next request reconnects.
     // Call it when the source address changes, because trackers may tie
-    // the ID to the client's address.
-    virtual void reset_connections() noexcept = 0;
+    // the ID to the client's address, and a request made before the change
+    // must not leave from the new one.
+    virtual void reset_connections() = 0;
 };

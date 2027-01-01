@@ -506,13 +506,12 @@ static NSString* TRDisplayableSessionBindInterface(NSString* bindInterface)
             [self.fPortChecker cancelProbe];
         }
         BOOL const delay = natStatusChanged || tr_sessionIsPortForwardingEnabled(self.fHandle);
-        self.fPortChecker = [[PortChecker alloc] initForPort:self.fPeerPort delay:delay withDelegate:self];
+        self.fPortChecker = [[PortChecker alloc] initWithHandle:self.fHandle delay:delay withDelegate:self];
     }
 }
 
 - (void)portCheckerDidFinishProbing:(PortChecker*)portChecker
 {
-    // A cancelled probe still reports back (as an error); only the current checker may update the UI.
     if (portChecker != self.fPortChecker) {
         return;
     }

@@ -475,8 +475,16 @@ struct tau_tracker {
     }
 
     // a pending connect is dropped too: its reply would reach the old socket
-    void reset_connection() noexcept
+    void reset_connection()
     {
+        // did_connect tells the caller whether its request was sent
+        for (auto& req : std::exchange(scrapes, {})) {
+            req.fail(req.sent_at != 0, false, "");
+        }
+        for (auto& req : std::exchange(announces, {})) {
+            req.fail(req.sent_at != 0, false, "");
+        }
+
         connecting_at = {};
         connection_expiration_time = {};
         connection_id = {};
@@ -735,7 +743,7 @@ public:
         return std::ranges::all_of(trackers_, [](auto const& tracker) { return tracker.is_idle(); });
     }
 
-    void reset_connections() noexcept override
+    void reset_connections() override
     {
         for (auto& tracker : trackers_) {
             tracker.reset_connection();

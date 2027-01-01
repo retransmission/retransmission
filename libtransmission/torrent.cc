@@ -666,12 +666,16 @@ void tr_torrent::start(bool bypass_queue, std::optional<bool> has_any_local_data
     ++start_token_;
     session->add_started_torrent();
     set_dirty();
-    run_in_session_thread_by_id(*this, [has_any_local_data, undo](tr_torrent* const tor) {
-        tor->start_in_session_thread(has_any_local_data, undo);
+    pending_start_ = PendingStart{ .has_any_local_data = has_any_local_data, .undo = undo };
+    run_in_session_thread_by_id(*this, [token = start_token_, has_any_local_data, undo](tr_torrent* const tor) {
+        tor->start_in_session_thread(token, has_any_local_data, undo);
     });
 }
 
-void tr_torrent::start_in_session_thread(std::optional<bool> const has_any_local_data, StartUndo const undo)
+void tr_torrent::start_in_session_thread(
+    uint64_t const token,
+    std::optional<bool> const has_any_local_data,
+    StartUndo const undo)
 {
     using namespace start_stop_helpers;
 
@@ -679,8 +683,8 @@ void tr_torrent::start_in_session_thread(std::optional<bool> const has_any_local
     auto const lock = unique_lock();
 
     // start() queued this from another thread, and a stop has run since,
-    // such as a closing session's. That stop wins.
-    if (!is_running_) {
+    // such as a closing session's. That stop wins, as does a later start.
+    if (!is_running_ || start_token_ != token) {
         return;
     }
 
@@ -689,14 +693,16 @@ void tr_torrent::start_in_session_thread(std::optional<bool> const has_any_local
         session->local_data.find_files(
             id(),
             true,
-            [session = session, token = start_token_, undo](tr_torrent_id_t const tor_id, auto const found) {
-                if (auto* const tor = session->torrents().get(tor_id); tor != nullptr && tor->start_token_ == token) {
+            [session = session, token, undo](tr_torrent_id_t const tor_id, auto const found) {
+                if (auto* const tor = session->torrents().get(tor_id); tor != nullptr) {
                     auto const has_data = std::ranges::any_of(found, [](auto const& file) { return file.has_value(); });
-                    tor->start_in_session_thread(has_data, undo);
+                    tor->start_in_session_thread(token, has_data, undo);
                 }
             });
         return;
     }
+
+    pending_start_.reset();
 
     // Undo start(), which would have refused, had it known.
     if (set_local_error_if_files_disappeared(this, has_any_local_data)) {
@@ -740,12 +746,20 @@ bool tr_torrent::stop_for_restart()
 {
     TR_ASSERT(session->am_in_session_thread());
 
-    // a torrent with a stop pending stays stopped
-    if (!is_running() || is_stopping()) {
+    if (!is_running()) {
         return false;
     }
 
+    // stop_now() clears both
+    auto const was_stopping = is_stopping();
+    auto const pending_start = pending_start_;
+
     stop_now();
+    if (was_stopping) {
+        return false;
+    }
+
+    pending_start_ = pending_start;
     return true;
 }
 
@@ -753,6 +767,8 @@ void tr_torrent::start_after_restart()
 {
     TR_ASSERT(session->am_in_session_thread());
     TR_ASSERT(!is_running());
+
+    auto const pending_start = std::exchange(pending_start_, {});
 
     // tr_torrentRemove() sets this on its caller's thread, at any time.
     // Don't announce a torrent that its queued removal is about to stop.
@@ -762,14 +778,21 @@ void tr_torrent::start_after_restart()
 
     // start() would re-check the queue and local data and, for a torrent
     // that has just reached its seed ratio, disable the ratio limit. This
-    // torrent was running a moment ago, so it keeps its slot and its limits,
-    // and its files count as present without a search.
+    // torrent was running a moment ago, so it keeps its slot and its limits.
     is_running_ = true;
     date_started_ = tr_time();
     ++start_token_; // a file search from an earlier start() must not start it again
     session->add_started_torrent();
     set_dirty();
-    start_in_session_thread(true, StartUndo{});
+
+    if (pending_start) {
+        // the stop came before start() had checked for missing files
+        pending_start_ = pending_start;
+        start_in_session_thread(start_token_, pending_start->has_any_local_data, pending_start->undo);
+    } else {
+        // that check passed, so the files count as present without a search
+        start_in_session_thread(start_token_, true, StartUndo{});
+    }
 }
 
 void tr_torrent::stop_now()
@@ -788,6 +811,7 @@ void tr_torrent::stop_now()
 
     is_running_ = false;
     is_stopping_ = false;
+    pending_start_.reset();
     mark_changed();
 
     if (!session->isClosing()) {

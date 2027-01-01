@@ -334,7 +334,11 @@ std::optional<std::string> tr_session::WebMediator::bind_interface() const
 tr_web::Binding tr_session::WebMediator::binding() const
 {
     auto const lock = session_->unique_lock();
-    return { .bind_addresses = bind_addresses(), .bind_interface = bind_interface() };
+    return {
+        .bind_addresses = bind_addresses(),
+        .bind_interface = bind_interface(),
+        .generation = session_->binding_generation_,
+    };
 }
 
 size_t tr_session::WebMediator::clamp(int torrent_id, size_t byte_count) const
@@ -898,6 +902,11 @@ void tr_session::apply_network_bindings(
         bound_interface_index_ = tr_net_interface_index(new_settings.bind_interface);
     }
 
+    // before the IP cache's new queries, which must not be cancelled too
+    if (interface_changed) {
+        web_->binding_changed(++binding_generation_);
+    }
+
     // a query still in flight on the old binding must not refill the cache.
     // update_addr() asserts its protocol is supported, and the IP cache
     // marks one unsupported for good after EAFNOSUPPORT.
@@ -956,7 +965,8 @@ void tr_session::apply_network_bindings(
 
     if (interface_changed) {
         port_forwarding_->bind_interface_changed();
-        // the stops already went out with these IDs; the starts must not
+        // the starts must not use these IDs, nor may a request
+        // still waiting for one leave from the new address
         announcer_udp_->reset_connections();
     } else if (port_changed) {
         port_forwarding_->local_port_changed();

@@ -212,7 +212,7 @@ public:
 
     void fetch(FetchOptions&& options)
     {
-        auto [bind_addresses, bind_interface] = mediator.binding();
+        auto binding = mediator.binding();
         {
             auto lock = std::unique_lock{ tasks_mutex_ };
 
@@ -230,7 +230,7 @@ public:
                 return;
             }
 
-            queued_tasks_.emplace_back(*this, std::move(options), std::move(bind_addresses), std::move(bind_interface));
+            queued_tasks_.emplace_back(*this, std::move(options), std::move(binding));
         }
         queued_tasks_cv_.notify_one();
         wakeup_multis();
@@ -266,14 +266,11 @@ public:
     class Task
     {
     public:
-        Task(
-            tr_web::Impl& impl_in,
-            tr_web::FetchOptions&& options_in,
-            BindAddresses bind_addresses_in,
-            std::optional<std::string> bind_interface_in)
+        Task(tr_web::Impl& impl_in, tr_web::FetchOptions&& options_in, Binding&& binding_in)
             : impl{ impl_in }
-            , bind_addresses{ std::move(bind_addresses_in) }
-            , bind_interface{ std::move(bind_interface_in) }
+            , bind_addresses{ std::move(binding_in.bind_addresses) }
+            , bind_interface{ std::move(binding_in.bind_interface) }
+            , generation{ binding_in.generation }
             , options_{ std::move(options_in) }
         {
             response.request_url = options_.url;
@@ -416,6 +413,7 @@ public:
         tr_web::FetchResponse response;
         BindAddresses const bind_addresses;
         std::optional<std::string> const bind_interface;
+        uint64_t const generation;
 
     private:
         tr_web::FetchOptions options_;
@@ -862,18 +860,22 @@ public:
         remove_task(task);
     }
 
-    // ends, as failed connections, the running fetches shutdown needn't wait for
-    void cancel_unfinished_at_shutdown()
+    // ends, as failed connections, the running fetches that neither
+    // shutdown nor a binding change needs to wait for
+    void cancel_unwanted_tasks()
     {
+        auto const is_shutdown = deadline_exists();
+        auto const min_generation = min_generation_.load();
+
         auto tasks = small::vector<Task*, 4U>{};
         for (auto& task : running_tasks_) {
-            if (!task.options().finish_at_shutdown) {
+            if (!task.options().finish_at_shutdown && (is_shutdown || task.generation < min_generation)) {
                 tasks.push_back(&task);
             }
         }
 
         for (auto* const task : tasks) {
-            tr_logAddTrace(fmt::format("Cancelled fetch of '{}' at shutdown", task->options().url));
+            tr_logAddTrace(fmt::format("Cancelled fetch of '{}'", task->options().url));
             task->set_error(CURLE_ABORTED_BY_CALLBACK);
             remove_task(*task);
         }
@@ -883,6 +885,12 @@ public:
     {
         auto const lock = std::unique_lock{ tasks_mutex_ };
         network_changed_ = true;
+    }
+
+    void binding_changed(uint64_t const generation)
+    {
+        min_generation_ = generation;
+        wakeup_multis();
     }
 
     [[nodiscard]] bool push_multi(Task const& task)
@@ -995,11 +1003,9 @@ public:
             }
 
             // before curl starts the queued ones
-            if (deadline_exists()) {
-                cancel_unfinished_at_shutdown();
-                if (std::empty(running_tasks_)) {
-                    continue;
-                }
+            cancel_unwanted_tasks();
+            if (std::empty(running_tasks_)) {
+                continue;
             }
 
             auto const next_unpause_ms = paused_tasks_upkeep();
@@ -1074,6 +1080,9 @@ public:
     small::vector<curl_helpers::MultiPoolNode, 2U> multi_pool_;
     bool network_changed_ = false;
 
+    // the oldest binding generation whose fetches may still run
+    std::atomic<uint64_t> min_generation_ = 0U;
+
     // Only the curl thread modifies multi_pool_, all other threads read it. We only need
     // to lock exclusively for writes in the curl thread and reads from any other thread,
     // but we don't need any locks for reads in the curl thread.
@@ -1143,6 +1152,11 @@ void tr_web::stop()
 void tr_web::network_changed()
 {
     impl_->network_changed();
+}
+
+void tr_web::binding_changed(uint64_t const generation)
+{
+    impl_->binding_changed(generation);
 }
 
 bool tr_web::is_idle() const

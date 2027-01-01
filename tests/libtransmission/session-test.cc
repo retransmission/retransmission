@@ -22,6 +22,7 @@
 #include <span>
 #include <string>
 #include <string_view>
+#include <thread>
 #include <tuple>
 #include <utility>
 #include <vector>
@@ -782,22 +783,77 @@ TEST_F(SessionTest, interfaceChangeSendsStoppedOnTheOldBinding)
     tr_torrentStartNow(tor);
     ASSERT_TRUE(waitFor([&n_tiers, started] { return n_tiers(started) == NumTiers; }, 10s)) << n_tiers(started);
 
-    // A tier still awaiting its "started" reply holds its "stopped" until the
-    // reply arrives, which would be after the swap.
-    auto const all_announced = [tor] {
-        for (size_t i = 0U, n = tr_announcerTrackerCount(tor); i < n; ++i) {
-            if (auto const view = tr_announcerTracker(tor, i);
-                view.announceState == TR_TRACKER_ACTIVE || !view.lastAnnounceSucceeded) {
-                return false;
-            }
-        }
-        return true;
-    };
-    ASSERT_TRUE(waitFor([this, &all_announced] { return blockingRunInSessionThread(all_announced); }, 10s));
-
     tr_sessionSetBindInterface(session_, "blocked"sv);
     EXPECT_TRUE(waitFor([&n_tiers, stopped] { return n_tiers(stopped) == NumTiers; }, 10s)) << n_tiers(stopped);
     EXPECT_TRUE(blockingRunInSessionThread([tor] { return tor->is_running(); }));
+}
+
+// A tracker may have seen a "started" it has yet to answer, so it must hear
+// "stopped" as well. A "completed" that hasn't gone out must not hold that up.
+TEST_F(SessionTest, interfaceChangeSendsStoppedMidAnnounce)
+{
+    auto tracker = LoopbackServer::create();
+    if (!tracker) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+
+    // leaves every "started" unanswered
+    auto const n_started = std::make_shared<std::atomic<size_t>>();
+    auto const n_stopped = std::make_shared<std::atomic<size_t>>();
+    auto const n_completed = std::make_shared<std::atomic<size_t>>();
+    tracker->setHandler([n_started, n_stopped, n_completed](evhttp_request* req) {
+        auto const uri = std::string_view{ evhttp_request_get_uri(req) };
+        if (uri.contains("event=started"sv)) {
+            ++*n_started;
+            return;
+        }
+        if (uri.contains("event=stopped"sv)) {
+            ++*n_stopped;
+        } else if (uri.contains("event=completed"sv)) {
+            ++*n_completed;
+        }
+        LoopbackServer::reply(req, HTTP_OK, "OK", "d8:intervali1800e5:peers0:e"sv);
+    });
+
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    ASSERT_TRUE(tr_torrentSetTrackerList(tor, tracker->url("/announce")));
+    tr_torrentStartNow(tor);
+    ASSERT_TRUE(waitFor([n_started] { return *n_started > 0U; }, 10s));
+    blockingRunInSessionThread([tor] { tr_announcerTorrentCompleted(tor); });
+
+    tr_sessionSetBindInterface(session_, "blocked"sv);
+    EXPECT_TRUE(waitFor([n_stopped] { return *n_stopped > 0U; }, 10s));
+    EXPECT_EQ(0U, *n_completed);
+}
+
+TEST_F(SessionTest, interfaceChangeCancelsFetches)
+{
+    auto server = LoopbackServer::create();
+    if (!server) {
+        GTEST_SKIP() << "IPv4 loopback is unavailable";
+    }
+
+    // never replies
+    auto const n_requests = std::make_shared<std::atomic<size_t>>();
+    server->setHandler([n_requests](evhttp_request* /*req*/) { ++*n_requests; });
+
+    auto const response = std::make_shared<std::promise<tr_web::FetchResponse>>();
+    auto future = response->get_future();
+    tr_sessionFetch(
+        session_,
+        tr_web::FetchOptions{
+            server->url("/"),
+            [response](tr_web::FetchResponse const& r) { response->set_value(r); },
+            nullptr,
+        });
+    ASSERT_TRUE(waitFor([n_requests] { return *n_requests > 0U; }, 10s));
+
+    tr_sessionSetBindInterface(session_, "blocked"sv);
+    ASSERT_EQ(std::future_status::ready, future.wait_for(5s));
+    auto const r = future.get();
+    EXPECT_FALSE(r.did_connect);
+    EXPECT_FALSE(r.did_timeout);
 }
 
 // The flushed "stopped" reports the session's traffic, so the "started" on the
@@ -1220,6 +1276,14 @@ protected:
         ASSERT_TRUE(is_valid_socket(udpCore()->socket4())) << "no free UDP port in " << MaxPorts << " random tries";
     }
 
+    // A settings change moves the session from its random start port to the
+    // configured one, which parallel test processes share. Configure a random one.
+    void usePrivatePeerPort()
+    {
+        blockingRunInSessionThread([this] { std::ignore = tr_sessionSetPeerPortRandom(session_); });
+        ASSERT_TRUE(is_valid_socket(udpSocket4()));
+    }
+
     void TearDown() override
     {
         if (is_valid_socket(rx_)) {
@@ -1418,6 +1482,169 @@ private:
     std::unique_ptr<tr_announcer_udp> announcer_udp_;
     std::unique_ptr<tr_dht> dht_;
 };
+
+#ifdef __APPLE__ // only macOS binds sockets to an interface by name
+namespace
+{
+// A BEP 15 tracker on the IPv4 loopback that records each announce.
+class UdpTracker
+{
+public:
+    static auto constexpr EventStarted = uint32_t{ 2U };
+
+    struct Announce {
+        uint32_t event = 0U;
+        uint64_t uploaded = 0U;
+    };
+
+    UdpTracker()
+    {
+        addr_.sin_family = AF_INET;
+        addr_.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        auto addrlen = socklen_t{ sizeof(addr_) };
+        auto const timeout = timeval{ .tv_sec = 0, .tv_usec = 100000 };
+        EXPECT_EQ(0, bind(sock_, reinterpret_cast<sockaddr const*>(&addr_), addrlen));
+        EXPECT_EQ(0, getsockname(sock_, reinterpret_cast<sockaddr*>(&addr_), &addrlen));
+        EXPECT_EQ(0, setsockopt(sock_, SOL_SOCKET, SO_RCVTIMEO, &timeout, sizeof(timeout)));
+        thread_ = std::thread{ [this] { run(); } };
+    }
+
+    UdpTracker(UdpTracker const&) = delete;
+    UdpTracker(UdpTracker&&) = delete;
+    UdpTracker& operator=(UdpTracker const&) = delete;
+    UdpTracker& operator=(UdpTracker&&) = delete;
+
+    ~UdpTracker()
+    {
+        done_ = true;
+        thread_.join();
+        tr_net_close_socket(sock_);
+    }
+
+    [[nodiscard]] std::string url() const
+    {
+        return fmt::format("udp://127.0.0.1:{:d}/announce", ntohs(addr_.sin_port));
+    }
+
+    [[nodiscard]] std::vector<Announce> announces() const
+    {
+        auto const lock = std::scoped_lock{ mutex_ };
+        return announces_;
+    }
+
+    // While muted, it reads messages but answers and records none.
+    void setMuted(bool const muted)
+    {
+        muted_ = muted;
+    }
+
+    [[nodiscard]] size_t mutedCount() const
+    {
+        return n_muted_;
+    }
+
+private:
+    void run()
+    {
+        while (!done_) {
+            auto msg = std::array<uint8_t, 256>{};
+            auto from = sockaddr_storage{};
+            auto fromlen = socklen_t{ sizeof(from) };
+            auto const len = recvfrom(sock_, std::data(msg), std::size(msg), 0, reinterpret_cast<sockaddr*>(&from), &fromlen);
+            if (len < 16) {
+                continue;
+            }
+            if (muted_) {
+                ++n_muted_;
+                continue;
+            }
+
+            auto const read_u32 = [&msg](size_t const pos) {
+                auto val = uint32_t{};
+                std::memcpy(&val, std::data(msg) + pos, sizeof(val));
+                return ntohl(val);
+            };
+            // action, transaction ID, then a connection ID or an interval and two counts
+            auto const reply = std::array<uint32_t, 5>{ htonl(read_u32(8U)),
+                                                        htonl(read_u32(12U)),
+                                                        htonl(1800U),
+                                                        htonl(1U),
+                                                        0U };
+            auto const is_announce = len >= 98;
+            if (is_announce) {
+                auto const lock = std::scoped_lock{ mutex_ };
+                announces_.push_back(
+                    { .event = read_u32(80U), .uploaded = (uint64_t{ read_u32(72U) } << 32U) | read_u32(76U) });
+            }
+            auto const* const to = reinterpret_cast<sockaddr const*>(&from);
+            (void)sendto(sock_, std::data(reply), is_announce ? 20U : 16U, 0, to, fromlen);
+        }
+    }
+
+    tr_socket_t const sock_ = socket(PF_INET, SOCK_DGRAM, 0);
+    sockaddr_in addr_ = {};
+    mutable std::mutex mutex_;
+    std::vector<Announce> announces_;
+    std::atomic<size_t> n_muted_ = 0U;
+    std::atomic<bool> muted_ = false;
+    std::atomic<bool> done_ = false;
+    std::thread thread_;
+};
+} // namespace
+
+// A UDP "stopped" can't leave on the old binding once its tracker connection has
+// expired. The "started" on the new one must then report the traffic instead.
+TEST_F(UdpTest, interfaceChangeKeepsTrafficCountsOfUnsentStop)
+{
+    static auto constexpr Uploaded = uint32_t{ 12345U };
+
+    usePrivatePeerPort();
+    auto tracker = UdpTracker{};
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_TRUE(tr_torrentSetTrackerList(tor, tracker.url()));
+    tr_torrentStartNow(tor);
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tr_announcerTracker(tor, 0).lastAnnounceSucceeded; }, 10000));
+
+    blockingRunInSessionThread([tor] { tr_announcerAddBytes(tor, TR_ANN_UP, Uploaded); });
+    resetUdpTrackerConnections();
+    tr_sessionSetBindInterface(session_, "lo0"sv);
+    ASSERT_TRUE(waitFor([&tracker] { return std::size(tracker.announces()) >= 2U; }, 10s));
+
+    auto const announce = tracker.announces()[1];
+    EXPECT_EQ(UdpTracker::EventStarted, announce.event);
+    EXPECT_EQ(Uploaded, announce.uploaded);
+}
+
+// Pausing and resuming leaves one unsent "stopped" in flight when the
+// interface change makes another. Only one may put the traffic back.
+TEST_F(UdpTest, interfaceChangeCountsTrafficOnceForTwoUnsentStops)
+{
+    static auto constexpr Uploaded = uint32_t{ 12345U };
+
+    usePrivatePeerPort();
+    auto tracker = UdpTracker{};
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_TRUE(tr_torrentSetTrackerList(tor, tracker.url()));
+    tr_torrentStartNow(tor);
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tr_announcerTracker(tor, 0).lastAnnounceSucceeded; }, 10000));
+
+    blockingRunInSessionThread([tor] { tr_announcerAddBytes(tor, TR_ANN_UP, Uploaded); });
+    resetUdpTrackerConnections();
+    tracker.setMuted(true);
+    tr_torrentStop(tor);
+    ASSERT_TRUE(waitFor([&tracker] { return tracker.mutedCount() > 0U; }, 10s));
+    tr_torrentStartNow(tor);
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->activity() == TR_STATUS_SEED; }, 5000));
+
+    tracker.setMuted(false);
+    tr_sessionSetBindInterface(session_, "lo0"sv);
+    ASSERT_TRUE(waitFor([&tracker] { return std::size(tracker.announces()) >= 2U; }, 10s));
+
+    auto const announce = tracker.announces()[1];
+    EXPECT_EQ(UdpTracker::EventStarted, announce.event);
+    EXPECT_EQ(Uploaded, announce.uploaded);
+}
+#endif
 } // namespace
 
 // A datagram larger than any µTP packet still reaches its handler whole.

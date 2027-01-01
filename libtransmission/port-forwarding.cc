@@ -219,18 +219,22 @@ private:
             natpmp_state_ = TR_PORT_UNMAPPED;
         }
 
-        // miniupnpc's multicastif accepts an interface name in place of an address.
-        auto const upnp_bindaddr = is_interface_bound ? std::string{ bind_interface } :
-                                                        mediator_.incoming_peer_address().display_name();
         // UPnP runs over a bound interface only while that interface can carry it:
         // - a binding that refuses every peer socket would get a mapping no peer can use
         // - miniupnpc fails discovery at once on an interface without an IPv4 address,
         //   so it would retry on every pulse
+        // - a miniupnpc that can't bind its sockets would use any route
         // Until then UPnP sends nothing at all: even an unmap would reach the gateway over
         // whatever other route there is. A mapping it holds is forgotten, so it isn't
         // reported as still forwarded.
         auto const upnp_can_run = !is_interface_bound ||
-            (!tr_net_interface_refuses_sockets(bind_interface) && tr_net_interface_has_ipv4(bind_interface));
+            (tr_upnpCanBindInterface() && !tr_net_interface_refuses_sockets(bind_interface) &&
+             tr_net_interface_has_ipv4(bind_interface));
+        if (is_enabled && is_interface_bound && !tr_upnpCanBindInterface() &&
+            !tr_net_interface_refuses_sockets(bind_interface) && !warned_upnp_cannot_bind_) {
+            warned_upnp_cannot_bind_ = true;
+            tr_logAddWarn("UPnP is off while bound to a network interface: this build's miniupnpc can't bind to one");
+        }
         if (upnp_can_run) {
             upnp_state_ = tr_upnpPulse(
                 upnp_,
@@ -238,7 +242,8 @@ private:
                 mediator_.local_peer_port(),
                 is_enabled,
                 do_check,
-                upnp_bindaddr);
+                mediator_.incoming_peer_address().display_name(),
+                bind_interface);
         } else if (upnp_state_ == TR_PORT_MAPPED) {
             tr_upnpDiscard(upnp_);
             upnp_ = nullptr;
@@ -259,6 +264,7 @@ private:
     bool is_enabled_ = false;
     bool is_shutting_down_ = false;
     bool do_port_check_ = false;
+    bool warned_upnp_cannot_bind_ = false;
 
     tr_port_forwarding_state natpmp_state_ = TR_PORT_UNMAPPED;
     tr_port_forwarding_state upnp_state_ = TR_PORT_UNMAPPED;

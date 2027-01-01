@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -80,6 +81,62 @@ struct UpnpDiscoveryResult {
     int igd_status = UPNP_NO_IGD;
     bool did_discover_device = false;
 };
+
+#ifdef MINIUPNPC_HAS_SOCKET_CALLBACK
+// Applies to every network socket that miniupnpc uses on this thread, for as
+// long as this object lives: binds it to `bind_interface`, or refuses it if
+// that fails or once `is_canceled` is set.
+class ScopedSocketPolicy
+{
+public:
+    explicit ScopedSocketPolicy(std::string_view bind_interface, std::atomic<bool> const* is_canceled = nullptr)
+        : bind_interface_{ bind_interface }
+        , is_canceled_{ is_canceled }
+    {
+        // a host name would be looked up by the system resolver, which isn't bound
+        auto const numeric_hosts_only = !std::empty(bind_interface_);
+        upnpSetSocketCallback(&ScopedSocketPolicy::on_socket, this, numeric_hosts_only ? 1 : 0);
+    }
+
+    ~ScopedSocketPolicy()
+    {
+        upnpSetSocketCallback(nullptr, nullptr, 0);
+    }
+
+    ScopedSocketPolicy(ScopedSocketPolicy&&) = delete;
+    ScopedSocketPolicy(ScopedSocketPolicy const&) = delete;
+    ScopedSocketPolicy& operator=(ScopedSocketPolicy&&) = delete;
+    ScopedSocketPolicy& operator=(ScopedSocketPolicy const&) = delete;
+
+private:
+    // returns 0 to let miniupnpc use the socket
+    static int on_socket(intptr_t const sock, int const family, void* const vself)
+    {
+        auto const* const self = static_cast<ScopedSocketPolicy const*>(vself);
+        if (self->is_canceled_ != nullptr && *self->is_canceled_) {
+            return -1;
+        }
+
+        auto const type = tr_af_to_ip_protocol(family);
+        return tr_netSetSocketInterface(static_cast<tr_socket_t>(sock), type, self->bind_interface_) ? 0 : -1;
+    }
+
+    std::string bind_interface_;
+    std::atomic<bool> const* is_canceled_;
+};
+#else
+// This miniupnpc has no socket callback, so its sockets can't be bound or refused.
+class ScopedSocketPolicy
+{
+public:
+    explicit ScopedSocketPolicy(
+        [[maybe_unused]] std::string_view bind_interface,
+        [[maybe_unused]] std::atomic<bool> const* is_canceled = nullptr)
+    {
+        TR_ASSERT(std::empty(bind_interface));
+    }
+};
+#endif
 } // namespace
 
 struct tr_upnp {
@@ -91,6 +148,7 @@ struct tr_upnp {
 
     ~tr_upnp()
     {
+        *is_canceled = true;
         FreeUPNPUrls(&urls);
     }
 
@@ -106,6 +164,9 @@ struct tr_upnp {
     // to be processed without blocking in tr_upnpPulse().
     // This will be pending while the state is UpnpState::Discovering.
     std::optional<std::future<std::unique_ptr<UpnpDiscoveryResult>>> discover_future;
+
+    // Tells the worker thread, which can outlive this handle, to stop.
+    std::shared_ptr<std::atomic<bool>> is_canceled = std::make_shared<std::atomic<bool>>(false);
 };
 
 namespace
@@ -131,7 +192,7 @@ namespace
     }
 }
 
-[[nodiscard]] UPNPDev* upnp_discover(int msec, char const* bindaddr)
+[[nodiscard]] UPNPDev* upnp_discover(int msec, char const* bindaddr, char const* minissdpdsock)
 {
     UPNPDev* ret = nullptr;
     auto have_err = bool{};
@@ -140,9 +201,9 @@ namespace
     int err = UPNPDISCOVER_SUCCESS;
 
 #if (MINIUPNPC_API_VERSION >= 14) // adds ttl
-    ret = upnpDiscover(msec, bindaddr, nullptr, 0, 0, 2, &err);
+    ret = upnpDiscover(msec, bindaddr, minissdpdsock, 0, 0, 2, &err);
 #else
-    ret = upnpDiscover(msec, bindaddr, nullptr, 0, 0, &err);
+    ret = upnpDiscover(msec, bindaddr, minissdpdsock, 0, 0, &err);
 #endif
 
     have_err = err != UPNPDISCOVER_SUCCESS;
@@ -254,15 +315,30 @@ void tr_upnpDeletePortMapping(tr_upnp const* handle, char const* proto, tr_port 
     }
 }
 
-auto discover_and_validate_thread_func(std::string bindaddr) // NOLINT performance-unnecessary-value-param
+// NOLINTBEGIN(performance-unnecessary-value-param): the thread needs its own copies
+auto discover_and_validate_thread_func(
+    std::string bindaddr,
+    std::string bind_interface,
+    std::shared_ptr<std::atomic<bool> const> is_canceled)
+// NOLINTEND(performance-unnecessary-value-param)
 {
+    [[maybe_unused]] auto const socket_policy = ScopedSocketPolicy{ bind_interface, is_canceled.get() };
+    auto const is_bound = !std::empty(bind_interface);
+
     // If multicastif is not NULL, it will be used instead of the default
     // multicast interface for sending SSDP discover packets.
-    char const* multicastif = std::empty(bindaddr) ? nullptr : bindaddr.c_str();
-    auto* const devlist = upnp_discover(2000, multicastif);
+    // It can be an interface's address or, except on Windows, its name.
+    auto const& multicastif = is_bound ? bind_interface : bindaddr;
+
+    // A local minissdpd may know gateways from any interface, so skip it when bound.
+    char const* const minissdpdsock = is_bound ? "" : nullptr;
+
+    auto* const devlist = upnp_discover(2000, std::empty(multicastif) ? nullptr : multicastif.c_str(), minissdpdsock);
     auto result = std::make_unique<UpnpDiscoveryResult>();
     result->did_discover_device = devlist != nullptr;
-    if (result->did_discover_device) {
+    if (*is_canceled) {
+        freeUPNPDevlist(devlist);
+    } else if (result->did_discover_device) {
         errno = 0;
 #if (MINIUPNPC_API_VERSION >= 18)
         result->igd_status = UPNP_GetValidIGD(
@@ -303,6 +379,15 @@ tr_upnp* tr_upnpInit()
     return new tr_upnp();
 }
 
+bool tr_upnpCanBindInterface() noexcept
+{
+#ifdef MINIUPNPC_HAS_SOCKET_CALLBACK
+    return true;
+#else
+    return false;
+#endif
+}
+
 void tr_upnpClose(tr_upnp const* const handle)
 {
     if (handle != nullptr) {
@@ -317,8 +402,8 @@ void tr_upnpClose(tr_upnp const* const handle)
 
 void tr_upnpDiscard(tr_upnp* handle)
 {
-    // A discovery thread may still be running. It owns the shared state
-    // behind discover_future, so deleting the handle doesn't wait for it.
+    // A discovery thread may still be running. It shares ownership of what
+    // it uses, so deleting the handle cancels it without waiting for it.
     delete handle;
 }
 
@@ -328,16 +413,19 @@ tr_port_forwarding_state tr_upnpPulse(
     tr_port local_port,
     bool is_enabled,
     bool do_port_check,
-    std::string bindaddr)
+    std::string bindaddr,
+    std::string_view const bind_interface)
 {
+    [[maybe_unused]] auto const socket_policy = ScopedSocketPolicy{ bind_interface };
+
     if (is_enabled && handle->state == UpnpState::WillDiscover) {
         TR_ASSERT(!handle->discover_future);
 
-        auto task = std::packaged_task<std::unique_ptr<UpnpDiscoveryResult>(std::string)>{ discover_and_validate_thread_func };
+        auto task = std::packaged_task{ discover_and_validate_thread_func };
         handle->discover_future = task.get_future();
         handle->state = UpnpState::Discovering;
 
-        std::thread(std::move(task), std::move(bindaddr)).detach();
+        std::thread(std::move(task), std::move(bindaddr), std::string{ bind_interface }, handle->is_canceled).detach();
     }
 
     if (is_enabled && handle->state == UpnpState::Discovering && handle->discover_future &&

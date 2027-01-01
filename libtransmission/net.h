@@ -49,13 +49,17 @@ using tr_socket_t = SOCKET;
 #define EAFNOSUPPORT WSAEAFNOSUPPORT
 #undef EMSGSIZE
 #define EMSGSIZE WSAEMSGSIZE
+#undef ENETDOWN
+#define ENETDOWN WSAENETDOWN
 #undef ENETUNREACH
 #define ENETUNREACH WSAENETUNREACH
+#undef EOPNOTSUPP
+#define EOPNOTSUPP WSAEOPNOTSUPP
 #undef ETIMEDOUT
 #define ETIMEDOUT WSAETIMEDOUT
 
 #define sockerrno WSAGetLastError()
-#define set_sockerrno(save)
+#define set_sockerrno(save) WSASetLastError(save)
 #else
 /** @brief Platform-specific socket descriptor type. */
 using tr_socket_t = int;

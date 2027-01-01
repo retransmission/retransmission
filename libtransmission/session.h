@@ -1559,6 +1559,9 @@ private:
     // on_now_timer() rebinds when the live index no longer matches.
     unsigned bound_interface_index_ = 0U;
 
+    // Counts the changes of interface binding; see tr_web::binding_changed().
+    uint64_t binding_generation_ = 0U;
+
     tr_stats session_stats_{ config_dir_, time(nullptr), mayWriteConfigDir() };
 
     time_t torrents_loaded_time_ = 0;

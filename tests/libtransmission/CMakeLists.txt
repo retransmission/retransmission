@@ -49,6 +49,7 @@ target_sources(libtransmission-test
         peer-socket-tcp-test.cc
         peer-socket-utp-test.cc
         platform-test.cc
+        port-forwarding-test.cc
         quark-test.cc
         remove-test.cc
         rename-test.cc

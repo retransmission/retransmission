@@ -614,6 +614,12 @@ protected:
             [this] { return session_->udp_core_ ? session_->udp_core_->socket4() : TR_BAD_SOCKET; });
     }
 
+    // ends every UDP tracker connection, as its time limit would
+    void resetUdpTrackerConnections()
+    {
+        blockingRunInSessionThread([this] { session_->announcer_udp_->reset_connections(); });
+    }
+
     // whether the session has a DHT, read on the session thread
     [[nodiscard]] bool hasDht()
     {

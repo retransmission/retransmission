@@ -498,6 +498,69 @@ TEST_F(AnnouncerUdpTest, reconnectsAfterResetConnections)
     std::ignore = parseConnectionRequest(waitForAnnouncerToSendMessage(mediator));
 }
 
+// A stop still waiting for a connection ID would otherwise leave from the new address.
+TEST_F(AnnouncerUdpTest, resetConnectionsFailsWaitingRequests)
+{
+    auto mediator = MockMediator{};
+    auto announcer = tr_announcer_udp::create(mediator);
+    auto upkeep_timer = createUpkeepTimer(mediator, announcer);
+
+    auto const request = tr_announce_request{
+        .event = TR_ANNOUNCE_EVENT_STOPPED,
+        .port = tr_port::from_host(80),
+        .key = 0xCAFE,
+        .numwant = 0,
+        .up = 1,
+        .down = 2,
+        .corrupt = 3,
+        .leftUntilComplete = 100,
+        .announce_url = tr::shared_string{ "https://127.0.0.1/announce"sv },
+        .tracker_id = "fnord"s,
+        .peer_id = tr_peerIdInit(),
+        .info_hash = tr_rand_obj<tr_sha1_digest_t>(),
+        .log_name = {},
+    };
+    auto response = std::optional<tr_announce_response>{};
+    announcer->announce(request, [&response](tr_announce_response const& resp) { response = resp; });
+    std::ignore = parseConnectionRequest(waitForAnnouncerToSendMessage(mediator));
+    EXPECT_FALSE(response.has_value());
+
+    announcer->reset_connections();
+    ASSERT_TRUE(response.has_value());
+    EXPECT_FALSE(response->did_connect);
+    EXPECT_FALSE(response->did_timeout);
+    EXPECT_TRUE(announcer->is_idle());
+
+    // let the upkeep timer run a few times
+    mediator.sent_.clear();
+    std::ignore = tr::test::waitFor(mediator.eventBase(), [] { return false; }, 1s);
+    EXPECT_TRUE(std::empty(mediator.sent_));
+}
+
+// did_connect tells a stop that was sent from one that never left.
+TEST_F(AnnouncerUdpTest, resetConnectionsReportsSentRequests)
+{
+    auto mediator = MockMediator{};
+    auto announcer = tr_announcer_udp::create(mediator);
+    auto upkeep_timer = createUpkeepTimer(mediator, announcer);
+
+    auto [request, expected_response] = buildSimpleScrapeRequestAndResponse();
+    auto response = std::optional<tr_scrape_response>{};
+    announcer->scrape(request, [&response](tr_scrape_response const& resp) { response = resp; });
+
+    auto from = sockaddr_storage{};
+    auto* const from_ptr = reinterpret_cast<struct sockaddr*>(&from);
+    auto fromlen = socklen_t{};
+    auto const connect_transaction_id = parseConnectionRequest(waitForAnnouncerToSendMessage(mediator, from_ptr, &fromlen));
+    auto const connection_id = sendConnectionResponse(*announcer, connect_transaction_id, from_ptr, fromlen);
+    std::ignore = parseScrapeRequest(waitForAnnouncerToSendMessage(mediator), connection_id);
+    EXPECT_FALSE(response.has_value());
+
+    announcer->reset_connections();
+    ASSERT_TRUE(response.has_value());
+    EXPECT_TRUE(response->did_connect);
+}
+
 // A "blocked" binding refuses the request socket, but not the system resolver.
 TEST_F(AnnouncerUdpTest, doesNotLookUpTrackersWhileBlocked)
 {

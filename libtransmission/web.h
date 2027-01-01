@@ -50,6 +50,9 @@ public:
     struct Binding {
         BindAddresses bind_addresses;
         std::optional<std::string> bind_interface;
+
+        // Grows with each change that binding_changed() reports.
+        uint64_t generation = 0U;
     };
 
     class FetchOptions
@@ -140,8 +143,9 @@ public:
         // Maximum time to wait before timeout
         std::chrono::seconds timeout_secs = DefaultTimeoutSecs;
 
-        // Whether shutdown waits for this fetch, up to its deadline, as for a
-        // tracker's "stopped" announce. Shutdown cancels every other fetch.
+        // For a tracker's "stopped" announce, which must go out on the binding it
+        // was made with. binding_changed() leaves this fetch alone, and shutdown
+        // waits for it, up to the deadline. Both cancel every other fetch.
         bool finish_at_shutdown = false;
 
         // If set, overrides the default TLS certificate verification (which is
@@ -186,6 +190,11 @@ public:
 
     void network_changed();
 
+    // Cancel, as failed connections, the fetches made with a binding older than
+    // `generation`, except those marked finish_at_shutdown. They complete on
+    // the curl thread, after this returns.
+    void binding_changed(uint64_t generation);
+
     [[nodiscard]] bool is_idle() const;
 
     // To give finish_at_shutdown tasks a chance to finish,
@@ -229,7 +238,7 @@ public:
         }
 
         // What fetch() reads. A mediator whose binding can change while fetch() runs
-        // overrides this to read both parts at once.
+        // overrides this to read every part at once.
         [[nodiscard]] virtual Binding binding() const
         {
             return { .bind_addresses = bind_addresses(), .bind_interface = bind_interface() };

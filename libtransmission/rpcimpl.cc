@@ -1554,6 +1554,11 @@ void onPortTested(tr_web::FetchResponse const& web_response)
     }
 
     auto const port_is_open = body.starts_with('1');
+    if (!port_is_open && !body.starts_with('0')) { // e.g. a captive portal's page
+        tr_rpc_idle_done(data, Error::FETCH_ERROR, "Couldn't test port: unexpected response"sv);
+        return;
+    }
+
     data->args_out.try_emplace(TR_KEY_port_is_open, port_is_open);
     tr_rpc_idle_done(data, Error::SUCCESS, {});
 }
@@ -1564,8 +1569,6 @@ void portTest(tr_session* session, tr_variant::Map const& args_in, struct tr_rpc
 
     static auto constexpr TimeoutSecs = 20s;
 
-    auto const port = session->advertisedPeerPort();
-    auto url = fmt::format("{:s}/{:d}", TR_PROJ_URL_PORTCHECK, port.host());
     auto ip_proto = std::optional<tr_web::FetchOptions::IPProtocol>{};
 
     if (auto const val = args_in.value_if<std::string_view>(TR_KEY_ip_protocol); val) {
@@ -1581,16 +1584,20 @@ void portTest(tr_session* session, tr_variant::Map const& args_in, struct tr_rpc
         }
     }
 
-    auto options = tr_web::FetchOptions{
-        std::move(url),
-        [](tr_web::FetchResponse const& r) { onPortTested(r); },
-        idle_data,
-    };
-    options.timeout_secs = TimeoutSecs;
-    if (ip_proto) {
-        options.ip_proto = *ip_proto;
-    }
-    session->fetch(std::move(options));
+    // Settings changes wait their turn for the session thread. Wait behind them,
+    // so that a test asked for after a change uses the new port and binding.
+    session->run_in_session_thread([session, idle_data, ip_proto] {
+        auto options = tr_web::FetchOptions{
+            fmt::format("{:s}/{:d}", TR_PROJ_URL_PORTCHECK, session->advertisedPeerPort().host()),
+            [](tr_web::FetchResponse const& r) { onPortTested(r); },
+            idle_data,
+        };
+        options.timeout_secs = TimeoutSecs;
+        if (ip_proto) {
+            options.ip_proto = *ip_proto;
+        }
+        session->fetch(std::move(options));
+    });
 }
 
 // ---

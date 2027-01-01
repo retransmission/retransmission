@@ -156,6 +156,20 @@ public:
         tr_announce_response const& response);
     void onScrapeDone(tr_scrape_response const& response);
 
+    // Call with the answer to a "stopped" that may be its tier's `flushed_stop`.
+    void onFlushedStopDone(size_t tier_id, uint64_t announce_id, tr_announce_response const& response);
+
+    [[nodiscard]] constexpr auto next_announce_id() noexcept
+    {
+        return ++announce_id_;
+    }
+
+    // Changes with each flushStops(), so an answer can tell it's stale.
+    [[nodiscard]] constexpr auto flush_token() const noexcept
+    {
+        return flush_token_;
+    }
+
     [[nodiscard]] tr_scrape_info* scrape_info(tr::shared_string url)
     {
         if (std::empty(url)) {
@@ -226,6 +240,9 @@ private:
     std::unique_ptr<tr::Timer> const upkeep_timer_;
 
     std::set<tr_announce_request, StopsCompare> stops_;
+
+    uint64_t flush_token_ = 0U;
+    uint64_t announce_id_ = 0U;
 
     bool is_shutting_down_ = false;
 };
@@ -464,6 +481,17 @@ struct tr_tier { // NOLINT(bugprone-exception-escape): falsely reports on MSVC S
     /* number of up/down/corrupt bytes since the last time we sent an
      * "event=stopped" message that was acknowledged by the tracker */
     std::array<uint64_t, 3> byteCounts = {};
+
+    // The "stopped" that flushStops() cleared byteCounts for, and what they were.
+    // Unset once the tier announces again: its tracker may count from that announce,
+    // so putting these back would report the same traffic twice.
+    struct FlushedStop {
+        uint64_t announce_id = 0U;
+        std::array<uint64_t, 3> byte_counts = {};
+    };
+    std::optional<FlushedStop> flushed_stop;
+
+    uint64_t announce_id = 0U; // the latest announce's
 
     std::vector<tr_tracker> trackers;
 
@@ -1164,9 +1192,35 @@ void tr_announcer_impl::removeTorrent(tr_torrent* tor)
     delete ta;
 }
 
+void tr_announcer_impl::onFlushedStopDone(
+    size_t const tier_id,
+    uint64_t const announce_id,
+    tr_announce_response const& response)
+{
+    using namespace announce_helpers;
+
+    auto* const tier = getTier(this, response.info_hash, tier_id);
+    if (tier == nullptr || !tier->flushed_stop || tier->flushed_stop->announce_id != announce_id) {
+        return;
+    }
+
+    // If the stop never left, the next announce must report its traffic.
+    if (!response.did_connect && !response.did_timeout) {
+        for (size_t i = 0U; i < std::size(tier->byteCounts); ++i) {
+            tier->byteCounts[i] += tier->flushed_stop->byte_counts[i];
+        }
+    }
+    tier->flushed_stop.reset();
+}
+
 void tr_announcer_impl::flushStops()
 {
     using namespace announce_helpers;
+
+    // the stops of removed torrents
+    flushCloseMessages();
+
+    ++flush_token_;
 
     for (auto* const tor : session->torrents()) {
         auto* const ta = tor->torrent_announcer;
@@ -1175,30 +1229,41 @@ void tr_announcer_impl::flushStops()
         }
 
         for (auto& tier : ta->tiers) {
-            // A tier mid-announce, or with "completed" still ahead of its stop, keeps
-            // its queue: its tracker must hear those events before the "stopped".
-            if (auto& events = tier.announce_events;
-                tier.isAnnouncing || std::size(events) != 1U || events.front() != TR_ANNOUNCE_EVENT_STOPPED) {
-                continue;
+            auto const has_stop = std::ranges::find(tier.announce_events, TR_ANNOUNCE_EVENT_STOPPED) !=
+                std::ranges::end(tier.announce_events);
+
+            if (has_stop || tier.isAnnouncing) {
+                // Like removeTorrent(), skip trackers that never saw us start.
+                // One that has yet to answer an announce may have.
+                if (tier.isAnnouncing || (tier.isRunning && tier.lastAnnounceSucceeded)) {
+                    // The stop reports the traffic, so the next "started" counts afresh.
+                    // onFlushedStopDone() puts the counts back if the stop never leaves.
+                    // With no stop queued, the announce in flight is the stop.
+                    auto const announce_id = has_stop ? next_announce_id() : tier.announce_id;
+                    auto const req = create_announce_request(this, tor, &tier, TR_ANNOUNCE_EVENT_STOPPED);
+                    tier.flushed_stop = { .announce_id = announce_id, .byte_counts = std::exchange(tier.byteCounts, {}) };
+
+                    if (has_stop) {
+                        announce(req, [this, session = session, tier_id = tier.id, announce_id](auto const& response) {
+                            if (session->announcer_) {
+                                onFlushedStopDone(tier_id, announce_id, response);
+                            }
+                        });
+                    }
+                }
+
+                tier.announce_events.clear();
+                tier_update_announce_priority(&tier);
+                tier.isAnnouncing = false;
+                tier.isRunning = false;
             }
 
-            tier.announce_events.clear();
-            tier_update_announce_priority(&tier);
-
-            // like removeTorrent(), skip trackers that never saw us start
-            if (tier.isRunning && tier.lastAnnounceSucceeded) {
-                stops_.emplace(create_announce_request(this, tor, &tier, TR_ANNOUNCE_EVENT_STOPPED));
-
-                // the stop reported these; the next "started" counts afresh
-                tier.byteCounts[TR_ANN_UP] = 0;
-                tier.byteCounts[TR_ANN_DOWN] = 0;
-                tier.byteCounts[TR_ANN_CORRUPT] = 0;
+            if (tier.isScraping) {
+                tier.isScraping = false;
+                tier.scrapeAt = tr_time();
             }
-            tier.isRunning = false;
         }
     }
-
-    flushCloseMessages();
 }
 
 // --- SCRAPE
@@ -1412,11 +1477,13 @@ void multiscrape(tr_announcer_impl* announcer, std::vector<tr_tier*> const& tier
 
     /* send the requests we just built */
     for (size_t i = 0; i < request_count; ++i) {
-        announcer->scrape(requests[i], [session = announcer->session, announcer](tr_scrape_response const& response) {
-            if (session->announcer_) {
-                announcer->onScrapeDone(response);
-            }
-        });
+        announcer->scrape(
+            requests[i],
+            [session = announcer->session, announcer, token = announcer->flush_token()](tr_scrape_response const& response) {
+                if (session->announcer_ && announcer->flush_token() == token) {
+                    announcer->onScrapeDone(response);
+                }
+            });
     }
 }
 
@@ -1473,15 +1540,28 @@ void tierAnnounce(tr_announcer_impl* announcer, tr_tier* tier)
 
     tier->isAnnouncing = true;
     tier->lastAnnounceStartTime = now;
+    tier->flushed_stop.reset();
+    tier->announce_id = announcer->next_announce_id();
 
     auto const tier_id = tier->id;
     auto const is_running_on_success = tor->is_running();
 
     announcer->announce(
         req,
-        [session = announcer->session, announcer, tier_id, event, is_running_on_success](tr_announce_response const& response) {
-            if (session->announcer_) {
+        [session = announcer->session,
+         announcer,
+         token = announcer->flush_token(),
+         tier_id,
+         announce_id = tier->announce_id,
+         event,
+         is_running_on_success](tr_announce_response const& response) {
+            if (!session->announcer_) {
+                return;
+            }
+            if (announcer->flush_token() == token) {
                 announcer->onAnnounceDone(tier_id, event, is_running_on_success, response);
+            } else {
+                announcer->onFlushedStopDone(tier_id, announce_id, response);
             }
         });
 }
