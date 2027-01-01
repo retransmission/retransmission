@@ -72,6 +72,7 @@ namespace tr::test
 
 class RenameTest_multifileTorrent_Test;
 class RenameTest_singleFilenameTorrent_Test;
+class ResumeTest_oldSmallPieceProgressStopsRunningTorrent_Test;
 class TorrentDiskIoTest_hashResultForInvalidatedPieceIsDropped_Test;
 class TorrentDiskIoTest_lazyCheckOfALostPieceIsDropped_Test;
 class TorrentDiskIoTest_stoppingCancelsInFlightLazyPieceCheckAndClosesFiles_Test;
@@ -93,6 +94,7 @@ struct tr_torrent {
     public:
         void load_checked_pieces(tr_bitfield const& checked, time_t const* mtimes /*file_count()*/);
         void load_blocks(tr_bitfield blocks);
+        void reject_blocks(std::string_view msg);
         void load_completion_move_pending(bool val) noexcept;
         void load_date_added(time_t when) noexcept;
         void load_date_done(time_t when) noexcept;
@@ -115,6 +117,7 @@ struct tr_torrent {
     private:
         friend class tr::test::RenameTest_multifileTorrent_Test;
         friend class tr::test::RenameTest_singleFilenameTorrent_Test;
+        friend class tr::test::ResumeTest_oldSmallPieceProgressStopsRunningTorrent_Test;
         friend class tr::test::UploadTest;
         friend struct tr_torrent;
 

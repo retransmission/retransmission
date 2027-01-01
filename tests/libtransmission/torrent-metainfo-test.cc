@@ -420,6 +420,20 @@ TEST_F(TorrentMetainfoTest, piecesKeyTest)
     }
 }
 
+TEST_F(TorrentMetainfoTest, acceptsSmallV1Pieces)
+{
+    auto benc = "d4:infod6:lengthi32768e4:name4:test12:piece lengthi8192e6:pieces80:"s;
+    benc += std::string(80U, 'a');
+    benc += "ee";
+
+    auto tm = tr_torrent_metainfo{};
+    ASSERT_TRUE(tm.parse_benc(benc));
+    EXPECT_EQ(8192U, tm.piece_size());
+    EXPECT_EQ(4U, tm.piece_count());
+    EXPECT_EQ(4U, tm.block_count());
+    EXPECT_EQ(8192U, tm.block_info().block_size());
+}
+
 TEST_F(TorrentMetainfoTest, pathKeyTest)
 {
     static auto constexpr BadTorrents = std::array{ "dup-files.torrent"sv };
@@ -603,7 +617,7 @@ TEST_F(TorrentMetainfoTest, acceptsSizesAtTheLimits)
     ASSERT_TRUE(tm.parse_benc(makeSingleFileBenc(20000, 8192, 3U), &error)) << error;
     EXPECT_EQ(8192U, tm.piece_size());
     EXPECT_EQ(3U, tm.piece_count());
-    EXPECT_EQ(2U, tm.block_info().block_count());
+    EXPECT_EQ(3U, tm.block_info().block_count());
 
     ASSERT_TRUE(tm.parse_benc(makeSingleFileBenc(1, MaxPieceSize), &error)) << error;
     EXPECT_EQ(MaxPieceSize, tm.piece_size());

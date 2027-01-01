@@ -1131,7 +1131,7 @@ void tr_torrent::init(tr_torrent_builder const& builder)
     auto const start_if_stable = [bypass_queue](tr_torrent* const tor, std::optional<bool> const has_any_local_data) {
         if (tor->start_when_stable_) {
             tor->start(bypass_queue, has_any_local_data);
-        } else {
+        } else if (!tor->error().is_local_error()) {
             set_local_error_if_files_disappeared(tor, has_any_local_data);
         }
     };
@@ -3484,6 +3484,24 @@ tr_bitfield const& tr_torrent::ResumeHelper::blocks() const noexcept
 void tr_torrent::ResumeHelper::load_blocks(tr_bitfield blocks)
 {
     tor_.completion_.set_blocks(std::move(blocks));
+}
+
+void tr_torrent::ResumeHelper::reject_blocks(std::string_view const msg)
+{
+    tor_.completion_.set_blocks(tr_bitfield{ tor_.block_count() });
+    tor_.checked_pieces_.set_has_none();
+    tor_.completeness_ = tor_.completion_.status();
+    tor_.completion_move_pending_ = false;
+    tor_.start_when_stable_ = false;
+    tor_.set_is_queued(false);
+    tor_.error().set_local_error(
+        fmt::format(
+            fmt::runtime(_("Could not load progress from resume file! Please verify local data: {msg}")),
+            fmt::arg("msg", msg)));
+
+    if (tor_.activity() != TR_STATUS_STOPPED) {
+        tr_torrentStop(&tor_);
+    }
 }
 
 // ---
