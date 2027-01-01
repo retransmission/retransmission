@@ -20,7 +20,9 @@
 class tr_natpmp
 {
 public:
-    tr_natpmp()
+    // 0 means the default route's router
+    explicit tr_natpmp(in_addr_t gateway = 0)
+        : gateway_{ gateway }
     {
         natpmp_.s = static_cast<decltype(natpmp_.s)>(TR_BAD_SOCKET);
     }
@@ -60,6 +62,8 @@ private:
     void setCommandTime();
 
     natpmp_t natpmp_ = {};
+
+    in_addr_t const gateway_;
 
     tr_port local_port_;
     tr_port advertised_port_;

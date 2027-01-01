@@ -1,0 +1,326 @@
+// This file Copyright © Retransmission authors and contributors.
+// It may be used under GPLv2 (SPDX: GPL-2.0-only), GPLv3 (SPDX: GPL-3.0-only),
+// or any future license endorsed by Mnemosaic LLC.
+// License text can be found in the licenses/ folder.
+
+#include <algorithm>
+#include <array>
+#include <chrono>
+#include <cstdint>
+#include <ctime>
+#include <functional>
+#include <optional>
+#include <thread>
+#include <vector>
+
+#include <event2/util.h>
+
+#include <gtest/gtest.h>
+
+#define LIBTRANSMISSION_PORT_FORWARDING_MODULE
+
+#include <libtransmission/macros.h> // TR_IF_WIN32
+#include <libtransmission/net.h>
+#include <libtransmission/port-forwarding-natpmp.h>
+#include <libtransmission/utils.h> // tr_time(), tr_timeUpdate()
+
+#include "test-fixtures.h"
+
+using namespace std::literals;
+
+namespace tr::test
+{
+namespace
+{
+
+// Answers NAT-PMP (RFC 6886) requests on 127.0.0.1:5351, granting what is asked.
+class FakeNatpmpGateway
+{
+public:
+    struct Request {
+        uint8_t opcode = 0;
+        uint16_t internal_port = 0;
+        uint16_t external_port = 0; // suggested by the client
+        uint32_t lifetime = 0;
+
+        [[nodiscard]] bool isUnmap() const noexcept
+        {
+            return opcode != 0U && lifetime == 0U;
+        }
+    };
+
+    FakeNatpmpGateway()
+        : sock_{ socket(AF_INET, SOCK_DGRAM, 0) }
+    {
+        if (!is_valid_socket(sock_)) {
+            return;
+        }
+
+        auto addr = sockaddr_in{};
+        addr.sin_family = AF_INET;
+        addr.sin_port = htons(NATPMP_PORT);
+        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        if (bind(sock_, reinterpret_cast<sockaddr const*>(&addr), sizeof(addr)) != 0 ||
+            evutil_make_socket_nonblocking(sock_) != 0) {
+            tr_net_close_socket(sock_);
+            sock_ = TR_BAD_SOCKET;
+        }
+    }
+
+    ~FakeNatpmpGateway()
+    {
+        if (is_valid_socket(sock_)) {
+            tr_net_close_socket(sock_);
+        }
+    }
+
+    FakeNatpmpGateway(FakeNatpmpGateway const&) = delete;
+    FakeNatpmpGateway(FakeNatpmpGateway&&) = delete;
+    FakeNatpmpGateway& operator=(FakeNatpmpGateway const&) = delete;
+    FakeNatpmpGateway& operator=(FakeNatpmpGateway&&) = delete;
+
+    [[nodiscard]] bool isListening() const noexcept
+    {
+        return is_valid_socket(sock_);
+    }
+
+    [[nodiscard]] auto const& requests() const noexcept
+    {
+        return requests_;
+    }
+
+    // RFC 6886 result codes for later replies; 0 is success
+    void setAddressResultCode(uint16_t code) noexcept
+    {
+        address_result_code_ = code;
+    }
+
+    void setMapResultCode(uint16_t code) noexcept
+    {
+        map_result_code_ = code;
+    }
+
+    void setUnmapResultCode(uint16_t code) noexcept
+    {
+        unmap_result_code_ = code;
+    }
+
+    // grant external port = internal port + `offset`
+    void setExternalPortOffset(uint16_t offset) noexcept
+    {
+        external_port_offset_ = offset;
+    }
+
+    // answers every request, until none comes for a while.
+    // Loopback may deliver a packet after send() returns (macOS, BSD).
+    void serve()
+    {
+        for (;;) {
+            auto buf = std::array<uint8_t, 16>{};
+            auto peer = sockaddr_in{};
+            auto peer_len = socklen_t{ sizeof(peer) };
+            auto len = TR_IF_WIN32(int, ssize_t){ -1 };
+            auto const receive = [&] {
+                len = recvfrom(
+                    sock_,
+                    reinterpret_cast<char*>(std::data(buf)),
+                    std::size(buf),
+                    0,
+                    reinterpret_cast<sockaddr*>(&peer),
+                    &peer_len);
+                return len >= 0;
+            };
+            if (!waitFor(receive, 50ms) || len < 2 || buf[0] != 0U) {
+                return;
+            }
+
+            auto request = Request{ .opcode = buf[1] };
+            auto reply = std::vector<uint8_t>{ 0U, static_cast<uint8_t>(128U + request.opcode) };
+            if (request.opcode == 0U) { // public address
+                put16(reply, address_result_code_);
+                put32(reply, 1U); // seconds since the router's mappings were reset
+                reply.insert(std::end(reply), { 203U, 0U, 113U, 7U });
+            } else if (len >= 12) { // port mapping; lifetime 0 means unmap
+                request.internal_port = get16(&buf[4]);
+                request.external_port = get16(&buf[6]);
+                request.lifetime = get32(&buf[8]);
+                put16(reply, request.lifetime == 0U ? unmap_result_code_ : map_result_code_);
+                put32(reply, 1U);
+                put16(reply, request.internal_port);
+                put16(reply, static_cast<uint16_t>(request.internal_port + external_port_offset_));
+                put32(reply, request.lifetime);
+            } else {
+                continue;
+            }
+
+            requests_.push_back(request);
+            auto const n_sent = sendto(
+                sock_,
+                reinterpret_cast<char const*>(std::data(reply)),
+                static_cast<int>(std::size(reply)),
+                0,
+                reinterpret_cast<sockaddr const*>(&peer),
+                peer_len);
+            EXPECT_EQ(std::size(reply), static_cast<size_t>(n_sent));
+        }
+    }
+
+private:
+    static void put16(std::vector<uint8_t>& out, uint16_t val)
+    {
+        out.push_back(static_cast<uint8_t>(val >> 8U));
+        out.push_back(static_cast<uint8_t>(val));
+    }
+
+    static void put32(std::vector<uint8_t>& out, uint32_t val)
+    {
+        put16(out, static_cast<uint16_t>(val >> 16U));
+        put16(out, static_cast<uint16_t>(val));
+    }
+
+    [[nodiscard]] static uint16_t get16(uint8_t const* in)
+    {
+        return static_cast<uint16_t>((in[0] << 8U) | in[1]);
+    }
+
+    [[nodiscard]] static uint32_t get32(uint8_t const* in)
+    {
+        return (static_cast<uint32_t>(get16(in)) << 16U) | get16(in + 2);
+    }
+
+    tr_socket_t sock_;
+    uint16_t address_result_code_ = 0U;
+    uint16_t map_result_code_ = 0U;
+    uint16_t unmap_result_code_ = 0U;
+    uint16_t external_port_offset_ = 0U;
+    std::vector<Request> requests_;
+};
+
+auto constexpr PortA = tr_port::from_host(51413);
+auto constexpr PortB = tr_port::from_host(51414);
+
+class PortForwardingNatpmpTest : public TransmissionTest
+{
+protected:
+    using Result = tr_natpmp::PulseResult;
+
+    void SetUp() override
+    {
+        TransmissionTest::SetUp();
+        saved_time_ = tr_time();
+        tr_timeUpdate(std::time(nullptr));
+        reset();
+        if (!gateway_->isListening()) {
+            GTEST_SKIP() << "could not bind UDP 127.0.0.1:" << NATPMP_PORT;
+        }
+    }
+
+    void TearDown() override
+    {
+        tr_timeUpdate(saved_time_);
+        TransmissionTest::TearDown();
+    }
+
+    // a new router and a new tr_natpmp, for each case of a table
+    void reset()
+    {
+        natpmp_.emplace(htonl(INADDR_LOOPBACK));
+        gateway_.reset(); // free the port first
+        gateway_.emplace();
+    }
+
+    // one pulse, then the router (if there is one) answers
+    Result pulseOnce(tr_port port, bool is_enabled = true)
+    {
+        auto const result = natpmp_->pulse(port, is_enabled);
+        if (gateway_) {
+            gateway_->serve();
+        }
+        return result;
+    }
+
+    // tr_natpmp spaces its requests by tr_time(), so the clock is moved by `step`
+    Result pulseUntil(tr_port port, std::function<bool(Result const&)> const& done, time_t step)
+    {
+        auto result = Result{};
+        for (int i = 0; i < 100; ++i) {
+            result = pulseOnce(port);
+            if (done(result)) {
+                break;
+            }
+
+            std::this_thread::sleep_for(10ms); // let the reply reach natpmp's socket
+            tr_timeUpdate(tr_time() + step);
+        }
+        return result;
+    }
+
+    Result pulseUntil(tr_port port, tr_port_forwarding_state wanted, time_t step = 10)
+    {
+        return pulseUntil(port, [wanted](Result const& result) { return result.state == wanted; }, step);
+    }
+
+    // the router has the request; its reply waits unread
+    void pulseUntilMapRequested(tr_port port)
+    {
+        auto const requested = [this](Result const&) {
+            return !std::empty(requests()) && requests().back().opcode == NATPMP_PROTOCOL_TCP;
+        };
+        (void)pulseUntil(port, requested, 0);
+        ASSERT_FALSE(std::empty(requests()));
+        std::this_thread::sleep_for(10ms);
+    }
+
+    void map(tr_port port)
+    {
+        ASSERT_EQ(TR_PORT_MAPPED, pulseUntil(port, TR_PORT_MAPPED).state);
+    }
+
+    // renew a mapping of `port` and have the router refuse it
+    void refuseRenewal(tr_port port)
+    {
+        gateway_->setMapResultCode(4); // out of resources
+        tr_timeUpdate(natpmp_->renewTime());
+        ASSERT_EQ(TR_PORT_ERROR, pulseUntil(port, TR_PORT_ERROR, 1).state);
+        gateway_->setMapResultCode(0);
+    }
+
+    [[nodiscard]] std::vector<FakeNatpmpGateway::Request> const& requests() const
+    {
+        return gateway_->requests();
+    }
+
+    [[nodiscard]] bool unmapped(tr_port port) const
+    {
+        return std::ranges::any_of(requests(), [port](auto const& r) { return r.isUnmap() && r.internal_port == port.host(); });
+    }
+
+    std::optional<FakeNatpmpGateway> gateway_;
+    std::optional<tr_natpmp> natpmp_;
+
+private:
+    time_t saved_time_ = {};
+};
+
+} // namespace
+
+TEST_F(PortForwardingNatpmpTest, mapsAsSoonAsTheGatewayAnswers)
+{
+    auto const result = pulseUntil(PortA, TR_PORT_MAPPED, 0); // the clock stands still
+    EXPECT_EQ(TR_PORT_MAPPED, result.state);
+    EXPECT_EQ(PortA, result.local_port);
+}
+
+TEST_F(PortForwardingNatpmpTest, renewsAtHalfTheLease)
+{
+    ASSERT_NO_FATAL_FAILURE(map(PortA));
+    auto const n_requests = std::size(requests());
+    tr_timeUpdate(natpmp_->renewTime() - 1);
+    (void)pulseOnce(PortA);
+    EXPECT_EQ(n_requests, std::size(requests()));
+    tr_timeUpdate(natpmp_->renewTime());
+    (void)pulseOnce(PortA);
+    EXPECT_EQ(n_requests + 1U, std::size(requests()));
+}
+
+} // namespace tr::test

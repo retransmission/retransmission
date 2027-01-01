@@ -63,7 +63,7 @@ void tr_natpmp::setCommandTime()
 tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
 {
     if (is_enabled && state_ == State::Discover) {
-        int val = initnatpmp(&natpmp_, 0, 0);
+        int val = initnatpmp(&natpmp_, gateway_ != 0 ? 1 : 0, gateway_);
         log_val("initnatpmp", val);
         val = sendpublicaddressrequest(&natpmp_);
         log_val("sendpublicaddressrequest", val);
@@ -72,7 +72,7 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
         setCommandTime();
     }
 
-    if (state_ == State::RecvPub && canSendCommand()) {
+    if (state_ == State::RecvPub) {
         natpmpresp_t response;
         auto const val = readnatpmpresponseorretry(&natpmp_, &response);
         log_val("readnatpmpresponseorretry", val);
@@ -82,6 +82,7 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
             evutil_inet_ntop(AF_INET, &response.pnu.publicaddress.addr, std::data(str), std::size(str));
             tr_logAddInfo(fmt::format("Found public address '{address}'", fmt::arg("address", std::data(str))));
             state_ = State::Idle;
+            command_time_ = 0;
         } else if (val != NATPMP_TRYAGAIN) {
             state_ = State::Err;
         }
@@ -109,6 +110,7 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
         log_val("readnatpmpresponseorretry", val);
 
         if (val >= 0) {
+            command_time_ = 0;
             auto const unmapped_port = tr_port::from_host(resp.pnu.newportmapping.privateport);
 
             tr_logAddInfo(fmt::format("Port {port} is no longer forwarded", fmt::arg("port", unmapped_port.host())));
@@ -148,6 +150,7 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
 
         if (val >= 0) {
             state_ = State::Idle;
+            command_time_ = 0;
             is_mapped_ = true;
             renew_time_ = tr_time() + (resp.pnu.newportmapping.lifetime / 2);
             local_port_ = tr_port::from_host(resp.pnu.newportmapping.privateport);
