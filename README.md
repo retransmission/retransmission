@@ -11,7 +11,9 @@ Visit https://retransmission.org/ for more information.
 
 ## Documentation
 
-[Retransmission's documentation](docs/README.md) is currently out-of-date, but the team has recently begun a new project to update it and is looking for volunteers. If you're interested, please feel free to submit pull requests!
+The [documentation index](docs/README.md) covers using Retransmission, running a server,
+developing clients, integrating with the RPC API and maintaining releases.
+Contributions to the documentation are welcome.
 
 ## Command line interface notes
 

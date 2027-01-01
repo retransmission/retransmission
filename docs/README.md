@@ -1,54 +1,65 @@
-# 1. General help #
-New to Retransmission?
-  * Try the help in Retransmission's "Help" menu.
-  * simplehelp.net has an introduction for [Transmission on Macs](https://www.simplehelp.net/2008/07/17/how-to-use-transmission-as-your-bittorrent-client-os-x/).
-  * Jun Azua has an introduction for [Transmission GUI on Linux](https://www.junauza.com/2009/01/how-to-use-bittorrent-in-linux.html).
-  * Running Retransmission [without a GUI](./Headless-Usage.md)
-  * Using Retransmission [from a web browser](./Web-Interface.md)
+# Retransmission documentation
 
-Want to learn more?
-  * Visit our [forums](https://forum.retransmission.org/)
-  * Visit our [IRC](https://en.wikipedia.org/wiki/IRC) channel: [#transmission on Libera.Chat](https://web.libera.chat/#transmission)
-  * Follow us on [Twitter](https://twitter.com/transmissionbt)
+## Using Retransmission
 
-Want to contribute?
+- [Find configuration files](Configuration-Files.md) or [edit settings](Editing-Configuration-Files.md)
+- [Read peer status flags](Peer-Status-Text.md) and [manage blocklists](Blocklists.md)
+- [Troubleshoot slow transfers](Why-Are-My-Speeds-So-Slow.md) or [blocked traffic](Blocked-Traffic.md)
+- [Diagnose a closed port](Why-is-my-port-closed.md) and [set up port forwarding](Port-Forwarding-Guide.md)
+- [Why does Retransmission download parts of files I skipped?](Transmission-is-Downloading-Files-I-Asked-It-To-Not-Download.md)
 
-Much of this documentation is out-of-date or could be improved. Pull requests are greatly appreciated!
-# 2. FAQ #
-* Q: Can I download a torrent's pieces in order?
+### Can I download pieces in order?
 
-  A: Yes, since Transmission 4.1.0. Use the [configuration option](./Editing-Configuration-Files.md) "sequential_download": true to enable it for newly added torrents. For a single torrent, use `retransmission-remote --sequential-download` or the `sequential_download` argument of the [RPC](rpc-spec.md) `torrent_set` method.
-* [Why are my speeds so slow?](./Why-Are-My-Speeds-So-Slow.md)
-* [Why is my port closed?](./Why-is-my-port-closed.md)
-* Q: How can I prevent the fragmentation of my downloaded files? 
+Set `"sequential_download": true` in the [configuration file](Editing-Configuration-Files.md)
+for newly added torrents. For a single torrent, use `retransmission-remote`
+with `--sequential-download` or set `sequential_download` through the
+[`torrent_set` RPC method](rpc-spec.md).
 
-  A: Use the [configuration option](./Editing-Configuration-Files.md) "preallocation": 2. On Linux and macOS, the default of 1 already avoids most fragmentation.
-# 3. More documentation #
- * [Configuration files](./Configuration-Files.md)
- * [Editing configuration files](./Editing-Configuration-Files.md)
- * [Environment variables](Environment-Variables.md)
- * [Extending Retransmission using scripts](./Scripts.md)
- * [Blocklists](./Blocklists.md)
- * [How to build Retransmission](Building-Transmission.md)
- * [How to sign releases](Signing-Releases.md)
- * [RPC protocol specification](rpc-spec.md)
- * [Retransmission's Peer ID and User-Agent headers](Peer-ID-and-User-Agent.md)
- * [Peer status text explained](Peer-Status-Text.md)
- * [Securing Transmission's RPC interface with an open-source reverse proxy (External Link)](https://www.pomerium.com/docs/guides/transmission)
+### How can I reduce file fragmentation?
 
-# 3. Report a problem / request a feature #
-  * [Check](https://github.com/retransmission/retransmission/issues) whether the problem has already been reported.
-  * If you do not see a ticket matching your problem or feature, then [add a new ticket](https://github.com/retransmission/retransmission/issues/new).
-  * If you _do_ see an existing ticket, please add a comment there. The more users are interested in a ticket, the higher its priority.
+The default [preallocation setting](Editing-Configuration-Files.md) of `1`
+already reserves space on supported Linux and macOS filesystems.
+Set `"preallocation": 2` to reserve all space up front. This can take
+longer for large files.
 
-# 4. For contributors #
-Retransmission is a volunteer project and welcomes help.
-Please contact us if you are interested in supporting Retransmission in any of the following ways:
+## Running a server
 
-  * Code contribution
-  * Testing
-  * [Language translations](Translating.md)
-  * Bug and request management
-  * Documentation and Wiki editing
-  * [Donations](https://retransmission.org/donate)
-  * If you want to alert us of a security vulnerability, please email security@retransmission.org. Please note that general support questions belong on the forum, and will be ignored if sent to this email address.
+- [Run the daemon without a GUI](Headless-Usage.md)
+- [Control Retransmission from a browser](Web-Interface.md)
+- [Configure environment variables](Environment-Variables.md)
+- [Automate Retransmission with scripts](Scripts.md)
+
+## Developing Retransmission
+
+- [Start contributing](../CONTRIBUTING.md) and [explore the architecture](Transmission-Architecture.md)
+- [Build from source](Building-Transmission.md) or [test a pull request](Testing-Transmission.md)
+- [Work on the web client](../web/README.md)
+- [Profile transfer performance](../tools/profiling/README.md)
+- [Translate the interface](Translating.md)
+
+## Integrating with Retransmission
+
+- [RPC protocol specification](rpc-spec.md)
+- [Peer ID and User-Agent headers](Peer-ID-and-User-Agent.md)
+- [Torrent resume file format](Transmission-Resume-Files.md)
+
+## Maintaining Retransmission
+
+- [Sign Windows releases](Signing-Releases.md)
+- [Manage CI caches](../.github/CACHE_POLICY.md)
+- [Browse release notes](../news/)
+- Historical Transmission references for [older releases](Previous-Releases.md) and [release notes](Release-Notes.md)
+
+## Getting help and reporting problems
+
+Ask for help on the [forum](https://forum.retransmission.org/) or in
+[#transmission on Libera.Chat](https://web.libera.chat/#transmission).
+
+[Search existing issues](https://github.com/retransmission/retransmission/issues)
+before [reporting a bug](Bug-Submission.md) or
+[requesting a feature](https://github.com/retransmission/retransmission/issues/new/choose).
+If an issue already exists, add your findings there.
+
+Report security vulnerabilities privately to [security@retransmission.org](mailto:security@retransmission.org).
+
+You can also support the project with a [donation](https://retransmission.org/donate).
