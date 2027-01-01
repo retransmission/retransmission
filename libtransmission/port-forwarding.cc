@@ -5,7 +5,10 @@
 
 #include <algorithm>
 #include <chrono>
+#include <ctime>
 #include <memory>
+#include <utility>
+#include <vector>
 
 #include <fmt/format.h>
 
@@ -18,17 +21,59 @@
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/utils.h" // for _()
 
-struct tr_upnp;
-
 using namespace std::literals;
 
 namespace
 {
+class NatpmpProtocol final : public tr_port_forwarding_protocol
+{
+public:
+    [[nodiscard]] Result pulse(Request const& request) override
+    {
+        auto const result = natpmp_.pulse(request.local_port, request.is_enabled);
+        return { result.state, result.local_port, result.advertised_port, natpmp_.renewTime() };
+    }
+
+private:
+    tr_natpmp natpmp_;
+};
+
+class UpnpProtocol final : public tr_port_forwarding_protocol
+{
+public:
+    UpnpProtocol() = default;
+    UpnpProtocol(UpnpProtocol&&) = delete;
+    UpnpProtocol(UpnpProtocol const&) = delete;
+    UpnpProtocol& operator=(UpnpProtocol&&) = delete;
+    UpnpProtocol& operator=(UpnpProtocol const&) = delete;
+
+    ~UpnpProtocol() override
+    {
+        tr_upnpClose(upnp_);
+    }
+
+    [[nodiscard]] Result pulse(Request const& request) override
+    {
+        auto const state = tr_upnpPulse(
+            upnp_,
+            request.advertised_port,
+            request.local_port,
+            request.is_enabled,
+            request.do_port_check,
+            request.bindaddr);
+        return { .state = state, .local_port = {}, .advertised_port = {} };
+    }
+
+private:
+    tr_upnp* const upnp_ = tr_upnpInit();
+};
+
 class tr_port_forwarding_impl final : public tr_port_forwarding
 {
 public:
-    explicit tr_port_forwarding_impl(Mediator& mediator)
+    tr_port_forwarding_impl(Mediator& mediator, std::vector<Factory> factories)
         : mediator_{ mediator }
+        , factories_{ std::move(factories) }
     {
     }
 
@@ -73,7 +118,7 @@ public:
 
     [[nodiscard]] tr_port_forwarding_state state() const noexcept override
     {
-        return std::max(natpmp_state_, upnp_state_);
+        return std::empty(states_) ? TR_PORT_UNMAPPED : *std::max_element(std::begin(states_), std::end(states_));
     }
 
 private:
@@ -87,12 +132,8 @@ private:
         tr_logAddTrace("stopped");
         natPulse(false);
 
-        natpmp_.reset();
-        natpmp_state_ = TR_PORT_UNMAPPED;
-
-        tr_upnpClose(upnp_);
-        upnp_ = nullptr;
-        upnp_state_ = TR_PORT_UNMAPPED;
+        protocols_.clear();
+        states_.clear();
 
         stopTimer();
     }
@@ -115,8 +156,8 @@ private:
             // if we're mapped, everything is fine... check back at `renew_time`
             // to renew the port forwarding if it's expired
             do_port_check_ = true;
-            if (auto const now = tr_time(); natpmp_->renewTime() > now) {
-                timer_->start_single_shot(std::chrono::seconds{ natpmp_->renewTime() - now });
+            if (auto const now = tr_time(); renew_time_ > now) {
+                timer_->start_single_shot(std::chrono::seconds{ renew_time_ - now });
             } else // ???
             {
                 timer_->start_single_shot(1min);
@@ -171,34 +212,37 @@ private:
     {
         auto const is_enabled = is_enabled_ && !is_shutting_down_;
 
-        if (!natpmp_) {
-            natpmp_ = std::make_unique<tr_natpmp>();
-        }
+        if (std::empty(protocols_)) {
+            for (auto const& factory : factories_) {
+                protocols_.push_back(factory());
+            }
 
-        if (upnp_ == nullptr) {
-            upnp_ = tr_upnpInit();
+            states_.assign(std::size(protocols_), TR_PORT_UNMAPPED);
         }
 
         auto const old_state = state();
+        renew_time_ = 0;
 
-        auto const result = natpmp_->pulse(mediator_.local_peer_port(), is_enabled);
-        natpmp_state_ = result.state;
-        if (!std::empty(result.local_port) && !std::empty(result.advertised_port)) {
-            mediator_.on_port_forwarded(result.advertised_port);
-            tr_logAddInfo(
-                fmt::format(
-                    "Mapped private port {private_port} to public port {public_port}",
-                    fmt::arg("private_port", result.local_port.host()),
-                    fmt::arg("public_port", result.advertised_port.host())));
+        for (size_t i = 0; i < std::size(protocols_); ++i) {
+            // `on_port_forwarded()` may change the ports the next protocol gets
+            auto const result = protocols_[i]->pulse(
+                { mediator_.advertised_peer_port(),
+                  mediator_.local_peer_port(),
+                  is_enabled,
+                  do_check,
+                  mediator_.incoming_peer_address().display_name() });
+            states_[i] = result.state;
+            renew_time_ = std::max(renew_time_, result.renew_time);
+
+            if (!std::empty(result.local_port) && !std::empty(result.advertised_port)) {
+                mediator_.on_port_forwarded(result.advertised_port);
+                tr_logAddInfo(
+                    fmt::format(
+                        "Mapped private port {private_port} to public port {public_port}",
+                        fmt::arg("private_port", result.local_port.host()),
+                        fmt::arg("public_port", result.advertised_port.host())));
+            }
         }
-
-        upnp_state_ = tr_upnpPulse(
-            upnp_,
-            mediator_.advertised_peer_port(),
-            mediator_.local_peer_port(),
-            is_enabled,
-            do_check,
-            mediator_.incoming_peer_address().display_name());
 
         if (auto const new_state = state(); new_state != old_state) {
             tr_logAddInfo(
@@ -215,17 +259,20 @@ private:
     bool is_shutting_down_ = false;
     bool do_port_check_ = false;
 
-    tr_port_forwarding_state natpmp_state_ = TR_PORT_UNMAPPED;
-    tr_port_forwarding_state upnp_state_ = TR_PORT_UNMAPPED;
-
-    tr_upnp* upnp_ = nullptr;
-    std::unique_ptr<tr_natpmp> natpmp_;
+    std::vector<Factory> const factories_;
+    std::vector<std::unique_ptr<tr_port_forwarding_protocol>> protocols_;
+    std::vector<tr_port_forwarding_state> states_; // one per protocol
+    time_t renew_time_ = 0;
 
     std::unique_ptr<tr::Timer> timer_;
 };
 } // namespace
 
-std::unique_ptr<tr_port_forwarding> tr_port_forwarding::create(Mediator& mediator)
+std::unique_ptr<tr_port_forwarding> tr_port_forwarding::create(Mediator& mediator, std::vector<Factory> factories)
 {
-    return std::make_unique<tr_port_forwarding_impl>(mediator);
+    if (std::empty(factories)) {
+        factories = { [] { return std::make_unique<NatpmpProtocol>(); }, [] { return std::make_unique<UpnpProtocol>(); } };
+    }
+
+    return std::make_unique<tr_port_forwarding_impl>(mediator, std::move(factories));
 }

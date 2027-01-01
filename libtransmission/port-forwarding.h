@@ -9,7 +9,11 @@
 #error only libtransmission should #include this header.
 #endif
 
+#include <ctime> // for time_t
+#include <functional>
 #include <memory> // for std::unique_ptr
+#include <string>
+#include <vector>
 
 #include "libtransmission/net.h"
 #include "libtransmission/types.h" // for tr_port_forwarding_state
@@ -18,6 +22,30 @@ namespace tr
 {
 class TimerMaker;
 }
+
+// one way of asking the router to forward the peer port
+class tr_port_forwarding_protocol
+{
+public:
+    struct Request {
+        tr_port advertised_port;
+        tr_port local_port;
+        bool is_enabled;
+        bool do_port_check;
+        std::string bindaddr;
+    };
+
+    struct Result {
+        tr_port_forwarding_state state = TR_PORT_UNMAPPED;
+        tr_port local_port; // set, with `advertised_port`, when there is a port to publish
+        tr_port advertised_port;
+        time_t renew_time = 0;
+    };
+
+    virtual ~tr_port_forwarding_protocol() = default;
+
+    [[nodiscard]] virtual Result pulse(Request const& request) = 0;
+};
 
 class tr_port_forwarding
 {
@@ -34,7 +62,10 @@ public:
         virtual void on_port_forwarded(tr_port advertised_port) = 0;
     };
 
-    [[nodiscard]] static std::unique_ptr<tr_port_forwarding> create(Mediator& mediator);
+    using Factory = std::function<std::unique_ptr<tr_port_forwarding_protocol>()>;
+
+    // no factories means NAT-PMP and UPnP
+    [[nodiscard]] static std::unique_ptr<tr_port_forwarding> create(Mediator& mediator, std::vector<Factory> factories = {});
     virtual ~tr_port_forwarding() = default;
 
     [[nodiscard]] virtual bool is_enabled() const = 0;
