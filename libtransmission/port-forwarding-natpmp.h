@@ -61,6 +61,9 @@ private:
 
     void setCommandTime();
 
+    // the mapping is gone, or we can't know that it is there
+    void forgetMapping();
+
     natpmp_t natpmp_ = {};
 
     in_addr_t const gateway_;
@@ -72,6 +75,5 @@ private:
     time_t command_time_ = 0;
     State state_ = State::Discover;
 
-    bool has_discovered_ = false;
     bool is_mapped_ = false;
 };

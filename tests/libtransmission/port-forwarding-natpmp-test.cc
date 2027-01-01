@@ -323,4 +323,49 @@ TEST_F(PortForwardingNatpmpTest, renewsAtHalfTheLease)
     EXPECT_EQ(n_requests + 1U, std::size(requests()));
 }
 
+TEST_F(PortForwardingNatpmpTest, findsAGatewayThatAppearsLater)
+{
+    gateway_.reset(); // loopback refuses the packet
+    ASSERT_EQ(TR_PORT_ERROR, pulseUntil(PortA, TR_PORT_ERROR, 0).state);
+
+    gateway_.emplace();
+    ASSERT_TRUE(gateway_->isListening());
+    for (int i = 0; i < 5; ++i) { // the clock stands still, so it is too early to ask again
+        (void)pulseOnce(PortA);
+    }
+    EXPECT_TRUE(std::empty(requests()));
+    EXPECT_EQ(TR_PORT_MAPPED, pulseUntil(PortA, TR_PORT_MAPPED).state);
+    ASSERT_FALSE(std::empty(requests()));
+    EXPECT_EQ(0U, requests().front().opcode); // asked for the public address, so it started over
+}
+
+TEST_F(PortForwardingNatpmpTest, startsOverWhenTheGatewayIsGoneAtRenewal)
+{
+    ASSERT_NO_FATAL_FAILURE(map(PortA));
+    gateway_.reset();
+    tr_timeUpdate(natpmp_->renewTime());
+    ASSERT_EQ(TR_PORT_ERROR, pulseUntil(PortA, TR_PORT_ERROR).state);
+    EXPECT_EQ(0, natpmp_->renewTime());
+
+    gateway_.emplace();
+    ASSERT_TRUE(gateway_->isListening());
+    EXPECT_EQ(TR_PORT_MAPPED, pulseUntil(PortA, TR_PORT_MAPPED).state);
+    ASSERT_FALSE(std::empty(requests()));
+    EXPECT_EQ(0U, requests().front().opcode);
+}
+
+TEST_F(PortForwardingNatpmpTest, mapsWhenThePublicAddressIsRefused)
+{
+    gateway_->setAddressResultCode(3); // network failure
+    EXPECT_EQ(TR_PORT_MAPPED, pulseUntil(PortA, TR_PORT_MAPPED).state);
+}
+
+TEST_F(PortForwardingNatpmpTest, keepsTheMappingWhenARenewalIsRefused)
+{
+    ASSERT_NO_FATAL_FAILURE(map(PortA));
+    ASSERT_NO_FATAL_FAILURE(refuseRenewal(PortA));
+    EXPECT_EQ(TR_PORT_MAPPED, pulseUntil(PortA, TR_PORT_MAPPED).state);
+    EXPECT_TRUE(std::ranges::none_of(requests(), [](auto const& r) { return r.isUnmap(); }));
+}
+
 } // namespace tr::test

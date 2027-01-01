@@ -48,6 +48,12 @@ void log_val(char const* func, int ret)
                 tr_strerror(errno)));
     }
 }
+// the router answered, and refused. A version error counts as no answer.
+constexpr bool is_result_code(int val) noexcept
+{
+    return val == NATPMP_ERR_NOTAUTHORIZED || val == NATPMP_ERR_NETWORKFAILURE || val == NATPMP_ERR_OUTOFRESOURCES ||
+        val == NATPMP_ERR_UNSUPPORTEDOPCODE || val == NATPMP_ERR_UNDEFINEDERROR;
+}
 } // namespace
 
 bool tr_natpmp::canSendCommand() const
@@ -60,15 +66,25 @@ void tr_natpmp::setCommandTime()
     command_time_ = tr_time() + CommandWaitSecs;
 }
 
+void tr_natpmp::forgetMapping()
+{
+    is_mapped_ = false;
+    local_port_.clear();
+    advertised_port_.clear();
+    renew_time_ = 0;
+}
+
 tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
 {
-    if (is_enabled && state_ == State::Discover) {
+    if (is_enabled && (state_ == State::Discover || (state_ == State::Err && !is_mapped_ && canSendCommand()))) {
+        closenatpmp(&natpmp_); // initnatpmp() overwrites the socket
         int val = initnatpmp(&natpmp_, gateway_ != 0 ? 1 : 0, gateway_);
         log_val("initnatpmp", val);
-        val = sendpublicaddressrequest(&natpmp_);
-        log_val("sendpublicaddressrequest", val);
+        if (val >= 0) {
+            val = sendpublicaddressrequest(&natpmp_);
+            log_val("sendpublicaddressrequest", val);
+        }
         state_ = val < 0 ? State::Err : State::RecvPub;
-        has_discovered_ = true;
         setCommandTime();
     }
 
@@ -82,6 +98,9 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
             evutil_inet_ntop(AF_INET, &response.pnu.publicaddress.addr, std::data(str), std::size(str));
             tr_logAddInfo(fmt::format("Found public address '{address}'", fmt::arg("address", std::data(str))));
             state_ = State::Idle;
+            command_time_ = 0;
+        } else if (is_result_code(val)) {
+            state_ = State::Idle; // the router is there, so ask for the mapping
             command_time_ = 0;
         } else if (val != NATPMP_TRYAGAIN) {
             state_ = State::Err;
@@ -101,6 +120,9 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
             0);
         log_val("sendnewportmappingrequest", val);
         state_ = val < 0 ? State::Err : State::RecvUnmap;
+        if (val < 0) {
+            forgetMapping();
+        }
         setCommandTime();
     }
 
@@ -123,11 +145,14 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
             }
         } else if (val != NATPMP_TRYAGAIN) {
             state_ = State::Err;
+            if (!is_result_code(val)) {
+                forgetMapping();
+            }
         }
     }
 
-    if ((state_ == State::Idle || state_ == State::Err) &&
-        (is_mapped_ ? tr_time() >= renew_time_ : is_enabled && has_discovered_)) {
+    if ((state_ == State::Idle || (state_ == State::Err && is_mapped_)) && tr_time() >= renew_time_ &&
+        (is_mapped_ || is_enabled)) {
         state_ = State::SendMap;
     }
 
@@ -140,6 +165,9 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
             LifetimeSecs);
         log_val("sendnewportmappingrequest", val);
         state_ = val < 0 ? State::Err : State::RecvMap;
+        if (val < 0) {
+            forgetMapping();
+        }
         setCommandTime();
     }
 
@@ -158,6 +186,9 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
             tr_logAddInfo(fmt::format("Port {port} forwarded successfully", fmt::arg("port", local_port_.host())));
         } else if (val != NATPMP_TRYAGAIN) {
             state_ = State::Err;
+            if (!is_result_code(val)) {
+                forgetMapping();
+            }
         }
     }
 
