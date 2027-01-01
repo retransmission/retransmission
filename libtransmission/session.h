@@ -9,6 +9,7 @@
 #error only libtransmission should #include this header.
 #endif
 
+#include <algorithm> // std::min()
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -813,6 +814,13 @@ public:
         return settings().queue_stalled_minutes;
     }
 
+    // at most what fits in time_t
+    [[nodiscard]] constexpr time_t queue_stalled_seconds() const noexcept
+    {
+        auto constexpr MaxMinutes = uint64_t{ std::numeric_limits<time_t>::max() / 60 };
+        return static_cast<time_t>(std::min<uint64_t>(queueStalledMinutes(), MaxMinutes)) * 60;
+    }
+
     [[nodiscard]] constexpr auto uploadSlotsPerTorrent() const noexcept
     {
         return settings().upload_slots_per_torrent;
@@ -1108,7 +1116,7 @@ private:
     // Session thread only: reads the queue-stalled settings.
     [[nodiscard]] time_t compute_busy_window() const noexcept
     {
-        return queueStalledEnabled() ? static_cast<time_t>(queueStalledMinutes()) * 60 : std::numeric_limits<time_t>::max();
+        return queueStalledEnabled() ? queue_stalled_seconds() : std::numeric_limits<time_t>::max();
     }
 
     // (Re)arm or disarm the auto-update timer after a blocklist setting changes.
