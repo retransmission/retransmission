@@ -853,6 +853,33 @@ protected:
         return n_blocks;
     }
 
+    // Fills the budget with `n_held` held writes and other peers' requests. Returns whether the
+    // writes are still held after a `requester` of `tor` asks for more.
+    [[nodiscard]] bool holdSurvivesARequestOnAFullBudget(
+        tr_torrent* const tor,
+        Requester const& requester,
+        tr_block_index_t const n_held = 4U)
+    {
+        auto is_held = false;
+        blockingRunInSessionThread([this, tor, &requester, n_held, &is_held] {
+            auto& local_data = session_->local_data;
+            local_data.set_write_hold({ .bytes = uint64_t{ BudgetBlocks } * TrBlockSize, .time = std::chrono::hours{ 1 } });
+            for (auto block = tr_block_index_t{}; block < n_held; ++block) {
+                tor->save_block(block, zeroBlock(tor, block));
+            }
+            auto others = RequestBudgetPeer{ *tor };
+            others.set_active_requests({ .begin = n_held, .end = BudgetBlocks });
+            EXPECT_EQ(0U, session_->spare_request_blocks());
+            EXPECT_TRUE(local_data.has_held_writes());
+
+            auto const peer = SeedRequestPeer{ *tor, requester.rate, requester.in_flight };
+            EXPECT_TRUE(std::empty(tr_peerMgrGetNextRequests(tor, &peer, BudgetBlocks)));
+            is_held = local_data.has_held_writes();
+            local_data.end_write_hold();
+        });
+        return is_held;
+    }
+
     // Starts `tor` with the whole budget spoken for, so its webseed requests nothing. Then frees the
     // budget and resumes deferred requests, as a finished write does. Returns whether the webseed
     // requested in that refill.
@@ -3519,6 +3546,24 @@ TEST_F(RequestBudgetTest, aPeerThatDeliversGetsTheShareItsRateEarns)
 
     // It got all it asked for, so there is nothing to refill as writes finish.
     EXPECT_FALSE(requests_deferred_);
+}
+
+TEST_F(RequestBudgetTest, aPeerThatRunsDryOnAFullBudgetEndsTheWriteHold)
+{
+    auto* const tor = startBudgetTorrent("hold-dry.bin");
+    EXPECT_FALSE(holdSurvivesARequestOnAFullBudget(tor, { .in_flight = 0U }));
+}
+
+TEST_F(RequestBudgetTest, aPeerWithBlocksInFlightOnAFullBudgetKeepsTheWriteHold)
+{
+    auto* const tor = startBudgetTorrent("hold-busy.bin");
+    EXPECT_TRUE(holdSurvivesARequestOnAFullBudget(tor, { .in_flight = 1U }));
+}
+
+TEST_F(RequestBudgetTest, heldWritesThatTakeAnEighthOfAFullBudgetEndTheWriteHold)
+{
+    auto* const tor = startBudgetTorrent("hold-large.bin");
+    EXPECT_FALSE(holdSurvivesARequestOnAFullBudget(tor, { .in_flight = 1U }, BudgetBlocks / 8U));
 }
 
 TEST_F(RequestBudgetTest, theBudgetIsSharedAcrossTorrents)
