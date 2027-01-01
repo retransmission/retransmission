@@ -76,7 +76,20 @@ void tr_natpmp::forgetMapping()
 
 tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
 {
-    if (is_enabled && (state_ == State::Discover || (state_ == State::Err && !is_mapped_ && canSendCommand()))) {
+    if (!is_enabled) {
+        // The caller may drop this object next, so unmap at once and don't wait for the reply.
+        // A map request in flight may be granted, so unmap that too.
+        if (is_mapped_ || state_ == State::RecvMap) {
+            auto const val = sendnewportmappingrequest(&natpmp_, NATPMP_PROTOCOL_TCP, local_port_.host(), 0, 0);
+            log_val("sendnewportmappingrequest", val);
+        }
+
+        forgetMapping();
+        state_ = State::Discover;
+        return { .state = TR_PORT_UNMAPPED, .local_port = {}, .advertised_port = {} };
+    }
+
+    if (state_ == State::Discover || (state_ == State::Err && !is_mapped_ && canSendCommand())) {
         closenatpmp(&natpmp_); // initnatpmp() overwrites the socket
         int val = initnatpmp(&natpmp_, gateway_ != 0 ? 1 : 0, gateway_);
         log_val("initnatpmp", val);
@@ -107,7 +120,7 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
         }
     }
 
-    if ((state_ == State::Idle || state_ == State::Err) && is_mapped_ && (!is_enabled || local_port_ != local_port)) {
+    if ((state_ == State::Idle || state_ == State::Err) && is_mapped_ && local_port_ != local_port) {
         state_ = State::SendUnmap;
     }
 
@@ -151,8 +164,7 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
         }
     }
 
-    if ((state_ == State::Idle || (state_ == State::Err && is_mapped_)) && tr_time() >= renew_time_ &&
-        (is_mapped_ || is_enabled)) {
+    if ((state_ == State::Idle || (state_ == State::Err && is_mapped_)) && tr_time() >= renew_time_) {
         state_ = State::SendMap;
     }
 
@@ -165,6 +177,7 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
             LifetimeSecs);
         log_val("sendnewportmappingrequest", val);
         state_ = val < 0 ? State::Err : State::RecvMap;
+        local_port_ = local_port;
         if (val < 0) {
             forgetMapping();
         }

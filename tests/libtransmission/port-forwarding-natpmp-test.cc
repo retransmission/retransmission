@@ -368,4 +368,42 @@ TEST_F(PortForwardingNatpmpTest, keepsTheMappingWhenARenewalIsRefused)
     EXPECT_TRUE(std::ranges::none_of(requests(), [](auto const& r) { return r.isUnmap(); }));
 }
 
+TEST_F(PortForwardingNatpmpTest, disableUnmapsAtOnce)
+{
+    struct Case {
+        char const* name;
+        std::function<void()> arrange;
+    };
+    auto const cases = std::array{
+        Case{ .name = "map request in flight", .arrange = [this] { pulseUntilMapRequested(PortA); } },
+        Case{ .name = "renewal in flight",
+              .arrange =
+                  [this] {
+                      map(PortA);
+                      tr_timeUpdate(natpmp_->renewTime());
+                      (void)natpmp_->pulse(PortA, true); // sends the renewal, which nobody answers yet
+                  } },
+    };
+
+    for (auto const& [name, arrange] : cases) {
+        SCOPED_TRACE(name);
+        reset();
+        ASSERT_NO_FATAL_FAILURE(arrange());
+
+        auto const result = pulseOnce(PortA, false);
+        EXPECT_EQ(TR_PORT_UNMAPPED, result.state);
+        EXPECT_TRUE(std::empty(result.advertised_port));
+        ASSERT_FALSE(std::empty(requests()));
+        EXPECT_TRUE(requests().back().isUnmap());
+        EXPECT_EQ(PortA.host(), requests().back().internal_port);
+    }
+}
+
+TEST_F(PortForwardingNatpmpTest, disableWithoutAMappingSendsNothing)
+{
+    (void)pulseOnce(PortA, false);
+    (void)pulseOnce(PortA, false);
+    EXPECT_TRUE(std::empty(requests()));
+}
+
 } // namespace tr::test
