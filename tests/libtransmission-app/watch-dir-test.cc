@@ -27,6 +27,7 @@
 #include "libtransmission-app/watch-dir.h"
 
 #include "../libtransmission/fake-timer.h"
+#include "../libtransmission/test-assets.h"
 #include "session-fixtures.h"
 
 namespace
@@ -114,7 +115,7 @@ protected:
     [[nodiscard]] std::string drop(std::string_view const asset, std::string_view const name) const
     {
         auto path = fmt::format("{:s}/{:s}", dir_, name);
-        EXPECT_TRUE(tr_sys_path_copy(fmt::format("{:s}/{:s}", LIBTRANSMISSION_TEST_ASSETS_DIR, asset), path));
+        EXPECT_TRUE(tr_sys_path_copy(tr::test::assetPath(asset), path));
         return path;
     }
 
@@ -152,7 +153,7 @@ protected:
     static void overwrite(std::string const& path, std::string_view const asset)
     {
         auto contents = std::vector<char>{};
-        EXPECT_TRUE(tr_file_read(fmt::format("{:s}/{:s}", LIBTRANSMISSION_TEST_ASSETS_DIR, asset), contents));
+        EXPECT_TRUE(tr_file_read(tr::test::assetPath(asset), contents));
         EXPECT_TRUE(tr_file_save(path, std::string_view{ std::data(contents), std::size(contents) }));
     }
 

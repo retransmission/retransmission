@@ -38,6 +38,7 @@
 #include "Utils.h"
 
 #include "../libtransmission-app/session-fixtures.h"
+#include "../libtransmission/test-assets.h"
 #include "test-fixtures.h"
 
 using namespace std::literals;
@@ -90,7 +91,7 @@ protected:
     [[nodiscard]] tr_torrent_id_t add_listed_torrent(char const* const filename)
     {
         auto builder = tr_torrent_builder{ session_ };
-        EXPECT_TRUE(builder.set_metainfo_from_file(std::string{ LIBTRANSMISSION_TEST_ASSETS_DIR "/" } + filename));
+        EXPECT_TRUE(builder.set_metainfo_from_file(tr::test::assetPath(filename)));
         builder.set_download_dir(sandbox_dir());
         builder.set_paused(true);
         auto const* const tor = tr_torrentNew(&builder, nullptr);

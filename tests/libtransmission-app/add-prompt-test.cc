@@ -25,6 +25,7 @@
 #include "libtransmission-app/torrent-keys.h"
 #include "libtransmission-app/torrent.h"
 
+#include "../libtransmission/test-assets.h"
 #include "mock-rpc-server.h"
 #include "session-fixtures.h"
 
@@ -48,14 +49,14 @@ protected:
     [[nodiscard]] std::string copy_asset(std::string_view const asset, std::string_view const name = {}) const
     {
         auto path = fmt::format("{:s}/{:s}", sandbox_dir(), std::empty(name) ? asset : name);
-        EXPECT_TRUE(tr_sys_path_copy(fmt::format("{:s}/{:s}", LIBTRANSMISSION_TEST_ASSETS_DIR, asset), path));
+        EXPECT_TRUE(tr_sys_path_copy(tr::test::assetPath(asset), path));
         return path;
     }
 
     [[nodiscard]] static std::string asset_contents(std::string_view const asset)
     {
         auto contents = std::vector<char>{};
-        EXPECT_TRUE(tr_file_read(fmt::format("{:s}/{:s}", LIBTRANSMISSION_TEST_ASSETS_DIR, asset), contents));
+        EXPECT_TRUE(tr_file_read(tr::test::assetPath(asset), contents));
         return std::string{ std::data(contents), std::size(contents) };
     }
 

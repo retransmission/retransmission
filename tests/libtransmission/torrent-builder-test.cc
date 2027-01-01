@@ -25,6 +25,7 @@
 #include <libtransmission/variant.h>
 
 #include "session-fixtures.h"
+#include "test-assets.h"
 
 using namespace std::literals;
 
@@ -32,8 +33,8 @@ namespace tr::test
 {
 namespace
 {
-auto constexpr TorrentFile = LIBTRANSMISSION_TEST_ASSETS_DIR "/debian-11.2.0-amd64-DVD-1.iso.torrent"sv;
-auto constexpr ResumeFile = LIBTRANSMISSION_TEST_ASSETS_DIR "/debian-11.2.0-amd64-DVD-1.iso.resume"sv;
+auto constexpr TorrentFile = "debian-11.2.0-amd64-DVD-1.iso.torrent"sv;
+auto constexpr ResumeFile = "debian-11.2.0-amd64-DVD-1.iso.resume"sv;
 auto constexpr InfoHashStr = "c9a337562cb0360fd6f5ab40fd2b1b81d5325dbd"sv;
 
 // The values `ResumeFile` records, for tests that pit the builder against it.
@@ -49,12 +50,15 @@ protected:
     {
         auto error = tr_error{};
 
-        if (!tr_sys_path_copy(TorrentFile, tr_pathbuf{ session_->torrentDir(), '/', InfoHashStr, ".torrent"sv }, &error)) {
+        if (!tr_sys_path_copy(
+                assetPath(TorrentFile),
+                tr_pathbuf{ session_->torrentDir(), '/', InfoHashStr, ".torrent"sv },
+                &error)) {
             return false;
         }
 
         return !with_resume ||
-            tr_sys_path_copy(ResumeFile, tr_pathbuf{ session_->resumeDir(), '/', InfoHashStr, ".resume"sv }, &error);
+            tr_sys_path_copy(assetPath(ResumeFile), tr_pathbuf{ session_->resumeDir(), '/', InfoHashStr, ".resume"sv }, &error);
     }
 };
 
@@ -67,7 +71,7 @@ TEST_F(TorrentBuilderTest, settingsReachTheTorrent)
     auto const labels = tr_labels_t{ tr::shared_string{ "alpha"sv }, tr::shared_string{ "beta"sv } };
 
     auto builder = tr_torrent_builder{ session_ };
-    ASSERT_TRUE(builder.set_metainfo_from_file(TorrentFile));
+    ASSERT_TRUE(builder.set_metainfo_from_file(assetPath(TorrentFile)));
     builder.set_paused(true);
     builder.set_peer_limit(PeerLimit);
     builder.set_download_dir(download_dir.sv());
@@ -124,7 +128,7 @@ TEST_F(TorrentBuilderTest, magnetLinkDropsTheSavedTorrentFile)
     auto const target = tr_pathbuf{ sandboxDir(), "/saved.torrent"sv };
 
     auto builder = tr_torrent_builder{ session_ };
-    ASSERT_TRUE(builder.set_metainfo_from_file(TorrentFile));
+    ASSERT_TRUE(builder.set_metainfo_from_file(assetPath(TorrentFile)));
     EXPECT_TRUE(builder.save(target));
 
     ASSERT_TRUE(builder.set_metainfo_from_magnet_link(MagnetLink));
@@ -164,7 +168,7 @@ TEST_F(TorrentBuilderTest, resumeFileBeatsBuilderForDownloadDir)
 TEST_F(TorrentBuilderTest, sessionDefaultsWhenBuilderIsSilent)
 {
     auto builder = tr_torrent_builder{ session_ };
-    ASSERT_TRUE(builder.set_metainfo_from_file(TorrentFile));
+    ASSERT_TRUE(builder.set_metainfo_from_file(assetPath(TorrentFile)));
 
     auto* const tor = tr_torrentNew(&builder, nullptr);
     ASSERT_NE(nullptr, tor);
@@ -177,13 +181,13 @@ TEST_F(TorrentBuilderTest, sessionDefaultsWhenBuilderIsSilent)
 
 TEST_F(TorrentBuilderTest, filePrioritiesAndWantedReachTheTorrent)
 {
-    auto constexpr MultifileTorrent = LIBTRANSMISSION_TEST_ASSETS_DIR "/alice_in_wonderland_librivox_archive.torrent"sv;
+    auto constexpr MultifileTorrent = "alice_in_wonderland_librivox_archive.torrent"sv;
     auto constexpr High = std::array{ tr_file_index_t{ 0 } };
     auto constexpr Low = std::array{ tr_file_index_t{ 1 } };
     auto constexpr Unwanted = std::array{ tr_file_index_t{ 2 } };
 
     auto builder = tr_torrent_builder{ session_ };
-    ASSERT_TRUE(builder.set_metainfo_from_file(MultifileTorrent));
+    ASSERT_TRUE(builder.set_metainfo_from_file(assetPath(MultifileTorrent)));
     builder.set_paused(true);
     builder.set_file_priorities(High, TR_PRI_HIGH);
     builder.set_file_priorities(Low, TR_PRI_LOW);
@@ -206,8 +210,8 @@ TEST_F(TorrentBuilderTest, sourceFilenameIsSetOnlyByTheFileSetter)
     auto builder = tr_torrent_builder{ session_ };
     EXPECT_TRUE(std::empty(builder.source_filename()));
 
-    ASSERT_TRUE(builder.set_metainfo_from_file(TorrentFile));
-    EXPECT_EQ(TorrentFile, builder.source_filename());
+    ASSERT_TRUE(builder.set_metainfo_from_file(assetPath(TorrentFile)));
+    EXPECT_EQ(assetPath(TorrentFile), builder.source_filename());
 
     ASSERT_TRUE(builder.set_metainfo_from_magnet_link(MagnetLink));
     EXPECT_TRUE(std::empty(builder.source_filename()));
@@ -216,7 +220,7 @@ TEST_F(TorrentBuilderTest, sourceFilenameIsSetOnlyByTheFileSetter)
 TEST_F(TorrentBuilderTest, bandwidthPriorityIgnoresOutOfRangeValues)
 {
     auto builder = tr_torrent_builder{ session_ };
-    ASSERT_TRUE(builder.set_metainfo_from_file(TorrentFile));
+    ASSERT_TRUE(builder.set_metainfo_from_file(assetPath(TorrentFile)));
     builder.set_paused(true);
     builder.set_bandwidth_priority(TR_PRI_HIGH);
     // NOLINTNEXTLINE(clang-analyzer-optin.core.EnumCastOutOfRange) the out-of-range value is the point of the test
@@ -253,7 +257,7 @@ TEST_F(TorrentBuilderTest, failedParseLeavesBuilderEmpty)
     EXPECT_EQ(nullptr, tr_torrentNew(&builder, nullptr));
 
     // A failed load on a reused builder clears the previous metainfo too.
-    ASSERT_TRUE(builder.set_metainfo_from_file(TorrentFile));
+    ASSERT_TRUE(builder.set_metainfo_from_file(assetPath(TorrentFile)));
     EXPECT_FALSE(builder.set_metainfo_from_file("/this/path/does/not/exist"sv));
     EXPECT_TRUE(std::empty(builder.source_filename()));
     EXPECT_TRUE(std::empty(builder.metainfo().info_hash_string()));

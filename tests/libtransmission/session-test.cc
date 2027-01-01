@@ -67,6 +67,7 @@
 #include <libtransmission/version.h>
 
 #include "session-fixtures.h"
+#include "test-assets.h"
 
 using namespace std::literals;
 using namespace tr::Values;
@@ -647,16 +648,16 @@ TEST_F(SessionTest, loadsBandwidthGroupSpeedLimitsSavedAsDoubles)
 
 TEST_F(SessionTest, loadTorrentsThenMagnets)
 {
-    static auto constexpr TorrentFile = LIBTRANSMISSION_TEST_ASSETS_DIR "/archlinux-2025.05.01-x86_64.iso.torrent";
-    static auto constexpr MagnetFile = LIBTRANSMISSION_TEST_ASSETS_DIR "/archlinux-2025.05.01-x86_64.iso.magnet";
+    auto constexpr TorrentFile = "archlinux-2025.05.01-x86_64.iso.torrent"sv;
+    auto constexpr MagnetFile = "archlinux-2025.05.01-x86_64.iso.magnet"sv;
 
     if (auto error = tr_error{};
         !tr_sys_path_copy(
-            TorrentFile,
+            assetPath(TorrentFile),
             tr_pathbuf{ session_->torrentDir(), "/2e34989b1c60df821b2d046c884d8f4d1858b97a.torrent"sv },
             &error) ||
         !tr_sys_path_copy(
-            MagnetFile,
+            assetPath(MagnetFile),
             tr_pathbuf{ session_->torrentDir(), "/2e34989b1c60df821b2d046c884d8f4d1858b97a.magnet"sv },
             &error)) {
         GTEST_SKIP() << fmt::format("Failed to setup torrents dir: {} ({})", error.message(), error.code());

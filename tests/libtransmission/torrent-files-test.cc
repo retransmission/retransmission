@@ -38,6 +38,7 @@
 #include "libtransmission/macros.h"
 #include <libtransmission/tr-strbuf.h>
 
+#include "test-assets.h"
 #include "test-fixtures.h"
 
 using namespace std::literals;
@@ -796,7 +797,7 @@ TEST_F(TorrentFilesTest, hasAnyLocalData)
 
 TEST_F(TorrentFilesTest, mimeType)
 {
-    auto const filename = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, "/alice_in_wonderland_librivox_archive.torrent"sv };
+    auto const filename = tr::test::assetPath("alice_in_wonderland_librivox_archive.torrent"sv);
     auto metainfo = tr_torrent_metainfo{};
     EXPECT_TRUE(metainfo.parse_torrent_file(filename));
     EXPECT_EQ("audio/mpeg"sv, metainfo.files().primary_mime_type());

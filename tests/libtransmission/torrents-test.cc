@@ -19,9 +19,9 @@
 #include <libtransmission/torrent.h>
 #include <libtransmission/torrents.h>
 #include <libtransmission/torrent-metainfo.h>
-#include <libtransmission/tr-strbuf.h>
 
 #include "session-fixtures.h"
+#include "test-assets.h"
 
 using TorrentsTest = ::tr::test::TransmissionTest;
 using namespace std::literals;
@@ -194,12 +194,12 @@ TEST_F(TorrentsTest, invalidArgsAreLogged)
 
 TEST_F(TorrentsTest, simpleTests)
 {
-    auto constexpr* const TorrentFile = LIBTRANSMISSION_TEST_ASSETS_DIR "/Android-x86 8.1 r6 iso.torrent";
+    auto constexpr TorrentFile = "Android-x86 8.1 r6 iso.torrent"sv;
 
     auto owned = std::vector<std::unique_ptr<tr_torrent>>{};
 
     auto tm = tr_torrent_metainfo{};
-    EXPECT_TRUE(tm.parse_torrent_file(TorrentFile));
+    EXPECT_TRUE(tm.parse_torrent_file(tr::test::assetPath(TorrentFile)));
     owned.emplace_back(std::make_unique<tr_torrent>(std::move(tm)));
     auto* const tor = owned.back().get();
 
@@ -222,7 +222,7 @@ TEST_F(TorrentsTest, simpleTests)
     EXPECT_EQ(tor, torrents.find_from_obfuscated_hash(obfuscated_hash));
 
     tm = tr_torrent_metainfo{};
-    EXPECT_TRUE(tm.parse_torrent_file(TorrentFile));
+    EXPECT_TRUE(tm.parse_torrent_file(tr::test::assetPath(TorrentFile)));
     EXPECT_EQ(tor, torrents.get(tm));
 
     // cleanup
@@ -244,7 +244,7 @@ TEST_F(TorrentsTest, rangedLoop)
     auto torrents_set = std::set<tr_torrent const*>{};
 
     for (auto const& name : Filenames) {
-        auto const path = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, '/', name };
+        auto const path = tr::test::assetPath(name);
         auto tm = tr_torrent_metainfo{};
         EXPECT_TRUE(tm.parse_torrent_file(path));
         owned.emplace_back(std::make_unique<tr_torrent>(std::move(tm)));
@@ -277,7 +277,7 @@ TEST_F(TorrentsTest, removedSince)
 
     // setup: add the torrents
     for (auto const& name : Filenames) {
-        auto const path = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, '/', name };
+        auto const path = tr::test::assetPath(name);
         auto tm = tr_torrent_metainfo{};
         EXPECT_TRUE(tm.parse_torrent_file(path));
         owned.emplace_back(std::make_unique<tr_torrent>(std::move(tm)));

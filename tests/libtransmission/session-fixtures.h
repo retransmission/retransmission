@@ -44,6 +44,7 @@
 #include <libtransmission/utils.h> // tr_num_parse()
 #include <libtransmission/variant.h>
 
+#include "test-assets.h"
 #include "test-fixtures.h"
 
 namespace tr::test
@@ -237,7 +238,7 @@ protected:
     {
         auto builder = tr_torrent_builder{ session_ };
 
-        auto const path = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, '/', filename };
+        auto const path = assetPath(filename);
         EXPECT_TRUE(builder.set_metainfo_from_file(path));
 
         return createTorrentAndWaitForVerifyDone(&builder);
