@@ -1041,9 +1041,7 @@ void Application::Impl::actions_handler(Glib::ustring const& action_name)
 {
     if (action_name == "open-torrent-from-url") {
         gtr_read_clipboard_text([&core = *core_](Glib::ustring const& selection, Glib::ustring const& clipboard) {
-            core.request_add(
-                tr::app::AddData::from_clipboard(selection.raw(), clipboard.raw()),
-                tr::app::Session::AddPrompt::Always);
+            core.request_add_from_clipboard(selection.raw(), clipboard.raw());
         });
     } else if (action_name == "open-torrent") {
         auto w = std::shared_ptr<TorrentFileChooserDialog>(TorrentFileChooserDialog::create(*wind_, *core_, prefs_));

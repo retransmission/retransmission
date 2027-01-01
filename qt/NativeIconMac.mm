@@ -23,6 +23,8 @@
         return {};
     }
 
+    auto image = QImage{};
+
     // Drain before returning: the autoreleased NSGraphicsContext retains `context`,
     // which must not outlive the pixels it draws into.
     @autoreleasepool {
@@ -48,7 +50,7 @@
         auto const width = natural.width * scale;
         auto const height = natural.height * scale;
 
-        auto image = QImage{ pixel_size, pixel_size, QImage::Format_ARGB32_Premultiplied };
+        image = QImage{ pixel_size, pixel_size, QImage::Format_ARGB32_Premultiplied };
         image.fill(Qt::transparent);
 
         // Premultiplied alpha-first in host byte order is Format_ARGB32_Premultiplied's layout.
@@ -66,7 +68,7 @@
         [symbol drawInRect:NSMakeRect((pixel_size - width) / 2, (pixel_size - height) / 2, width, height)];
         [NSGraphicsContext restoreGraphicsState];
         CGContextRelease(context);
-
-        return QPixmap::fromImage(std::move(image));
     }
+
+    return QPixmap::fromImage(std::move(image));
 }

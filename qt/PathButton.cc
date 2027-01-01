@@ -202,16 +202,16 @@ void PathButton::updateAppearance()
     QFileInfo const path_info{ path_ };
 
     int const icon_size(style()->pixelMetric(QStyle::PM_SmallIconSize));
-    static auto const IconProvider = QFileIconProvider{};
+    auto const icon_provider = QFileIconProvider{}; // not static: it must not outlive the QApplication
 
     QIcon icon;
 
     if (!path_.isEmpty() && path_info.exists()) {
-        icon = IconProvider.icon(path_info);
+        icon = icon_provider.icon(path_info);
     }
 
     if (icon.isNull()) {
-        icon = IconProvider.icon(isDirMode() ? QFileIconProvider::Folder : QFileIconProvider::File);
+        icon = icon_provider.icon(isDirMode() ? QFileIconProvider::Folder : QFileIconProvider::File);
     }
 
     setIconSize(QSize{ icon_size, icon_size });

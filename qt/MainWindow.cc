@@ -13,6 +13,7 @@
 #include <tuple>
 #include <utility>
 
+#include <QtCore/QFileInfo>
 #include <QtCore/QMimeData>
 #include <QtCore/QProcess> // openSelect() on Windows and macOS
 #include <QtCore/QTimer>
@@ -229,7 +230,8 @@ MainWindow::MainWindow(tr::app::Session& session, tr::app::Prefs& prefs, Torrent
 
     filter_model_.setSourceModel(&model_);
     ui_.listView->setModel(&filter_model_);
-    connect(ui_.listView->selectionModel(), &QItemSelectionModel::selectionChanged, selection_changed);
+    connect(ui_.listView->selectionModel(), &QItemSelectionModel::selectionChanged, this, selection_changed);
+    connect(ui_.menuTorrent, &QMenu::aboutToShow, this, [this] { window_refresh_.flush(); });
 
     // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks)
     auto* const sort_group = new QActionGroup{ this };
@@ -466,12 +468,7 @@ void openSelect(QString const& path)
 #elif defined(Q_OS_MAC)
 void openSelect(QString const& path)
 {
-    QProcess::startDetached(
-        QStringLiteral("/usr/bin/osascript"),
-        { QStringLiteral("-e"),
-          QStringLiteral("tell application \"Finder\" to reveal POSIX file \"%1\"").arg(path),
-          QStringLiteral("-e"),
-          QStringLiteral("tell application \"Finder\" to activate") });
+    QProcess::startDetached(QStringLiteral("/usr/bin/open"), { QStringLiteral("-R"), QFileInfo{ path }.absoluteFilePath() });
 }
 #else
 void openSelect(QString const& path)
@@ -897,9 +894,15 @@ void MainWindow::refreshPref(tr_quark const key)
         break;
 
     case TR_KEY_show_notification_area_icon:
-        b = prefs_.get<bool>(key);
-        tray_icon_.setVisible(b);
-        break;
+        {
+            bool const was_visible = tray_icon_.isVisible();
+            b = prefs_.get<bool>(key);
+            tray_icon_.setVisible(b);
+            if (was_visible && !b && !isVisible()) {
+                presentWindow();
+            }
+            break;
+        }
 
     case TR_KEY_compact_view:
         b = prefs_.get<bool>(key);
@@ -961,11 +964,9 @@ void MainWindow::openTorrent()
 void MainWindow::openURL()
 {
     auto const* const clipboard = QApplication::clipboard();
-    session_.request_add(
-        tr::app::AddData::from_clipboard(
-            clipboard->text(QClipboard::Selection).toStdString(),
-            clipboard->text(QClipboard::Clipboard).toStdString()),
-        tr::app::Session::AddPrompt::Always);
+    session_.request_add_from_clipboard(
+        clipboard->text(QClipboard::Selection).toStdString(),
+        clipboard->text(QClipboard::Clipboard).toStdString());
 }
 
 void MainWindow::requestAdd(tr::app::AddData add)
@@ -1200,9 +1201,10 @@ bool MainWindow::event(QEvent* e)
 
 void MainWindow::closeEvent(QCloseEvent* const event)
 {
-    // Qt hides the window, and quits if told to once no other top-level window is left.
-    QApplication::setQuitOnLastWindowClosed(!tr::app::hides_on_close(is_shown(tray_icon_)));
     QMainWindow::closeEvent(event);
+    if (!tr::app::hides_on_close(is_shown(tray_icon_))) {
+        QCoreApplication::quit();
+    }
 }
 
 void MainWindow::contextMenuEvent(QContextMenuEvent* event)

@@ -7,8 +7,11 @@
 
 #include <cstddef> // size_t
 #include <iterator>
+#include <map>
 #include <optional>
+#include <ranges>
 #include <span>
+#include <utility>
 #include <vector>
 
 #include <QtCore/QAbstractItemModel>
@@ -274,18 +277,12 @@ void FileTreeModel::onDestroyed()
 
 void FileTreeModel::emitRowsChanged(std::span<Id const> const ids, int const first_column, int const last_column)
 {
-    for (auto it = std::begin(ids), end = std::end(ids); it != end;) {
-        auto const first = indexOf(*it, first_column);
-        auto last = indexOf(*it, last_column);
+    auto spans = std::map<Id, std::pair<Id, Id>>{}; // by folder: its first and last changed row
+    for (auto const id : ids) {
+        spans.try_emplace(tree().node(id).parent, id, id).first->second.second = id;
+    }
 
-        for (++it; it != end; ++it) {
-            auto const next = indexOf(*it, last_column);
-            if (next.row() != last.row() + 1 || next.parent() != last.parent()) {
-                break;
-            }
-            last = next;
-        }
-
-        emit dataChanged(first, last);
+    for (auto const& [first, last] : std::views::values(spans)) {
+        emit dataChanged(indexOf(first, first_column), indexOf(last, last_column));
     }
 }

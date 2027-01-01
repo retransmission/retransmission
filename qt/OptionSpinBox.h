@@ -36,6 +36,14 @@ public:
         QObject::connect(this->lineEdit(), &QLineEdit::textChanged, this, [this] {
             if (this->cleanText().isEmpty()) {
                 redraw(true);
+            } else {
+                unedited_ = this->hasAcceptableInput() ? std::nullopt : std::optional{ Base::value() };
+            }
+        });
+        // e.g. a step, whose text Qt doesn't signal; Return signals even the number it puts back
+        QObject::connect(this, qOverload<Value>(&Base::valueChanged), this, [this](Value const value) {
+            if (unedited_ != value) {
+                unedited_.reset();
             }
         });
     }
@@ -64,7 +72,7 @@ public:
     // returns the value to send to every torrent, if the user edited one.
     [[nodiscard]] std::optional<Value> commit()
     {
-        auto const edit = this->hasAcceptableInput() ? std::optional{ Base::value() } : std::nullopt;
+        auto const edit = unedited_ ? std::nullopt : std::optional{ Base::value() };
         auto const sent = field_.commit(edit);
         redraw(field_.mixed());
         return sent;
@@ -72,7 +80,7 @@ public:
 
 private:
     // `value` as the spin box holds it, rounded to its decimals and within its range,
-    // so that leaving the spin box untouched commits no change
+    // so that retyping the number shown commits no change
     [[nodiscard]] Value held(Value value) const
     {
         if constexpr (std::is_floating_point_v<Value>) {
@@ -90,11 +98,13 @@ private:
             Base::clear();
         }
 
+        unedited_ = Base::value();
         this->setAccessibleDescription(field_.mixed() ? mixed_description_ : QString{});
     }
 
     tr::app::OptionField<Value> field_;
     QString mixed_description_;
+    std::optional<Value> unedited_; // set until the user enters a number: the one Qt holds, which commit() doesn't send
 };
 
 class OptionSpinBox : public OptionSpinBoxBase<QSpinBox>

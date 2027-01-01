@@ -1745,6 +1745,26 @@ TEST_F(AppSessionRpcTest, aPromptedDuplicateIsReportedInsteadOfPrompting)
     EXPECT_EQ(1U, std::size(reports_.front().duplicates));
 }
 
+TEST_F(AppSessionRpcTest, requestAddFromClipboardSkipsListedTorrents)
+{
+    add_and_list(Arch);
+    prefs_.set(TR_KEY_trash_original_torrent_files, true);
+    auto const listed = copy_asset(Arch, "listed.torrent"sv);
+    auto const unlisted = copy_asset(Debian, "unlisted.torrent"sv);
+
+    session_.request_add_from_clipboard(unlisted, listed);
+    session_.request_add_from_clipboard(listed, unlisted);
+    session_.request_add_from_clipboard(listed, listed);
+    ASSERT_EQ(3U, std::size(prompts_));
+    EXPECT_EQ(unlisted, std::get<AddData>(prompts_[0]).source);
+    EXPECT_EQ(unlisted, std::get<AddData>(prompts_[1]).source);
+    EXPECT_EQ(AddData::Type::None, std::get<AddData>(prompts_[2]).type);
+
+    loop_.drain();
+    EXPECT_TRUE(std::empty(reports_));
+    EXPECT_TRUE(tr_sys_path_exists(listed));
+}
+
 // e.g. a user who opens several listed torrents at once
 TEST_F(AppSessionRpcTest, aBurstOfPromptedDuplicatesMakesOneReport)
 {

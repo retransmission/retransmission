@@ -50,7 +50,7 @@ void* AccessibleSqueezeLabel::interface_cast(QAccessible::InterfaceType ifaceTyp
 
 void AccessibleSqueezeLabel::selection(int selectionIndex, int* startOffset, int* endOffset) const
 {
-    if (selectionIndex != 0) {
+    if (selectionIndex != 0 || !label()->hasSelectedText()) {
         *startOffset = 0;
         *endOffset = 0;
         return;
@@ -78,7 +78,7 @@ void AccessibleSqueezeLabel::removeSelection(int selectionIndex)
 
 void AccessibleSqueezeLabel::setSelection(int selectionIndex, int startOffset, int endOffset)
 {
-    if (selectionIndex != 0 || startOffset > endOffset) {
+    if (selectionIndex != 0 || startOffset < 0 || startOffset > endOffset) {
         return;
     }
 
@@ -98,7 +98,7 @@ void AccessibleSqueezeLabel::setCursorPosition(int position)
 
 QString AccessibleSqueezeLabel::text(int startOffset, int endOffset) const
 {
-    return startOffset > endOffset ? QString{} : label()->text().mid(startOffset, endOffset - startOffset);
+    return startOffset < 0 || startOffset > endOffset ? QString{} : label()->text().mid(startOffset, endOffset - startOffset);
 }
 
 int AccessibleSqueezeLabel::characterCount() const

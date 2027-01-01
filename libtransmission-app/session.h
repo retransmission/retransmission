@@ -381,6 +381,11 @@ public:
     // If `AddData` can't add `key`, reports that instead of prompting, and returns false.
     bool request_add_key(std::string_view key, AddPrompt prompt = AddPrompt::FromPrefs, AddOptions options = {});
 
+    // Prompts for what "Open URL" finds in the user's selection or clipboard, even if that is nothing.
+    // The user may not know what they hold, so this skips a file or magnet link of a torrent that
+    // `torrents()` has, instead of disposing of the file. A URL's torrent is unknown until it's fetched.
+    void request_add_from_clipboard(std::string_view selection, std::string_view clipboard);
+
     // the request's options, with `download_dir` and `paused` filled in from the prefs if it left them unset
     sigslot::signal<AddData const&, AddOptions const&> torrent_add_prompt;
 

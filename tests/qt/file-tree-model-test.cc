@@ -11,7 +11,9 @@
 #include <QAbstractItemModelTester>
 #include <QApplication>
 #include <QSignalSpy>
+#include <QSortFilterProxyModel>
 #include <QString>
+#include <QStringList>
 #include <QTest>
 
 #include <libtransmission/values.h>
@@ -147,6 +149,39 @@ private slots:
         auto const docs = child(model, child(model, {}, QStringLiteral("bravo")), QStringLiteral("docs"));
         QVERIFY(!model.flags(docs).testFlag(Qt::ItemIsEditable));
         QVERIFY(model.flags(docs.siblingAtColumn(FileTreeModel::COL_WANTED)).testFlag(Qt::ItemIsUserCheckable));
+    }
+
+    static void oneEditMovesRowsPastTheirSiblingsInASortingProxy()
+    {
+        Client client;
+        auto files = std::vector<tr::app::TorrentFile>{
+            make_torrent_file("dir/a"sv, 100U),
+            make_torrent_file("dir/b"sv, 100U),
+            make_torrent_file("dir/c"sv, 100U),
+        };
+        files[0].priority = TR_PRI_HIGH;
+        client.files.set_preview(files);
+
+        auto proxy = QSortFilterProxyModel{};
+        proxy.setSortRole(FileTreeModel::SortRole);
+        proxy.setSourceModel(&client.model);
+        proxy.sort(FileTreeModel::COL_PRIORITY);
+        auto const names = [&proxy] {
+            auto const dir = proxy.index(0, 0);
+            auto ret = QStringList{};
+            for (int row = 0; row < proxy.rowCount(dir); ++row) {
+                ret << proxy.index(row, FileTreeModel::COL_NAME, dir).data().toString();
+            }
+            return ret.join(QString{});
+        };
+        QCOMPARE(names(), QStringLiteral("bca"));
+
+        auto const dir = child(client.model, {}, QStringLiteral("dir"));
+        auto const id = [&](QString const& name) {
+            return FileTreeModel::idOf(child(client.model, dir, name));
+        };
+        client.files.set_priority(std::vector{ id(QStringLiteral("a")), id(QStringLiteral("c")) }, TR_PRI_LOW);
+        QVERIFY(names().endsWith(QStringLiteral("b")));
     }
 };
 

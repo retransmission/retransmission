@@ -84,6 +84,8 @@ void WindowRefresh::schedule(WindowParts const parts)
 
 void WindowRefresh::flush()
 {
+    flush_timer_->stop();
+
     auto const parts = std::exchange(pending_, {});
     if (parts.empty() || session_.is_shutting_down()) {
         return;

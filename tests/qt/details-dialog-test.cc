@@ -15,6 +15,7 @@
 #include <QAbstractItemModel>
 #include <QAbstractItemView>
 #include <QAbstractSpinBox>
+#include <QAccessible>
 #include <QComboBox>
 #include <QDialog>
 #include <QDialogButtonBox>
@@ -74,6 +75,8 @@ private slots:
     void aRefreshLeavesTypedTextAlone();
     void aRefusedEditRevertsTheControlThatMadeIt();
     void passingThroughARoundedSpinSendsNothing();
+    void abandoningIntermediateInputInAMixedSpinSendsNothing();
+    void aStepOrAnAccessibleValueInAMixedSpinIsSent();
     void aStopDropsTheTextTypedIntoTheLabelsField();
     void aPeersClientAndEncryptionFollowTheSession();
 
@@ -529,6 +532,89 @@ void DetailsDialogTest::passingThroughARoundedSpinSendsNothing()
 
     QTest::qWait(10); // a set's answer would land on a later turn
     QCOMPARE(sets, 0);
+}
+
+void DetailsDialogTest::abandoningIntermediateInputInAMixedSpinSendsNothing()
+{
+    using namespace std::literals;
+
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    client->update(
+        1,
+        kv(TR_KEY_download_limit, int64_t{ 50 }),
+        kv(TR_KEY_download_limited, true),
+        kv(TR_KEY_peer_limit, int64_t{ 50 }));
+    client->update(
+        2,
+        kv(TR_KEY_name, "bravo"sv),
+        kv(TR_KEY_download_limit, int64_t{ 100 }),
+        kv(TR_KEY_download_limited, true),
+        kv(TR_KEY_peer_limit, int64_t{ 100 }));
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1, 2 });
+    showOptionsTab(dialog);
+
+    auto sets = 0;
+    auto const tag = client->session.torrent_set_done.connect_scoped(
+        [&sets](tr::app::Session::Tag /*tag*/, tr::app::Session::SetResult const& /*result*/) { ++sets; });
+    auto& spin = child<QAbstractSpinBox>(dialog, QStringLiteral("peerLimitSpin"));
+    QCOMPARE(spin.text(), QString{});
+    spin.setFocus();
+    QVERIFY(spin.hasFocus());
+    QTest::keyClicks(&spin, QStringLiteral("0")); // below PeerLimitRange.min (1)
+    QTest::keyClick(&spin, Qt::Key_Up); // drops the "0", with no step
+    spin.clearFocus();
+    QCOMPARE(spin.text(), QString{});
+
+    // Return puts back the last number that Qt accepted
+    spin.setFocus();
+    QTest::keyClicks(&spin, QStringLiteral("10"));
+    QTest::keyClick(&spin, Qt::Key_Home);
+    QTest::keyClick(&spin, Qt::Key_Delete);
+    QTest::keyClick(&spin, Qt::Key_Return);
+    QCOMPARE(spin.text(), QString{});
+
+    // an emptied spin box that still shows its units
+    auto& limit = child<QAbstractSpinBox>(dialog, QStringLiteral("singleDownSpin"));
+    limit.setFocus();
+    QVERIFY(limit.hasFocus());
+    QTest::keyClicks(&limit, QStringLiteral("5"));
+    QTest::keyClick(&limit, Qt::Key_Backspace);
+    QTest::keyClick(&limit, Qt::Key_Return);
+
+    QTest::qWait(10);
+    QCOMPARE(sets, 0);
+}
+
+// Neither types any text.
+void DetailsDialogTest::aStepOrAnAccessibleValueInAMixedSpinIsSent()
+{
+    using namespace std::literals;
+
+    auto const client = std::make_unique<Client>();
+    QVERIFY(client->dir.isValid());
+    client->update(1, kv(TR_KEY_peer_limit, int64_t{ 50 }));
+    client->update(2, kv(TR_KEY_name, "bravo"sv), kv(TR_KEY_peer_limit, int64_t{ 100 }));
+    auto dialog = DetailsDialog{ client->session, client->prefs };
+    dialog.setIds({ 1, 2 });
+    showOptionsTab(dialog);
+
+    auto sets = 0;
+    auto const tag = client->session.torrent_set_done.connect_scoped(
+        [&sets](tr::app::Session::Tag /*tag*/, tr::app::Session::SetResult const& /*result*/) { ++sets; });
+    auto& spin = child<QAbstractSpinBox>(dialog, QStringLiteral("peerLimitSpin"));
+    spin.setFocus();
+    QTest::keyClick(&spin, Qt::Key_Up);
+    spin.clearFocus();
+    QTRY_COMPARE(sets, 1);
+
+    auto* const accessible = QAccessible::queryAccessibleInterface(&spin);
+    QVERIFY(accessible != nullptr && accessible->valueInterface() != nullptr);
+    spin.setFocus();
+    accessible->valueInterface()->setCurrentValue(75);
+    spin.clearFocus();
+    QTRY_COMPARE(sets, 2);
 }
 
 // Typed for the stopped session's torrents, the text neither stays in the field nor is sent as the dialog closes.

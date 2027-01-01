@@ -9,6 +9,7 @@
 #include <iterator>
 #include <string_view>
 #include <utility>
+#include <vector>
 
 #include <QtCore/QByteArray>
 #include <QtCore/QEventLoop>
@@ -51,7 +52,8 @@
 
 #include <QtDBus/QDBusConnection>
 #include <QtDBus/QDBusMessage>
-#include <QtDBus/QDBusReply>
+#include <QtDBus/QDBusPendingCallWatcher>
+#include <QtDBus/QDBusPendingReply>
 #endif
 
 #if QT_CONFIG(accessibility)
@@ -233,6 +235,7 @@ Application::Application(
     , prefs_{ prefs }
 {
     setApplicationName(ConfigName);
+    setDesktopFileName(QStringLiteral(TR_PROJ_APPNAME "-qt"));
     loadTranslations();
     initUnits();
 
@@ -300,16 +303,20 @@ Application::Application(
         }
     });
 
+    // once there is a session: at first run, the user has yet to choose one
+    source_changed_connection_ = session_->source_changed.connect_scoped(
+        [this, pending = std::vector(std::begin(filenames), std::end(filenames))] mutable {
+            for (auto const& filename : std::exchange(pending, {})) {
+                if (session_->request_add_key(filename)) {
+                    alert(window_.get());
+                }
+            }
+        });
+
     if (source_given) {
         session_->start();
     } else if (!session_->launch()) {
         window_->openSession();
-    }
-
-    for (auto const& filename : filenames) {
-        if (session_->request_add_key(filename)) {
-            alert(window_.get());
-        }
     }
 
 #ifdef QT_DBUS_LIB
@@ -328,6 +335,8 @@ Application::Application(
             QStringLiteral("NotificationClosed"),
             this,
             SLOT(onNotificationClosed(quint32)));
+
+        askNoticeService();
     }
 
 #endif
@@ -352,7 +361,6 @@ void Application::beginShutdown()
             [this](tr_disk_activity const& activity) { window_->setClosingStatus(tr::app::closing_status(activity)); });
 
         // A dialog commits its pending edits when it hides, so this comes before the save.
-        setQuitOnLastWindowClosed(false);
         for (auto* const widget : topLevelWidgets()) {
             widget->hide();
         }
@@ -408,23 +416,33 @@ void Application::loadTranslations()
 }
 
 #ifdef QT_DBUS_LIB
+void Application::askNoticeService()
+{
+    auto const message = QDBusMessage::createMethodCall(
+        FDONotificationsServiceName,
+        FDONotificationsPath,
+        FDONotificationsInterfaceName,
+        QStringLiteral("GetCapabilities"));
+    auto* const watcher = new QDBusPendingCallWatcher{ QDBusConnection::sessionBus().asyncCall(message), this };
+    connect(watcher, &QDBusPendingCallWatcher::finished, this, [this](QDBusPendingCallWatcher* const call) {
+        call->deleteLater();
+        if (QDBusPendingReply<QStringList> const caps = *call; caps.isValid()) {
+            notice_service_.emplace();
+            for (auto const& cap : caps.value()) {
+                notice_service_->add_capability(cap.toStdString());
+            }
+        }
+    });
+    // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): `this` owns the watcher
+}
+
 bool Application::sendDBusNotice(tr::app::Notice const& notice, QString const& title)
 {
     using tr::app::Notice;
 
     if (auto bus = QDBusConnection::sessionBus(); bus.isConnected()) {
         if (!notice_service_) {
-            auto const caps_msg = QDBusMessage::createMethodCall(
-                FDONotificationsServiceName,
-                FDONotificationsPath,
-                FDONotificationsInterfaceName,
-                QStringLiteral("GetCapabilities"));
-            if (QDBusReply<QStringList> const caps = bus.call(caps_msg); caps.isValid()) {
-                notice_service_.emplace();
-                for (auto const& cap : caps.value()) {
-                    notice_service_->add_capability(cap.toStdString());
-                }
-            }
+            askNoticeService(); // for the next notice: the service may have started after this client
         }
 
         // a service that hasn't answered yet gets the plainest notice
@@ -460,15 +478,29 @@ bool Application::sendDBusNotice(tr::app::Notice const& notice, QString const& t
         args.append(hints);
         args.append(static_cast<int32_t>(-1)); // use the default timeout period
         m.setArguments(args);
-        QDBusReply<quint32> const reply_msg = bus.call(m);
 
-        if (reply_msg.isValid() && reply_msg.value() > 0) {
-            if (!actions.isEmpty()) {
-                notice_ids_.insert(reply_msg.value());
-            }
+        auto* const watcher = new QDBusPendingCallWatcher{ bus.asyncCall(m), this };
+        connect(
+            watcher,
+            &QDBusPendingCallWatcher::finished,
+            this,
+            // `notice` alone would stay const, so moving the lambda would copy it
+            [this, has_actions = !actions.isEmpty(), notice = notice, title](QDBusPendingCallWatcher* const call) {
+                call->deleteLater();
+                if (QDBusPendingReply<quint32> const reply = *call; reply.isValid() && reply.value() > 0) {
+                    if (has_actions) {
+                        notice_ids_.insert(reply.value());
+                    }
+                    return;
+                }
 
-            return true;
-        }
+                if (!session_->is_shutting_down()) {
+                    showTrayNotice(notice, title);
+                }
+            });
+
+        // NOLINTNEXTLINE(clang-analyzer-cplusplus.NewDeleteLeaks): `this` owns the watcher
+        return true;
     }
 
     return false;
@@ -489,6 +521,11 @@ void Application::showNotice(tr::app::Notice const& notice)
     }
 #endif
 
+    showTrayNotice(notice, title);
+}
+
+void Application::showTrayNotice(tr::app::Notice const& notice, QString const& title)
+{
     window_->trayIcon().showMessage(title, Utils::qstringFromUtf8(tr::app::NoticeService{}.body(notice)));
 }
 

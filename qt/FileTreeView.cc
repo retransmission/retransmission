@@ -206,10 +206,20 @@ void FileTreeView::mouseMoveEvent(QMouseEvent* const event)
     QTreeView::mouseMoveEvent(event);
 }
 
-void FileTreeView::mouseDoubleClickEvent(QMouseEvent* event)
+void FileTreeView::mouseDoubleClickEvent(QMouseEvent* const event)
 {
+    if (event->button() != Qt::LeftButton) {
+        event->ignore();
+        return;
+    }
+
     auto const index = indexAt(mousePos(*event));
-    if (!index.isValid() || isChoiceColumn(index.column())) {
+    if (!index.isValid()) {
+        return;
+    }
+
+    if (isChoiceColumn(index.column())) {
+        mousePressEvent(event);
         return;
     }
 

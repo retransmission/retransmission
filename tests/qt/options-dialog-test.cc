@@ -421,10 +421,20 @@ private slots:
 
         auto& edit = child<QLineEdit>(*dialog, QStringLiteral("sourceEdit"));
         edit.setText(path);
+        edit.clearFocus();
         emit edit.editingFinished();
 
         QTRY_VERIFY(child<FileTreeView>(*dialog, QStringLiteral("filesView")).isVisible());
         QCOMPARE(dialog->maximumSize(), QSize(QWIDGETSIZE_MAX, QWIDGETSIZE_MAX));
+
+        // Return on a blanked source drops its files
+        dialog->activateWindow();
+        edit.setFocus();
+        QTRY_VERIFY(edit.hasFocus());
+        edit.selectAll();
+        QTest::keyClick(&edit, Qt::Key_Delete);
+        QTest::keyClick(&edit, Qt::Key_Return);
+        QTRY_VERIFY(!child<FileTreeView>(*dialog, QStringLiteral("filesView")).isVisible());
     }
 
     void cancelling_forgets_the_typed_source_data()

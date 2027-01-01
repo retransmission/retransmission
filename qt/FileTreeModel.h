@@ -78,7 +78,8 @@ private:
     void onReset();
     void onChanged(tr::app::FileTree::Changes const& changes);
     void onDestroyed();
-    // one `dataChanged()` per span of adjacent rows; `ids` are in Id order
+    // One `dataChanged()` per folder, from its first changed row to its last; `ids` are in Id order.
+    // A sorting proxy places a range's rows by searching the rows outside it, so those can't have changed.
     void emitRowsChanged(std::span<Id const> ids, int first_column, int last_column);
 
     tr::app::FileTreeController* files_;
