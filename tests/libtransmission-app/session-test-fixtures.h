@@ -114,6 +114,11 @@ auto constexpr Arch = "archlinux-2025.05.01-x86_64.iso.torrent"sv;
 
 class AppSessionRpcTest : public EmbeddedRpcSessionTest<TestSession>
 {
+public:
+    // out of line: clang-analyzer would otherwise inline setup and teardown into every test
+    AppSessionRpcTest();
+    ~AppSessionRpcTest() override;
+
 protected:
     static constexpr auto Gimp = "gimp-2.10.32-1-arm64.dmg.torrent"sv;
 
@@ -277,13 +282,13 @@ class AppSessionLifecycleTest
     : public SandboxedTest
     , public SessionUnderTest<TestSession>
 {
+public:
+    // out of line, as ~AppSessionRpcTest()
+    AppSessionLifecycleTest();
+    ~AppSessionLifecycleTest() override;
+
 protected:
     static constexpr auto ErrorBody = R"({"jsonrpc":"2.0","id":1,"error":{"code":-32603,"message":"nope"}})"sv;
-
-    AppSessionLifecycleTest()
-        : SessionUnderTest<TestSession>{ sandbox_dir() }
-    {
-    }
 
     // a daemon that answers every request with `result`
     [[nodiscard]] static MockRpcServer replying(std::string_view const result)

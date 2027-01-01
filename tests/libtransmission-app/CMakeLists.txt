@@ -41,6 +41,7 @@ target_sources(libtransmission-app-test
 		session-rpc-test.cc
 		session-shutdown-test.cc
 		session-source-test.cc
+		session-test-fixtures.cc
 		session-test-fixtures.h
 		session-test.cc
 		test-fixtures.h
