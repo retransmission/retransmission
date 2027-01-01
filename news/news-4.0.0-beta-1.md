@@ -9,7 +9,7 @@ Some of the highlights include:
 - [**Resource Efficiency**](#resource-efficiency) - Use less memory, fewer CPU cycles
 - [**Better Community**](#community) - Pull requests welcomed and used
 - [**Code Modernization**](#code-modernization) - Rewritten in C++
-- [**New Features**](#newfFeatures) - What would a major release be without them?
+- [**New Features**](#new-features) - What would a major release be without them?
 
 ### Resource Efficiency
 
@@ -53,7 +53,7 @@ Some of the highlights include:
 [[**Qt Client**](#qt-client)]
 [[**GTK Client**](#gtk-client)]
 [[**Daemon**](#Daemon)]
-[[**Web Client**](#web-client-1)]
+[[**Web Client**](#web-client)]
 [[**Utils**](#utils)]
 [[**Everything Else!**](#everything-else)]
 
