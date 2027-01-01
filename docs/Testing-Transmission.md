@@ -1,33 +1,32 @@
-## How to find a CI build in a pull request ##
+# Testing a pull request
 
-At the bottom of a pull request, you'll find a list of checks (or expand them with "View details" if the PR was already merged).
-Follow any link to "Details", but cut the jobs part of the URL, so that it looks like: <https://github.com/transmission/transmission/actions/runs/1234567890>.
-Download the desired "from-tarball" Artifact at the bottom of the page.
+To test a specific change, download a build from the pull request's
+[Sanity workflow](../.github/workflows/actions.yml).
 
-## How to open a CI build on macOS ##
+## Find a build
 
-You need to mark Retransmission.app both as executable and not quarantined:
+1. Sign in to GitHub and open the pull request's **Checks** tab.
+2. Select **Sanity** for the commit you want to test and open the run summary.
+3. Under **Artifacts**, choose the build for your platform.
 
-1. `chmod +x Retransmission.app/Contents/MacOS/Retransmission`
-2. `xattr -rc Retransmission.app`
+## Open the macOS app
 
-## On Apple Silicon, you also need a working install of Rosetta ##
+The universal Xcode job builds for both Apple silicon and Intel.
 
-Because CI builds are Intel only, if you're on Apple Silicon and previous steps are not enough to get it to work, then you'll also need to repair your installation of Rosetta:
+1. Download the archive whose name starts with
+   `binaries-macos-xcodebuild-universal-`.
+2. In Finder, expand the downloaded archive, then expand
+   `Retransmission.app.zip` inside it. The inner archive preserves the
+   symbolic links in the app bundle.
 
-1. Reboot into recovery (Turn off your Mac, then turn on your Mac with a long press on the power button, then choose "Options")
-2. In Terminal, run `csrutil disable` and confirm
-3. In Terminal, run `reboot`
-4. In Terminal, obtain a list of Rosetta files and LaunchAgents with: `pkgutil --files com.apple.pkg.RosettaUpdateAuto`
-5. In Terminal, delete the Rosetta files from previous step:
-```
-sudo rm -rf /Library/Apple/usr/lib/libRosettaAot.dylib
-sudo rm -rf /Library/Apple/usr/libexec/oah
-sudo rm -rf /Library/Apple/usr/share/rosetta
-```
-6. Reboot into recovery
-7. In Terminal, run `csrutil enable` and confirm
-8. In Terminal, run `reboot`
-9. In Terminal, reinstall Rosetta with: `softwareupdate --install-rosetta`
+If the job was skipped, failed or its artifact expired, you can
+[build the pull request from source with Xcode](Building-Transmission.md#on-macos).
 
-And finally the CI builds of Retransmission.app will be openable.
+Only run builds from code you trust. Use a separate macOS test account
+to keep the build away from your usual settings and torrents.
+Open the extracted app from Finder and reproduce the steps in the pull request.
+If macOS blocks the downloaded app, use the local Xcode build instructions above.
+
+Report the commit, macOS version, Mac chip, steps and observed result on
+the pull request. For a suspected regression, repeat the same steps on
+the base revision and describe where the results differ.
