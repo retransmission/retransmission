@@ -28,7 +28,8 @@ void tr_session_alt_speeds::update_minutes()
             auto const begin = settings_.minute_begin;
             auto const end = settings_.minute_end > settings_.minute_begin ? settings_.minute_end :
                                                                              settings_.minute_end + MinutesPerDay;
-            for (auto i = begin; i < end; ++i) {
+            // a week marks every minute, so stop there
+            for (auto i = begin; i < end && i - begin < MinutesPerWeek; ++i) {
                 minutes_.set((i + (day * MinutesPerDay)) % MinutesPerWeek);
             }
         }

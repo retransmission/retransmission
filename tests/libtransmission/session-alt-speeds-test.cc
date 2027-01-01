@@ -4,7 +4,9 @@
 // License text can be found in the licenses/ folder.
 
 #include <chrono>
+#include <cstddef> // size_t
 #include <ctime>
+#include <limits>
 #include <vector>
 
 #include <libtransmission/session-alt-speeds.h>
@@ -148,6 +150,16 @@ TEST_F(SessionAltSpeedsTest, canSchedule)
     EXPECT_EQ(false, mediator.changelog_[n_changes].is_active);
     EXPECT_EQ(ChangeReason::Scheduler, mediator.changelog_[n_changes].reason);
     EXPECT_EQ(now, mediator.changelog_[n_changes].timestamp);
+}
+
+TEST_F(SessionAltSpeedsTest, hugeEndTimeIsAlwaysActive)
+{
+    auto mediator = MockMediator{};
+    auto alt_speeds = tr_session_alt_speeds{ mediator };
+    alt_speeds.set_weekdays(TR_SCHED_SUN); // the mediator's time is midweek
+    alt_speeds.set_end_minute(std::numeric_limits<size_t>::max());
+    alt_speeds.set_scheduler_enabled(true);
+    EXPECT_TRUE(alt_speeds.is_active());
 }
 
 } // namespace tr::test
