@@ -1410,6 +1410,72 @@ TEST_F(RpcTest, torrentSetMakesATorrentRecentlyActive)
     tr_torrentRemove(tor, false);
 }
 
+// A session setting that torrents follow puts those torrents in `recently_active`, and no others.
+TEST_F(RpcTest, sessionSetMakesAffectedTorrentsRecentlyActive)
+{
+    // room for none, so a started torrent stays queued
+    tr_sessionSetQueueSize(session_, tr_direction::Down, 0U);
+    tr_sessionSetQueueEnabled(session_, tr_direction::Down, true);
+
+    auto* const queued = zeroTorrentInit(ZeroTorrentState::NoFiles);
+    ASSERT_NE(nullptr, queued);
+    tr_torrentSetRatioMode(queued, TR_RATIOLIMIT_UNLIMITED);
+    tr_torrentStart(queued);
+    ASSERT_EQ(TR_STATUS_DOWNLOAD_WAIT, tr_torrentStat(queued).activity);
+
+    auto builder = tr_torrent_builder{ session_ };
+    builder.set_metainfo_from_magnet_link("0123456789abcdef0123456789abcdef01234567"sv);
+    builder.set_paused(true);
+    auto* const global_ratio = tr_torrentNew(&builder, nullptr);
+    ASSERT_NE(nullptr, global_ratio);
+    ASSERT_EQ(TR_RATIOLIMIT_GLOBAL, global_ratio->seed_ratio_mode());
+
+    struct Case {
+        std::string_view args;
+        bool changes_queued;
+        bool changes_global_ratio;
+    };
+    static auto constexpr Cases = std::to_array<Case>({
+        { .args = R"("seed_ratio_limited":true)"sv, .changes_queued = false, .changes_global_ratio = true },
+        { .args = R"("seed_ratio_limit":3.5)"sv, .changes_queued = false, .changes_global_ratio = true },
+        { .args = R"("seed_ratio_limit":3.5)"sv, .changes_queued = false, .changes_global_ratio = false }, // the same again
+        { .args = R"("seed_queue_enabled":true)"sv, .changes_queued = false, .changes_global_ratio = false },
+        { .args = R"("download_queue_enabled":false)"sv, .changes_queued = true, .changes_global_ratio = false },
+    });
+
+    // hold the session thread, which otherwise updates tr_time()
+    blockingRunInSessionThread([this, queued, global_ratio] {
+        auto const start = tr_time();
+        auto now = start;
+
+        for (auto const& [args, changes_queued, changes_global_ratio] : Cases) {
+            now += 100;
+            tr_timeUpdate(now);
+            std::ignore = makeRequest(
+                session_,
+                fmt::format(R"({{"id":1,"jsonrpc":"2.0","method":"session_set","params":{{{:s}}}}})", args));
+            EXPECT_EQ(changes_queued, isRecentlyActive(session_, queued->id())) << args;
+            EXPECT_EQ(changes_global_ratio, isRecentlyActive(session_, global_ratio->id())) << args;
+        }
+
+        // the same settings, changed all at once as on a reload
+        now += 100;
+        tr_timeUpdate(now);
+        auto settings = tr_variant::Map{};
+        settings.try_emplace(TR_KEY_download_queue_enabled, true);
+        settings.try_emplace(TR_KEY_seed_ratio_limit, 4.5);
+        tr_sessionSet(session_, settings);
+        EXPECT_TRUE(isRecentlyActive(session_, queued->id()));
+        EXPECT_TRUE(isRecentlyActive(session_, global_ratio->id()));
+
+        tr_timeUpdate(start);
+    });
+
+    // cleanup
+    tr_torrentRemove(queued, false);
+    tr_torrentRemove(global_ratio, false);
+}
+
 TEST_F(RpcTest, sessionStatsResetZeroesEveryCount)
 {
     session_->stats().add_uploaded(1000U);

@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm> // std::partial_sort(), std::min(), std::max()
+#include <compare> // std::is_neq
 #include <condition_variable>
 #include <chrono>
 #include <csignal>
@@ -1152,6 +1153,36 @@ void tr_session::setSettings(tr::Settings const& settings, bool force)
 }
 
 // NOLINTNEXTLINE(cppcoreguidelines-rvalue-reference-param-not-moved): `std::swap()` also move from the parameter
+namespace
+{
+namespace settings_changed_helpers
+{
+// The ratio goal, and so whether the torrent is finished, follows the session's limit.
+void on_ratio_limit_changed(tr_session& session)
+{
+    auto const lock = session.unique_lock();
+
+    for (auto* const tor : session.torrents()) {
+        if (tor->seed_ratio_mode() == TR_RATIOLIMIT_GLOBAL) {
+            tor->mark_changed();
+        }
+    }
+}
+
+// A queued torrent's status is "stopped" while its queue is disabled.
+void on_queue_enabled_changed(tr_session& session, tr_direction const dir)
+{
+    auto const lock = session.unique_lock();
+
+    for (auto* const tor : session.torrents()) {
+        if (tor->is_queued(dir)) {
+            tor->mark_changed();
+        }
+    }
+}
+} // namespace settings_changed_helpers
+} // namespace
+
 void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
 {
     auto const lock = unique_lock();
@@ -1269,6 +1300,19 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
     if (new_settings.preallocation_mode != old_settings.preallocation_mode ||
         new_settings.is_incomplete_file_naming_enabled != old_settings.is_incomplete_file_naming_enabled) {
         invalidate_storage_descriptors();
+    }
+
+    if (new_settings.ratio_limit_enabled != old_settings.ratio_limit_enabled ||
+        std::is_neq(new_settings.ratio_limit <=> old_settings.ratio_limit)) {
+        settings_changed_helpers::on_ratio_limit_changed(*this);
+    }
+
+    if (new_settings.download_queue_enabled != old_settings.download_queue_enabled) {
+        settings_changed_helpers::on_queue_enabled_changed(*this, tr_direction::Down);
+    }
+
+    if (new_settings.seed_queue_enabled != old_settings.seed_queue_enabled) {
+        settings_changed_helpers::on_queue_enabled_changed(*this, tr_direction::Up);
     }
 
     // We need to update bandwidth if speed settings changed.
@@ -1474,14 +1518,20 @@ void tr_sessionSetRatioLimited(tr_session* session, bool is_limited)
 {
     TR_ASSERT(session != nullptr);
 
-    session->settings_.ratio_limit_enabled = is_limited;
+    if (session->settings_.ratio_limit_enabled != is_limited) {
+        session->settings_.ratio_limit_enabled = is_limited;
+        settings_changed_helpers::on_ratio_limit_changed(*session);
+    }
 }
 
 void tr_sessionSetRatioLimit(tr_session* session, double desired_ratio)
 {
     TR_ASSERT(session != nullptr);
 
-    session->settings_.ratio_limit = desired_ratio;
+    if (std::is_neq(session->settings_.ratio_limit <=> desired_ratio)) {
+        session->settings_.ratio_limit = desired_ratio;
+        settings_changed_helpers::on_ratio_limit_changed(*session);
+    }
 }
 
 bool tr_sessionIsRatioLimited(tr_session const* session)
@@ -2535,10 +2585,11 @@ void tr_sessionSetQueueEnabled(tr_session* session, tr_direction dir, bool do_li
 {
     TR_ASSERT(session != nullptr);
 
-    if (dir == tr_direction::Down) {
-        session->settings_.download_queue_enabled = do_limit_simultaneous_torrents;
-    } else {
-        session->settings_.seed_queue_enabled = do_limit_simultaneous_torrents;
+    auto& enabled = dir == tr_direction::Down ? session->settings_.download_queue_enabled :
+                                                session->settings_.seed_queue_enabled;
+    if (enabled != do_limit_simultaneous_torrents) {
+        enabled = do_limit_simultaneous_torrents;
+        settings_changed_helpers::on_queue_enabled_changed(*session, dir);
     }
 }
 
