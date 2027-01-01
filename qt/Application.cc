@@ -484,7 +484,8 @@ bool Application::sendDBusNotice(tr::app::Notice const& notice, QString const& t
             watcher,
             &QDBusPendingCallWatcher::finished,
             this,
-            [this, has_actions = !actions.isEmpty(), notice, title](QDBusPendingCallWatcher* const call) {
+            // `notice` alone would stay const, so moving the lambda would copy it
+            [this, has_actions = !actions.isEmpty(), notice = notice, title](QDBusPendingCallWatcher* const call) {
                 call->deleteLater();
                 if (QDBusPendingReply<quint32> const reply = *call; reply.isValid() && reply.value() > 0) {
                     if (has_actions) {
