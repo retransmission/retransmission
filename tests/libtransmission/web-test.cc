@@ -5,6 +5,7 @@
 
 #include <array>
 #include <chrono>
+#include <cstddef> // size_t
 #include <cstdint>
 #include <cstdlib>
 #include <future>
@@ -17,6 +18,8 @@
 #include <utility>
 #include <vector>
 
+#include <event2/bufferevent.h>
+#include <event2/event.h> // EV_WRITE
 #include <event2/http.h>
 
 #include <fmt/format.h>
@@ -78,6 +81,32 @@ private:
 [[nodiscard]] std::string errorOf(tr_web::FetchResponse const& response)
 {
     return response.errmsg.value_or("no error");
+}
+
+// the most header bytes a request may receive, in tr_web and in curl >= 8.4.0
+auto constexpr MaxHeaderBytes = size_t{ 300U } * 1024U;
+
+// how an error ends when tr_web's limit stopped the fetch, not curl's: CURLE_WRITE_ERROR
+auto constexpr WriteError = "(23)"sv;
+
+auto constexpr OkHead = "HTTP/1.1 200 OK\r\nContent-Length: 0\r\nConnection: close\r\n"sv;
+
+// Sends `head`, padded with headers to `n_bytes` in all, line endings and the closing blank line included.
+void sendHeaders(evhttp_request* const req, std::string_view const head, size_t const n_bytes)
+{
+    static auto constexpr NumLines = size_t{ 4U }; // curl takes up to 100 KiB per line
+    static auto constexpr End = "\r\n\r\n"sv;
+
+    auto reply = std::string{ head };
+    for (auto i = size_t{ 1U }; i <= NumLines; ++i) {
+        reply += fmt::format("X-Header-{:d}: ", i);
+        reply.resize((n_bytes * i / NumLines) - std::size(End), 'x');
+        reply += i < NumLines ? "\r\n"sv : End;
+    }
+
+    auto* const bev = evhttp_connection_get_bufferevent(evhttp_request_get_connection(req));
+    bufferevent_write(bev, std::data(reply), std::size(reply));
+    bufferevent_enable(bev, EV_WRITE); // evhttp turns it on only in its own replies
 }
 
 TEST(FetchOptionsTest, effectiveMaxFileSize)
@@ -755,6 +784,55 @@ TEST_F(WebTest, zeroMaxFileSizeDisablesLimit)
     EXPECT_EQ(200, response.status);
     EXPECT_FALSE(response.errmsg);
     EXPECT_EQ(std::size(body), std::size(response.body));
+}
+
+TEST_F(WebTest, responseHeadersUpToLimitAreCaptured)
+{
+    server4_->setHandler([](evhttp_request* req) { sendHeaders(req, OkHead, MaxHeaderBytes); });
+
+    auto const response = fetch(options());
+    EXPECT_EQ(200, response.status);
+    EXPECT_FALSE(response.errmsg) << errorOf(response);
+    EXPECT_TRUE(response.header("X-Header-1"));
+    EXPECT_TRUE(response.header("X-Header-4"));
+}
+
+TEST_F(WebTest, responseHeaderLimitReportsCurlError)
+{
+    server4_->setHandler([](evhttp_request* req) { sendHeaders(req, OkHead, MaxHeaderBytes + 1U); });
+
+    auto const response = fetch(options());
+    EXPECT_EQ(200, response.status);
+    EXPECT_TRUE(response.did_connect);
+    EXPECT_TRUE(errorOf(response).ends_with(WriteError)) << errorOf(response);
+}
+
+TEST_F(WebTest, redirectHeadersHaveTheirOwnLimit)
+{
+    server4_->setHandler([this](evhttp_request* req) {
+        if (server4_->lastRequest().uri == "/redirect"sv) {
+            static auto constexpr Head = "HTTP/1.1 302 Found\r\nLocation: /\r\nContent-Length: 0\r\nConnection: close\r\n"sv;
+            sendHeaders(req, Head, MaxHeaderBytes);
+        } else {
+            sendHeaders(req, OkHead, MaxHeaderBytes);
+        }
+    });
+
+    auto const response = fetch(options("/redirect"));
+    EXPECT_EQ(200, response.status);
+    // Any other error passes: curl 8.3.0 stops this fetch, as its own limit covers the whole redirect chain.
+    EXPECT_FALSE(errorOf(response).ends_with(WriteError)) << errorOf(response);
+}
+
+TEST_F(WebTest, interimResponseHeadersCountTowardLimit)
+{
+    server4_->setHandler([](evhttp_request* req) {
+        sendHeaders(req, "HTTP/1.1 103 Early Hints\r\n"sv, MaxHeaderBytes / 2U);
+        sendHeaders(req, OkHead, (MaxHeaderBytes / 2U) + 1U);
+    });
+
+    auto const response = fetch(options());
+    EXPECT_TRUE(errorOf(response).ends_with(WriteError)) << errorOf(response);
 }
 
 TEST_F(WebTest, aServerThatClosesBeforeItRepliesIsAConnectionLost)
