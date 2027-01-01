@@ -13,6 +13,8 @@
 #include <cstddef> // size_t
 #include <ctime> // time_t
 #include <cstdint>
+#include <functional>
+#include <utility> // std::move()
 
 #include "natpmp.h"
 
@@ -22,9 +24,8 @@
 class tr_natpmp
 {
 public:
-    // 0 means the default route's router
-    explicit tr_natpmp(in_addr_t gateway = 0)
-        : gateway_{ gateway }
+    explicit tr_natpmp(std::function<in_addr_t()> find_gateway = defaultGateway)
+        : find_gateway_{ std::move(find_gateway) }
     {
         natpmp_.s = static_cast<decltype(natpmp_.s)>(TR_BAD_SOCKET);
     }
@@ -67,6 +68,9 @@ private:
     // mapped one after the other; the reported state and port are TCP's
     static constexpr auto Protocols = std::array{ NATPMP_PROTOCOL_TCP, NATPMP_PROTOCOL_UDP };
 
+    // the default route's router, or 0 if there is none
+    [[nodiscard]] static in_addr_t defaultGateway();
+
     [[nodiscard]] bool canSendCommand() const;
 
     void setCommandTime();
@@ -81,7 +85,7 @@ private:
 
     natpmp_t natpmp_ = {};
 
-    in_addr_t const gateway_;
+    std::function<in_addr_t()> const find_gateway_;
 
     tr_port local_port_;
     std::array<tr_port, std::size(Protocols)> advertised_port_;

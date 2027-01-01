@@ -57,6 +57,15 @@ constexpr bool is_result_code(int val) noexcept
 }
 } // namespace
 
+in_addr_t tr_natpmp::defaultGateway()
+{
+    // getdefaultgateway() is not in libnatpmp's installed headers
+    auto natpmp = natpmp_t{};
+    (void)initnatpmp(&natpmp, 0, 0);
+    closenatpmp(&natpmp);
+    return natpmp.gateway;
+}
+
 bool tr_natpmp::canSendCommand() const
 {
     return tr_time() >= command_time_;
@@ -111,9 +120,18 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
         return { .state = TR_PORT_UNMAPPED, .local_port = {}, .advertised_port = {} };
     }
 
+    if (state_ == State::Idle && is_mapped_) {
+        if (auto const gateway = find_gateway_(); gateway != 0 && gateway != natpmp_.gateway) {
+            forgetMapping(); // the old router is out of reach; its lease runs out by itself
+            has_replied_ = false;
+            state_ = State::Discover;
+        }
+    }
+
     if (state_ == State::Discover || (state_ == State::Err && !is_mapped_ && canSendCommand())) {
         closenatpmp(&natpmp_); // initnatpmp() overwrites the socket
-        int val = initnatpmp(&natpmp_, gateway_ != 0 ? 1 : 0, gateway_);
+        auto const gateway = find_gateway_();
+        int val = initnatpmp(&natpmp_, gateway != 0 ? 1 : 0, gateway);
         log_val("initnatpmp", val);
         if (val >= 0) {
             val = sendpublicaddressrequest(&natpmp_);

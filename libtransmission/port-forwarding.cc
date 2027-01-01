@@ -196,12 +196,12 @@ private:
         // when to wake up again
         switch (state()) {
         case TR_PORT_MAPPED:
-            // if we're mapped, everything is fine... check back at `renew_time`
-            // to renew the port forwarding if it's expired
+            // check back at `renew_time` to renew the port forwarding,
+            // and at least once a minute to see if the router changed
             do_port_check_ = true;
             retry_wait_ = MinRetryWait;
             if (auto const now = tr_time(); renew_time_ > now) {
-                timer_->start_single_shot(std::chrono::seconds{ renew_time_ - now });
+                timer_->start_single_shot(std::min(std::chrono::seconds{ renew_time_ - now }, 60s));
             } else // ???
             {
                 timer_->start_single_shot(1min);
@@ -319,11 +319,13 @@ private:
 
                 if (!std::empty(result.local_port) && !std::empty(result.advertised_port)) {
                     mediator_.on_port_forwarded(result.advertised_port);
-                    tr_logAddInfo(
-                        fmt::format(
-                            "Mapped private port {private_port} to public port {public_port}",
-                            fmt::arg("private_port", result.local_port.host()),
-                            fmt::arg("public_port", result.advertised_port.host())));
+                    if (state_ != TR_PORT_MAPPED) {
+                        tr_logAddInfo(
+                            fmt::format(
+                                "Mapped private port {private_port} to public port {public_port}",
+                                fmt::arg("private_port", result.local_port.host()),
+                                fmt::arg("public_port", result.advertised_port.host())));
+                    }
                 }
 
                 setState(result.state);

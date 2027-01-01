@@ -33,7 +33,7 @@ namespace tr::test
 namespace
 {
 
-// Answers NAT-PMP (RFC 6886) requests on 127.0.0.1:5351, granting what is asked.
+// Answers NAT-PMP (RFC 6886) requests on port 5351 of a loopback address, granting what is asked.
 class FakeNatpmpGateway
 {
 public:
@@ -49,7 +49,7 @@ public:
         }
     };
 
-    FakeNatpmpGateway()
+    explicit FakeNatpmpGateway(in_addr_t address = htonl(INADDR_LOOPBACK))
         : sock_{ socket(AF_INET, SOCK_DGRAM, 0) }
     {
         if (!is_valid_socket(sock_)) {
@@ -59,7 +59,7 @@ public:
         auto addr = sockaddr_in{};
         addr.sin_family = AF_INET;
         addr.sin_port = htons(NATPMP_PORT);
-        addr.sin_addr.s_addr = htonl(INADDR_LOOPBACK);
+        addr.sin_addr.s_addr = address;
         if (bind(sock_, reinterpret_cast<sockaddr const*>(&addr), sizeof(addr)) != 0 ||
             evutil_make_socket_nonblocking(sock_) != 0) {
             tr_net_close_socket(sock_);
@@ -234,9 +234,14 @@ protected:
     // a new router and a new tr_natpmp, for each case of a table
     void reset()
     {
-        natpmp_.emplace(htonl(INADDR_LOOPBACK));
-        gateway_.reset(); // free the port first
-        gateway_.emplace();
+        natpmp_.emplace([this] { return default_gateway_; });
+        startGateway(htonl(INADDR_LOOPBACK));
+    }
+
+    void startGateway(in_addr_t address)
+    {
+        default_gateway_ = address;
+        gateway_.emplace(address); // closes the old one first
     }
 
     // one pulse, then the router (if there is one) answers
@@ -305,6 +310,7 @@ protected:
         return std::ranges::any_of(requests(), [port](auto const& r) { return r.isUnmap() && r.internal_port == port.host(); });
     }
 
+    in_addr_t default_gateway_ = 0;
     std::optional<FakeNatpmpGateway> gateway_;
     std::optional<tr_natpmp> natpmp_;
 
@@ -554,6 +560,28 @@ TEST_F(PortForwardingNatpmpTest, knowsThatTheRouterReplied)
         (void)pulseOnce(PortA);
         EXPECT_TRUE(natpmp_->hasReplied());
     }
+}
+
+TEST_F(PortForwardingNatpmpTest, mapsOnANewDefaultGatewayAtOnce)
+{
+    ASSERT_NO_FATAL_FAILURE(map(PortA));
+
+    startGateway(htonl(INADDR_LOOPBACK + 1U));
+    if (!gateway_->isListening()) {
+        GTEST_SKIP() << "no second loopback address";
+    }
+
+    EXPECT_EQ(TR_PORT_MAPPING, pulseOnce(PortA).state);
+    EXPECT_FALSE(natpmp_->hasReplied()); // the new one has not
+    EXPECT_EQ(TR_PORT_MAPPED, pulseUntil(PortA, TR_PORT_MAPPED, 0).state); // the clock stands still
+    EXPECT_FALSE(std::empty(requests()));
+}
+
+TEST_F(PortForwardingNatpmpTest, keepsTheMappingWithoutADefaultGateway)
+{
+    ASSERT_NO_FATAL_FAILURE(map(PortA));
+    default_gateway_ = 0;
+    EXPECT_EQ(TR_PORT_MAPPED, pulseOnce(PortA).state);
 }
 
 } // namespace tr::test

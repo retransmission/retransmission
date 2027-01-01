@@ -284,15 +284,17 @@ TEST_F(PortForwardingTest, keepsASlowProtocolWhoseRouterReplied)
     EXPECT_EQ(1, second_.created);
 }
 
-TEST_F(PortForwardingTest, sleepsUntilTheRenewTime)
+TEST_F(PortForwardingTest, sleepsUntilTheRenewTimeButAtMostAMinute)
 {
     first_.result = Mapped;
-    first_.result.renew_time = tr_time() + 1800;
+    first_.result.renew_time = tr_time() + 90;
     forwarding_->set_enabled(true);
-    timer().fire();
 
     EXPECT_TRUE(timer().isRunning());
-    EXPECT_EQ(1800s, timer().interval());
+    EXPECT_EQ(60s, timer().interval());
+
+    fireAfter(60);
+    EXPECT_EQ(30s, timer().interval());
 }
 
 TEST_F(PortForwardingTest, givesARenewalTheWholeAttemptTime)
