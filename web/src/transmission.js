@@ -69,6 +69,7 @@ export class Transmission extends EventTarget {
     // Initialize the implementation fields
     this.filterText = '';
     this._torrents = {};
+    this._fullPollSentAt = 0;
     this._selectedTorrentIds = new Set();
     this._torrentOrder = [];
     this._clusterize = null;
@@ -593,6 +594,15 @@ export class Transmission extends EventTarget {
     return Transmission.max_popups - 1;
   }
 
+  // How often to poll every torrent instead of the recently active ones.
+  // This finds what those polls missed, e.g. while the computer slept or the
+  // daemon restarted. The daemon counts a torrent as recently active for 60
+  // seconds. Staying below that, with room for late timers and slow requests,
+  // means each recent poll covers everything since the last full one.
+  static get _FullPollIntervalMsec() {
+    return 50_000;
+  }
+
   _getAllTorrents() {
     return Object.values(this._torrents);
   }
@@ -955,15 +965,22 @@ export class Transmission extends EventTarget {
   }
 
   updateTorrents(ids, fields) {
+    if (!ids) {
+      this._fullPollSentAt = Date.now();
+    }
+
     this.remote.updateTorrents(ids, fields, (table, removed_ids) => {
-      let listChanged = !ids;
-      if (!ids) {
-        this._torrents = {};
-      }
+      // the first full reply draws the list, even if there are no torrents
+      let listChanged = !ids && this._getAllTorrents().length === 0;
 
       const needinfo = [];
 
       const keys = table.shift();
+      if (this._hasRenumberedTorrent(keys, table)) {
+        this._reloadTorrents();
+        return;
+      }
+
       const o = {};
       for (const row of table) {
         for (const [index, key] of keys.entries()) {
@@ -998,13 +1015,29 @@ export class Transmission extends EventTarget {
         this.updateTorrents(needinfo, more_fields);
       }
 
+      let gone_ids = removed_ids ?? [];
+      if (!ids) {
+        // a full reply lists every torrent, so any other is gone
+        const id_index = keys.indexOf('id');
+        const listed = new Set(table.map((row) => row[id_index]));
+        gone_ids = Transmission._getTorrentIds(this._getAllTorrents()).filter(
+          (id) => !listed.has(id),
+        );
+      }
+
       // Existing torrents signal field changes through dataChanged. Recent
       // polls can repeat the same removed IDs for a minute.
-      for (const id of removed_ids ?? []) {
+      let selectionChanged = false;
+      for (const id of gone_ids) {
         if (Object.hasOwn(this._torrents, id)) {
           delete this._torrents[id];
           listChanged = true;
+          selectionChanged =
+            this._selectedTorrentIds.delete(id) || selectionChanged;
         }
+      }
+      if (selectionChanged) {
+        this._dispatchSelectionChanged();
       }
       if (listChanged) {
         this.refilterAllSoon();
@@ -1012,9 +1045,37 @@ export class Transmission extends EventTarget {
     });
   }
 
+  // Whether a reply has another torrent under an id we know,
+  // as happens when the daemon restarts and renumbers its torrents.
+  _hasRenumberedTorrent(keys, rows) {
+    const id_index = keys.indexOf('id');
+    const hash_index = keys.indexOf('hash_string');
+    return (
+      hash_index !== -1 &&
+      rows.some((row) => {
+        const known_hash = this._torrents[row[id_index]]?.getHashString();
+        return known_hash && known_hash !== row[hash_index];
+      })
+    );
+  }
+
+  // Starts over with an empty list. The selection and any open dialog go too,
+  // since they refer to torrents by ids that now mean other torrents.
+  _reloadTorrents() {
+    this._torrents = {};
+    this._deselectAll();
+    this.setCurrentPopup(null, 0);
+    this.refilterAllSoon();
+    this._initializeTorrents();
+  }
+
   refreshTorrents() {
     const fields = ['id', ...Torrent.Fields.Stats];
-    this.updateTorrents('recently_active', fields);
+    const elapsed = Date.now() - this._fullPollSentAt;
+    // negative if the clock was set back
+    const is_full_poll_due =
+      elapsed < 0 || elapsed >= Transmission._FullPollIntervalMsec;
+    this.updateTorrents(is_full_poll_due ? null : 'recently_active', fields);
   }
 
   _initializeTorrents() {

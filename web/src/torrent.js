@@ -274,7 +274,7 @@ export class Torrent extends EventTarget {
 
   // derived accessors
   hasExtraInfo() {
-    return 'hash_string' in this.fields;
+    return 'magnet_link' in this.fields;
   }
   isSeeding() {
     return this.getStatus() === Torrent._StatusSeed;
@@ -628,6 +628,7 @@ Torrent.Fields.Stats = [
   'error',
   'error_string',
   'eta',
+  'hash_string', // tells torrents apart if a restarted daemon reuses their ids
   'is_finished',
   'is_stalled',
   'labels',
@@ -659,7 +660,6 @@ Torrent.Fields.InfoExtra = [
   'creator',
   'date_created',
   'files',
-  'hash_string',
   'magnet_link',
   'piece_count',
   'piece_size',
