@@ -32,7 +32,7 @@ BEGIN
             VALUE "FileDescription",  "${TR_PROJ_APPNAME_TITLECASE} ${TR_FILE_DESCRIPTION}"
             VALUE "FileVersion",      LONG_VERSION_STRING
             VALUE "InternalName",     "${TR_INTERNAL_NAME}"
-            VALUE "LegalCopyright",   "2005-2026 The Retransmission Project"
+            VALUE "LegalCopyright",   "2005-2027 The Retransmission Project"
             VALUE "OriginalFilename", "${TR_ORIGINAL_FILENAME}"
             VALUE "ProductName",      "${TR_PROJ_APPNAME_TITLECASE}"
             VALUE "ProductVersion",   LONG_VERSION_STRING
