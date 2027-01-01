@@ -50,6 +50,10 @@
 
 using namespace std::literals;
 
+#ifndef CURL_IGNORE_DEPRECATION // added in curl 7.87.0, as were the deprecation warnings
+#define CURL_IGNORE_DEPRECATION(statements) statements
+#endif
+
 // ---
 
 namespace
@@ -141,6 +145,21 @@ using str_unique_ptr = std::unique_ptr<char, StrDeleter>;
         return std::string{ val.get() };
     }
     return {};
+}
+
+// Limits `easy` to the schemes that torrent URLs and web seeds may use, and redirects to http and https.
+// CURLOPT_PROTOCOLS_STR and CURLOPT_REDIR_PROTOCOLS_STR, which curl recommends instead, don't fit here:
+// - They need curl 7.85.0 at runtime. The macOS app uses the system's curl, which can be older on macOS 12.
+// - They reject the whole list if curl was built without one of its protocols, as FTP and SFTP often are.
+[[nodiscard]] bool limit_protocols(CURL* const easy) noexcept
+{
+    // CURLPROTO_* are int before curl 8.16, long from 8.16 on
+    static long constexpr RedirectProtocols = CURLPROTO_HTTP | CURLPROTO_HTTPS;
+    static long constexpr Protocols = RedirectProtocols | CURLPROTO_FTP | CURLPROTO_SFTP;
+
+    CURL_IGNORE_DEPRECATION(
+        return curl_easy_setopt(easy, CURLOPT_PROTOCOLS, Protocols) == CURLE_OK &&
+            curl_easy_setopt(easy, CURLOPT_REDIR_PROTOCOLS, RedirectProtocols) == CURLE_OK;)
 }
 
 struct Route {
@@ -742,7 +761,7 @@ public:
     {
         TR_ASSERT(std::this_thread::get_id() == curl_thread->get_id());
         auto* const e = task.init_easy();
-        if (e == nullptr) {
+        if (e == nullptr || !curl_helpers::limit_protocols(e)) {
             return false;
         }
 
@@ -1480,7 +1499,7 @@ public:
 
         auto* const multi = initEasy(task, timeout) ? multi_for(task.route) : nullptr;
         if (multi == nullptr) {
-            task.set_error(CURLE_OUT_OF_MEMORY);
+            task.set_error(CURLE_FAILED_INIT);
             remove_task(task);
             return;
         }

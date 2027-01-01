@@ -17,6 +17,8 @@
 #include <utility>
 #include <vector>
 
+#include <curl/curl.h>
+
 #include <event2/http.h>
 
 #include <fmt/format.h>
@@ -78,6 +80,11 @@ private:
 [[nodiscard]] std::string errorOf(tr_web::FetchResponse const& response)
 {
     return response.errmsg.value_or("no error");
+}
+
+[[nodiscard]] bool isUnsupportedProtocol(tr_web::FetchResponse const& response)
+{
+    return errorOf(response).contains(curl_easy_strerror(CURLE_UNSUPPORTED_PROTOCOL));
 }
 
 TEST(FetchOptionsTest, effectiveMaxFileSize)
@@ -347,6 +354,31 @@ TEST_F(WebTest, curlErrorIsReported)
     EXPECT_FALSE(response.did_timeout);
     ASSERT_TRUE(response.errmsg);
     EXPECT_NE(std::string::npos, response.errmsg->find("curl error: "));
+}
+
+TEST_F(WebTest, onlyTorrentUrlSchemesAreAllowed)
+{
+    for (auto const* const* it = curl_version_info(CURLVERSION_NOW)->protocols; *it != nullptr; ++it) {
+        auto const scheme = std::string_view{ *it };
+        auto const allowed = scheme == "http"sv || scheme == "https"sv || scheme == "ftp"sv || scheme == "sftp"sv;
+
+        // curl rejects a file URL that has a port before it looks at the scheme
+        auto const url = fmt::format("{:s}://{:s}/", scheme, scheme == "file"sv ? ""sv : "127.0.0.1:1"sv);
+
+        auto const response = fetchOnce(*web_, { url, nullptr, nullptr });
+        EXPECT_NE(allowed, isUnsupportedProtocol(response)) << url << ": " << errorOf(response);
+    }
+}
+
+TEST_F(WebTest, redirectToFtpIsRefused)
+{
+    server4_->setHandler([](evhttp_request* req) {
+        LoopbackServer::reply(req, HTTP_MOVETEMP, "Found", {}, { { { "Location", "ftp://127.0.0.1:1/" } } });
+    });
+
+    auto const response = fetch(options());
+    EXPECT_EQ(HTTP_MOVETEMP, response.status);
+    EXPECT_TRUE(isUnsupportedProtocol(response)) << errorOf(response);
 }
 
 TEST_F(WebTest, postSendsBody)
