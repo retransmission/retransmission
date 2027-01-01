@@ -789,7 +789,7 @@ TEST_F(AnnouncerTierTest, repliesKeepALocalError)
     };
 
     blockingRunInSessionThread([&] {
-        tor->error().set_local_error(LocalError);
+        tor->set_local_error(LocalError);
         answerWithSuccess(0U, "Please update your client"sv);
         expect_local_error();
     });
@@ -808,6 +808,55 @@ TEST_F(AnnouncerTierTest, repliesKeepALocalError)
         EXPECT_EQ(TR_ANNOUNCE_EVENT_STARTED, tracker_.announces[2].request.event);
         answerWithError(2U, "Torrent not registered"sv);
         EXPECT_EQ(tr_stat::Error::TrackerError, tr_torrentStat(tor).error);
+    });
+}
+
+// A reply marks the torrent as changed when it changes the torrent's error, and only then.
+TEST_F(AnnouncerTierTest, repliesThatChangeTheErrorMarkTheTorrentChanged)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        auto const start = tr_time();
+        auto now = start;
+
+        // runs `answer` once the last change is long past
+        auto const marks_changed = [&now, tor](auto const& answer) {
+            now += 100;
+            tr_timeUpdate(now);
+            answer();
+            return tor->has_changed_since(now - 1);
+        };
+
+        auto const announce_again = [&] {
+            auto const n_announces = std::size(tracker_.announces);
+            tr_announcerManualAnnounce(tor);
+            announcer()->upkeep();
+            ASSERT_EQ(n_announces + 1U, std::size(tracker_.announces));
+        };
+
+        EXPECT_TRUE(marks_changed([&] { answerWithError(0U, "Invalid passkey"sv); }));
+        EXPECT_EQ(tr_stat::Error::TrackerError, tr_torrentStat(tor).error);
+
+        announce_again();
+        EXPECT_FALSE(marks_changed([&] { answerWithError(1U, "Invalid passkey"sv); }));
+
+        announce_again();
+        EXPECT_TRUE(marks_changed([&] { answerWithError(2U, "Passkey expired"sv); }));
+
+        announce_again();
+        EXPECT_TRUE(marks_changed([&] { answerWithSuccess(3U, "Please update your client"sv); }));
+        EXPECT_EQ(tr_stat::Error::TrackerWarning, tr_torrentStat(tor).error);
+
+        announce_again();
+        EXPECT_TRUE(marks_changed([&] { answerWithSuccess(4U); }));
+        EXPECT_EQ(tr_stat::Error::Ok, tr_torrentStat(tor).error);
+
+        announce_again();
+        EXPECT_FALSE(marks_changed([&] { answerWithSuccess(5U); }));
+
+        tr_timeUpdate(start);
     });
 }
 

@@ -831,7 +831,7 @@ void save(tr_torrent* const tor, tr_torrent::ResumeHelper const& helper, std::un
                 fmt::arg("error", error.message()),
                 fmt::arg("error_code", error.code())));
         lock.lock();
-        tor->error().set_local_error(fmt::format("Unable to save resume file: {:s}", error.message()));
+        tor->set_local_error(fmt::format("Unable to save resume file: {:s}", error.message()));
     }
 }
 

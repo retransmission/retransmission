@@ -1047,15 +1047,14 @@ struct tr_torrent {
 
     void on_block_written(tr_block_index_t block, tr_error const& error);
 
-    [[nodiscard]] constexpr auto& error() noexcept
-    {
-        return error_;
-    }
-
     [[nodiscard]] constexpr auto const& error() const noexcept
     {
         return error_;
     }
+
+    void set_local_error(std::string_view errmsg);
+
+    void clear_error();
 
     void stop_if_seed_limit_reached();
 
@@ -1177,17 +1176,22 @@ private:
             return errmsg_;
         }
 
+        // These return true if they changed the error, in which case
+        // the caller must mark the torrent as changed.
+
         // A tracker's message doesn't replace a local error. One that stops
         // the torrent also sends a "stopped" announce, whose reply comes later.
-        void set_tracker_warning(tr::shared_string announce_url, std::string_view errmsg);
-        void set_tracker_error(tr::shared_string announce_url, std::string_view errmsg);
+        [[nodiscard]] bool set_tracker_warning(tr::shared_string announce_url, std::string_view errmsg);
+        [[nodiscard]] bool set_tracker_error(tr::shared_string announce_url, std::string_view errmsg);
 
-        void set_local_error(std::string_view errmsg);
+        [[nodiscard]] bool set_local_error(std::string_view errmsg);
 
-        void clear() noexcept;
-        void clear_if_tracker() noexcept;
+        [[nodiscard]] bool clear();
+        [[nodiscard]] bool clear_if_tracker();
 
     private:
+        [[nodiscard]] bool set(tr_stat::Error type, tr::shared_string announce_url, std::string_view errmsg);
+
         tr::shared_string announce_url_; // the source for tracker errors/warnings
         std::string errmsg_;
         tr_stat::Error error_type_ = tr_stat::Error::Ok;
