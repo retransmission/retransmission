@@ -1461,9 +1461,9 @@ TEST_F(RpcTest, sessionSetMakesAffectedTorrentsRecentlyActive)
         // the same settings, changed all at once as on a reload
         now += 100;
         tr_timeUpdate(now);
-        auto settings = tr_variant::Map{};
-        settings.try_emplace(TR_KEY_download_queue_enabled, true);
-        settings.try_emplace(TR_KEY_seed_ratio_limit, 4.5);
+        auto settings = tr_sessionGetSettings(session_);
+        settings.insert_or_assign(TR_KEY_download_queue_enabled, true);
+        settings.insert_or_assign(TR_KEY_seed_ratio_limit, 4.5);
         tr_sessionSet(session_, settings);
         EXPECT_TRUE(isRecentlyActive(session_, queued->id()));
         EXPECT_TRUE(isRecentlyActive(session_, global_ratio->id()));
