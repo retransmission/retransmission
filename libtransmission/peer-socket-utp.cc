@@ -4,11 +4,10 @@
 // License text can be found in the licenses/ folder.
 
 #include <algorithm> // std::clamp, std::max
-#include <cerrno> // ENOBUFS
+#include <cerrno>
 #include <cstddef> // size_t
 #include <memory>
 #include <span>
-#include <utility> // std::cmp_greater
 #include <vector>
 
 #ifdef _WIN32
@@ -37,15 +36,6 @@
 namespace
 {
 #ifdef WITH_UTP
-// libutp cannot drop data that does not fit in the receive window[1], so a peer that
-// ignores the window could grow the read buffer without bound. An honest sender stays
-// within it, apart from libutp's one-packet zero-window probes. A connection whose
-// buffer passes this many windows is closed.
-//
-// [1]: "Receive window" here refers to BEP-29 wnd_size.
-//      https://www.bittorrent.org/beps/bep_0029.html
-auto constexpr MaxBufferedWindows = 2U;
-
 class tr_peer_socket_utp_impl;
 
 // Sockets that received data in the UDP batch being processed. Each session processes its
@@ -69,7 +59,6 @@ public:
         , read_timer_{ timer_maker.create([this] { read_now(); }) }
         , receive_window_{ static_cast<size_t>(std::max(receive_window, 0)) }
         , is_connected_{ is_connected }
-
     {
         TR_ASSERT(sock != nullptr);
         utp_set_userdata(sock_, this);
@@ -92,7 +81,7 @@ public:
         is_read_enabled_ = enabled;
         if (enabled) {
             maybe_read_soon();
-        } else if (!is_overflowed_) { // the timer carries the overrun report
+        } else {
             read_timer_->stop();
         }
     }
@@ -177,16 +166,7 @@ public:
 
     void maybe_read_soon()
     {
-        if (is_overflowed_) {
-            return; // the overrun is reported once; nothing is read after it
-        }
-
-        if (std::cmp_greater(read_buffer_size(), MaxBufferedWindows * utp_getsockopt(sock_, UTP_RCVBUF))) {
-            // Report it from the timer: this runs inside libutp and peer IO calls,
-            // and the error callback can destroy the socket.
-            is_overflowed_ = true;
-            read_timer_->start_single_shot(std::chrono::milliseconds::zero());
-        } else if (is_read_enabled() && !std::empty(inbuf_)) {
+        if (is_read_enabled() && !std::empty(inbuf_)) {
             read_timer_->start_single_shot(std::chrono::milliseconds::zero());
         }
     }
@@ -203,12 +183,11 @@ public:
         maybe_read_soon();
     }
 
-    // Reads now what the read timer would read on its next tick. After an overrun the read timer
-    // carries the report, once, as maybe_read_soon() arranges; nothing is read after it.
+    // Reads now what the read timer would read on its next tick.
     void read_batch()
     {
         is_received_ = false;
-        if (!is_overflowed_ && is_read_enabled() && !std::empty(inbuf_)) {
+        if (is_read_enabled() && !std::empty(inbuf_)) {
             read_timer_->stop();
             read_now();
         }
@@ -337,12 +316,6 @@ private:
         // a BT handshake did not complete successfully for example.
         auto const keep_alive = shared_from_this();
 
-        if (is_overflowed_) {
-            tr_logAddTraceSock(this, "µTP peer overran the receive window");
-            error_cb(tr_net_error(ENOBUFS));
-            return;
-        }
-
         tr_logAddTraceSock(this, "this µTP socket is ready for reading");
 
         is_read_enabled_ = false;
@@ -366,7 +339,6 @@ private:
 
     bool is_read_enabled_ = false;
     bool is_write_enabled_ = false;
-    bool is_overflowed_ = false;
     bool is_received_ = false; // in received_sockets
 
     bool is_connected_;

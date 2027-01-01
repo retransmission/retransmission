@@ -7,7 +7,6 @@
 
 #include <algorithm>
 #include <array>
-#include <cerrno> // ENOBUFS
 #include <cstddef> // size_t, std::byte
 #include <cstdint> // SIZE_MAX, uint32_t
 #include <deque>
@@ -354,88 +353,51 @@ TEST_F(PeerSocketUtpTest, fullBufferWaitsForReadsEnabled)
     EXPECT_EQ(n_starts, read_timer->startCount()); // not rescheduled
 }
 
-// A peer that ignores the receive window cannot grow the buffer without bound.
-TEST_F(PeerSocketUtpTest, overrunWindowClosesConnection)
+// Excess packets past the receive window are dropped without closing the connection,
+// and retransmitted once the application drains the read buffer.
+TEST_F(PeerSocketUtpTest, dropsPacketsPastReceiveWindow)
 {
     ASSERT_NO_FATAL_FAILURE(connect());
-    ASSERT_NO_FATAL_FAILURE(fillTheWindow());
-    utp_setsockopt(accepted_sock_, UTP_RCVBUF, ReceiveWindow / 4);
-
-    auto n_reads = 0;
-    accepted_->set_read_cb([&] { ++n_reads; });
-    auto error_code = 0;
-    accepted_->set_error_cb([&](tr_error const& error) { error_code = error.code(); });
-    accepted_->set_read_enabled(true);
-    timer_maker_.timers().front()->fire();
-
-    EXPECT_EQ(0, n_reads);
-    EXPECT_EQ(ENOBUFS, error_code);
-}
-
-// Enabling reads again after the report does not report the overrun again.
-TEST_F(PeerSocketUtpTest, overrunIsReportedOnce)
-{
-    ASSERT_NO_FATAL_FAILURE(connect());
-    ASSERT_NO_FATAL_FAILURE(fillTheWindow());
-    utp_setsockopt(accepted_sock_, UTP_RCVBUF, ReceiveWindow / 4);
-
-    auto n_reads = 0;
-    accepted_->set_read_cb([&] { ++n_reads; });
     auto n_errors = 0;
     accepted_->set_error_cb([&](tr_error const& /*error*/) { ++n_errors; });
-    accepted_->set_read_enabled(true);
-    auto const* const read_timer = timer_maker_.timers().front();
-    read_timer->fire();
-    ASSERT_EQ(1, n_errors);
 
-    auto const n_starts = read_timer->startCount();
-    accepted_->set_read_enabled(true);
-    EXPECT_EQ(n_starts, read_timer->startCount()); // the timer that reports it is not armed again
-    EXPECT_EQ(0, n_reads);
-}
-
-// Data that reaches the socket in later UDP batches does not report the overrun again.
-TEST_F(PeerSocketUtpTest, overrunIsNotReportedAgainByLaterBatches)
-{
-    ASSERT_NO_FATAL_FAILURE(connect());
-    ASSERT_NO_FATAL_FAILURE(fillTheWindow());
-    utp_setsockopt(accepted_sock_, UTP_RCVBUF, ReceiveWindow / 4);
-
-    auto n_errors = 0;
-    accepted_->set_error_cb([&](tr_error const& /*error*/) { ++n_errors; });
-    accepted_->set_read_enabled(true);
-    timer_maker_.timers().front()->fire();
-    ASSERT_EQ(1, n_errors);
-
-    // open the window again and send more, as a peer that ignores the window would
-    accepted_->set_read_enabled(true);
-    utp_setsockopt(accepted_sock_, UTP_RCVBUF, 8 * ReceiveWindow);
-    utp_read_drained(accepted_sock_);
-    utp_issue_deferred_acks(receiver_.ctx);
-    auto const n_received = receiver_.n_received;
+    auto const n_first = utp_write(sock_, std::data(chunk_), std::size(chunk_));
+    ASSERT_GT(n_first, 0);
     deliverAll();
-    ASSERT_GT(utp_write(sock_, std::data(chunk_), std::size(chunk_)), 0);
+
+    // Shrink UTP_RCVBUF to what is already buffered; the sender still sees the old window.
+    ASSERT_EQ(0, utp_setsockopt(accepted_sock_, UTP_RCVBUF, static_cast<int>(n_first)));
+
+    auto excess_written = size_t{};
+    for (;;) {
+        auto const n = utp_write(sock_, std::data(chunk_), std::size(chunk_));
+        ASSERT_GE(n, 0);
+        if (n == 0) {
+            break;
+        }
+        excess_written += static_cast<size_t>(n);
+    }
+    ASSERT_GT(excess_written, size_t{});
+    ASSERT_GE(std::size(receiver_.inbox), 2U);
+    deliverBatch(receiver_);
+
+    // None of the excess packets enter inbuf_; the ACK tells the sender the window is 0.
+    EXPECT_EQ(0, n_errors);
+    EXPECT_EQ(0U, receiver_.window);
+    EXPECT_EQ(static_cast<size_t>(n_first), readAll());
+
+    // Draining reopens the window, and the sender resends the dropped packets.
     deliverAll();
-    ASSERT_GT(receiver_.n_received, n_received);
-    EXPECT_EQ(1, n_errors);
-}
-
-// The overrun is reported even when the peer IO stops reading before the report goes out.
-TEST_F(PeerSocketUtpTest, overrunIsReportedAfterReadsStop)
-{
-    ASSERT_NO_FATAL_FAILURE(connect());
-    ASSERT_NO_FATAL_FAILURE(fillTheWindow());
-    utp_setsockopt(accepted_sock_, UTP_RCVBUF, ReceiveWindow / 4);
-
-    auto error_code = 0;
-    accepted_->set_error_cb([&](tr_error const& error) { error_code = error.code(); });
-    accepted_->set_read_enabled(true);
-    accepted_->set_read_enabled(false);
-    auto const* const read_timer = timer_maker_.timers().front();
-    ASSERT_TRUE(read_timer->isRunning());
-    read_timer->fire();
-
-    EXPECT_EQ(ENOBUFS, error_code);
+    auto remaining_read = size_t{};
+    for (auto i = 0; i < 20 && remaining_read < excess_written; ++i) {
+        now_msec_ += 500U;
+        utp_check_timeouts(sender_.ctx);
+        deliverAll();
+        remaining_read += readAll();
+        deliverAll();
+    }
+    EXPECT_EQ(0, n_errors);
+    EXPECT_EQ(excess_written, remaining_read);
 }
 
 // A peer IO queues its first message (the handshake) while the connection is still
