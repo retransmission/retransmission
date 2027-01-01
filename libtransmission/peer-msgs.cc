@@ -1311,7 +1311,8 @@ void tr_peerMsgsImpl::parse_ltep(MessageReader& payload)
             std::ranges::for_each(client_lost_pieces_, [this](auto const piece) { protocol_send_dont_have(piece); });
         }
 
-        if (can_ut_pex()) {
+        // later handshakes don't restart the PEX schedule
+        if (can_ut_pex() && !pex_timer_) {
             pex_timer_ = session->timerMaker().create([this] { send_ut_pex(); });
             pex_timer_->start_repeating(SendPexInterval);
             send_ut_pex();
@@ -1839,8 +1840,9 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
         logtrace(this, fmt::format("peer's port is now {:d}", *p));
     }
 
-    // like PEX, these give us an address on a peer's say-so
-    if (io_->is_incoming() && tor_.allows_pex()) {
+    // Like PEX, these give us an address on a peer's say-so.
+    // One set per connection is enough.
+    if (is_first_handshake && io_->is_incoming() && tor_.allows_pex()) {
         if (auto const addr_compact = map->value_if<std::string_view>(TR_KEY_ipv4);
             addr_compact && std::size(*addr_compact) == tr_address::CompactAddrBytes[TR_AF_INET]) {
             auto pex = tr_pex{ peer_info->listen_socket_address(), peer_info->pex_flags() };
