@@ -127,12 +127,7 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
     }
 
     if (state_ == State::SendUnmap && canSendCommand()) {
-        auto const val = sendnewportmappingrequest(
-            &natpmp_,
-            NATPMP_PROTOCOL_TCP,
-            local_port_.host(),
-            advertised_port_.host(),
-            0);
+        auto const val = sendnewportmappingrequest(&natpmp_, NATPMP_PROTOCOL_TCP, local_port_.host(), 0, 0);
         log_val("sendnewportmappingrequest", val);
         state_ = val < 0 ? State::Err : State::RecvUnmap;
         if (val < 0) {

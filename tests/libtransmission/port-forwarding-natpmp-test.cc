@@ -466,4 +466,14 @@ TEST_F(PortForwardingNatpmpTest, mapsTheNewPortAtOnce)
     }
 }
 
+TEST_F(PortForwardingNatpmpTest, unmapForAPortChangeSuggestsNoExternalPort)
+{
+    gateway_->setExternalPortOffset(1000);
+    ASSERT_NO_FATAL_FAILURE(map(PortA));
+
+    (void)pulseOnce(PortB);
+    ASSERT_TRUE(requests().back().isUnmap());
+    EXPECT_EQ(0U, requests().back().external_port);
+}
+
 } // namespace tr::test
