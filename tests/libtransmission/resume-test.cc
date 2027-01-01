@@ -8,6 +8,7 @@
 #include <cstddef> // size_t
 #include <cstdint> // int64_t, uint32_t, uint64_t
 #include <ctime> // time_t
+#include <limits>
 #include <string>
 #include <string_view>
 #include <thread>
@@ -26,6 +27,8 @@
 #include <libtransmission/torrent-builder.h>
 #include <libtransmission/torrent.h>
 #include <libtransmission/tr-strbuf.h>
+#include <libtransmission/types.h> // tr_direction
+#include <libtransmission/values.h>
 #include <libtransmission/variant.h>
 
 #include "session-fixtures.h"
@@ -820,6 +823,31 @@ TEST_F(ResumeTest, savedIdleModeOutOfRange)
         ASSERT_NE(nullptr, tor);
         EXPECT_EQ(TR_IDLELIMIT_GLOBAL, tor->idle_limit_mode());
     }
+}
+
+// A limit saved as a negative number would load as 0.
+TEST_F(ResumeTest, hugeSpeedLimitSurvivesSaveAndLoad)
+{
+    using tr::Values::Speed;
+    static auto constexpr Dir = tr_direction::Down;
+
+    auto builder = tr_torrent_builder{ session_ };
+    auto* const tor = torrentInit(builder, { 1U }, {});
+    ASSERT_NE(nullptr, tor);
+    waitForLoadToSettle(tor);
+
+    tor->set_speed_limit(Dir, Speed{ std::numeric_limits<uint64_t>::max(), Speed::Units::Byps });
+    runSaveTimer();
+    auto resume = tr_variant_serde::benc().parse_file(tor->resume_file());
+    ASSERT_TRUE(resume);
+    auto* const map = resume->get_if<tr_variant::Map>();
+    ASSERT_NE(nullptr, map);
+
+    // The file size sets the info hash, so this is a different torrent.
+    auto other_builder = tr_torrent_builder{ session_ };
+    auto const* const other = torrentInit(other_builder, { 2U }, std::move(*map));
+    ASSERT_NE(nullptr, other);
+    EXPECT_EQ(uint64_t{ std::numeric_limits<int64_t>::max() }, other->speed_limit(Dir).base_quantity());
 }
 
 } // namespace tr::test
