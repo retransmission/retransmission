@@ -29,6 +29,9 @@ The project also welcomes changes that:
 
 # Mechanics
 
+Use the [architecture guide](docs/Transmission-Architecture.md) to locate the code for a change.
+[Run tests locally](docs/development/testing.md) and [check CI coverage](docs/maintainers/ci.md) before submitting it.
+
 ## Getting Started
 
 On macOS, the native app (`Retransmission.app`) and its core engine (`libtransmission`) can be built with Xcode or CMake.
