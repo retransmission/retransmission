@@ -3,6 +3,10 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <cstddef> // size_t
+#include <cstdint> // uint64_t
+#include <initializer_list>
+
 #include <gtest/gtest.h>
 
 #include <libtransmission/bandwidth.h>
@@ -49,4 +53,19 @@ TEST_F(BandwidthTest, allocateSkipsInactiveNodes)
     EXPECT_EQ(0U, peer.clamp(Dir, 5000U));
     top.allocate(500);
     EXPECT_EQ(1000U, peer.clamp(Dir, 5000U));
+}
+
+TEST_F(BandwidthTest, hugeLimitAllocatesAHugeBudget)
+{
+    static auto constexpr Dir = tr_direction::Down;
+    static auto constexpr Want = size_t{ 1'000'000U };
+
+    // If the budgets for 500 ms wrap, they're 204 bytes in 32 bits and 448 bytes in 64 bits.
+    for (auto const kbyps : { uint64_t{ 8'589'935U }, uint64_t{ 36'893'488'147'420U } }) {
+        auto bandwidth = tr_bandwidth{};
+        bandwidth.set_limited(Dir, true);
+        bandwidth.set_desired_speed(Dir, Speed{ kbyps, Speed::Units::KByps });
+        bandwidth.allocate(500);
+        EXPECT_EQ(Want, bandwidth.clamp(Dir, Want)) << kbyps;
+    }
 }

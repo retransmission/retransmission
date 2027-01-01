@@ -37,6 +37,15 @@ TEST_F(ValuesTest, count)
     EXPECT_NEAR(0.001, val.count(Speed::Units::GByps), 0.0001);
 }
 
+TEST_F(ValuesTest, productsSaturate)
+{
+    static auto constexpr Max = std::numeric_limits<uint64_t>::max();
+
+    // 384 if it wraps
+    EXPECT_EQ(Max, (Speed{ uint64_t{ 18'446'744'073'709'552U }, Speed::Units::KByps }.base_quantity()));
+    EXPECT_EQ(Max, (Speed{ uint64_t{ 18'446'744'073'709'552U }, Speed::Units::Byps } * 1000U).base_quantity());
+}
+
 TEST_F(ValuesTest, toString)
 {
     auto val = Speed{ 1, Speed::Units::MByps };
