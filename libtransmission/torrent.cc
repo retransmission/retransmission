@@ -113,46 +113,54 @@ void run_in_session_thread_by_id(tr_torrent& tor, Work&& work)
 
 // ---
 
-void tr_torrent::Error::set_tracker_warning(tr::shared_string announce_url, std::string_view errmsg)
+bool tr_torrent::Error::set(tr_stat::Error const type, tr::shared_string announce_url, std::string_view const errmsg)
 {
-    if (is_local_error()) {
-        return;
+    if (error_type_ == type && announce_url_ == announce_url && errmsg_ == errmsg) {
+        return false;
     }
 
+    error_type_ = type;
     announce_url_ = std::move(announce_url);
     errmsg_.assign(errmsg);
-    error_type_ = tr_stat::Error::TrackerWarning;
+    return true;
 }
 
-void tr_torrent::Error::set_tracker_error(tr::shared_string announce_url, std::string_view errmsg)
+bool tr_torrent::Error::set_tracker_warning(tr::shared_string announce_url, std::string_view const errmsg)
 {
-    if (is_local_error()) {
-        return;
+    return !is_local_error() && set(tr_stat::Error::TrackerWarning, std::move(announce_url), errmsg);
+}
+
+bool tr_torrent::Error::set_tracker_error(tr::shared_string announce_url, std::string_view const errmsg)
+{
+    return !is_local_error() && set(tr_stat::Error::TrackerError, std::move(announce_url), errmsg);
+}
+
+bool tr_torrent::Error::set_local_error(std::string_view const errmsg)
+{
+    return set(tr_stat::Error::LocalError, {}, errmsg);
+}
+
+bool tr_torrent::Error::clear()
+{
+    return set(tr_stat::Error::Ok, {}, {});
+}
+
+bool tr_torrent::Error::clear_if_tracker()
+{
+    return is_tracker() && clear();
+}
+
+void tr_torrent::set_local_error(std::string_view const errmsg)
+{
+    if (error_.set_local_error(errmsg)) {
+        mark_changed();
     }
-
-    announce_url_ = std::move(announce_url);
-    errmsg_.assign(errmsg);
-    error_type_ = tr_stat::Error::TrackerError;
 }
 
-void tr_torrent::Error::set_local_error(std::string_view errmsg)
+void tr_torrent::clear_error()
 {
-    announce_url_.clear();
-    errmsg_.assign(errmsg);
-    error_type_ = tr_stat::Error::LocalError;
-}
-
-void tr_torrent::Error::clear() noexcept
-{
-    announce_url_.clear();
-    errmsg_.clear();
-    error_type_ = tr_stat::Error::Ok;
-}
-
-void tr_torrent::Error::clear_if_tracker() noexcept
-{
-    if (is_tracker()) {
-        clear();
+    if (error_.clear()) {
+        mark_changed();
     }
 }
 
@@ -199,7 +207,7 @@ bool tr_torrentSetMetainfoFromFile(tr_torrent* tor, tr_torrent_metainfo const* m
     auto error = tr_error{};
     tor->use_metainfo_from_file(metainfo, filename, &error);
     if (error) {
-        tor->error().set_local_error(
+        tor->set_local_error(
             fmt::format(
                 fmt::runtime(_("Couldn't use metainfo from '{path}' for '{magnet}': {error} ({error_code})")),
                 fmt::arg("path", filename),
@@ -232,7 +240,7 @@ bool set_local_error_if_files_disappeared(tr_torrent* tor, std::optional<bool> h
 
     if (files_disappeared) {
         tr_logAddTraceTor(tor, "[LAZY] uh oh, the files disappeared");
-        tor->error().set_local_error(
+        tor->set_local_error(
             _("No data found! Ensure your drives are connected or use \"Set Location\". "
               "To re-download, use \"Verify Local Data\" and start the torrent afterwards."));
     }
@@ -675,6 +683,7 @@ void tr_torrent::start(bool bypass_queue, std::optional<bool> has_any_local_data
     ++start_token_;
     session->add_started_torrent();
     set_dirty();
+    mark_changed();
     run_in_session_thread_by_id(*this, [has_any_local_data, undo](tr_torrent* const tor) {
         tor->start_in_session_thread(has_any_local_data, undo);
     });
@@ -732,7 +741,7 @@ void tr_torrent::start_in_session_thread(std::optional<bool> const has_any_local
 
     mark_changed();
     session->set_date_active(now);
-    error().clear();
+    clear_error();
     finished_seeding_by_idle_ = false;
 
     bytes_uploaded_.start_new_session();
@@ -1007,7 +1016,7 @@ void tr_torrent::init(tr_torrent_builder const& builder)
 
     bandwidth().set_parent(&session->top_bandwidth_);
     bandwidth().set_priority(builder.bandwidth_priority());
-    error().clear();
+    clear_error();
     finished_seeding_by_idle_ = false;
 
     set_labels(builder.labels());
@@ -1104,7 +1113,7 @@ void tr_torrent::init(tr_torrent_builder const& builder)
         }
 
         if (error) {
-            this->error().set_local_error(
+            this->set_local_error(
                 fmt::format(
                     fmt::runtime(_("Couldn't save '{path}': {error} ({error_code})")),
                     fmt::arg("path", file_path),
@@ -1250,7 +1259,7 @@ void tr_torrent::set_location_in_session_thread(
                        std::string_view const path,
                        tr_error const& error) {
         if (auto* const tor = session->torrents().get(tor_id); tor != nullptr && error) {
-            tor->error().set_local_error(
+            tor->set_local_error(
                 fmt::format(
                     fmt::runtime(_("Couldn't move torrent files to '{path}': {error} ({error_code})")),
                     fmt::arg("path", path),
@@ -1939,7 +1948,7 @@ void tr_torrent::with_piece_hashes(std::function<void(bool)> then)
 // A torrent that can't read its piece hashes can check no piece, so it stops.
 void tr_torrent::on_piece_hashes_unreadable(tr_error const& read_error)
 {
-    error().set_local_error(
+    set_local_error(
         fmt::format(
             fmt::runtime(_("Couldn't read '{path}': {error} ({error_code})")),
             fmt::arg("path", torrent_file()),
@@ -2017,7 +2026,7 @@ void tr_torrent::check_new_seed(uint64_t const token, std::vector<time_t> mtimes
 void tr_torrent::start_verifier(bool const has_local_data, std::vector<time_t> mtimes, bool const verify_on_completion)
 {
     if (did_files_disappear(this, has_local_data)) {
-        error().set_local_error(
+        set_local_error(
             _("Paused torrent as no data was found! Ensure your drives are connected or use \"Set Location\", "
               "then use \"Verify Local Data\" again. To re-download, start the torrent."));
         start_when_stable_ = false;
@@ -2389,6 +2398,7 @@ void tr_torrent::set_bandwidth_group(std::string_view group_name)
     }
 
     this->set_dirty();
+    mark_changed();
 }
 
 // ---
@@ -2465,6 +2475,7 @@ void tr_torrent::set_files_wanted(std::span<tr_file_index_t const> files, bool w
                 maybe_end_write_hold();
             }
             set_dirty();
+            mark_changed();
             recheck_completeness();
         }
     }
@@ -2519,7 +2530,7 @@ bool tr_torrent::set_announce_list(tr_announce_list announce_list)
     on_announce_list_changed();
 
     if (!saved) {
-        error().set_local_error(
+        set_local_error(
             fmt::format(
                 fmt::runtime(_("Couldn't save '{path}': {error} ({error_code})")),
                 fmt::arg("path", filename),
@@ -2539,7 +2550,7 @@ void tr_torrent::on_announce_list_changed()
     if (auto const& error_url = error_.announce_url(); !std::empty(error_url)) {
         auto const& ann = metainfo().announce_list();
         if (std::ranges::none_of(ann, [error_url](auto const& tracker) { return tracker.announce == error_url; })) {
-            error_.clear();
+            clear_error();
         }
     }
 
@@ -2570,15 +2581,21 @@ void tr_torrent::on_tracker_response(tr_tracker_event const* event)
                 "Tracker warning: '{warning}' ({url})",
                 fmt::arg("warning", event->text),
                 fmt::arg("url", tr_urlTrackerLogName(event->announce_url.sv()))));
-        error_.set_tracker_warning(event->announce_url, event->text);
+        if (error_.set_tracker_warning(event->announce_url, event->text)) {
+            mark_changed();
+        }
         break;
 
     case tr_tracker_event::Type::Error:
-        error_.set_tracker_error(event->announce_url, event->text);
+        if (error_.set_tracker_error(event->announce_url, event->text)) {
+            mark_changed();
+        }
         break;
 
     case tr_tracker_event::Type::ErrorClear:
-        error_.clear_if_tracker();
+        if (error_.clear_if_tracker()) {
+            mark_changed();
+        }
         break;
     }
 }
@@ -2985,7 +3002,7 @@ void tr_torrent::on_block_written(tr_block_index_t const block, tr_error const& 
     if (error) {
         // An earlier error, e.g. an unsaved resume file, may have left the torrent running.
         if (!error_.is_local_error() || is_running_) {
-            error_.set_local_error(error.message());
+            set_local_error(error.message());
             tr_torrentStop(this);
         }
         maybe_finish_stop_close();
@@ -3045,7 +3062,7 @@ void tr_torrent::set_download_dir(std::string_view path, bool is_new_torrent)
     if (is_new_torrent) {
         queue_verify(VerifyReason::NewTorrent);
     } else if (error_.is_local_error() && !set_local_error_if_files_disappeared(this)) {
-        error_.clear();
+        clear_error();
     }
 }
 
@@ -3399,7 +3416,7 @@ void tr_torrent::on_piece_checked(
         set_dirty();
         checked_pieces_.set(piece, ok);
         if (!ok) {
-            error().set_local_error(fmt::format("Please Verify Local Data! Piece #{:d} is corrupt.", piece));
+            set_local_error(fmt::format("Please Verify Local Data! Piece #{:d} is corrupt.", piece));
         }
         maybe_drop_piece_hashes();
     }

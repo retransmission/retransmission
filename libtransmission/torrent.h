@@ -205,26 +205,29 @@ struct tr_torrent {
         return bandwidth_;
     }
 
-    constexpr void set_speed_limit(tr_direction dir, Speed limit)
+    void set_speed_limit(tr_direction dir, Speed limit)
     {
         if (bandwidth().set_desired_speed(dir, limit)) {
             set_dirty();
+            mark_changed();
         }
     }
 
-    constexpr void use_speed_limit(tr_direction dir, bool do_use)
+    void use_speed_limit(tr_direction dir, bool do_use)
     {
         if (bandwidth().set_limited(dir, do_use)) {
             set_dirty();
+            mark_changed();
         }
     }
 
-    constexpr void use_session_limits(bool const do_use) noexcept
+    void use_session_limits(bool const do_use) noexcept
     {
         auto const changed_up = bandwidth().honor_parent_limits(tr_direction::Up, do_use);
         auto const changed_down = bandwidth().honor_parent_limits(tr_direction::Down, do_use);
         if (changed_up || changed_down) {
             set_dirty();
+            mark_changed();
         }
     }
 
@@ -822,6 +825,7 @@ struct tr_torrent {
             sequential_download_ = is_sequential;
             sequential_download_changed_(this, is_sequential);
             set_dirty();
+            mark_changed();
         }
     }
 
@@ -836,6 +840,7 @@ struct tr_torrent {
         if (is_valid && piece != sequential_download_from_piece_) {
             sequential_download_from_piece_ = piece;
             sequential_download_from_piece_changed_(this, piece);
+            mark_changed();
             return true;
         }
         return false;
@@ -876,6 +881,10 @@ struct tr_torrent {
     // files and saves its resume file once its disk IO in flight has landed.
     void stop_now();
 
+    // Call this when something that clients can see changes, so that
+    // those polling for recently active torrents are told.
+    void mark_changed();
+
     [[nodiscard]] constexpr auto has_changed_since(time_t when) const noexcept
     {
         return date_changed_ > when;
@@ -888,11 +897,12 @@ struct tr_torrent {
         return bandwidth().get_priority();
     }
 
-    constexpr void set_priority(tr_priority_t const priority) noexcept
+    void set_priority(tr_priority_t const priority) noexcept
     {
         if (get_priority() != priority) {
             bandwidth().set_priority(priority);
             set_dirty();
+            mark_changed();
         }
     }
 
@@ -906,11 +916,12 @@ struct tr_torrent {
         return max_connected_peers_;
     }
 
-    constexpr void set_peer_limit(uint16_t val) noexcept
+    void set_peer_limit(uint16_t val) noexcept
     {
         if (max_connected_peers_ != val) {
             max_connected_peers_ = val;
             set_dirty();
+            mark_changed();
         }
     }
 
@@ -923,6 +934,7 @@ struct tr_torrent {
         if (idle_limit_mode_ != mode && is_valid) {
             idle_limit_mode_ = mode;
             set_dirty();
+            mark_changed();
         }
     }
 
@@ -931,11 +943,12 @@ struct tr_torrent {
         return idle_limit_mode_;
     }
 
-    constexpr void set_idle_limit_minutes(uint16_t idle_minutes) noexcept
+    void set_idle_limit_minutes(uint16_t idle_minutes) noexcept
     {
         if ((idle_limit_minutes_ != idle_minutes) && (idle_minutes > 0)) {
             idle_limit_minutes_ = idle_minutes;
             set_dirty();
+            mark_changed();
         }
     }
 
@@ -959,13 +972,14 @@ struct tr_torrent {
 
     // --- seed ratio
 
-    constexpr void set_seed_ratio_mode(tr_ratiolimit mode) noexcept
+    void set_seed_ratio_mode(tr_ratiolimit mode) noexcept
     {
         // RPC and resume files pass modes through unchecked, so ignore an invalid one.
         auto const is_valid = mode == TR_RATIOLIMIT_GLOBAL || mode == TR_RATIOLIMIT_SINGLE || mode == TR_RATIOLIMIT_UNLIMITED;
         if (seed_ratio_mode_ != mode && is_valid) {
             seed_ratio_mode_ = mode;
             set_dirty();
+            mark_changed();
         }
     }
 
@@ -974,11 +988,12 @@ struct tr_torrent {
         return seed_ratio_mode_;
     }
 
-    constexpr void set_seed_ratio(double desired_ratio)
+    void set_seed_ratio(double desired_ratio)
     {
         if (static_cast<int>(seed_ratio_ * 100.0) != static_cast<int>(desired_ratio * 100.0)) {
             seed_ratio_ = desired_ratio;
             set_dirty();
+            mark_changed();
         }
     }
 
@@ -1047,15 +1062,14 @@ struct tr_torrent {
 
     void on_block_written(tr_block_index_t block, tr_error const& error);
 
-    [[nodiscard]] constexpr auto& error() noexcept
-    {
-        return error_;
-    }
-
     [[nodiscard]] constexpr auto const& error() const noexcept
     {
         return error_;
     }
+
+    void set_local_error(std::string_view errmsg);
+
+    void clear_error();
 
     void stop_if_seed_limit_reached();
 
@@ -1177,17 +1191,22 @@ private:
             return errmsg_;
         }
 
+        // These return true if they changed the error, in which case
+        // the caller must mark the torrent as changed.
+
         // A tracker's message doesn't replace a local error. One that stops
         // the torrent also sends a "stopped" announce, whose reply comes later.
-        void set_tracker_warning(tr::shared_string announce_url, std::string_view errmsg);
-        void set_tracker_error(tr::shared_string announce_url, std::string_view errmsg);
+        [[nodiscard]] bool set_tracker_warning(tr::shared_string announce_url, std::string_view errmsg);
+        [[nodiscard]] bool set_tracker_error(tr::shared_string announce_url, std::string_view errmsg);
 
-        void set_local_error(std::string_view errmsg);
+        [[nodiscard]] bool set_local_error(std::string_view errmsg);
 
-        void clear() noexcept;
-        void clear_if_tracker() noexcept;
+        [[nodiscard]] bool clear();
+        [[nodiscard]] bool clear_if_tracker();
 
     private:
+        [[nodiscard]] bool set(tr_stat::Error type, tr::shared_string announce_url, std::string_view errmsg);
+
         tr::shared_string announce_url_; // the source for tracker errors/warnings
         std::string errmsg_;
         tr_stat::Error error_type_ = tr_stat::Error::Ok;
@@ -1371,8 +1390,6 @@ private:
     {
         date_changed_ = std::max(date_changed_, when);
     }
-
-    void mark_changed();
 
     constexpr void bump_date_edited(time_t when)
     {

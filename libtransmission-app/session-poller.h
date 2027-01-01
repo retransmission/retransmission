@@ -19,14 +19,16 @@ class Session;
 
 struct PollIntervals {
     std::chrono::milliseconds tick = std::chrono::seconds{ 3 };
-    std::chrono::milliseconds full_list = std::chrono::seconds{ 60 };
+    // The daemon counts a torrent as recently active for 60 seconds. Staying below that, with room
+    // for late ticks and slow replies, means each poll in between covers everything since the last full one.
+    std::chrono::milliseconds full_list = std::chrono::seconds{ 50 };
 };
 
 // Keeps a `Session`'s torrents, stats and info fresh: every `tick` refreshes the
 // recently active torrents, the stats and the info; once per `full_list` the
 // torrent poll asks for every torrent instead, for what `recently_active` misses:
 // removals and changes older than its window or from before a daemon restart, and
-// changes the daemon doesn't count as activity, e.g. tracker errors and peer counts.
+// what the daemon doesn't count as activity, e.g. a torrent becoming stalled.
 // A new session source, a reconnect or a renumbering gets `refresh_now()`, which also
 // starts the ticks. A stopped session stops them.
 // Each `Session` owns one.

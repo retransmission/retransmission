@@ -257,6 +257,7 @@ void tr_torrent::on_have_all_metainfo(int64_t const size)
                 "Couldn't parse magnet metainfo: '{error}'. Redownloading metadata",
                 fmt::arg("error", error.message())));
         metadata_downloads_.erase(iter);
+        mark_changed();
         return;
     }
 
@@ -306,6 +307,7 @@ void tr_torrent::set_metadata_piece(int64_t const size, int64_t const piece, voi
     }
 
     auto const is_complete = iter->second.set_metadata_piece(piece, data, len);
+    mark_changed();
 
     // all sizes together hold at most MaxMetadataSize, so drop other sizes, largest first
     auto total = uint64_t{};
@@ -359,11 +361,15 @@ void tr_torrent::set_metadata_piece(int64_t const size, int64_t const piece, voi
         return {};
     }
 
-    std::erase_if(metadata_downloads_, [size, now](auto const& item) {
+    auto const n_dropped = std::erase_if(metadata_downloads_, [size, now](auto const& item) {
         return item.first != size && item.second.last_asked_at() + MaxUnaskedSecs <= now;
     });
 
-    return metadata_downloads_.try_emplace(size, name(), size).first->second.get_next_metadata_request(now);
+    auto const [iter, is_new] = metadata_downloads_.try_emplace(size, name(), size);
+    if (is_new || n_dropped != 0U) {
+        mark_changed(); // the metadata size is known now
+    }
+    return iter->second.get_next_metadata_request(now);
 }
 
 [[nodiscard]] tr::Values::Percent tr_torrent::get_metadata_percent() const noexcept

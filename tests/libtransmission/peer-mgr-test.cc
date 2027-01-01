@@ -973,6 +973,27 @@ TEST_F(PeerMgrOptimisticTest, peerGivesUpTheOptimisticSlotWhenUploadsAreOff)
     EXPECT_FALSE(isChokedAfterRechoke(seed, now + 40));
 }
 
+// Clients that poll for recently active torrents see the peer count change.
+TEST_F(PeerMgrTest, peersComingAndGoingMarkTheTorrentChanged)
+{
+    auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL);
+    auto const changed_lately = [seed] {
+        return seed->has_changed_since(tr_time() - 2);
+    };
+    auto const not_changed_lately = [changed_lately] {
+        return !changed_lately();
+    };
+
+    ASSERT_TRUE(waitForInSessionThread(not_changed_lately, MaxWaitMsec));
+    auto const remote = connectPeer(seed);
+    EXPECT_TRUE(blockingRunInSessionThread(changed_lately));
+
+    ASSERT_TRUE(waitForInSessionThread(not_changed_lately, MaxWaitMsec));
+    hangUp(remote);
+    EXPECT_TRUE(waitForInSessionThread([seed] { return peerCount(seed) == 0U; }, MaxWaitMsec));
+    EXPECT_TRUE(blockingRunInSessionThread(changed_lately));
+}
+
 TEST_F(PeerMgrTest, privateTorrentTakesUploadOnlyUpdates)
 {
     auto* const seed = startTorrent("seed", true, TR_PRI_NORMAL, true);

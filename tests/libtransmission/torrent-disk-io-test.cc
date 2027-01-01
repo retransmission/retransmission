@@ -1579,7 +1579,7 @@ TEST_F(TorrentDiskIoTest, failedWriteStopsATorrentThatHasAnEarlierError)
     ASSERT_TRUE(waitForStart(tor));
 
     blockingRunInSessionThread([tor] {
-        tor->error().set_local_error("earlier");
+        tor->set_local_error("earlier");
         ASSERT_TRUE(tor->is_running());
 
         auto const error = tr_error::from_errno(ENOSPC);

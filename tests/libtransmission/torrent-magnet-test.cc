@@ -16,6 +16,7 @@
 #include <libtransmission/file.h> // tr_sys_path_exists()
 #include <libtransmission/torrent-magnet.h>
 #include <libtransmission/torrent-metainfo.h>
+#include <libtransmission/utils.h> // tr_time(), tr_timeUpdate()
 
 #include "session-fixtures.h"
 
@@ -338,6 +339,35 @@ TEST_F(TorrentMagnetTest, sizesShareOneMemoryLimit)
         tor->set_metadata_piece(Small, 1, std::data(data), std::size(data));
         EXPECT_EQ(static_cast<uint64_t>(Small), tor->get_metadata_percent().total());
         EXPECT_EQ(uint64_t{ MetadataPieceSize } * 2U, tor->get_metadata_percent().have());
+    });
+}
+
+// Clients that poll for recently active torrents see the metadata arrive.
+TEST_F(TorrentMagnetTest, metadataProgressMarksTheTorrentChanged)
+{
+    static auto constexpr Size = int64_t{ MetadataPieceSize } * 2;
+
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+
+    blockingRunInSessionThread([tor] {
+        auto const start = tr_time();
+
+        auto now = start + 100;
+        tr_timeUpdate(now);
+        EXPECT_EQ(0, tor->get_next_metadata_request(Size, now));
+        EXPECT_TRUE(tor->has_changed_since(now - 1)) << "the size became known";
+
+        now += 100;
+        tr_timeUpdate(now);
+        EXPECT_EQ(1, tor->get_next_metadata_request(Size, now));
+        EXPECT_FALSE(tor->has_changed_since(now - 1)) << "a request changes nothing";
+
+        auto const piece = std::string(MetadataPieceSize, 'x');
+        tor->set_metadata_piece(Size, 0, std::data(piece), std::size(piece));
+        EXPECT_TRUE(tor->has_changed_since(now - 1)) << "a piece arrived";
+
+        tr_timeUpdate(start);
     });
 }
 
