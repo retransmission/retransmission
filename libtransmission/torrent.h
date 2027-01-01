@@ -205,26 +205,29 @@ struct tr_torrent {
         return bandwidth_;
     }
 
-    constexpr void set_speed_limit(tr_direction dir, Speed limit)
+    void set_speed_limit(tr_direction dir, Speed limit)
     {
         if (bandwidth().set_desired_speed(dir, limit)) {
             set_dirty();
+            mark_changed();
         }
     }
 
-    constexpr void use_speed_limit(tr_direction dir, bool do_use)
+    void use_speed_limit(tr_direction dir, bool do_use)
     {
         if (bandwidth().set_limited(dir, do_use)) {
             set_dirty();
+            mark_changed();
         }
     }
 
-    constexpr void use_session_limits(bool const do_use) noexcept
+    void use_session_limits(bool const do_use) noexcept
     {
         auto const changed_up = bandwidth().honor_parent_limits(tr_direction::Up, do_use);
         auto const changed_down = bandwidth().honor_parent_limits(tr_direction::Down, do_use);
         if (changed_up || changed_down) {
             set_dirty();
+            mark_changed();
         }
     }
 
@@ -822,6 +825,7 @@ struct tr_torrent {
             sequential_download_ = is_sequential;
             sequential_download_changed_(this, is_sequential);
             set_dirty();
+            mark_changed();
         }
     }
 
@@ -836,6 +840,7 @@ struct tr_torrent {
         if (is_valid && piece != sequential_download_from_piece_) {
             sequential_download_from_piece_ = piece;
             sequential_download_from_piece_changed_(this, piece);
+            mark_changed();
             return true;
         }
         return false;
@@ -888,11 +893,12 @@ struct tr_torrent {
         return bandwidth().get_priority();
     }
 
-    constexpr void set_priority(tr_priority_t const priority) noexcept
+    void set_priority(tr_priority_t const priority) noexcept
     {
         if (get_priority() != priority) {
             bandwidth().set_priority(priority);
             set_dirty();
+            mark_changed();
         }
     }
 
@@ -906,11 +912,12 @@ struct tr_torrent {
         return max_connected_peers_;
     }
 
-    constexpr void set_peer_limit(uint16_t val) noexcept
+    void set_peer_limit(uint16_t val) noexcept
     {
         if (max_connected_peers_ != val) {
             max_connected_peers_ = val;
             set_dirty();
+            mark_changed();
         }
     }
 
@@ -923,6 +930,7 @@ struct tr_torrent {
         if (idle_limit_mode_ != mode && is_valid) {
             idle_limit_mode_ = mode;
             set_dirty();
+            mark_changed();
         }
     }
 
@@ -931,11 +939,12 @@ struct tr_torrent {
         return idle_limit_mode_;
     }
 
-    constexpr void set_idle_limit_minutes(uint16_t idle_minutes) noexcept
+    void set_idle_limit_minutes(uint16_t idle_minutes) noexcept
     {
         if ((idle_limit_minutes_ != idle_minutes) && (idle_minutes > 0)) {
             idle_limit_minutes_ = idle_minutes;
             set_dirty();
+            mark_changed();
         }
     }
 
@@ -959,13 +968,14 @@ struct tr_torrent {
 
     // --- seed ratio
 
-    constexpr void set_seed_ratio_mode(tr_ratiolimit mode) noexcept
+    void set_seed_ratio_mode(tr_ratiolimit mode) noexcept
     {
         // RPC and resume files pass modes through unchecked, so ignore an invalid one.
         auto const is_valid = mode == TR_RATIOLIMIT_GLOBAL || mode == TR_RATIOLIMIT_SINGLE || mode == TR_RATIOLIMIT_UNLIMITED;
         if (seed_ratio_mode_ != mode && is_valid) {
             seed_ratio_mode_ = mode;
             set_dirty();
+            mark_changed();
         }
     }
 
@@ -974,11 +984,12 @@ struct tr_torrent {
         return seed_ratio_mode_;
     }
 
-    constexpr void set_seed_ratio(double desired_ratio)
+    void set_seed_ratio(double desired_ratio)
     {
         if (static_cast<int>(seed_ratio_ * 100.0) != static_cast<int>(desired_ratio * 100.0)) {
             seed_ratio_ = desired_ratio;
             set_dirty();
+            mark_changed();
         }
     }
 

@@ -38,6 +38,7 @@
 #include <libtransmission/session.h>
 #include <libtransmission/torrent.h>
 #include <libtransmission/tr-strbuf.h>
+#include <libtransmission/utils.h>
 #include <libtransmission/variant.h>
 #include <libtransmission/values.h>
 
@@ -119,6 +120,24 @@ namespace
     auto const* const list = result != nullptr ? result->find_if<tr_variant::Vector>(list_key) : nullptr;
     auto const* const first = list != nullptr && !std::empty(*list) ? list->front().get_if<tr_variant::Map>() : nullptr;
     return first != nullptr ? first->value_if<int64_t>(key) : std::nullopt;
+}
+
+// whether a `torrent_get` of the recently active torrents returns torrent `id`
+[[nodiscard]] bool isRecentlyActive(tr_session* const session, tr_torrent_id_t const id)
+{
+    auto fields = tr_variant::Vector{};
+    fields.emplace_back(tr_quark_get_string_view(TR_KEY_id));
+    auto params = tr_variant::Map{ 2U };
+    params.try_emplace(TR_KEY_fields, std::move(fields));
+    params.try_emplace(TR_KEY_ids, tr_quark_get_string_view(TR_KEY_recently_active));
+
+    auto const response = rpcCall(session, TR_KEY_torrent_get, std::move(params));
+    auto const* const result = response.find_if<tr_variant::Map>(TR_KEY_result);
+    auto const* const torrents = result != nullptr ? result->find_if<tr_variant::Vector>(TR_KEY_torrents) : nullptr;
+    return torrents != nullptr && std::ranges::any_of(*torrents, [id](tr_variant const& var) {
+               auto const* const map = var.get_if<tr_variant::Map>();
+               return map != nullptr && map->value_if<tr_torrent_id_t>(TR_KEY_id) == id;
+           });
 }
 
 struct OutOfRangeCase {
@@ -1336,6 +1355,59 @@ TEST_F(RpcTest, recentlyActiveEmptyOnStartup)
     auto* torrents = result->find_if<tr_variant::Vector>(TR_KEY_torrents);
     ASSERT_NE(torrents, nullptr);
     EXPECT_EQ(0UL, std::size(*torrents));
+}
+
+// Each `torrent_set` argument that changes a torrent puts it in `recently_active`.
+TEST_F(RpcTest, torrentSetMakesATorrentRecentlyActive)
+{
+    static auto constexpr Args = std::to_array<std::string_view>({
+        R"("bandwidth_priority":1)"sv,
+        R"("download_limit":123)"sv,
+        R"("download_limited":true)"sv,
+        R"("files_unwanted":[0])"sv,
+        R"("honors_session_limits":false)"sv,
+        R"("labels":["a"])"sv,
+        R"("peer_limit":7)"sv,
+        R"("priority_high":[0])"sv,
+        R"("seed_idle_limit":77)"sv,
+        R"("seed_idle_mode":1)"sv,
+        R"("seed_ratio_limit":3.5)"sv,
+        R"("seed_ratio_mode":1)"sv,
+        R"("sequential_download":true)"sv,
+        R"("sequential_download_from_piece":1)"sv,
+        R"("tracker_list":"udp://tracker.invalid:6969/announce")"sv,
+        R"("upload_limit":123)"sv,
+        R"("upload_limited":true)"sv,
+        R"("group":"a")"sv,
+    });
+
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+
+    // hold the session thread, which otherwise updates tr_time()
+    blockingRunInSessionThread([this, tor] {
+        auto const start = tr_time();
+        auto now = start;
+
+        for (auto const arg : Args) {
+            now += 100;
+            tr_timeUpdate(now);
+            EXPECT_FALSE(isRecentlyActive(session_, tor->id())) << arg;
+
+            std::ignore = makeRequest(
+                session_,
+                fmt::format(
+                    R"({{"id":1,"jsonrpc":"2.0","method":"torrent_set","params":{{"ids":[{:d}],{:s}}}}})",
+                    tor->id(),
+                    arg));
+            EXPECT_TRUE(isRecentlyActive(session_, tor->id())) << arg;
+        }
+
+        tr_timeUpdate(start);
+    });
+
+    // cleanup
+    tr_torrentRemove(tor, false);
 }
 
 TEST_F(RpcTest, sessionStatsResetZeroesEveryCount)

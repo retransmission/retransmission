@@ -683,6 +683,7 @@ void tr_torrent::start(bool bypass_queue, std::optional<bool> has_any_local_data
     ++start_token_;
     session->add_started_torrent();
     set_dirty();
+    mark_changed();
     run_in_session_thread_by_id(*this, [has_any_local_data, undo](tr_torrent* const tor) {
         tor->start_in_session_thread(has_any_local_data, undo);
     });
@@ -2397,6 +2398,7 @@ void tr_torrent::set_bandwidth_group(std::string_view group_name)
     }
 
     this->set_dirty();
+    mark_changed();
 }
 
 // ---
@@ -2473,6 +2475,7 @@ void tr_torrent::set_files_wanted(std::span<tr_file_index_t const> files, bool w
                 maybe_end_write_hold();
             }
             set_dirty();
+            mark_changed();
             recheck_completeness();
         }
     }
