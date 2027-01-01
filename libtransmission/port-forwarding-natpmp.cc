@@ -170,7 +170,7 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
             &natpmp_,
             NATPMP_PROTOCOL_TCP,
             local_port.host(),
-            local_port.host(),
+            (is_mapped_ ? advertised_port_ : local_port).host(), // a renewal asks for the port it has
             LifetimeSecs);
         log_val("sendnewportmappingrequest", val);
         state_ = val < 0 ? State::Err : State::RecvMap;

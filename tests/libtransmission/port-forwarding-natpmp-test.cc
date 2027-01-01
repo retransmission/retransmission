@@ -476,4 +476,14 @@ TEST_F(PortForwardingNatpmpTest, unmapForAPortChangeSuggestsNoExternalPort)
     EXPECT_EQ(0U, requests().back().external_port);
 }
 
+TEST_F(PortForwardingNatpmpTest, renewalSuggestsTheGrantedPort)
+{
+    gateway_->setExternalPortOffset(1000);
+    ASSERT_NO_FATAL_FAILURE(map(PortA));
+
+    tr_timeUpdate(natpmp_->renewTime());
+    (void)pulseOnce(PortA);
+    EXPECT_EQ(PortA.host() + 1000, requests().back().external_port);
+}
+
 } // namespace tr::test
