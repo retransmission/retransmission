@@ -345,7 +345,7 @@ TEST_F(TorrentMagnetTest, sizesShareOneMemoryLimit)
 // Clients that poll for recently active torrents see the metadata arrive.
 TEST_F(TorrentMagnetTest, metadataProgressMarksTheTorrentChanged)
 {
-    static auto constexpr Size = int64_t{ 2 * MetadataPieceSize };
+    static auto constexpr Size = int64_t{ 2Z * MetadataPieceSize };
 
     auto* const tor = zeroTorrentMagnetInit();
     ASSERT_NE(nullptr, tor);
