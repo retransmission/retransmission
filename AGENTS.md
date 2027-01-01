@@ -5,8 +5,31 @@
 - The C++ standard, the minimum macOS, and the minimum Qt are set in
   `CMakeLists.txt`: `CMAKE_CXX_STANDARD`, `MACOS_SUPPORT_MINIMUM`, `QT_MINIMUM`.
   GTK 3 and 4 are both supported.
-- The Mac app is Objective-C++. Build prerequisites for every platform are in
-  `docs/Building-Transmission.md`.
+- See [Building Retransmission](docs/Building-Transmission.md) for prerequisites.
+  Build the native Objective-C++ app with Xcode. Xcode runs CMake and Ninja
+  for the core. Use CMake directly for the daemon, utilities and tests.
+
+## Choosing where to edit
+
+- `libtransmission/` owns the engine and RPC server. Update its
+  `CMakeLists.txt` when adding or removing core sources. Xcode shares that list.
+- Check `libtransmission-app/` for behavior shared by GTK and Qt.
+  Keep toolkit-specific code in `gtk/` or `qt/`. The native macOS app
+  uses the core directly. See [macOS guidance](macosx/AGENTS.md).
+- Edit web sources in `web/src/`. Follow the [web guide](web/README.md)
+  and [bundle workflow](.github/workflows/webapp.yml) for generated assets.
+- For RPC, settings or file format changes, check existing readers,
+  compatibility tests and the matching documentation under `docs/`.
+
+## Verifying changes
+
+Choose checks that exercise the changed behavior. Add a regression test
+when a bug can be reproduced reliably. Report which builds, tests and
+UI interactions you verified and what remains unchecked.
+
+[Project skills](.agents/skills/) cover focused builds and tests,
+macOS builds, CI selection, RPC changes and localization. For Markdown
+changes, see [Checking local links](tools/docs/README.md).
 
 ## Pushing, pull requests, and issues
 
