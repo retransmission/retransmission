@@ -506,6 +506,21 @@ protected:
         return waitForInSessionThread([this, n] { return std::size(tracker_.announces) == n; }, 5000);
     }
 
+    // A torrent whose "stopped", announce 1, waits for its answer. nullptr on failure.
+    [[nodiscard]] tr_torrent* startAndStopTorrent()
+    {
+        auto* const tor = startTorrent();
+        if (!waitForAnnounceCount(1U)) {
+            return nullptr;
+        }
+
+        session_->run_in_session_thread([this, tor] {
+            answerWithSuccess(0U); // its counts keep a scrape from holding back the next announce
+            tor->stop_now();
+        });
+        return waitForAnnounceCount(2U) ? tor : nullptr;
+    }
+
     // Answers announce `index` with a tracker error. Session thread only.
     void answerWithError(size_t const index, std::string_view const errmsg)
     {
@@ -639,14 +654,7 @@ TEST_F(AnnouncerTierTest, announceEndedByBindingChangeRunsAgainAtOnce)
 // addresses are the same peer.
 TEST_F(AnnouncerTierTest, stoppedEndedByBindingChangeIsNotSentAgain)
 {
-    auto* const tor = startTorrent();
-    ASSERT_TRUE(waitForAnnounceCount(1U));
-
-    blockingRunInSessionThread([&] {
-        answerConnected(0U);
-        tor->stop_now();
-    });
-    ASSERT_TRUE(waitForAnnounceCount(2U));
+    ASSERT_NE(nullptr, startAndStopTorrent());
 
     blockingRunInSessionThread([&] {
         announcer()->leave_binding();
@@ -666,14 +674,7 @@ TEST_F(AnnouncerTierTest, lateStoppedAnswerDoesNotSetTheGlobalAddress)
     auto const external_ip = tr_address::from_string("1.2.3.4"sv);
     ASSERT_TRUE(external_ip);
 
-    auto* const tor = startTorrent();
-    ASSERT_TRUE(waitForAnnounceCount(1U));
-
-    blockingRunInSessionThread([&] {
-        answerConnected(0U);
-        tor->stop_now();
-    });
-    ASSERT_TRUE(waitForAnnounceCount(2U));
+    ASSERT_NE(nullptr, startAndStopTorrent());
 
     blockingRunInSessionThread([&] {
         announcer()->leave_binding();
@@ -692,14 +693,8 @@ TEST_F(AnnouncerTierTest, lateStoppedAnswerDoesNotSetTheGlobalAddress)
 
 TEST_F(AnnouncerTierTest, stoppedThatFailsAfterBindingChangeIsNotSentAgain)
 {
-    auto* const tor = startTorrent();
-    ASSERT_TRUE(waitForAnnounceCount(1U));
-
-    blockingRunInSessionThread([&] {
-        answerConnected(0U);
-        tor->stop_now();
-    });
-    ASSERT_TRUE(waitForAnnounceCount(2U));
+    auto* const tor = startAndStopTorrent();
+    ASSERT_NE(nullptr, tor);
 
     blockingRunInSessionThread([&] {
         announcer()->leave_binding();
@@ -717,14 +712,7 @@ TEST_F(AnnouncerTierTest, stoppedThatFailsAfterBindingChangeIsNotSentAgain)
 // Nor does closing the session send another.
 TEST_F(AnnouncerTierTest, stoppedEndedByBindingChangeIsNotSentAgainAtShutdown)
 {
-    auto* const tor = startTorrent();
-    ASSERT_TRUE(waitForAnnounceCount(1U));
-
-    blockingRunInSessionThread([&] {
-        answerConnected(0U);
-        tor->stop_now();
-    });
-    ASSERT_TRUE(waitForAnnounceCount(2U));
+    ASSERT_NE(nullptr, startAndStopTorrent());
 
     blockingRunInSessionThread([&] {
         announcer()->leave_binding();
