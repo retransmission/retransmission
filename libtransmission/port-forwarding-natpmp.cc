@@ -120,8 +120,10 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
         }
     }
 
-    if ((state_ == State::Idle || state_ == State::Err) && is_mapped_ && local_port_ != local_port) {
+    if ((state_ == State::Idle || state_ == State::Err || state_ == State::SendMap) && is_mapped_ &&
+        local_port_ != local_port) {
         state_ = State::SendUnmap;
+        renew_time_ = 0; // don't let the caller sleep until the old renewal
     }
 
     if (state_ == State::SendUnmap && canSendCommand()) {
@@ -151,16 +153,16 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
             tr_logAddInfo(fmt::format("Port {port} is no longer forwarded", fmt::arg("port", unmapped_port.host())));
 
             if (local_port_ == unmapped_port) {
-                local_port_.clear();
-                advertised_port_.clear();
+                forgetMapping();
                 state_ = State::Idle;
-                is_mapped_ = false;
             }
+        } else if (is_result_code(val)) {
+            forgetMapping(); // the old lease runs out by itself
+            state_ = State::Idle;
+            command_time_ = 0;
         } else if (val != NATPMP_TRYAGAIN) {
             state_ = State::Err;
-            if (!is_result_code(val)) {
-                forgetMapping();
-            }
+            forgetMapping();
         }
     }
 
@@ -197,6 +199,11 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
             local_port_ = tr_port::from_host(resp.pnu.newportmapping.privateport);
             advertised_port_ = tr_port::from_host(resp.pnu.newportmapping.mappedpublicport);
             tr_logAddInfo(fmt::format("Port {port} forwarded successfully", fmt::arg("port", local_port_.host())));
+
+            if (local_port_ != local_port) { // the port changed while we waited
+                state_ = State::SendUnmap;
+                renew_time_ = 0;
+            }
         } else if (val != NATPMP_TRYAGAIN) {
             state_ = State::Err;
             if (!is_result_code(val)) {

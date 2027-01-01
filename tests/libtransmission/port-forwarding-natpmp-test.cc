@@ -406,4 +406,64 @@ TEST_F(PortForwardingNatpmpTest, disableWithoutAMappingSendsNothing)
     EXPECT_TRUE(std::empty(requests()));
 }
 
+TEST_F(PortForwardingNatpmpTest, ignoresALateReplyForTheOldPort)
+{
+    ASSERT_NO_FATAL_FAILURE(pulseUntilMapRequested(PortA));
+
+    auto const late = pulseOnce(PortB);
+    EXPECT_NE(TR_PORT_MAPPED, late.state);
+    EXPECT_TRUE(std::empty(late.advertised_port));
+    EXPECT_EQ(0, natpmp_->renewTime()); // the coordinator must not sleep until the old renewal
+}
+
+TEST_F(PortForwardingNatpmpTest, mapsTheNewPortAtOnce)
+{
+    struct Case {
+        char const* name;
+        std::function<void()> arrange;
+        bool unmaps_old_port;
+    };
+    auto const cases = std::array{
+        Case{ .name = "public address request in flight",
+              .arrange = [this] { (void)pulseOnce(PortA); },
+              .unmaps_old_port = false },
+        Case{ .name = "map request in flight", .arrange = [this] { pulseUntilMapRequested(PortA); }, .unmaps_old_port = true },
+        Case{ .name = "the old unmap is refused",
+              .arrange =
+                  [this] {
+                      map(PortA);
+                      gateway_->setUnmapResultCode(2); // not authorized
+                  },
+              .unmaps_old_port = true },
+        Case{ .name = "a refused renewal waits to be sent again",
+              .arrange =
+                  [this] {
+                      map(PortA);
+                      refuseRenewal(PortA);
+                      (void)pulseOnce(PortA);
+                  },
+              .unmaps_old_port = true },
+    };
+
+    for (auto const& [name, arrange, unmaps_old_port] : cases) {
+        SCOPED_TRACE(name);
+        reset();
+        ASSERT_NO_FATAL_FAILURE(arrange());
+
+        auto const result = pulseUntil(PortB, TR_PORT_MAPPED);
+        EXPECT_EQ(TR_PORT_MAPPED, result.state);
+        EXPECT_EQ(PortB, result.local_port);
+        EXPECT_EQ(unmaps_old_port, unmapped(PortA));
+        if (unmaps_old_port) { // the old port is unmapped before the new one is mapped
+            auto const unmap = std::ranges::find_if(requests(), [](auto const& r) { return r.isUnmap(); });
+            EXPECT_NE(
+                std::end(requests()),
+                std::ranges::find(unmap, std::end(requests()), PortB.host(), &FakeNatpmpGateway::Request::internal_port));
+        }
+        if (!unmaps_old_port) { // the old port was never asked for
+            EXPECT_TRUE(std::ranges::none_of(requests(), [](auto const& r) { return r.internal_port == PortA.host(); }));
+        }
+    }
+}
+
 } // namespace tr::test
