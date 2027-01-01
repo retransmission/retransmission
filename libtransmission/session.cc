@@ -2551,7 +2551,6 @@ bool tr_sessionGetQueueEnabled(tr_session const* session, tr_direction dir)
 void tr_sessionSetQueueStalledMinutes(tr_session* session, size_t minutes)
 {
     TR_ASSERT(session != nullptr);
-    TR_ASSERT(minutes > 0);
 
     session->settings_.queue_stalled_minutes = minutes;
 }

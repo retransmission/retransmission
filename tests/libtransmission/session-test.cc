@@ -1607,4 +1607,10 @@ TEST_F(SessionTest, hugeQueueStalledMinutesSaturate)
     EXPECT_GT(session_->queue_stalled_seconds(), 60);
 }
 
+TEST_F(SessionTest, zeroQueueStalledMinutesCountsAsOne)
+{
+    tr_sessionSetQueueStalledMinutes(session_, 0U);
+    EXPECT_EQ(60, session_->queue_stalled_seconds());
+}
+
 } // namespace tr::test

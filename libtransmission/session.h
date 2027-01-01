@@ -9,7 +9,7 @@
 #error only libtransmission should #include this header.
 #endif
 
-#include <algorithm> // std::min()
+#include <algorithm> // std::clamp()
 #include <array>
 #include <atomic>
 #include <chrono>
@@ -814,11 +814,11 @@ public:
         return settings().queue_stalled_minutes;
     }
 
-    // at most what fits in time_t
+    // one minute at least, and at most what fits in time_t
     [[nodiscard]] constexpr time_t queue_stalled_seconds() const noexcept
     {
         auto constexpr MaxMinutes = uint64_t{ std::numeric_limits<time_t>::max() / 60 };
-        return static_cast<time_t>(std::min<uint64_t>(queueStalledMinutes(), MaxMinutes)) * 60;
+        return static_cast<time_t>(std::clamp<uint64_t>(queueStalledMinutes(), 1U, MaxMinutes)) * 60;
     }
 
     [[nodiscard]] constexpr auto uploadSlotsPerTorrent() const noexcept
