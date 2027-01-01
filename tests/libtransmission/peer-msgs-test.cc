@@ -82,6 +82,9 @@ namespace
 // our ut_metadata id, which the test peers also announce as theirs
 auto constexpr UtMetadataId = uint8_t{ 3U };
 
+// our ut_pex id
+auto constexpr UtPexId = uint8_t{ 1U };
+
 // our upload_only id
 auto constexpr UploadOnlyId = uint8_t{ 4U };
 
@@ -1204,6 +1207,60 @@ TEST_F(PeerMsgsTest, repeatedHandshakeSendsNoExtraPeerExchange)
     EXPECT_TRUE(blockingRunInSessionThread([&] { return msgs->peer_info->is_upload_only(); }));
 
     blockingRunInSessionThread([&] { msgs.reset(); });
+}
+
+TEST_F(PeerMsgsTest, peerThatSendsPeerExchangeTooOftenIsDisconnected)
+{
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+    auto io = makeIo();
+    ASSERT_TRUE(io);
+    auto const sock = peer_sockets_.back();
+
+    blockingRunInSessionThread([&] {
+        auto info = std::make_shared<tr_peer_info>(*tr_address::from_string("127.0.0.1"), uint8_t{}, TR_PEER_FROM_INCOMING, [] {
+            return tr_port{};
+        });
+        auto const msgs = tr_peerMsgs::create(*tor, std::move(info), io, tr_peer_id_t{}, [](auto...) {}, nullptr);
+
+        auto const start = tr_time();
+        auto const deadline = std::chrono::steady_clock::now() + 3s;
+        auto const read_pex = [&](std::chrono::seconds const when, size_t const n_messages) {
+            auto wire = std::string{};
+            for (size_t i = 0U; i < n_messages; ++i) {
+                wire += makeLtepMessage(UtPexId, "de"sv);
+            }
+            sendAll(sock, wire);
+
+            tr_timeUpdate(start + when.count());
+            auto n_left = std::size(wire);
+            while (n_left > 0U && std::chrono::steady_clock::now() < deadline) {
+                n_left -= io->flush(tr_direction::Down, n_left);
+            }
+            EXPECT_EQ(0U, n_left);
+        };
+
+        // one a minute
+        for (auto when = 0s; when < 10min; when += 1min) {
+            read_pex(when, 1U);
+        }
+        EXPECT_FALSE(msgs->is_disconnecting());
+
+        // as many as a slow connection may deliver at once
+        read_pex(20min, 6U);
+        read_pex(21min, 6U);
+        EXPECT_FALSE(msgs->is_disconnecting());
+
+        // the clock goes back
+        read_pex(0s, 6U);
+        EXPECT_FALSE(msgs->is_disconnecting());
+
+        read_pex(59s, 1U);
+        EXPECT_TRUE(msgs->is_disconnecting());
+
+        tr_timeUpdate(start);
+        io.reset();
+    });
 }
 
 TEST_F(PeerMsgsOneSlotTest, DownloaderBeyondUploadSlotsStaysChoked)

@@ -234,6 +234,11 @@ auto constexpr RequestBufSecs = time_t{ 10 };
 
 auto constexpr MaxPexPeerCount = size_t{ 50U };
 
+// https://www.bittorrent.org/beps/bep_0011.html
+// Peers should send PEX at most once a minute. A slow connection can deliver a few at once.
+auto constexpr MaxPexMessagesPerPeriod = size_t{ 6U };
+auto constexpr PexMessagesPeriodSecs = time_t{ 60 };
+
 // ---
 
 struct peer_request {
@@ -1023,6 +1028,9 @@ private:
 
     std::array<std::vector<tr_pex>, NUM_TR_AF_INET_TYPES> pex_;
 
+    // when the peer's latest PEX messages came, oldest first
+    std::array<time_t, MaxPexMessagesPerPeriod> pex_received_at_ = {};
+
     std::queue<int64_t> peer_requested_metadata_pieces_;
 
     // metadata pieces we requested from this peer and it hasn't answered
@@ -1340,6 +1348,18 @@ void tr_peerMsgsImpl::parse_ut_pex(MessageReader& payload)
         }
         return;
     }
+
+    auto const now = tr_time();
+    if (now < pex_received_at_.back()) {
+        pex_received_at_ = {}; // the clock went back
+    }
+    if (now - pex_received_at_.front() < PexMessagesPeriodSecs) {
+        logdbg(this, "too many ut_pex messages, disconnecting");
+        disconnect_soon();
+        return;
+    }
+    std::ranges::rotate(pex_received_at_, pex_received_at_.begin() + 1);
+    pex_received_at_.back() = now;
 
     auto const var = tr_variant_serde::benc().inplace().parse(payload.to_string_view());
     if (!var) {
