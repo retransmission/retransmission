@@ -10,6 +10,7 @@
 #endif
 
 #include <array>
+#include <chrono>
 #include <cstddef> // size_t
 #include <ctime> // time_t
 #include <cstdint>
@@ -49,6 +50,12 @@ public:
     {
         return has_replied_;
     }
+
+    // readable when the reply arrives; TR_BAD_SOCKET when none is due
+    [[nodiscard]] tr_socket_t replySocket() const noexcept;
+
+    // time until pulse() sends the unanswered request again (RFC 6886 section 3.1); 0 when there is none
+    [[nodiscard]] std::chrono::milliseconds resendWait();
 
     struct PulseResult {
         tr_port_forwarding_state state = TR_PORT_ERROR;

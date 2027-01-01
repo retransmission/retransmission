@@ -562,6 +562,45 @@ TEST_F(PortForwardingNatpmpTest, knowsThatTheRouterReplied)
     }
 }
 
+TEST_F(PortForwardingNatpmpTest, hasAReplySocketOnlyWhileAReplyIsDue)
+{
+    EXPECT_FALSE(is_valid_socket(natpmp_->replySocket()));
+
+    for (int i = 0; i < 3; ++i) { // address, map TCP, map UDP
+        EXPECT_EQ(TR_PORT_MAPPING, pulseOnce(PortA).state);
+        EXPECT_TRUE(is_valid_socket(natpmp_->replySocket()));
+        std::this_thread::sleep_for(10ms); // let the reply reach natpmp's socket
+    }
+
+    EXPECT_EQ(TR_PORT_MAPPED, pulseOnce(PortA).state);
+    EXPECT_FALSE(is_valid_socket(natpmp_->replySocket()));
+}
+
+TEST_F(PortForwardingNatpmpTest, resendsAfterTheWaitsOfTheRfc)
+{
+    EXPECT_EQ(0ms, natpmp_->resendWait());
+    (void)natpmp_->pulse(PortA, true); // nobody answers
+
+    auto max_wait = 250ms;
+    for (size_t n_requests = 1; n_requests <= 2; ++n_requests) {
+        auto const wait = natpmp_->resendWait();
+        EXPECT_LT(max_wait / 2, wait);
+        EXPECT_GE(max_wait, wait);
+
+        std::this_thread::sleep_for(wait);
+        (void)natpmp_->pulse(PortA, true);
+        max_wait *= 2;
+    }
+
+    gateway_->serve();
+    EXPECT_EQ(3U, std::size(requests()));
+
+    std::this_thread::sleep_for(10ms); // let the reply reach natpmp's socket
+    (void)natpmp_->pulse(PortA, true); // reads the reply and sends the next request
+    EXPECT_LT(0ms, natpmp_->resendWait());
+    EXPECT_GE(250ms, natpmp_->resendWait());
+}
+
 TEST_F(PortForwardingNatpmpTest, mapsOnANewDefaultGatewayAtOnce)
 {
     ASSERT_NO_FATAL_FAILURE(map(PortA));

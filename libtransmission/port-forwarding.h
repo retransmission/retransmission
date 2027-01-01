@@ -10,6 +10,7 @@
 #endif
 
 #include <array>
+#include <chrono>
 #include <ctime> // for time_t
 #include <functional>
 #include <memory> // for std::unique_ptr
@@ -19,6 +20,8 @@
 
 #include "libtransmission/net.h"
 #include "libtransmission/types.h" // for tr_port_forwarding_state
+
+struct event_base;
 
 namespace tr
 {
@@ -43,6 +46,8 @@ public:
         tr_port advertised_port;
         time_t renew_time = 0;
         bool has_replied = false; // the router has answered this protocol, so it gets no time limit
+        tr_socket_t reply_socket = TR_BAD_SOCKET; // set while a reply is due; pulse again when it is readable
+        std::chrono::milliseconds resend_wait = {}; // set with `reply_socket`: pulse again after this to resend
     };
 
     virtual ~tr_port_forwarding_protocol() = default;
@@ -65,6 +70,7 @@ public:
         [[nodiscard]] virtual tr_port local_peer_port() const = 0;
         [[nodiscard]] virtual tr_address incoming_peer_address() const = 0;
         [[nodiscard]] virtual std::string_view port_forwarding_protocol() const = 0;
+        [[nodiscard]] virtual struct event_base* event_base() = 0;
         [[nodiscard]] virtual tr::TimerMaker& timer_maker() = 0;
         virtual void on_port_forwarded(tr_port advertised_port) = 0;
     };

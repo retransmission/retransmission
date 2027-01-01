@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <array>
 #include <chrono>
 #include <ctime>
 #include <functional>
@@ -10,10 +11,14 @@
 #include <string_view>
 #include <vector>
 
+#include <event2/event.h>
+#include <event2/util.h>
+
 #include <gtest/gtest.h>
 
 #include <libtransmission/net.h>
 #include <libtransmission/port-forwarding.h>
+#include <libtransmission/utils-ev.h>
 #include <libtransmission/utils.h> // tr_time(), tr_timeUpdate()
 
 #include "fake-timer.h"
@@ -51,6 +56,11 @@ public:
         return protocol_;
     }
 
+    [[nodiscard]] struct event_base* event_base() override
+    {
+        return event_base_.get();
+    }
+
     [[nodiscard]] tr::TimerMaker& timer_maker() override
     {
         return timer_maker_;
@@ -63,6 +73,7 @@ public:
 
     tr_port local_port_ = LocalPort;
     std::string_view protocol_ = "auto";
+    tr::evhelpers::evbase_unique_ptr event_base_{ event_base_new() };
     FakeTimerMaker timer_maker_;
     std::vector<tr_port> forwarded_ports_;
 };
@@ -115,6 +126,40 @@ private:
     return { .name = name, .create = [&script] { return std::make_unique<ScriptedProtocol>(script); } };
 }
 
+// a socket that becomes readable when the test says so
+class PendingReply
+{
+public:
+    PendingReply()
+    {
+        EXPECT_EQ(0, evutil_socketpair(TR_IF_WIN32(AF_INET, AF_UNIX), SOCK_STREAM, 0, std::data(sockets_)));
+    }
+
+    ~PendingReply()
+    {
+        evutil_closesocket(sockets_[0]);
+        evutil_closesocket(sockets_[1]);
+    }
+
+    PendingReply(PendingReply&&) = delete;
+    PendingReply(PendingReply const&) = delete;
+    PendingReply& operator=(PendingReply&&) = delete;
+    PendingReply& operator=(PendingReply const&) = delete;
+
+    [[nodiscard]] tr_socket_t socket() const noexcept
+    {
+        return static_cast<tr_socket_t>(sockets_[0]);
+    }
+
+    void arrive() const
+    {
+        EXPECT_EQ(1, send(sockets_[1], "x", 1, 0));
+    }
+
+private:
+    std::array<evutil_socket_t, 2> sockets_ = {};
+};
+
 class PortForwardingTest : public TransmissionTest
 {
 protected:
@@ -136,6 +181,11 @@ protected:
     [[nodiscard]] FakeTimer& timer() const
     {
         return *mediator_.timer_maker_.timers().back();
+    }
+
+    void runEvents() const
+    {
+        event_base_loop(mediator_.event_base_.get(), EVLOOP_NONBLOCK);
     }
 
     void fireAfter(time_t secs) const
@@ -295,6 +345,56 @@ TEST_F(PortForwardingTest, sleepsUntilTheRenewTimeButAtMostAMinute)
 
     fireAfter(60);
     EXPECT_EQ(30s, timer().interval());
+}
+
+TEST_F(PortForwardingTest, pulsesWhenTheReplyArrives)
+{
+    auto const reply = PendingReply{};
+    first_.result = Mapping;
+    first_.result.reply_socket = reply.socket();
+    forwarding_->set_enabled(true);
+    runEvents();
+    EXPECT_EQ(1U, std::size(first_.requests)); // nothing to read yet
+
+    first_.result = Mapped;
+    reply.arrive();
+    runEvents();
+
+    EXPECT_EQ(2U, std::size(first_.requests));
+    EXPECT_EQ(TR_PORT_MAPPED, forwarding_->state());
+    EXPECT_EQ(1min, timer().interval());
+}
+
+TEST_F(PortForwardingTest, sleepsUntilTheResendButAtMostTheAttemptTime)
+{
+    first_.result = Mapping;
+    first_.result.resend_wait = 500ms;
+    forwarding_->set_enabled(true);
+    EXPECT_EQ(500ms, timer().interval());
+
+    first_.result.resend_wait = 8s;
+    fireAfter(7);
+    EXPECT_EQ(1s, timer().interval());
+
+    first_.result.has_replied = true; // no time limit
+    timer().fire();
+    EXPECT_EQ(8s, timer().interval());
+}
+
+TEST_F(PortForwardingTest, offIgnoresALateReply)
+{
+    auto const reply = PendingReply{};
+    first_.result = Mapping;
+    first_.result.reply_socket = reply.socket();
+    forwarding_->set_enabled(true);
+    forwarding_->set_enabled(false);
+    auto const n_requests = std::size(first_.requests);
+
+    reply.arrive();
+    runEvents();
+
+    EXPECT_EQ(n_requests, std::size(first_.requests));
+    EXPECT_EQ(TR_PORT_UNMAPPED, forwarding_->state());
 }
 
 TEST_F(PortForwardingTest, givesARenewalTheWholeAttemptTime)

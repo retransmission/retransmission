@@ -465,6 +465,11 @@ public:
         return session_.localPeerPort();
     }
 
+    [[nodiscard]] struct event_base* event_base() override
+    {
+        return session_.event_base();
+    }
+
     [[nodiscard]] tr::TimerMaker& timer_maker() override
     {
         return session_.timerMaker();

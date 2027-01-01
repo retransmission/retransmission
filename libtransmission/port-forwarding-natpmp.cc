@@ -66,6 +66,24 @@ in_addr_t tr_natpmp::defaultGateway()
     return natpmp.gateway;
 }
 
+tr_socket_t tr_natpmp::replySocket() const noexcept
+{
+    auto const is_reply_due = state_ == State::RecvPub || state_ == State::RecvMap || state_ == State::RecvUnmap;
+    return is_reply_due ? static_cast<tr_socket_t>(natpmp_.s) : TR_BAD_SOCKET;
+}
+
+std::chrono::milliseconds tr_natpmp::resendWait()
+{
+    auto tv = timeval{};
+    if (getnatpmprequesttimeout(&natpmp_, &tv) != 0) {
+        return {};
+    }
+
+    // rounded up, so the pulse is not too early to resend
+    return std::chrono::ceil<std::chrono::milliseconds>(
+        std::chrono::seconds{ tv.tv_sec } + std::chrono::microseconds{ tv.tv_usec });
+}
+
 bool tr_natpmp::canSendCommand() const
 {
     return tr_time() >= command_time_;
@@ -78,7 +96,20 @@ void tr_natpmp::setCommandTime()
 
 int tr_natpmp::readResponse(natpmpresp_t& response)
 {
+#ifdef _WIN32
+    // Winsock's timercmp() compares only whole seconds for `>=`, so libnatpmp would resend up to 1 s early.
+    auto const retry_time = natpmp_.retry_time;
+    auto const is_early = resendWait().count() > 0;
+    if (is_early) {
+        ++natpmp_.retry_time.tv_sec;
+    }
+#endif
     auto const val = readnatpmpresponseorretry(&natpmp_, &response);
+#ifdef _WIN32
+    if (is_early) {
+        natpmp_.retry_time = retry_time;
+    }
+#endif
     log_val("readnatpmpresponseorretry", val);
     has_replied_ |= val >= 0 || is_result_code(val);
     return val;

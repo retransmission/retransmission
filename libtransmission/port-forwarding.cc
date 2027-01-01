@@ -10,6 +10,8 @@
 #include <utility>
 #include <vector>
 
+#include <event2/event.h>
+
 #include <fmt/format.h>
 
 #define LIBTRANSMISSION_PORT_FORWARDING_MODULE
@@ -19,6 +21,7 @@
 #include "libtransmission/port-forwarding.h"
 #include "libtransmission/timer.h"
 #include "libtransmission/tr-assert.h"
+#include "libtransmission/utils-ev.h"
 #include "libtransmission/utils.h" // for _()
 
 using namespace std::literals;
@@ -37,6 +40,8 @@ public:
             .advertised_port = result.advertised_port,
             .renew_time = natpmp_.renewTime(),
             .has_replied = natpmp_.hasReplied(),
+            .reply_socket = natpmp_.replySocket(),
+            .resend_wait = natpmp_.resendWait(),
         };
     }
 
@@ -153,6 +158,7 @@ public:
 private:
     static constexpr auto MinRetryWait = 8s;
     static constexpr auto MaxRetryWait = 960s;
+    static constexpr auto PollWait = 333ms; // for a protocol that gives no `resend_wait`
 
     void stopTimer()
     {
@@ -215,8 +221,8 @@ private:
             break;
 
         default:
-            // in progress. pulse frequently.
-            timer_->start_single_shot(333ms);
+            // in progress
+            timer_->start_single_shot(progress_wait_);
             break;
         }
     }
@@ -231,6 +237,24 @@ private:
 
         // set up the timer for the next pulse
         restartTimer();
+    }
+
+    void waitForReply(tr_socket_t socket)
+    {
+        if (!is_valid_socket(socket)) {
+            return;
+        }
+
+        reply_event_.reset(
+            tr::evhelpers::event_new_pri2(
+                mediator_.event_base(),
+                static_cast<evutil_socket_t>(socket),
+                EV_READ,
+                [](evutil_socket_t /*fd*/, short /*what*/, void* vself) {
+                    static_cast<tr_port_forwarding_impl*>(vself)->onTimer();
+                },
+                this));
+        event_add(reply_event_.get(), nullptr);
     }
 
     [[nodiscard]] static constexpr char const* getNatStateStr(int state)
@@ -269,6 +293,7 @@ private:
 
     [[nodiscard]] tr_port_forwarding_protocol::Result pulseActive(bool is_enabled, bool do_check)
     {
+        reply_event_.reset(); // the pulse may close the socket
         return active_->pulse(
             { .advertised_port = mediator_.advertised_peer_port(),
               .local_port = mediator_.local_peer_port(),
@@ -316,6 +341,13 @@ private:
                 (result.state != TR_PORT_ERROR &&
                  (result.has_replied || tr_time() - attempt_began_at_ < active_->attempt_secs()))) {
                 renew_time_ = result.renew_time;
+                progress_wait_ = result.resend_wait > 0ms ? result.resend_wait : PollWait;
+                if (!result.has_replied) { // wake up in time for the next protocol's turn
+                    auto const attempt_ends_at = attempt_began_at_ + active_->attempt_secs();
+                    progress_wait_ = std::min<std::chrono::milliseconds>(
+                        progress_wait_,
+                        std::chrono::seconds{ attempt_ends_at - tr_time() });
+                }
 
                 if (!std::empty(result.local_port) && !std::empty(result.advertised_port)) {
                     mediator_.on_port_forwarded(result.advertised_port);
@@ -329,6 +361,7 @@ private:
                 }
 
                 setState(result.state);
+                waitForReply(result.reply_socket);
                 return;
             }
 
@@ -350,9 +383,11 @@ private:
     time_t attempt_began_at_ = 0; // when `active_` started or last had a mapping, or the port changed
     tr_port_forwarding_state state_ = TR_PORT_UNMAPPED;
     time_t renew_time_ = 0;
+    std::chrono::milliseconds progress_wait_ = PollWait;
     std::chrono::seconds retry_wait_ = MinRetryWait;
 
     std::unique_ptr<tr::Timer> timer_;
+    tr::evhelpers::event_unique_ptr reply_event_; // runs while `active_` waits for a reply
 };
 } // namespace
 
