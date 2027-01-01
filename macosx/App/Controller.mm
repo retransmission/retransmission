@@ -89,7 +89,7 @@ static NSString* const kWebsiteURL = @TR_PROJ_URL_HOMEPAGE;
 static NSString* const kForumURL = @TR_PROJ_URL_FORUM;
 static NSString* const kGithubURL = @TR_PROJ_URL_GIT;
 static NSString* const kDonateURL = @TR_PROJ_URL_DONATE;
-static NSString* const kHelpURL = @TR_PROJ_URL_HELP;
+static NSString* const kHelpURL = @TR_PROJ_URL_DOCS;
 
 // Upstream Transmission's bundle ID.
 static NSString* const kTransmissionBundleIdentifier = @"org.m0k.transmission";
