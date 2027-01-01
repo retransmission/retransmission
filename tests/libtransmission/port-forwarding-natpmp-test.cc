@@ -105,6 +105,12 @@ public:
         unmap_result_code_ = code;
     }
 
+    // for UDP mapping requests only
+    void setUdpMapResultCode(uint16_t code) noexcept
+    {
+        udp_map_result_code_ = code;
+    }
+
     // grant external port = internal port + `offset`
     void setExternalPortOffset(uint16_t offset) noexcept
     {
@@ -144,7 +150,10 @@ public:
                 request.internal_port = get16(&buf[4]);
                 request.external_port = get16(&buf[6]);
                 request.lifetime = get32(&buf[8]);
-                put16(reply, request.lifetime == 0U ? unmap_result_code_ : map_result_code_);
+                auto const map_code = request.opcode == NATPMP_PROTOCOL_UDP && udp_map_result_code_ != 0U ?
+                    udp_map_result_code_ :
+                    map_result_code_;
+                put16(reply, request.lifetime == 0U ? unmap_result_code_ : map_code);
                 put32(reply, 1U);
                 put16(reply, request.internal_port);
                 put16(reply, static_cast<uint16_t>(request.internal_port + external_port_offset_));
@@ -192,6 +201,7 @@ private:
     uint16_t address_result_code_ = 0U;
     uint16_t map_result_code_ = 0U;
     uint16_t unmap_result_code_ = 0U;
+    uint16_t udp_map_result_code_ = 0U;
     uint16_t external_port_offset_ = 0U;
     std::vector<Request> requests_;
 };
@@ -484,6 +494,50 @@ TEST_F(PortForwardingNatpmpTest, renewalSuggestsTheGrantedPort)
     tr_timeUpdate(natpmp_->renewTime());
     (void)pulseOnce(PortA);
     EXPECT_EQ(PortA.host() + 1000, requests().back().external_port);
+}
+
+TEST_F(PortForwardingNatpmpTest, mapsAndUnmapsUdpWithTcp)
+{
+    auto const sent = [this](uint8_t opcode, tr_port port, bool is_unmap) {
+        return std::ranges::any_of(requests(), [=](auto const& r) {
+            return r.opcode == opcode && r.internal_port == port.host() && r.isUnmap() == is_unmap;
+        });
+    };
+
+    ASSERT_NO_FATAL_FAILURE(map(PortA));
+    EXPECT_TRUE(sent(NATPMP_PROTOCOL_UDP, PortA, false));
+
+    ASSERT_EQ(TR_PORT_MAPPED, pulseUntil(PortB, TR_PORT_MAPPED).state);
+    EXPECT_TRUE(sent(NATPMP_PROTOCOL_UDP, PortA, true));
+    EXPECT_TRUE(sent(NATPMP_PROTOCOL_UDP, PortB, false));
+
+    (void)pulseOnce(PortB, false);
+    EXPECT_TRUE(sent(NATPMP_PROTOCOL_TCP, PortB, true));
+    EXPECT_TRUE(sent(NATPMP_PROTOCOL_UDP, PortB, true));
+}
+
+TEST_F(PortForwardingNatpmpTest, sendsTheNextRequestInThePulseThatReadsTheReply)
+{
+    auto const expect_one_request_per_pulse = [this](tr_port port, size_t n_requests) {
+        auto const n_before = std::size(requests());
+        for (size_t i = 1; i <= n_requests; ++i) {
+            (void)pulseOnce(port);
+            EXPECT_EQ(n_before + i, std::size(requests()));
+            std::this_thread::sleep_for(10ms); // let the reply reach natpmp's socket
+        }
+        EXPECT_EQ(TR_PORT_MAPPED, pulseOnce(port).state);
+    };
+
+    expect_one_request_per_pulse(PortA, 3U); // address, map TCP, map UDP
+    expect_one_request_per_pulse(PortB, 4U); // unmap TCP, unmap UDP, map TCP, map UDP
+}
+
+TEST_F(PortForwardingNatpmpTest, keepsTcpWhenUdpIsRefused)
+{
+    gateway_->setUdpMapResultCode(2); // not authorized
+    auto const result = pulseUntil(PortA, TR_PORT_MAPPED);
+    EXPECT_EQ(TR_PORT_MAPPED, result.state);
+    EXPECT_EQ(PortA, result.advertised_port);
 }
 
 } // namespace tr::test

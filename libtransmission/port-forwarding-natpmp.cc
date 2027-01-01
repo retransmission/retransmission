@@ -3,6 +3,7 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm>
 #include <array>
 #include <cerrno>
 
@@ -70,8 +71,19 @@ void tr_natpmp::forgetMapping()
 {
     is_mapped_ = false;
     local_port_.clear();
-    advertised_port_.clear();
+    advertised_port_ = {};
+    protocol_ = 0;
     renew_time_ = 0;
+}
+
+void tr_natpmp::onUnmapAnswered()
+{
+    if (++protocol_ < std::size(Protocols)) {
+        state_ = State::SendUnmap;
+    } else {
+        forgetMapping();
+        state_ = State::Idle;
+    }
 }
 
 tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
@@ -80,8 +92,10 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
         // The caller may drop this object next, so unmap at once and don't wait for the reply.
         // A map request in flight may be granted, so unmap that too.
         if (is_mapped_ || state_ == State::RecvMap) {
-            auto const val = sendnewportmappingrequest(&natpmp_, NATPMP_PROTOCOL_TCP, local_port_.host(), 0, 0);
-            log_val("sendnewportmappingrequest", val);
+            for (auto const protocol : Protocols) {
+                auto const val = sendnewportmappingrequest(&natpmp_, protocol, local_port_.host(), 0, 0);
+                log_val("sendnewportmappingrequest", val);
+            }
         }
 
         forgetMapping();
@@ -123,11 +137,12 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
     if ((state_ == State::Idle || state_ == State::Err || state_ == State::SendMap) && is_mapped_ &&
         local_port_ != local_port) {
         state_ = State::SendUnmap;
+        protocol_ = 0;
         renew_time_ = 0; // don't let the caller sleep until the old renewal
     }
 
     if (state_ == State::SendUnmap && canSendCommand()) {
-        auto const val = sendnewportmappingrequest(&natpmp_, NATPMP_PROTOCOL_TCP, local_port_.host(), 0, 0);
+        auto const val = sendnewportmappingrequest(&natpmp_, Protocols[protocol_], local_port_.host(), 0, 0);
         log_val("sendnewportmappingrequest", val);
         state_ = val < 0 ? State::Err : State::RecvUnmap;
         if (val < 0) {
@@ -148,13 +163,11 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
             tr_logAddInfo(fmt::format("Port {port} is no longer forwarded", fmt::arg("port", unmapped_port.host())));
 
             if (local_port_ == unmapped_port) {
-                forgetMapping();
-                state_ = State::Idle;
+                onUnmapAnswered();
             }
         } else if (is_result_code(val)) {
-            forgetMapping(); // the old lease runs out by itself
-            state_ = State::Idle;
             command_time_ = 0;
+            onUnmapAnswered(); // a lease that was not removed runs out by itself
         } else if (val != NATPMP_TRYAGAIN) {
             state_ = State::Err;
             forgetMapping();
@@ -166,11 +179,16 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
     }
 
     if (state_ == State::SendMap && canSendCommand()) {
+        // a renewal asks for the port it has; a first UDP request asks for TCP's
+        auto suggested = advertised_port_[protocol_];
+        if (std::empty(suggested)) {
+            suggested = protocol_ == 0 ? local_port : advertised_port_.front();
+        }
         auto const val = sendnewportmappingrequest(
             &natpmp_,
-            NATPMP_PROTOCOL_TCP,
+            Protocols[protocol_],
             local_port.host(),
-            (is_mapped_ ? advertised_port_ : local_port).host(), // a renewal asks for the port it has
+            suggested.host(),
             LifetimeSecs);
         log_val("sendnewportmappingrequest", val);
         state_ = val < 0 ? State::Err : State::RecvMap;
@@ -190,21 +208,48 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
             state_ = State::Idle;
             command_time_ = 0;
             is_mapped_ = true;
-            renew_time_ = tr_time() + (resp.pnu.newportmapping.lifetime / 2);
             local_port_ = tr_port::from_host(resp.pnu.newportmapping.privateport);
-            advertised_port_ = tr_port::from_host(resp.pnu.newportmapping.mappedpublicport);
-            tr_logAddInfo(fmt::format("Port {port} forwarded successfully", fmt::arg("port", local_port_.host())));
+            advertised_port_[protocol_] = tr_port::from_host(resp.pnu.newportmapping.mappedpublicport);
+            auto const renew_time = tr_time() + (resp.pnu.newportmapping.lifetime / 2);
+
+            if (protocol_ == 0) {
+                renew_time_ = renew_time;
+                tr_logAddInfo(fmt::format("Port {port} forwarded successfully", fmt::arg("port", local_port_.host())));
+            } else {
+                renew_time_ = std::min(renew_time_, renew_time);
+                if (advertised_port_[protocol_] != advertised_port_.front()) {
+                    tr_logAddWarn(
+                        fmt::format(
+                            "Router gave UDP public port {udp_port}, TCP has {tcp_port}",
+                            fmt::arg("udp_port", advertised_port_[protocol_].host()),
+                            fmt::arg("tcp_port", advertised_port_.front().host())));
+                }
+            }
 
             if (local_port_ != local_port) { // the port changed while we waited
                 state_ = State::SendUnmap;
+                protocol_ = 0;
                 renew_time_ = 0;
+            } else if (++protocol_ < std::size(Protocols)) {
+                state_ = State::SendMap;
+            } else {
+                protocol_ = 0;
             }
+        } else if (is_result_code(val) && protocol_ != 0) {
+            state_ = State::Idle; // UDP was refused; TCP is mapped
+            protocol_ = 0;
         } else if (val != NATPMP_TRYAGAIN) {
             state_ = State::Err;
+            protocol_ = 0;
             if (!is_result_code(val)) {
                 forgetMapping();
             }
         }
+    }
+
+    // a reply was read and the next request is known, so send it now
+    if ((state_ == State::SendMap || state_ == State::SendUnmap) && canSendCommand()) {
+        return pulse(local_port, is_enabled);
     }
 
     switch (state_) {
@@ -212,7 +257,7 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
         return {
             .state = is_mapped_ ? TR_PORT_MAPPED : TR_PORT_UNMAPPED,
             .local_port = local_port_,
-            .advertised_port = advertised_port_,
+            .advertised_port = advertised_port_.front(),
         };
 
     case State::Discover:

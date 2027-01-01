@@ -9,6 +9,8 @@
 #error only the libtransmission port forwarding module should #include this header.
 #endif
 
+#include <array>
+#include <cstddef> // size_t
 #include <ctime> // time_t
 #include <cstdint>
 
@@ -57,6 +59,9 @@ private:
     static constexpr auto LifetimeSecs = uint32_t{ 3600 };
     static constexpr auto CommandWaitSecs = time_t{ 8 };
 
+    // mapped one after the other; the reported state and port are TCP's
+    static constexpr auto Protocols = std::array{ NATPMP_PROTOCOL_TCP, NATPMP_PROTOCOL_UDP };
+
     [[nodiscard]] bool canSendCommand() const;
 
     void setCommandTime();
@@ -64,12 +69,16 @@ private:
     // the mapping is gone, or we can't know that it is there
     void forgetMapping();
 
+    // unmaps the next protocol, or ends
+    void onUnmapAnswered();
+
     natpmp_t natpmp_ = {};
 
     in_addr_t const gateway_;
 
     tr_port local_port_;
-    tr_port advertised_port_;
+    std::array<tr_port, std::size(Protocols)> advertised_port_;
+    size_t protocol_ = 0; // the one being mapped or unmapped
 
     time_t renew_time_ = 0;
     time_t command_time_ = 0;
