@@ -46,7 +46,9 @@ $ sudo cmake --install .
 
 ### Building Retransmission from the nightly builds
 
-Download a tarball from https://build.retransmission.org/ and follow the steps from the previous section.
+Download the dated `retransmission-*-nightly.*.tar.xz` archive from the
+[nightly release](https://github.com/retransmission/retransmission/releases/tag/nightly).
+Follow the steps above using the downloaded filename and extracted directory.
 
 If you're new to building programs from source code, this is typically easier than building from Git.
 

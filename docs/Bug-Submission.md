@@ -1,16 +1,15 @@
 # Submitting a bug report #
-If you are having trouble with Retransmission then the things you should do in order are:
- 1. Make sure you are running the current release
- 1. Search the documentation
- 1. For a bug, ideally we would like you to check if it still exists in the [nightly build](https://build.retransmission.org/).
- 1. Search the Issue Tracker to see if your concern has already been reported:
-     * [All open tickets](https://github.com/retransmission/retransmission/issues)
- 1. If you _do not_ see a ticket matching your problem or feature
-     * Read the section below on **Submitting a bug report**
-     * [Add a new ticket](https://github.com/retransmission/retransmission/issues/new/choose).
 
-   If you _do_ see an existing ticket, please add a comment there again adding as much information as possible.
-   The more users are interested in a ticket, the higher its priority will be.
+For help using Retransmission, ask in [GitHub Discussions](https://github.com/retransmission/retransmission/discussions).
+For a suspected vulnerability, use **Report a vulnerability** on the
+[Security page](https://github.com/retransmission/retransmission/security) to share details privately.
+
+1. Check whether the bug occurs in the current release and, if possible,
+   in a [nightly build](https://retransmission.org/nightly/).
+2. [Search existing issues](https://github.com/retransmission/retransmission/issues).
+   If someone has reported the same bug, add any new findings there.
+3. Otherwise, [open an issue](https://github.com/retransmission/retransmission/issues/new/choose)
+   with the information below.
 
 ## Information required in a bug report ##
  * State the version of Retransmission you are using (e.g. Linux/GTK+ 1.80).
@@ -46,11 +45,9 @@ If you are experiencing slow speeds and you have been through the documentation,
 If you have problems on the macOS version then please do these extra steps:
   * Make sure your system is updated to the latest version of your operating system.
   * If you are running a nightly build, set the language to English. The localization will sometimes crash the nightly builds until they are updated (right before an official release).
-  * macOS collects two pieces of crash information that can help us fix the crash:
-     1. In Console.app, look under LOG FILES > ~/Library/Logs/ > CrashReporter > for Retransmission. If you find one, include it in your forum post.
-     2. In Console.app, select LOG DATABASE QUERIES > Console Messages, and search for Retransmission. If you find a message that mentions an assertion failure, include it in your forum post.
-
-If the two pieces of information above are too large for your forum post, paste them [here](https://pastebin.com/), choose a paste expiration of one month and click the "Create New Paste" button. Then include the pastebin's URL in your forum post.
+  * In Console, look for a Retransmission crash report and any assertion
+    failures logged at the time of the crash. Remove personal information
+    before attaching the report and relevant log excerpts to the GitHub issue.
 
 ### Port mapping error ###
 Read the [Port Forwarding Guide](Port-Forwarding-Guide.md) first.

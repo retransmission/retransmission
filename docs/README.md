@@ -52,14 +52,10 @@ longer for large files.
 
 ## Getting help and reporting problems
 
-Ask for help on the [forum](https://forum.retransmission.org/) or in
-[#transmission on Libera.Chat](https://web.libera.chat/#transmission).
-
-[Search existing issues](https://github.com/retransmission/retransmission/issues)
-before [reporting a bug](Bug-Submission.md) or
-[requesting a feature](https://github.com/retransmission/retransmission/issues/new/choose).
-If an issue already exists, add your findings there.
-
-Report security vulnerabilities privately to [security@retransmission.org](mailto:security@retransmission.org).
-
-You can also support the project with a [donation](https://retransmission.org/donate).
+- Ask questions in [GitHub Discussions](https://github.com/retransmission/retransmission/discussions).
+- Report vulnerabilities privately through [GitHub Security](https://github.com/retransmission/retransmission/security)
+  using **Report a vulnerability**.
+- [Search existing issues](https://github.com/retransmission/retransmission/issues)
+  before [reporting a bug](Bug-Submission.md) or
+  [requesting a feature](https://github.com/retransmission/retransmission/issues/new/choose).
+  If an issue already exists, add your findings there.
