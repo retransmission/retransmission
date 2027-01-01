@@ -1,0 +1,3 @@
+interface:
+  display_name: "Retransmission CI Review"
+  short_description: "Trace workflow selection and actual test coverage"

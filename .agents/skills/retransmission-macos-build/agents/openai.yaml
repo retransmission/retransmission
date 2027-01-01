@@ -1,0 +1,3 @@
+interface:
+  display_name: "Retransmission macOS Build"
+  short_description: "Diagnose Xcode and native app build behavior"

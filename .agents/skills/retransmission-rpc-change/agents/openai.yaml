@@ -1,0 +1,3 @@
+interface:
+  display_name: "Retransmission RPC Changes"
+  short_description: "Check RPC compatibility across the core and clients"
