@@ -157,6 +157,20 @@ All torrents are used if the `ids` parameter is omitted.
 Note that integer torrent ids are not stable across Transmission daemon
 restarts. Use torrent hashes if you need stable ids.
 
+A torrent is recently active if it changed in the last 60 seconds: it
+transferred data, its status, error, peers or progress changed, or someone
+edited it or one of its settings. These do not count:
+
+1. values that change only because time passes, such as `eta`, `is_stalled`
+   and `seconds_seeding`
+2. announces and scrapes, which change `tracker_stats`, unless they change
+   `error` or `error_string`
+
+Changes from before the session finished loading its torrents are not
+reported either. A client that polls for recently active torrents should
+therefore also request all torrents from time to time, more often than every
+60 seconds if it must not miss a change.
+
 Response parameters: none
 
 ### 3.2 Torrent mutator: `torrent_set`
