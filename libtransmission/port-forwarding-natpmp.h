@@ -44,6 +44,11 @@ public:
         return renew_time_;
     }
 
+    [[nodiscard]] constexpr auto hasReplied() const noexcept
+    {
+        return has_replied_;
+    }
+
     struct PulseResult {
         tr_port_forwarding_state state = TR_PORT_ERROR;
 
@@ -66,6 +71,8 @@ private:
 
     void setCommandTime();
 
+    [[nodiscard]] int readResponse(natpmpresp_t& response);
+
     // the mapping is gone, or we can't know that it is there
     void forgetMapping();
 
@@ -85,4 +92,5 @@ private:
     State state_ = State::Discover;
 
     bool is_mapped_ = false;
+    bool has_replied_ = false; // the router answered, with success or a refusal
 };

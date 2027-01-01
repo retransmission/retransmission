@@ -74,6 +74,12 @@ public:
         return stop_count_;
     }
 
+    // expires when the timer is destroyed
+    [[nodiscard]] std::weak_ptr<void> watch() const
+    {
+        return alive_;
+    }
+
     // runs the callback as if the interval had elapsed; does nothing while stopped
     void fire() const
     {
@@ -83,6 +89,7 @@ public:
     }
 
 private:
+    std::shared_ptr<void> alive_ = std::make_shared<int>();
     std::function<void()> callback_;
     std::chrono::milliseconds interval_ = {};
     int start_count_ = 0;

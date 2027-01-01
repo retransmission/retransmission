@@ -540,4 +540,20 @@ TEST_F(PortForwardingNatpmpTest, keepsTcpWhenUdpIsRefused)
     EXPECT_EQ(PortA, result.advertised_port);
 }
 
+TEST_F(PortForwardingNatpmpTest, knowsThatTheRouterReplied)
+{
+    for (uint16_t const code : { 0, 3 }) { // success, network failure
+        SCOPED_TRACE(code);
+        reset();
+        gateway_->setAddressResultCode(code);
+
+        (void)pulseOnce(PortA);
+        EXPECT_FALSE(natpmp_->hasReplied()); // the reply waits unread
+
+        std::this_thread::sleep_for(10ms);
+        (void)pulseOnce(PortA);
+        EXPECT_TRUE(natpmp_->hasReplied());
+    }
+}
+
 } // namespace tr::test

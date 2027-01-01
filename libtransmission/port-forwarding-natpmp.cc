@@ -67,6 +67,14 @@ void tr_natpmp::setCommandTime()
     command_time_ = tr_time() + CommandWaitSecs;
 }
 
+int tr_natpmp::readResponse(natpmpresp_t& response)
+{
+    auto const val = readnatpmpresponseorretry(&natpmp_, &response);
+    log_val("readnatpmpresponseorretry", val);
+    has_replied_ |= val >= 0 || is_result_code(val);
+    return val;
+}
+
 void tr_natpmp::forgetMapping()
 {
     is_mapped_ = false;
@@ -117,8 +125,7 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
 
     if (state_ == State::RecvPub) {
         natpmpresp_t response;
-        auto const val = readnatpmpresponseorretry(&natpmp_, &response);
-        log_val("readnatpmpresponseorretry", val);
+        auto const val = readResponse(response);
 
         if (val >= 0) {
             auto str = std::array<char, 128>{};
@@ -153,8 +160,7 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
 
     if (state_ == State::RecvUnmap) {
         auto resp = natpmpresp_t{};
-        auto const val = readnatpmpresponseorretry(&natpmp_, &resp);
-        log_val("readnatpmpresponseorretry", val);
+        auto const val = readResponse(resp);
 
         if (val >= 0) {
             command_time_ = 0;
@@ -201,8 +207,7 @@ tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
 
     if (state_ == State::RecvMap) {
         auto resp = natpmpresp_t{};
-        auto const val = readnatpmpresponseorretry(&natpmp_, &resp);
-        log_val("readnatpmpresponseorretry", val);
+        auto const val = readResponse(resp);
 
         if (val >= 0) {
             state_ = State::Idle;

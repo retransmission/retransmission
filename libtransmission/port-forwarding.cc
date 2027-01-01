@@ -31,7 +31,18 @@ public:
     [[nodiscard]] Result pulse(Request const& request) override
     {
         auto const result = natpmp_.pulse(request.local_port, request.is_enabled);
-        return { result.state, result.local_port, result.advertised_port, natpmp_.renewTime() };
+        return {
+            .state = result.state,
+            .local_port = result.local_port,
+            .advertised_port = result.advertised_port,
+            .renew_time = natpmp_.renewTime(),
+            .has_replied = natpmp_.hasReplied(),
+        };
+    }
+
+    [[nodiscard]] time_t attempt_secs() const override
+    {
+        return 8;
     }
 
 private:
@@ -64,6 +75,11 @@ public:
         return { .state = state, .local_port = {}, .advertised_port = {} };
     }
 
+    [[nodiscard]] time_t attempt_secs() const override
+    {
+        return 30;
+    }
+
 private:
     tr_upnp* const upnp_ = tr_upnpInit();
 };
@@ -80,7 +96,6 @@ public:
     // NOLINTNEXTLINE(bugprone-exception-escape): logging throws
     ~tr_port_forwarding_impl() override
     {
-        is_shutting_down_ = true;
         stopForwarding();
     }
 
@@ -91,22 +106,18 @@ public:
 
     void local_port_changed() override
     {
-        if (!is_enabled_) {
-            return;
+        if (is_enabled_) {
+            startForwarding();
         }
-
-        stopTimer();
-        natPulse(false);
-        startTimer();
     }
 
     void set_enabled(bool enabled) override
     {
+        is_enabled_ = enabled;
+
         if (enabled) {
-            is_enabled_ = true;
-            startTimer();
+            startForwarding();
         } else {
-            is_enabled_ = false;
             stopForwarding();
         }
     }
@@ -118,23 +129,37 @@ public:
 
     [[nodiscard]] tr_port_forwarding_state state() const noexcept override
     {
-        return std::empty(states_) ? TR_PORT_UNMAPPED : *std::max_element(std::begin(states_), std::end(states_));
+        return state_;
     }
 
 private:
+    static constexpr auto MinRetryWait = 8s;
+    static constexpr auto MaxRetryWait = 960s;
+
     void stopTimer()
     {
         timer_.reset();
     }
 
+    void startForwarding()
+    {
+        retry_wait_ = MinRetryWait;
+        attempt_began_at_ = tr_time();
+        stopTimer();
+        natPulse(false);
+        startTimer();
+    }
+
     void stopForwarding()
     {
         tr_logAddTrace("stopped");
-        natPulse(false);
 
-        protocols_.clear();
-        states_.clear();
+        if (active_) {
+            releaseActive();
+        }
 
+        active_index_ = 0;
+        setState(TR_PORT_UNMAPPED);
         stopTimer();
     }
 
@@ -156,6 +181,7 @@ private:
             // if we're mapped, everything is fine... check back at `renew_time`
             // to renew the port forwarding if it's expired
             do_port_check_ = true;
+            retry_wait_ = MinRetryWait;
             if (auto const now = tr_time(); renew_time_ > now) {
                 timer_->start_single_shot(std::chrono::seconds{ renew_time_ - now });
             } else // ???
@@ -165,8 +191,9 @@ private:
             break;
 
         case TR_PORT_ERROR:
-            // some kind of an error. wait a minute and retry
-            timer_->start_single_shot(1min);
+            // every protocol failed. wait, then start again with the first
+            timer_->start_single_shot(retry_wait_);
+            retry_wait_ = std::min(retry_wait_ * 2, MaxRetryWait);
             break;
 
         default:
@@ -203,48 +230,17 @@ private:
         case TR_PORT_UNMAPPED:
             return "Not forwarded";
 
+        case TR_PORT_ERROR:
+            return "Failed";
+
         default:
             return "???";
         }
     }
 
-    void natPulse(bool do_check)
+    void setState(tr_port_forwarding_state new_state)
     {
-        auto const is_enabled = is_enabled_ && !is_shutting_down_;
-
-        if (std::empty(protocols_)) {
-            for (auto const& factory : factories_) {
-                protocols_.push_back(factory());
-            }
-
-            states_.assign(std::size(protocols_), TR_PORT_UNMAPPED);
-        }
-
-        auto const old_state = state();
-        renew_time_ = 0;
-
-        for (size_t i = 0; i < std::size(protocols_); ++i) {
-            // `on_port_forwarded()` may change the ports the next protocol gets
-            auto const result = protocols_[i]->pulse(
-                { mediator_.advertised_peer_port(),
-                  mediator_.local_peer_port(),
-                  is_enabled,
-                  do_check,
-                  mediator_.incoming_peer_address().display_name() });
-            states_[i] = result.state;
-            renew_time_ = std::max(renew_time_, result.renew_time);
-
-            if (!std::empty(result.local_port) && !std::empty(result.advertised_port)) {
-                mediator_.on_port_forwarded(result.advertised_port);
-                tr_logAddInfo(
-                    fmt::format(
-                        "Mapped private port {private_port} to public port {public_port}",
-                        fmt::arg("private_port", result.local_port.host()),
-                        fmt::arg("public_port", result.advertised_port.host())));
-            }
-        }
-
-        if (auto const new_state = state(); new_state != old_state) {
+        if (auto const old_state = std::exchange(state_, new_state); new_state != old_state) {
             tr_logAddInfo(
                 fmt::format(
                     "State changed from '{old_state}' to '{state}'",
@@ -253,16 +249,75 @@ private:
         }
     }
 
+    [[nodiscard]] tr_port_forwarding_protocol::Result pulseActive(bool is_enabled, bool do_check)
+    {
+        return active_->pulse(
+            { .advertised_port = mediator_.advertised_peer_port(),
+              .local_port = mediator_.local_peer_port(),
+              .is_enabled = is_enabled,
+              .do_port_check = do_check,
+              .bindaddr = mediator_.incoming_peer_address().display_name() });
+    }
+
+    // removes the active protocol's mapping
+    void releaseActive()
+    {
+        static_cast<void>(pulseActive(false, false));
+        active_.reset();
+    }
+
+    void natPulse(bool do_check)
+    {
+        // the timer may have slept since the last pulse, so a mapping lasts until now
+        if (state_ == TR_PORT_MAPPED) {
+            attempt_began_at_ = tr_time();
+        }
+
+        for (; active_index_ < std::size(factories_); ++active_index_) {
+            if (!active_) {
+                active_ = factories_[active_index_]();
+                attempt_began_at_ = tr_time();
+            }
+
+            auto const result = pulseActive(true, do_check);
+
+            if (result.state == TR_PORT_MAPPED ||
+                (result.state != TR_PORT_ERROR &&
+                 (result.has_replied || tr_time() - attempt_began_at_ < active_->attempt_secs()))) {
+                renew_time_ = result.renew_time;
+
+                if (!std::empty(result.local_port) && !std::empty(result.advertised_port)) {
+                    mediator_.on_port_forwarded(result.advertised_port);
+                    tr_logAddInfo(
+                        fmt::format(
+                            "Mapped private port {private_port} to public port {public_port}",
+                            fmt::arg("private_port", result.local_port.host()),
+                            fmt::arg("public_port", result.advertised_port.host())));
+                }
+
+                setState(result.state);
+                return;
+            }
+
+            releaseActive();
+        }
+
+        active_index_ = 0;
+        setState(TR_PORT_ERROR);
+    }
+
     Mediator& mediator_;
 
     bool is_enabled_ = false;
-    bool is_shutting_down_ = false;
     bool do_port_check_ = false;
 
     std::vector<Factory> const factories_;
-    std::vector<std::unique_ptr<tr_port_forwarding_protocol>> protocols_;
-    std::vector<tr_port_forwarding_state> states_; // one per protocol
+    size_t active_index_ = 0; // into `factories_`
+    std::unique_ptr<tr_port_forwarding_protocol> active_; // null while forwarding is off or waits to retry
+    time_t attempt_began_at_ = 0; // when `active_` started or last had a mapping, or the port changed
+    tr_port_forwarding_state state_ = TR_PORT_UNMAPPED;
     time_t renew_time_ = 0;
+    std::chrono::seconds retry_wait_ = MinRetryWait;
 
     std::unique_ptr<tr::Timer> timer_;
 };

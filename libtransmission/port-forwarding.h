@@ -40,11 +40,15 @@ public:
         tr_port local_port; // set, with `advertised_port`, when there is a port to publish
         tr_port advertised_port;
         time_t renew_time = 0;
+        bool has_replied = false; // the router has answered this protocol, so it gets no time limit
     };
 
     virtual ~tr_port_forwarding_protocol() = default;
 
     [[nodiscard]] virtual Result pulse(Request const& request) = 0;
+
+    // how long a router that has not replied can go without a mapping before the next protocol gets its turn
+    [[nodiscard]] virtual time_t attempt_secs() const = 0;
 };
 
 class tr_port_forwarding
