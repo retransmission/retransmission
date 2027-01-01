@@ -72,7 +72,8 @@ protected:
         connect();
     }
 
-    // applies `rows`, and the `removed` ids, as a fetch for some torrents would
+    // Applies `rows`, and the `removed` ids, as a fetch for some torrents would.
+    // The session itself fetches the info of a new row with no name, so a test that counts requests names its rows.
     void update_list(tr_variant::Vector rows, std::optional<Ids> const& removed = {})
     {
         session_.torrents().update(make_args(std::move(rows), removed), TorrentList::Coverage::Partial);
@@ -427,7 +428,7 @@ TEST_F(AppTorrentDetailsTest, aStopEndsTheEditsItCutShort)
 // commits it as its selection follows the emptied list, or as focus leaves the field, sends nothing.
 TEST_F(AppTorrentDetailsTest, anEditCommittedAsOrAfterTheSessionStopsSendsNothing)
 {
-    update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv)))));
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_labels, make_list("linux"sv)))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1 });
@@ -452,7 +453,7 @@ TEST_F(AppTorrentDetailsTest, anEditCommittedAsOrAfterTheSessionStopsSendsNothin
 // The next session numbers its torrents anew, so the shown ids would name others.
 TEST_F(AppTorrentDetailsTest, aStopShowsNoTorrent)
 {
-    update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv)))));
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_labels, make_list("linux"sv)))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1 });
@@ -641,8 +642,9 @@ TEST_F(AppTorrentDetailsTest, labelsAreTheOnesEveryShownTorrentHas)
 
 TEST_F(AppTorrentDetailsTest, aLabelsEditSetsTheTypedLabelsOnEveryShownTorrent)
 {
-    update_list(
-        make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv))), make_row(2, kv(TR_KEY_labels, make_list("linux"sv)))));
+    update_list(make_list(
+        make_row(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_labels, make_list("linux"sv))),
+        make_row(2, kv(TR_KEY_name, "bravo"sv), kv(TR_KEY_labels, make_list("linux"sv)))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1, 2 });
@@ -672,8 +674,9 @@ TEST_F(AppTorrentDetailsTest, aLabelsEditSetsTheTypedLabelsOnEveryShownTorrent)
 // e.g. the user types labels, then picks other torrents in the main window
 TEST_F(AppTorrentDetailsTest, switchingTorrentsCommitsTheTypedLabelsToTheOnesShownUntilNow)
 {
-    update_list(
-        make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv))), make_row(2, kv(TR_KEY_labels, make_list("bsd"sv)))));
+    update_list(make_list(
+        make_row(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_labels, make_list("linux"sv))),
+        make_row(2, kv(TR_KEY_name, "bravo"sv), kv(TR_KEY_labels, make_list("bsd"sv)))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1 });
@@ -685,10 +688,12 @@ TEST_F(AppTorrentDetailsTest, switchingTorrentsCommitsTheTypedLabelsToTheOnesSho
     EXPECT_TRUE(no_requests());
 
     EXPECT_TRUE(details.set_ids({ 2 }, "linux, iso"));
-    auto const requests = take_requests(2U);
-    auto const get = std::ranges::find(requests, "torrent_get"sv, &Request::method);
+    // the set, then its re-fetch; the fetch for the new ids can land before or after either
+    auto const requests = take_requests(3U);
+    ASSERT_EQ(3U, std::size(requests));
+    auto const get = std::ranges::find(requests, Ids{ 2 }, &Request::ids);
     ASSERT_NE(std::end(requests), get);
-    EXPECT_EQ((Ids{ 2 }), get->ids);
+    EXPECT_EQ("torrent_get", get->method);
     auto const set = std::ranges::find(requests, "torrent_set"sv, &Request::method);
     ASSERT_NE(std::end(requests), set);
     EXPECT_EQ((Ids{ 1 }), set->ids);
@@ -699,7 +704,7 @@ TEST_F(AppTorrentDetailsTest, switchingTorrentsCommitsTheTypedLabelsToTheOnesSho
 
 TEST_F(AppTorrentDetailsTest, aLabelsEditSendsNothingOnceNoShownTorrentIsInTheList)
 {
-    update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv)))));
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_labels, make_list("linux"sv)))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1 });
@@ -739,7 +744,7 @@ struct LabelsView {
 
 TEST_F(AppTorrentDetailsTest, aRefusedLabelsEditRevertsAndCanBeSentAgain)
 {
-    update_list(make_list(make_row(1, kv(TR_KEY_labels, make_list("linux"sv)))));
+    update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_labels, make_list("linux"sv)))));
     auto details = TorrentDetails{ session_, timer_maker_ };
     auto view = LabelsView{ details };
     details.set_ids({ 1 });
@@ -806,6 +811,7 @@ TEST_F(AppTorrentDetailsTest, aFileEditSendsItsKeyForSomeFiles)
 {
     update_list(make_list(make_row(
         1,
+        kv(TR_KEY_name, "alpha"sv),
         kv(TR_KEY_files, make_list(make_file_row("d/zero"sv, 1), make_file_row("d/one"sv, 1), make_file_row("d/two"sv, 1))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
