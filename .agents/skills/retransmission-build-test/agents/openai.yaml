@@ -1,0 +1,3 @@
+interface:
+  display_name: "Retransmission Build and Test"
+  short_description: "Select and run focused CMake and CTest checks"
