@@ -881,6 +881,10 @@ struct tr_torrent {
     // files and saves its resume file once its disk IO in flight has landed.
     void stop_now();
 
+    // Call this when something that clients can see changes, so that
+    // those polling for recently active torrents are told.
+    void mark_changed();
+
     [[nodiscard]] constexpr auto has_changed_since(time_t when) const noexcept
     {
         return date_changed_ > when;
@@ -1386,8 +1390,6 @@ private:
     {
         date_changed_ = std::max(date_changed_, when);
     }
-
-    void mark_changed();
 
     constexpr void bump_date_edited(time_t when)
     {

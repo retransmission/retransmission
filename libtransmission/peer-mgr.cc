@@ -601,6 +601,7 @@ public:
 
         --stats.peer_count;
         --stats.peer_from_count[peer_info->from_first()];
+        tor->mark_changed();
 
         // what these peers earned says nothing about the next ones
         if (stats.peer_count == 0U) {
@@ -1869,6 +1870,7 @@ void create_bit_torrent_peer(
 
     ++swarm->stats.peer_count;
     ++swarm->stats.peer_from_count[msgs->peer_info->from_first()];
+    tor.mark_changed();
 
     TR_ASSERT(swarm->stats.peer_count == swarm->peerCount());
     TR_ASSERT(swarm->stats.peer_from_count[msgs->peer_info->from_first()] <= swarm->stats.peer_count);
