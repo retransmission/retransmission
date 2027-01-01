@@ -315,6 +315,17 @@ begin
   FindClose(FindRec);
 end;
 
+// True if the folder is in use, but not by an earlier install
+function HasOtherFiles(const Dir: String): Boolean;
+begin
+  // PrevAppDir doesn't know about the MSI or the other architecture's installer, so look for their programs:
+  // one per component, by full name because "retransmission-*.exe" also matches Setup's own file.
+  Result := (CompareText(WizardForm.PrevAppDir, Dir) <> 0) and DirExists(Dir) and not IsEmptyDir(Dir) and
+    not FileExists(Dir + '\retransmission-qt.exe') and
+    not FileExists(Dir + '\retransmission-daemon.exe') and
+    not FileExists(Dir + '\retransmission-remote.exe');
+end;
+
 function StopDaemonService(const RemoveService: Boolean): Boolean;
 var
   Access, BytesNeeded: DWORD;
@@ -413,6 +424,13 @@ begin
   if not DriveHasPermissions(AppDir) then
   begin
     Result := Format('{#AppName} can''t be installed in "%s" because that drive doesn''t support file permissions. Choose a folder on an NTFS drive. If {#AppName} is already installed there, uninstall it first.', [AppDir]);
+    Exit;
+  end;
+
+  // everything in the folder gets its new permissions
+  if HasOtherFiles(AppDir) then
+  begin
+    Result := Format('The folder "%s" has other files in it. Choose a new or empty folder. If an older version is installed there, uninstall it first.', [AppDir]);
     Exit;
   end;
 

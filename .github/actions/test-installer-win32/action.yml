@@ -25,6 +25,11 @@ runs:
           if ($Env:DEPS_PREFIX) {
             Rename-Item $Env:DEPS_PREFIX (Split-Path $HiddenDepsPrefix -Leaf)
           }
+          # a file named like Setup's own is not an earlier install
+          New-Item "$AppDir\retransmission-setup.exe" -Force | Out-Null
+          $Refused = Start-Process $Setup ($Flags + @("/DIR=`"$AppDir`"", "/LOG=`"$Log`"")) -Wait -PassThru
+          if ($Refused.ExitCode -ne 7) { throw "installing beside other files exited with $($Refused.ExitCode), not 7" }
+          Remove-Item $AppDir -Recurse
           foreach ($Pass in 'install', 'upgrade') {
             # start the upgrade from inherited permissions
             if ($Pass -eq 'upgrade') { icacls $AppDir /reset }
