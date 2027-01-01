@@ -158,8 +158,8 @@ Note that integer torrent ids are not stable across Transmission daemon
 restarts. Use torrent hashes if you need stable ids.
 
 A torrent is recently active if it changed in the last 60 seconds: it
-transferred data, its status, error, peers or progress changed, or someone
-edited it or one of its settings. These do not count:
+transferred data, gained or lost peers, its status, error, or progress changed,
+or someone edited it or one of its settings. These do not count:
 
 1. values that change only because time passes, such as `eta`, `is_stalled`
    and `seconds_seeding`
