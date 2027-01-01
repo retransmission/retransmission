@@ -40,8 +40,11 @@ Pull request:
 A user-facing change needs a `Notes:` paragraph in the PR description: a
 short explanation — ideally one sentence — of the difference the end user
 will see. Its reader runs the app and never reads the code, so name no
-function, RPC key, or other implementation detail. If there are no
-user-facing changes, add the `notes:none` label.
+function, RPC key, or other implementation detail.
+
+For packager-only changes, describe the impact on building or distributing
+the release in `Notes:`. If neither audience needs a release note, omit
+the paragraph and add the `notes:none` label.
 
 ## Write from the reader's state
 
