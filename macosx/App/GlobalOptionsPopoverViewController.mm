@@ -222,8 +222,6 @@
 - (void)setDownSpeedSetting:(id)sender
 {
     tr_sessionLimitSpeed(self.fHandle, tr_direction::Down, [self.fDefaults boolForKey:@"CheckDownload"]);
-
-    [NSNotificationCenter.defaultCenter postNotificationName:@"SpeedLimitUpdate" object:nil];
 }
 
 - (void)setDownSpeedLimit:(id)sender
@@ -231,15 +229,11 @@
     NSInteger const limit = [sender integerValue];
     [self.fDefaults setInteger:limit forKey:@"DownloadLimit"];
     tr_sessionSetSpeedLimit_KBps(self.fHandle, tr_direction::Down, limit);
-
-    [NSNotificationCenter.defaultCenter postNotificationName:@"SpeedLimitUpdate" object:nil];
 }
 
 - (void)setUpSpeedSetting:(id)sender
 {
     tr_sessionLimitSpeed(self.fHandle, tr_direction::Up, [self.fDefaults boolForKey:@"CheckUpload"]);
-
-    [NSNotificationCenter.defaultCenter postNotificationName:@"SpeedLimitUpdate" object:nil];
 }
 
 - (void)setUpSpeedLimit:(id)sender
@@ -247,8 +241,6 @@
     NSInteger const limit = [sender integerValue];
     [self.fDefaults setInteger:limit forKey:@"UploadLimit"];
     tr_sessionSetSpeedLimit_KBps(self.fHandle, tr_direction::Up, limit);
-
-    [NSNotificationCenter.defaultCenter postNotificationName:@"SpeedLimitUpdate" object:nil];
 }
 
 - (void)setRatioStopSetting:(id)sender

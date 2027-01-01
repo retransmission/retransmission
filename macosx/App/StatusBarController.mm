@@ -26,6 +26,22 @@ typedef NS_ENUM(NSUInteger, StatusTag) {
     StatusTagSessionTransfer = 3
 };
 
+static NSString* StatusLabelForTag(NSInteger tag)
+{
+    switch (tag) {
+    case StatusTagTotalRatio:
+        return StatusRatioTypeTotal;
+    case StatusTagSessionRatio:
+        return StatusRatioTypeSession;
+    case StatusTagTotalTransfer:
+        return StatusTransferTypeTotal;
+    case StatusTagSessionTransfer:
+        return StatusTransferTypeSession;
+    default:
+        return nil;
+    }
+}
+
 @interface StatusBarController ()
 
 @property(nonatomic) NSPopUpButton* fStatusButton;
@@ -33,11 +49,10 @@ typedef NS_ENUM(NSUInteger, StatusTag) {
 @property(nonatomic) NSTextField* fTotalULField;
 @property(nonatomic) NSImageView* fTotalDLImageView;
 @property(nonatomic) NSImageView* fTotalULImageView;
-
-@property(nonatomic, readonly) tr_session* fLib;
-
 @property(nonatomic) CGFloat fPreviousDownloadRate;
 @property(nonatomic) CGFloat fPreviousUploadRate;
+
+@property(nonatomic, readonly) tr_session* fLib;
 
 @end
 
@@ -140,11 +155,8 @@ typedef NS_ENUM(NSUInteger, StatusTag) {
     };
 
     self.fTotalDLImageView = [NSImageView imageViewWithImage:[NSImage downloadArrow]];
-
     self.fTotalDLField = createTextField();
-
     self.fTotalULImageView = [NSImageView imageViewWithImage:[NSImage uploadArrow]];
-
     self.fTotalULField = createTextField();
 }
 
@@ -163,14 +175,11 @@ typedef NS_ENUM(NSUInteger, StatusTag) {
     self.fTotalULImageView.cell.backgroundStyle = NSBackgroundStyleRaised;
 
     [self updateSpeedFieldsToolTips];
-
-    [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(updateSpeedFieldsToolTips) name:@"SpeedLimitUpdate"
-                                             object:nil];
+    [self updateStatusButton];
 }
 
 - (void)updateWithDownload:(CGFloat)dlRate upload:(CGFloat)ulRate
 {
-    //set rates
     if (!isSpeedEqual(self.fPreviousDownloadRate, dlRate)) {
         self.fTotalDLField.stringValue = [NSString stringForSpeed:dlRate];
         self.fPreviousDownloadRate = dlRate;
@@ -181,20 +190,23 @@ typedef NS_ENUM(NSUInteger, StatusTag) {
         self.fPreviousUploadRate = ulRate;
     }
 
-    //set status button text
-    NSString *statusLabel = [NSUserDefaults.standardUserDefaults stringForKey:@"StatusLabel"], *statusString;
-    BOOL total;
-    if ((total = [statusLabel isEqualToString:StatusRatioTypeTotal]) || [statusLabel isEqualToString:StatusRatioTypeSession]) {
-        auto const stats = total ? tr_sessionGetCumulativeStats(self.fLib) : tr_sessionGetStats(self.fLib);
+    [self updateSpeedFieldsToolTips];
+    [self updateStatusButton];
+}
 
+- (void)updateStatusButton
+{
+    NSString* statusLabel = [NSUserDefaults.standardUserDefaults stringForKey:@"StatusLabel"];
+    NSString* statusString;
+
+    if ([statusLabel isEqualToString:StatusRatioTypeTotal] || [statusLabel isEqualToString:StatusRatioTypeSession]) {
+        BOOL const total = [statusLabel isEqualToString:StatusRatioTypeTotal];
+        auto const stats = total ? tr_sessionGetCumulativeStats(self.fLib) : tr_sessionGetStats(self.fLib);
         statusString = [NSLocalizedString(@"Ratio", "status bar -> status label")
             stringByAppendingFormat:@": %@", [NSString stringForRatio:stats.ratio]];
-    } else //StatusTransferTypeTotal or StatusTransferTypeSession
-    {
-        total = [statusLabel isEqualToString:StatusTransferTypeTotal];
-
+    } else {
+        BOOL const total = [statusLabel isEqualToString:StatusTransferTypeTotal];
         auto const stats = total ? tr_sessionGetCumulativeStats(self.fLib) : tr_sessionGetStats(self.fLib);
-
         statusString = [NSString stringWithFormat:NSLocalizedString(@"Down: %@, Up: %@", "status bar -> status label"),
                                                   [NSString stringForFileSize:stats.downloadedBytes],
                                                   [NSString stringForFileSize:stats.uploadedBytes]];
@@ -207,95 +219,56 @@ typedef NS_ENUM(NSUInteger, StatusTag) {
 
 - (void)setStatusLabel:(id)sender
 {
-    NSString* statusLabel;
-    switch ([sender tag]) {
-    case StatusTagTotalRatio:
-        statusLabel = StatusRatioTypeTotal;
-        break;
-    case StatusTagSessionRatio:
-        statusLabel = StatusRatioTypeSession;
-        break;
-    case StatusTagTotalTransfer:
-        statusLabel = StatusTransferTypeTotal;
-        break;
-    case StatusTagSessionTransfer:
-        statusLabel = StatusTransferTypeSession;
-        break;
-    default:
-        NSAssert1(NO, @"Unknown status label tag received: %ld", [sender tag]);
-        return;
+    NSString* statusLabel = StatusLabelForTag([sender tag]);
+    NSAssert1(statusLabel != nil, @"Unknown status label tag received: %ld", [sender tag]);
+    if (statusLabel != nil) {
+        [NSUserDefaults.standardUserDefaults setObject:statusLabel forKey:@"StatusLabel"];
+        [self updateStatusButton];
     }
-
-    [NSUserDefaults.standardUserDefaults setObject:statusLabel forKey:@"StatusLabel"];
-
-    [NSNotificationCenter.defaultCenter postNotificationName:@"UpdateUI" object:nil];
 }
 
 - (void)updateSpeedFieldsToolTips
 {
     NSString *uploadText, *downloadText;
-
-    if ([NSUserDefaults.standardUserDefaults boolForKey:@"SpeedLimit"]) {
-        NSString* speedString = [NSString stringWithFormat:@"%@ (%@)",
-                                                           NSLocalizedString(@"%ld KB/s", "Status Bar -> speed tooltip"),
-                                                           NSLocalizedString(@"Alternative Speed Limits", "Status Bar -> speed tooltip")];
-
-        uploadText = [NSString stringWithFormat:speedString, [NSUserDefaults.standardUserDefaults integerForKey:@"SpeedLimitUploadLimit"]];
-        downloadText = [NSString stringWithFormat:speedString, [NSUserDefaults.standardUserDefaults integerForKey:@"SpeedLimitDownloadLimit"]];
+    if (tr_sessionUsesAltSpeed(self.fLib)) {
+        NSString* format = [NSString stringWithFormat:@"%@ (%@)",
+                                                      NSLocalizedString(@"%ld KB/s", "Status Bar -> speed tooltip"),
+                                                      NSLocalizedString(@"Alternative Speed Limits", "Status Bar -> speed tooltip")];
+        uploadText = [NSString
+            localizedStringWithFormat:format, static_cast<long>(tr_sessionGetAltSpeed_KBps(self.fLib, tr_direction::Up))];
+        downloadText = [NSString
+            localizedStringWithFormat:format, static_cast<long>(tr_sessionGetAltSpeed_KBps(self.fLib, tr_direction::Down))];
     } else {
-        if ([NSUserDefaults.standardUserDefaults boolForKey:@"CheckUpload"]) {
-            uploadText = [NSString localizedStringWithFormat:NSLocalizedString(@"%ld KB/s", "Status Bar -> speed tooltip"),
-                                                             [NSUserDefaults.standardUserDefaults integerForKey:@"UploadLimit"]];
-        } else {
-            uploadText = NSLocalizedString(@"unlimited", "Status Bar -> speed tooltip");
-        }
-
-        if ([NSUserDefaults.standardUserDefaults boolForKey:@"CheckDownload"]) {
-            downloadText = [NSString localizedStringWithFormat:NSLocalizedString(@"%ld KB/s", "Status Bar -> speed tooltip"),
-                                                               [NSUserDefaults.standardUserDefaults integerForKey:@"DownloadLimit"]];
-        } else {
-            downloadText = NSLocalizedString(@"unlimited", "Status Bar -> speed tooltip");
-        }
+        NSString* rateFormat = NSLocalizedString(@"%ld KB/s", "Status Bar -> speed tooltip");
+        NSString* unlimited = NSLocalizedString(@"unlimited", "Status Bar -> speed tooltip");
+        uploadText = tr_sessionIsSpeedLimited(self.fLib, tr_direction::Up) ?
+            [NSString localizedStringWithFormat:rateFormat, static_cast<long>(tr_sessionGetSpeedLimit_KBps(self.fLib, tr_direction::Up))] :
+            unlimited;
+        downloadText = tr_sessionIsSpeedLimited(self.fLib, tr_direction::Down) ?
+            [NSString localizedStringWithFormat:rateFormat, static_cast<long>(tr_sessionGetSpeedLimit_KBps(self.fLib, tr_direction::Down))] :
+            unlimited;
     }
 
-    uploadText = [NSLocalizedString(@"Global upload limit", "Status Bar -> speed tooltip") stringByAppendingFormat:@": %@", uploadText];
-    downloadText = [NSLocalizedString(@"Global download limit", "Status Bar -> speed tooltip") stringByAppendingFormat:@": %@", downloadText];
+    NSString* uploadToolTip = [NSLocalizedString(@"Global upload limit", "Status Bar -> speed tooltip")
+        stringByAppendingFormat:@": %@", uploadText];
+    if (![self.fTotalULField.toolTip isEqualToString:uploadToolTip]) {
+        self.fTotalULField.toolTip = uploadToolTip;
+    }
 
-    self.fTotalULField.toolTip = uploadText;
-    self.fTotalDLField.toolTip = downloadText;
+    NSString* downloadToolTip = [NSLocalizedString(@"Global download limit", "Status Bar -> speed tooltip")
+        stringByAppendingFormat:@": %@", downloadText];
+    if (![self.fTotalDLField.toolTip isEqualToString:downloadToolTip]) {
+        self.fTotalDLField.toolTip = downloadToolTip;
+    }
 }
 
 - (BOOL)validateMenuItem:(NSMenuItem*)menuItem
 {
-    SEL const action = menuItem.action;
-
-    //enable sort options
-    if (action == @selector(setStatusLabel:)) {
-        NSString* statusLabel;
-        switch (menuItem.tag) {
-        case StatusTagTotalRatio:
-            statusLabel = StatusRatioTypeTotal;
-            break;
-        case StatusTagSessionRatio:
-            statusLabel = StatusRatioTypeSession;
-            break;
-        case StatusTagTotalTransfer:
-            statusLabel = StatusTransferTypeTotal;
-            break;
-        case StatusTagSessionTransfer:
-            statusLabel = StatusTransferTypeSession;
-            break;
-        default:
-            NSAssert1(NO, @"Unknown status label tag received: %ld", menuItem.tag);
-            statusLabel = StatusRatioTypeTotal;
-        }
-
-        menuItem.state = [statusLabel isEqualToString:[NSUserDefaults.standardUserDefaults stringForKey:@"StatusLabel"]] ?
-            NSControlStateValueOn :
-            NSControlStateValueOff;
-        return YES;
+    if (menuItem.action == @selector(setStatusLabel:)) {
+        NSString* statusLabel = StatusLabelForTag(menuItem.tag) ?: StatusRatioTypeTotal;
+        NSString* current = [NSUserDefaults.standardUserDefaults stringForKey:@"StatusLabel"];
+        menuItem.state = [statusLabel isEqualToString:current] ? NSControlStateValueOn : NSControlStateValueOff;
     }
-
     return YES;
 }
 
