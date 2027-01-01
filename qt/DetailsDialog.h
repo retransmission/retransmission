@@ -84,6 +84,8 @@ private:
     void refreshOptions(std::vector<tr::app::Torrent const*> const& torrents);
     void dropSpinTyping();
     void refreshPeers(std::vector<tr::app::Torrent const*> const& torrents);
+    [[nodiscard]] static QString peerStatusText(tr::app::PeerStatusLine const& line);
+    [[nodiscard]] static QString peerStatusTooltip(tr::app::PeerListItem const& item);
     void refreshLabels();
     void setCommentText(QString const& text);
 

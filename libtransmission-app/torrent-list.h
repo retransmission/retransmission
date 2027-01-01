@@ -105,6 +105,10 @@ public:
     // Removes every row as one run, then fires `changed` with `cleared` set: the session keeps its torrents.
     void clear();
 
+    // Forgets the known peers of the listed torrents among `ids`, until a response has them again.
+    // Fires no signal: it is for torrents whose peers no view shows.
+    void release_known_peers(std::span<tr_torrent_id_t const> ids);
+
     // Incremented by every `clear()`, so a fetch sent before it can drop its reply.
     [[nodiscard]] constexpr uint64_t generation() const noexcept
     {

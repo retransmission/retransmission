@@ -496,6 +496,15 @@ void TorrentList::normalize(Ids& ids)
     ids.erase(dupes_begin, dupes_end);
 }
 
+void TorrentList::release_known_peers(std::span<tr_torrent_id_t const> const ids)
+{
+    for (auto const id : ids) {
+        if (auto const row = row_of(id)) {
+            entries_[*row].torrent->release_known_peers();
+        }
+    }
+}
+
 void TorrentList::clear()
 {
     TR_ASSERT(!updating_);

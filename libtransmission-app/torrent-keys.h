@@ -26,6 +26,7 @@ enum class TorrentKeySet : uint8_t {
     DetailPoll, // the details dialog's changing fields but the files, peers and trackers, which only some tabs show
     DetailPollFiles, // DetailPoll with the file stats, for while the info or files tab is shown
     DetailPollPeers, // DetailPoll with the peers and webseeds, for while the peers tab is shown
+    DetailPollKnownPeers, // DetailPollPeers with the known peers, for while the peers tab shows them too; no other set has them
     DetailPollTrackers, // DetailPoll with the tracker lists and stats, for while the trackers tab is shown
     Rename, // what a `torrent_rename_path` changes
 };

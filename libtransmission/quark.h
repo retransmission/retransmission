@@ -653,6 +653,7 @@ enum // NOLINT(performance-enum-size)
     TR_KEY_show_extra_peer_details,
     TR_KEY_show_filterbar,
     TR_KEY_show_mode,
+    TR_KEY_show_not_connected_peers,
     TR_KEY_show_notification_area_icon,
     TR_KEY_show_options_window,
     TR_KEY_show_statusbar,

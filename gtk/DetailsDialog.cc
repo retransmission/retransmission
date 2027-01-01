@@ -51,7 +51,6 @@
 #include <gtkmm/textview.h>
 #include <gtkmm/tooltip.h>
 #include <gtkmm/treemodel.h>
-#include <gtkmm/treemodelsort.h>
 #include <gtkmm/treerowreference.h>
 #include <gtkmm/treeview.h>
 
@@ -279,6 +278,7 @@ private:
 
     bool onPeerViewQueryTooltip(int x, int y, bool keyboard_tip, Glib::RefPtr<Gtk::Tooltip> const& tooltip);
     void onMorePeerInfoToggled();
+    void onNotConnectedPeersToggled();
 
     [[nodiscard]] Gtk::TreeModel::iterator tracker_iter(size_t row) const;
     void show_tracker_row(Gtk::TreeModel::iterator const& iter, size_t row);
@@ -366,6 +366,7 @@ private:
     Gtk::ScrolledWindow* webseed_view_ = nullptr;
     Gtk::TreeView* peer_view_ = nullptr;
     Gtk::CheckButton* more_peer_details_check_ = nullptr;
+    Gtk::CheckButton* not_connected_peers_check_ = nullptr;
 
     Glib::RefPtr<Gtk::ListStore> tracker_store_; // follows `trackers_.rows()`
     Gtk::Button* add_tracker_button_ = nullptr;
@@ -812,6 +813,8 @@ namespace
 
 using tr::app::PeerColumn;
 using tr::app::PeerFlag;
+using tr::app::PeerState;
+using tr::app::PeerStatusLine;
 
 class WebseedModelColumns : public Gtk::TreeModelColumnRecord
 {
@@ -845,6 +848,10 @@ public:
         add(download_request_count_string);
         add(encryption_stock_id);
         add(flags);
+        add(is_connected);
+        add(state);
+        add(source);
+        add(fails);
     }
 
     // what the sort and the tooltip read; null only while a new row is being filled
@@ -858,6 +865,10 @@ public:
     Gtk::TreeModelColumn<Glib::ustring> download_request_count_string;
     Gtk::TreeModelColumn<Glib::ustring> encryption_stock_id;
     Gtk::TreeModelColumn<Glib::ustring> flags;
+    Gtk::TreeModelColumn<bool> is_connected;
+    Gtk::TreeModelColumn<Glib::ustring> state;
+    Gtk::TreeModelColumn<Glib::ustring> source;
+    Gtk::TreeModelColumn<Glib::ustring> fails;
 };
 
 PeerModelColumns const peer_cols;
@@ -875,6 +886,55 @@ using SortIter = IF_GTKMM4(Gtk::TreeModel::const_iterator, Gtk::TreeModel::itera
         return -1;
     }
     return val > 0 ? 1 : 0;
+}
+
+[[nodiscard]] char const* peer_state_name(PeerState const state)
+{
+    switch (state) {
+    case PeerState::Connected:
+        return _("Connected");
+    case PeerState::Connecting:
+        return _("Connecting");
+    case PeerState::Waiting:
+        return _("Waiting");
+    case PeerState::Backoff:
+        return _("Backoff");
+    case PeerState::Idle:
+        return _("Idle");
+    case PeerState::Banned:
+        return _("Banned");
+    case PeerState::Blocked:
+        return _("Blocked");
+    }
+
+    return "";
+}
+
+// who told the session about a peer, or "" if unknown
+[[nodiscard]] char const* peer_source_name(std::string_view const from)
+{
+    switch (tr::app::peer_source(from).value_or(TR_PEER_FROM_N_TYPES)) {
+    case TR_PEER_FROM_INCOMING:
+        return _("Incoming");
+    case TR_PEER_FROM_LPD:
+        return _("Local network");
+    case TR_PEER_FROM_TRACKER:
+        return _("Tracker");
+    case TR_PEER_FROM_DHT:
+        return _("DHT");
+    case TR_PEER_FROM_PEX:
+        return _("Peer exchange");
+    case TR_PEER_FROM_RESUME:
+        return _("Earlier session");
+    case TR_PEER_FROM_LTEP:
+        return _("Peer's own report");
+    case TR_PEER_FROM_HOLEPUNCH:
+        return _("Holepunch");
+    case TR_PEER_FROM_N_TYPES:
+        break;
+    }
+
+    return "";
 }
 
 // `item` must outlive the row: the row keeps a pointer to it
@@ -900,6 +960,10 @@ void set_peer_row(Gtk::TreeModel::iterator const& iter, tr::app::PeerListItem co
     (*iter)[peer_cols.download_rate_string] = speed_string(cells.download_speed);
     (*iter)[peer_cols.upload_rate_string] = speed_string(cells.upload_speed);
     (*iter)[peer_cols.flags] = peer.flags;
+    (*iter)[peer_cols.is_connected] = peer.is_connected;
+    (*iter)[peer_cols.state] = peer_state_name(item.state());
+    (*iter)[peer_cols.source] = peer_source_name(peer.from_first.sv());
+    (*iter)[peer_cols.fails] = count_string(cells.fails);
 }
 
 [[nodiscard]] char const* peer_flag_description(PeerFlag const flag)
@@ -936,28 +1000,122 @@ void set_peer_row(Gtk::TreeModel::iterator const& iter, tr::app::PeerListItem co
     return "";
 }
 
+[[nodiscard]] std::string peer_status_text(PeerStatusLine const& line)
+{
+    using Phrase = PeerStatusLine::Phrase;
+
+    switch (line.phrase) {
+    case Phrase::Handshaking:
+        return _("Handshake in progress.");
+    case Phrase::CorruptData:
+        return _("This peer sent corrupt data.");
+    case Phrase::OnBlocklist:
+        return _("This address is on a blocklist.");
+    case Phrase::Unreachable:
+        return _("The peer could not be reached.");
+    case Phrase::Fruitless:
+        return fmt::format(
+            fmt::runtime(ngettext(
+                "{count:L} connection attempt exchanged no data.",
+                "{count:L} connection attempts in a row exchanged no data.",
+                gtr_plural_count(line.count))),
+            fmt::arg("count", line.count));
+    case Phrase::RecentlyDisconnected:
+        return _("Recently disconnected.");
+    case Phrase::NextAttempt:
+        return fmt::format(
+            fmt::runtime(_("Next attempt in {time_span}.")),
+            fmt::arg("time_span", tr_format_time(line.seconds)));
+    case Phrase::Inactive:
+        return fmt::format(
+            fmt::runtime(_("No connection activity for {time_span}.")),
+            fmt::arg("time_span", tr_format_time(line.seconds)));
+    case Phrase::DroppedFirst:
+        return _("Dropped first when the list of known peers is trimmed.");
+    case Phrase::TorrentPaused:
+        return _("The torrent is not running.");
+    case Phrase::NothingToExchange:
+        return _("Neither side needs data, so there is nothing to exchange.");
+    case Phrase::NeedsSlot:
+        return _("Can connect as soon as a connection slot is free.");
+    }
+
+    return {};
+}
+
+// why a not-connected peer is in its state, one sentence to a line
+[[nodiscard]] std::string peer_status_tooltip(tr::app::PeerListItem const& item, time_t const now)
+{
+    auto const& peer = item.peer();
+
+    auto text = std::string{};
+    for (auto const& line : item.status_lines(now)) {
+        text += peer_status_text(line);
+        text += '\n';
+    }
+    text += fmt::format(fmt::runtime(_("Listens on port {port}.")), fmt::arg("port", peer.port));
+    text += '\n';
+    if (std::string_view const source = peer_source_name(peer.from_first.sv()); !std::empty(source)) {
+        text += fmt::format(fmt::runtime(_("First found via: {peer_source}.")), fmt::arg("peer_source", source));
+        text += '\n';
+    }
+    return text;
+}
+
 } // namespace
 
 void DetailsDialog::Impl::refreshPeerList(std::vector<tr::app::Torrent const*> const& torrents)
 {
     auto const& store = peer_store_;
 
+    auto order = TR_GTK_SORT_TYPE(ASCENDING);
+    int sort_column_id = 0;
+    store->get_sort_column_id(sort_column_id, order);
+
+    // Each write to a sorted store moves its row with a scan of the others,
+    // so the rows sort once instead, after the first write holds the sort.
+    bool const at_top = peer_view_->get_vadjustment()->get_value() <= 0.0;
+    bool resort = false;
+    auto const hold_sort = [&store, &resort] {
+        if (!resort) {
+            resort = true;
+            store->set_sort_column(GTK_TREE_SORTABLE_UNSORTED_SORT_COLUMN_ID, TR_GTK_SORT_TYPE(ASCENDING));
+        }
+    };
+
     tr::app::refresh_peer_rows(
         peer_rows_,
         torrents,
-        [&store](tr::app::PeerListItem item) {
+        prefs_.get<bool>(TR_KEY_show_not_connected_peers),
+        std::time(nullptr),
+        [&store, &hold_sort](tr::app::PeerListItem item) {
+            hold_sort();
             auto row = PeerRow{ .ref = {}, .item = std::make_unique<tr::app::PeerListItem>(std::move(item)) };
             auto const iter = store->append();
             row.ref = Gtk::TreeRowReference{ store, store->get_path(iter) };
             set_peer_row(iter, *row.item);
             return row;
         },
-        [&store](PeerRow& row, tr::app::PeerListItem item) {
+        [&store, &hold_sort](PeerRow& row, tr::app::PeerListItem item) {
+            if (item == *row.item) {
+                return;
+            }
+
+            hold_sort();
             *row.item = std::move(item);
             set_peer_row(store->get_iter(row.ref.get_path()), *row.item);
         },
         // erases each row before its item goes
         [&store](PeerRow const& row) { store->erase(store->get_iter(row.ref.get_path())); });
+
+    if (resort) {
+        store->set_sort_column(sort_column_id, order);
+
+        // the view follows its first visible row to that row's new place
+        if (at_top && !store->children().empty()) {
+            peer_view_->scroll_to_row(Gtk::TreeModel::Path{ "0" });
+        }
+    }
 }
 
 void DetailsDialog::Impl::refreshWebseedList(std::vector<tr::app::Torrent const*> const& torrents)
@@ -1017,6 +1175,12 @@ bool DetailsDialog::Impl::onPeerViewQueryTooltip(int x, int y, bool keyboard_tip
 
     std::ostringstream gstr;
     gstr << "<b>" << Glib::Markup::escape_text(name) << "</b>\n" << Glib::Markup::escape_text(peer.address) << "\n \n";
+
+    if (!peer.is_connected) {
+        auto const now = std::time(nullptr); // a backoff can have ended since the row was refreshed
+        gstr << "<b>" << Glib::Markup::escape_text(peer_state_name(tr::app::peer_state(peer, now))) << "</b>\n"
+             << Glib::Markup::escape_text(peer_status_tooltip(*item, now));
+    }
 
     for (auto const& [flag, letter] : tr::app::PeerFlagLetters) {
         if (peer.flags.contains(letter)) {
@@ -1078,6 +1242,7 @@ namespace
             // % is percent done
             auto* const c = Gtk::make_managed<Gtk::TreeViewColumn>(_("%"), *r);
             c->add_attribute(r->property_text(), peer_cols.progress_string);
+            c->add_attribute(r->property_visible(), peer_cols.is_connected); // no empty bar for the others
             return c;
         }
 
@@ -1089,24 +1254,43 @@ namespace
 
     case PeerColumn::Client:
         return make_text_column(_("Client"), peer_cols.client);
+
+    case PeerColumn::State:
+        return make_text_column(_("State"), peer_cols.state);
+
+    case PeerColumn::Source:
+        return make_text_column(_("Source"), peer_cols.source);
+
+    case PeerColumn::Fails:
+        // how many connections to the peer in a row exchanged no data
+        return make_text_column(_("Fails"), peer_cols.fails);
     }
 
     std::abort();
 }
 
-void setPeerViewColumns(Gtk::TreeView* const peer_view, tr::app::Prefs const& prefs)
+void setPeerViewColumns(Gtk::TreeView* const peer_view, Glib::RefPtr<Gtk::ListStore> const& store, tr::app::Prefs const& prefs)
 {
     bool const more = prefs.get<bool>(TR_KEY_show_extra_peer_details);
+    bool const not_connected = prefs.get<bool>(TR_KEY_show_not_connected_peers);
 
     peer_view->remove_all_columns();
 
     for (auto const column : tr::app::PeerColumns) {
-        if (more || !tr::app::is_extra_peer_column(column)) {
+        if (tr::app::is_peer_column_shown(column, more, not_connected)) {
             auto* const c = make_peer_view_column(column);
             c->set_resizable(false);
             c->set_sort_column(col(column));
             peer_view->append_column(*c);
         }
+    }
+
+    // a hidden column has no header that shows or changes the sort
+    auto order = TR_GTK_SORT_TYPE(ASCENDING);
+    int sort_column_id = 0;
+    store->get_sort_column_id(sort_column_id, order);
+    if (!tr::app::is_peer_column_shown(static_cast<PeerColumn>(sort_column_id), more, not_connected)) {
+        store->set_sort_column(col(tr::app::DefaultPeerSortColumn), TR_GTK_SORT_TYPE(ASCENDING));
     }
 
     // a hidden expander column: the expander's 10-pixel left margin looks wrong in the others
@@ -1123,7 +1307,15 @@ void DetailsDialog::Impl::onMorePeerInfoToggled()
     tr_quark const key = TR_KEY_show_extra_peer_details;
     bool const value = more_peer_details_check_->get_active();
     prefs_.set(key, value);
-    setPeerViewColumns(peer_view_, prefs_);
+    setPeerViewColumns(peer_view_, peer_store_, prefs_);
+}
+
+void DetailsDialog::Impl::onNotConnectedPeersToggled()
+{
+    bool const value = not_connected_peers_check_->get_active();
+    prefs_.set(TR_KEY_show_not_connected_peers, value);
+    setPeerViewColumns(peer_view_, peer_store_, prefs_);
+    details_.show_not_connected_peers(value); // redraws the list
 }
 
 void DetailsDialog::Impl::peer_page_init(Glib::RefPtr<Gtk::Builder> const& builder)
@@ -1157,9 +1349,8 @@ void DetailsDialog::Impl::peer_page_init(Glib::RefPtr<Gtk::Builder> const& build
     }
 
     peer_store_ = Gtk::ListStore::create(peer_cols);
-    auto const m = Gtk::TreeModelSort::create(peer_store_);
     for (auto const column : tr::app::PeerColumns) {
-        m->set_sort_func(col(column), [column](SortIter const& a, SortIter const& b) {
+        peer_store_->set_sort_func(col(column), [column](SortIter const& a, SortIter const& b) {
             auto const* const lhs = a->get_value(peer_cols.item);
             auto const* const rhs = b->get_value(peer_cols.item);
             if (lhs == nullptr || rhs == nullptr) {
@@ -1168,17 +1359,22 @@ void DetailsDialog::Impl::peer_page_init(Glib::RefPtr<Gtk::Builder> const& build
             return to_sort_result(lhs->compare(*rhs, column));
         });
     }
-    m->set_sort_column(col(tr::app::DefaultPeerSortColumn), TR_GTK_SORT_TYPE(ASCENDING));
+    peer_store_->set_sort_column(col(tr::app::DefaultPeerSortColumn), TR_GTK_SORT_TYPE(ASCENDING));
 
-    peer_view_->set_model(m);
+    peer_view_->set_model(peer_store_);
     peer_view_->set_has_tooltip(true);
     peer_view_->signal_query_tooltip().connect(sigc::mem_fun(*this, &Impl::onPeerViewQueryTooltip), false);
     setup_item_view_button_event_handling(*peer_view_);
 
-    setPeerViewColumns(peer_view_, prefs_);
+    setPeerViewColumns(peer_view_, peer_store_, prefs_);
 
     more_peer_details_check_->set_active(prefs_.get<bool>(TR_KEY_show_extra_peer_details));
     more_peer_details_check_->signal_toggled().connect(sigc::mem_fun(*this, &Impl::onMorePeerInfoToggled));
+
+    auto const not_connected = prefs_.get<bool>(TR_KEY_show_not_connected_peers);
+    details_.show_not_connected_peers(not_connected);
+    not_connected_peers_check_->set_active(not_connected);
+    not_connected_peers_check_->signal_toggled().connect(sigc::mem_fun(*this, &Impl::onNotConnectedPeersToggled));
 }
 
 namespace
@@ -1745,6 +1941,7 @@ DetailsDialog::Impl::Impl(
     , webseed_view_(gtr_get_widget<Gtk::ScrolledWindow>(builder, "webseeds_view_scroll"))
     , peer_view_(gtr_get_widget<Gtk::TreeView>(builder, "peers_view"))
     , more_peer_details_check_(gtr_get_widget<Gtk::CheckButton>(builder, "more_peer_details_check"))
+    , not_connected_peers_check_(gtr_get_widget<Gtk::CheckButton>(builder, "not_connected_peers_check"))
     , add_tracker_button_(gtr_get_widget<Gtk::Button>(builder, "add_tracker_button"))
     , edit_trackers_button_(gtr_get_widget<Gtk::Button>(builder, "edit_tracker_button"))
     , remove_tracker_button_(gtr_get_widget<Gtk::Button>(builder, "remove_tracker_button"))

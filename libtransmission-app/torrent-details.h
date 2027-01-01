@@ -136,7 +136,7 @@ public:
 
     // Starts polling. `timer_maker` makes the poll timer here and is not kept.
     TorrentDetails(Session& session, tr::TimerMaker& timer_maker);
-    ~TorrentDetails() = default;
+    ~TorrentDetails();
     TorrentDetails(TorrentDetails&&) = delete;
     TorrentDetails(TorrentDetails const&) = delete;
     TorrentDetails& operator=(TorrentDetails&&) = delete;
@@ -201,10 +201,15 @@ public:
     // so a poll asks for them only while a part that shows them is shown.
     void show_part(DetailsPart part);
 
+    // Whether the peers part also shows the peers that are not connected, at first false.
+    // There can be thousands, so a poll asks for them only while they are shown.
+    void show_not_connected_peers(bool show);
+
     // Fires with the parts to redraw: those showing fields a fetch changed; every part when a shown
-    // torrent joins the list; a part when its last pending edit is answered; and info or trackers, when
-    // it comes into view and at each poll while shown, since its relative-time text goes stale.
-    // `files()`, if shown, has followed by then. A slot may destroy this object.
+    // torrent joins the list; a part when its last pending edit is answered; and info, trackers, or the
+    // peers part while it shows peers that are not connected, when it comes into view and at each poll
+    // while shown, since its times and states go stale. `files()`, if shown, has followed by
+    // then. A slot may destroy this object.
     sigslot::signal<DetailsParts> changed;
 
     // The shown torrents are others now: the view redraws all of itself.
@@ -220,6 +225,9 @@ private:
 
     // `changed`, after `files()` follows what changed
     void notify(DetailsParts parts);
+
+    // everything the dialog shows of `ids`, which are shown torrents
+    void fetch_details(Ids ids);
 
     void poll();
 
@@ -242,6 +250,7 @@ private:
     Session& session_;
     Ids ids_;
     DetailsPart shown_part_ = DetailsPart::Info;
+    bool show_not_connected_peers_ = false;
     // a `Session::set_torrents()` that edits `part`
     struct Edit {
         Session::Tag tag = {};

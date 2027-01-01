@@ -185,6 +185,115 @@ TEST_F(AppTorrentDetailsTest, onlyAShownPartRedrawsAtEachPoll)
     EXPECT_EQ((std::vector{ DetailsParts{ DetailsPart::Trackers } }), fired);
 }
 
+TEST_F(AppTorrentDetailsTest, pollsTheKnownPeersOnlyWhileTheyAreShown)
+{
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    auto const& timer = *timer_maker_.timers().front();
+    details.set_ids({ 2 });
+    details.show_part(DetailsPart::Peers);
+    std::ignore = take_requests(2U);
+
+    // turning them on gets the data at once
+    details.show_not_connected_peers(true);
+    auto requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailPollKnownPeers), requests.front().fields);
+
+    timer.fire();
+    requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailPollKnownPeers), requests.front().fields);
+
+    // another part gets its own data at once, and then polls without the known peers
+    details.show_part(DetailsPart::Info);
+    requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailPollFiles), requests.front().fields);
+
+    timer.fire();
+    requests = take_requests(1U);
+    ASSERT_EQ(1U, std::size(requests));
+    EXPECT_EQ(field_names(TorrentKeySet::DetailPollFiles), requests.front().fields);
+}
+
+TEST_F(AppTorrentDetailsTest, onlyTheShownTorrentsKeepTheirKnownPeers)
+{
+    auto const peers = [] {
+        auto peer = tr_variant::Map{ 1U };
+        peer.try_emplace(TR_KEY_address, "127.0.0.2"sv);
+        return make_list(std::move(peer));
+    };
+    update_list(make_list(make_row(1, kv(TR_KEY_known_peers, peers())), make_row(2, kv(TR_KEY_known_peers, peers()))));
+    auto const n_known = [this](tr_torrent_id_t const id) {
+        return std::size(session_.torrents().find(id)->known_peers());
+    };
+
+    {
+        auto details = TorrentDetails{ session_, timer_maker_ };
+        details.set_ids({ 1, 2 });
+        details.show_part(DetailsPart::Peers);
+        details.show_part(DetailsPart::Info);
+        EXPECT_EQ(1U, n_known(1));
+        EXPECT_EQ(1U, n_known(2));
+
+        details.set_ids({ 2 });
+        EXPECT_EQ(0U, n_known(1));
+        EXPECT_EQ(1U, n_known(2));
+    }
+    EXPECT_EQ(0U, n_known(2));
+
+    // no poll asks for them while they are off, so they would grow old
+    update_list(make_list(make_row(1, kv(TR_KEY_known_peers, peers()))));
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    details.show_not_connected_peers(true);
+    EXPECT_EQ(1U, n_known(1));
+    details.show_not_connected_peers(false);
+    EXPECT_EQ(0U, n_known(1));
+}
+
+// `DetailAll` has no known peers, so they are fetched beside it
+TEST_F(AppTorrentDetailsTest, newlyShownTorrentsGetTheirKnownPeersAtOnce)
+{
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    details.set_ids({ 1 });
+    details.show_part(DetailsPart::Peers);
+    details.show_not_connected_peers(true);
+    std::ignore = take_requests(3U);
+
+    details.set_ids({ 2 });
+    auto const requests = take_requests(2U);
+    ASSERT_EQ(2U, std::size(requests));
+    // the two are in flight at once, so they can arrive in either order
+    auto fields = std::vector{ requests.front().fields, requests.back().fields };
+    std::ranges::sort(fields);
+    auto expected = std::vector{ field_names(TorrentKeySet::DetailAll), field_names(TorrentKeySet::DetailPollKnownPeers) };
+    std::ranges::sort(expected);
+    EXPECT_EQ(expected, fields);
+}
+
+// a backoff can end while no field changes
+TEST_F(AppTorrentDetailsTest, aPollRedrawsTheKnownPeers)
+{
+    auto details = TorrentDetails{ session_, timer_maker_ };
+    auto const& timer = *timer_maker_.timers().front();
+    details.set_ids({ 2 });
+    details.show_part(DetailsPart::Peers);
+
+    auto parts = DetailsParts{};
+    auto const connection = details.changed.connect_scoped([&parts](DetailsParts const& changed) { parts |= changed; });
+
+    timer.fire();
+    EXPECT_FALSE(parts.contains(DetailsPart::Peers));
+
+    details.show_not_connected_peers(true);
+    EXPECT_TRUE(parts.contains(DetailsPart::Peers));
+
+    parts = {};
+    timer.fire();
+    EXPECT_TRUE(parts.contains(DetailsPart::Peers));
+}
+
 TEST_F(AppTorrentDetailsTest, torrentsAreTheShownOnesInTheList)
 {
     update_list(make_list(make_row(1, kv(TR_KEY_name, "alpha"sv)), make_row(2, kv(TR_KEY_name, "bravo"sv))));

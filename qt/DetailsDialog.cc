@@ -25,6 +25,7 @@
 #include <QtCore/QSignalBlocker>
 #include <QtCore/QString>
 #include <QtCore/QStringList>
+#include <QtCore/QVariant>
 
 #include <QtGui/QFont>
 #include <QtGui/QFontMetrics>
@@ -65,6 +66,8 @@
 using tr::app::PeerColumn;
 using tr::app::PeerFlag;
 using tr::app::PeerListItem;
+using tr::app::PeerState;
+using tr::app::PeerStatusLine;
 using tr::app::Torrent;
 using tr::Values::Speed;
 
@@ -254,7 +257,113 @@ void setCheck(QCheckBox* const check, std::optional<bool> const value, OptionSpi
     return lines.join(QLatin1Char('\n'));
 }
 
+[[nodiscard]] QString peerStateName(PeerState const state)
+{
+    switch (state) {
+    case PeerState::Connected:
+        return DetailsDialog::tr("Connected");
+    case PeerState::Connecting:
+        return DetailsDialog::tr("Connecting");
+    case PeerState::Waiting:
+        return DetailsDialog::tr("Waiting");
+    case PeerState::Backoff:
+        return DetailsDialog::tr("Backoff");
+    case PeerState::Idle:
+        return DetailsDialog::tr("Idle");
+    case PeerState::Banned:
+        return DetailsDialog::tr("Banned");
+    case PeerState::Blocked:
+        return DetailsDialog::tr("Blocked");
+    }
+
+    return {};
+}
+
+// who told the session about a peer, or empty if unknown
+[[nodiscard]] QString peerSourceName(std::string_view const from)
+{
+    switch (tr::app::peer_source(from).value_or(TR_PEER_FROM_N_TYPES)) {
+    case TR_PEER_FROM_INCOMING:
+        return DetailsDialog::tr("Incoming");
+    case TR_PEER_FROM_LPD:
+        return DetailsDialog::tr("Local network");
+    case TR_PEER_FROM_TRACKER:
+        return DetailsDialog::tr("Tracker");
+    case TR_PEER_FROM_DHT:
+        return DetailsDialog::tr("DHT");
+    case TR_PEER_FROM_PEX:
+        return DetailsDialog::tr("Peer exchange");
+    case TR_PEER_FROM_RESUME:
+        return DetailsDialog::tr("Earlier session");
+    case TR_PEER_FROM_LTEP:
+        return DetailsDialog::tr("Peer's own report");
+    case TR_PEER_FROM_HOLEPUNCH:
+        return DetailsDialog::tr("Holepunch");
+    case TR_PEER_FROM_N_TYPES:
+        break;
+    }
+
+    return {};
+}
+
 } // namespace
+
+QString DetailsDialog::peerStatusText(PeerStatusLine const& line)
+{
+    using Phrase = PeerStatusLine::Phrase;
+
+    switch (line.phrase) {
+    case Phrase::Handshaking:
+        return tr("Handshake in progress.");
+    case Phrase::CorruptData:
+        return tr("This peer sent corrupt data.");
+    case Phrase::OnBlocklist:
+        return tr("This address is on a blocklist.");
+    case Phrase::Unreachable:
+        return tr("The peer could not be reached.");
+    case Phrase::Fruitless:
+        return TR_FORMAT_N(
+            "{count:L} connection attempt(s) in a row exchanged no data.",
+            line.count,
+            fmt::arg("count", line.count));
+    case Phrase::RecentlyDisconnected:
+        return tr("Recently disconnected.");
+    case Phrase::NextAttempt:
+        //: {time_span} is a duration
+        return TR_FORMAT("Next attempt in {time_span}.", fmt::arg("time_span", Formatter::timeToString(line.seconds)));
+    case Phrase::Inactive:
+        //: {time_span} is a duration
+        return TR_FORMAT(
+            "No connection activity for {time_span}.",
+            fmt::arg("time_span", Formatter::timeToString(line.seconds)));
+    case Phrase::DroppedFirst:
+        return tr("Dropped first when the list of known peers is trimmed.");
+    case Phrase::TorrentPaused:
+        return tr("The torrent is not running.");
+    case Phrase::NothingToExchange:
+        return tr("Neither side needs data, so there is nothing to exchange.");
+    case Phrase::NeedsSlot:
+        return tr("Can connect as soon as a connection slot is free.");
+    }
+
+    return {};
+}
+
+// why a not-connected peer is in its state, one sentence to a line
+QString DetailsDialog::peerStatusTooltip(PeerListItem const& item)
+{
+    auto const& peer = item.peer();
+
+    auto lines = QStringList{};
+    for (auto const& line : item.status_lines(std::time(nullptr))) {
+        lines << peerStatusText(line);
+    }
+    lines << TR_FORMAT("Listens on port {port}.", fmt::arg("port", peer.port));
+    if (auto const source = peerSourceName(peer.from_first.sv()); !source.isEmpty()) {
+        lines << TR_FORMAT("First found via: {peer_source}.", fmt::arg("peer_source", source));
+    }
+    return lines.join(QLatin1Char('\n'));
+}
 
 class DetailsDialog::PeerItem : public QTreeWidgetItem
 {
@@ -283,6 +392,10 @@ public:
     // `item` has this row's key
     void refresh(PeerListItem item, QIcon const& encrypted_icon)
     {
+        if (item == item_) {
+            return;
+        }
+
         auto const old = std::exchange(item_, std::move(item));
 
         if (auto const is_encrypted = item_.peer().is_encrypted; is_encrypted != old.peer().is_encrypted) {
@@ -294,6 +407,16 @@ public:
         }
 
         refreshCells();
+    }
+
+    [[nodiscard]] QVariant data(int const column, int const role) const override
+    {
+        // made on demand, since its times go stale while the row stays the same
+        if (role == Qt::ToolTipRole && column == col(PeerColumn::State) && !item_.peer().is_connected) {
+            return peerStatusTooltip(item_);
+        }
+
+        return QTreeWidgetItem::data(column, role);
     }
 
     bool operator<(QTreeWidgetItem const& other) const override
@@ -332,6 +455,9 @@ private:
         setText(col(PeerColumn::Flags), Utils::qstringFromUtf8(item_.peer().flags));
         // a guess from the peer id until the peer's extended handshake names it
         setText(col(PeerColumn::Client), Utils::qstringFromUtf8(item_.peer().client_name.sv()));
+        setText(col(PeerColumn::State), peerStateName(item_.state()));
+        setText(col(PeerColumn::Source), peerSourceName(item_.peer().from_first.sv()));
+        setText(col(PeerColumn::Fails), count_text(cells.fails));
     }
 };
 
@@ -358,6 +484,13 @@ namespace
         return DetailsDialog::tr("Address");
     case PeerColumn::Client:
         return DetailsDialog::tr("Client");
+    case PeerColumn::State:
+        return DetailsDialog::tr("State");
+    case PeerColumn::Source:
+        return DetailsDialog::tr("Source");
+    case PeerColumn::Fails:
+        //: How many connections to the peer in a row exchanged no data
+        return DetailsDialog::tr("Fails");
     }
 
     return {};
@@ -386,7 +519,8 @@ DetailsDialog::DetailsDialog(tr::app::Session& session, tr::app::Prefs& prefs, Q
 
     resize(prefs_.get<int>(TR_KEY_details_window_width), prefs_.get<int>(TR_KEY_details_window_height));
 
-    for (tr_quark const key : { TR_KEY_show_tracker_scrapes, TR_KEY_show_extra_peer_details }) {
+    for (
+        tr_quark const key : { TR_KEY_show_tracker_scrapes, TR_KEY_show_extra_peer_details, TR_KEY_show_not_connected_peers }) {
         refreshPref(key);
     }
 
@@ -448,13 +582,17 @@ void DetailsDialog::refreshPref(tr_quark const key)
     if (key == TR_KEY_show_tracker_scrapes) {
         tracker_delegate_->setShowMore(prefs_.get<bool>(key));
         ui_.trackersView->doItemsLayout();
-    } else if (key == TR_KEY_show_extra_peer_details) {
-        bool const show = prefs_.get<bool>(key);
+    } else if (key == TR_KEY_show_extra_peer_details || key == TR_KEY_show_not_connected_peers) {
+        bool const more = prefs_.get<bool>(TR_KEY_show_extra_peer_details);
+        bool const not_connected = prefs_.get<bool>(TR_KEY_show_not_connected_peers);
         for (auto const column : tr::app::PeerColumns) {
-            if (tr::app::is_extra_peer_column(column)) {
-                ui_.peersView->setColumnHidden(col(column), !show);
-            }
+            ui_.peersView->setColumnHidden(col(column), !tr::app::is_peer_column_shown(column, more, not_connected));
         }
+        // a hidden column has no header that shows or changes the sort
+        if (ui_.peersView->isColumnHidden(ui_.peersView->sortColumn())) {
+            ui_.peersView->sortByColumn(col(tr::app::DefaultPeerSortColumn), Qt::AscendingOrder);
+        }
+        details_.show_not_connected_peers(not_connected);
     }
 }
 
@@ -581,6 +719,8 @@ void DetailsDialog::refreshPeers(std::vector<Torrent const*> const& torrents)
     tr::app::refresh_peer_rows(
         peers_,
         torrents,
+        prefs_.get<bool>(TR_KEY_show_not_connected_peers),
+        std::time(nullptr),
         [&](PeerListItem item) {
             auto* const row = new PeerItem{ std::move(item), icon_encrypted_ };
             new_items << row;
@@ -1020,9 +1160,13 @@ void DetailsDialog::initPeersTab()
     set_width(PeerColumn::DownloadRequests, QStringLiteral("888"));
     set_width(PeerColumn::Progress, QStringLiteral("100%"));
     set_width(PeerColumn::Flags, QStringLiteral("ODUK?EXI"));
+    set_width(PeerColumn::State, peerStateName(PeerState::Connecting));
     set_width(PeerColumn::Address, QStringLiteral("888.888.888.888"));
+    set_width(PeerColumn::Source, peerSourceName("ltep"));
+    set_width(PeerColumn::Fails, QStringLiteral("888"));
 
     bindPrefCheckBox(ui_.showExtraPeerDetailsCheck, TR_KEY_show_extra_peer_details);
+    bindPrefCheckBox(ui_.showNotConnectedPeersCheck, TR_KEY_show_not_connected_peers);
 }
 
 void DetailsDialog::initFilesTab()

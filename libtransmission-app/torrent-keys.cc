@@ -135,6 +135,11 @@ constexpr auto DetailPeersKeys = std::to_array<tr_quark>({
     TR_KEY_webseeds_ex,
 });
 
+// what `DetailPollKnownPeers` adds to `DetailPollPeersKeys`
+constexpr auto DetailKnownPeersKeys = std::to_array<tr_quark>({
+    TR_KEY_known_peers,
+});
+
 // also the lists themselves, since two edits within a second share an `edit_date`
 constexpr auto DetailTrackersKeys = std::to_array<tr_quark>({
     TR_KEY_tracker_list,
@@ -170,6 +175,7 @@ template<auto Lhs, auto Rhs>
 
 constexpr auto DetailPollFilesKeys = merge_keys<DetailPollKeys, DetailFilesKeys>();
 constexpr auto DetailPollPeersKeys = merge_keys<DetailPollKeys, DetailPeersKeys>();
+constexpr auto DetailPollKnownPeersKeys = merge_keys<DetailPollPeersKeys, DetailKnownPeersKeys>();
 constexpr auto DetailPollTrackersKeys = merge_keys<DetailPollKeys, DetailTrackersKeys>();
 
 constexpr auto MainAllKeys = merge_keys<MainInfoKeys, MainStatsKeys>();
@@ -198,6 +204,7 @@ static_assert(is_valid_key_set(RenameKeys));
 static_assert(is_valid_key_set(DetailPollKeys));
 static_assert(is_valid_key_set(DetailPollFilesKeys));
 static_assert(is_valid_key_set(DetailPollPeersKeys));
+static_assert(is_valid_key_set(DetailPollKnownPeersKeys));
 static_assert(is_valid_key_set(DetailPollTrackersKeys));
 
 } // namespace
@@ -221,6 +228,8 @@ std::span<tr_quark const> torrent_keys(TorrentKeySet const set) noexcept
         return DetailPollFilesKeys;
     case TorrentKeySet::DetailPollPeers:
         return DetailPollPeersKeys;
+    case TorrentKeySet::DetailPollKnownPeers:
+        return DetailPollKnownPeersKeys;
     case TorrentKeySet::DetailPollTrackers:
         return DetailPollTrackersKeys;
     }
