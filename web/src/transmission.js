@@ -968,6 +968,9 @@ export class Transmission extends EventTarget {
     if (!ids) {
       this._fullPollSentAt = Date.now();
     }
+    const known_ids = ids
+      ? []
+      : Transmission._getTorrentIds(this._getAllTorrents());
 
     this.remote.updateTorrents(ids, fields, (table, removed_ids) => {
       // the first full reply draws the list, even if there are no torrents
@@ -1017,12 +1020,11 @@ export class Transmission extends EventTarget {
 
       let gone_ids = removed_ids ?? [];
       if (!ids) {
-        // a full reply lists every torrent, so any other is gone
+        // A full reply lists every torrent the daemon had when it was built.
+        // Ones we learned of after sending the request may be newer than that.
         const id_index = keys.indexOf('id');
         const listed = new Set(table.map((row) => row[id_index]));
-        gone_ids = Transmission._getTorrentIds(this._getAllTorrents()).filter(
-          (id) => !listed.has(id),
-        );
+        gone_ids = known_ids.filter((id) => !listed.has(id));
       }
 
       // Existing torrents signal field changes through dataChanged. Recent
