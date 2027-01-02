@@ -5,7 +5,7 @@
 #import <libtransmission/transmission.h>
 #import <libtransmission/types.h>
 
-#import "PrefsController.h"
+#import "SessionSettings.h"
 #import "PrefsBandwidthTabViewController.h"
 #import "PrefsUI.h"
 #import "ColorTextField.h"
@@ -384,8 +384,8 @@
 
 - (void)setAutoSpeedLimitTime:(id)sender
 {
-    tr_sessionSetAltSpeedBegin(self.fHandle, [PrefsController dateToTimeSum:[self.fDefaults objectForKey:@"SpeedLimitAutoOnDate"]]);
-    tr_sessionSetAltSpeedEnd(self.fHandle, [PrefsController dateToTimeSum:[self.fDefaults objectForKey:@"SpeedLimitAutoOffDate"]]);
+    tr_sessionSetAltSpeedBegin(self.fHandle, minutesSinceMidnight([self.fDefaults objectForKey:@"SpeedLimitAutoOnDate"]));
+    tr_sessionSetAltSpeedEnd(self.fHandle, minutesSinceMidnight([self.fDefaults objectForKey:@"SpeedLimitAutoOffDate"]));
 }
 
 - (void)setAutoSpeedLimitDay:(id)sender

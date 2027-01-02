@@ -216,13 +216,6 @@ static ToolbarTab const ToolbarTabRemote = @"TOOLBAR_REMOTE";
     [self.window setFrame:windowRect display:YES animate:NO];
 }
 
-+ (int)dateToTimeSum:(NSDate*)date
-{
-    NSCalendar* calendar = NSCalendar.currentCalendar;
-    NSDateComponents* components = [calendar components:NSCalendarUnitHour | NSCalendarUnitMinute fromDate:date];
-    return static_cast<int>(components.hour * 60 + components.minute);
-}
-
 + (NSDate*)timeSumToDate:(NSInteger)sum
 {
     NSDateComponents* comps = [[NSDateComponents alloc] init];
