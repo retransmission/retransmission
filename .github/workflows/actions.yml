@@ -861,8 +861,10 @@ jobs:
         run: |
           set -o pipefail
           build_xcode() {
+            # Keep function names in crash logs: the nightly doesn't publish the dSYM.
             xcodebuild -project src/Transmission.xcodeproj -scheme Transmission \
-              -derivedDataPath pfx -configuration "$1" ONLY_ACTIVE_ARCH="$2" build \
+              -derivedDataPath pfx -configuration "$1" ONLY_ACTIVE_ARCH="$2" \
+              STRIP_INSTALLED_PRODUCT=NO build \
               2>&1 | tee "$RUNNER_TEMP/xcode.log" | xcbeautify --renderer github-actions || {
               local status=$?
               cat "$RUNNER_TEMP/xcode.log" >&2
@@ -870,16 +872,16 @@ jobs:
             }
           }
 
-          build_xcode Release+Asserts NO
-          app=pfx/Build/Products/Release+Asserts/Retransmission.app/Contents
+          build_xcode Release NO
+          app=pfx/Build/Products/Release/Retransmission.app/Contents
           binary="$app/MacOS/Retransmission"
-          core=(pfx/Build/Intermediates.noindex/Transmission.build/Release+Asserts/Core/*/libtransmission-xcode.a)
+          core=(pfx/Build/Intermediates.noindex/Transmission.build/Release/Core/*/libtransmission-xcode.a)
           before=$(stat -f %m "${core[@]}")
           build_xcode Debug YES
-          build_xcode Release+Asserts NO
+          build_xcode Release NO
           test "$before" = "$(stat -f %m "${core[@]}")"
           touch src/third-party/dht/dht.c
-          build_xcode Release+Asserts NO
+          build_xcode Release NO
           test "$before" != "$(stat -f %m "${core[@]}")"
           for arch in arm64 x86_64; do
             lipo "$binary" -verify_arch "$arch"
@@ -913,11 +915,11 @@ jobs:
           grep -F 'DHT header reached C++' "$RUNNER_TEMP/xcode.log"
       # upload-artifact replaces symlinks with copies, which breaks Sparkle's signature.
       - name: Pack the app
-        run: cd pfx/Build/Products/Release+Asserts && ditto -c -k --sequesterRsrc --keepParent Retransmission.app Retransmission.app.zip
+        run: cd pfx/Build/Products/Release && ditto -c -k --sequesterRsrc --keepParent Retransmission.app Retransmission.app.zip
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: binaries-${{ github.job }}
-          path: pfx/Build/Products/Release+Asserts/Retransmission.app.*
+          path: pfx/Build/Products/Release/Retransmission.app.*
 
   macos-cmake-intel-git-15:
     needs: [what-to-make]
