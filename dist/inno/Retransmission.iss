@@ -10,7 +10,7 @@ AppName={#AppName}
 AppVersion={#VersionFull}
 AppPublisher=The {#AppName} Project
 AppPublisherURL=https://retransmission.org/
-AppSupportURL=https://forum.retransmission.org/
+AppSupportURL=https://github.com/retransmission/retransmission/discussions
 VersionInfoVersion={#Version}
 UninstallDisplayName={#AppName}
 
