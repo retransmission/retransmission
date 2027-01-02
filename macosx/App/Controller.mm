@@ -23,6 +23,7 @@
 #import "CocoaCompatibility.h"
 
 #import "Controller.h"
+#import "TorrentCompletionController.h"
 #import "SpeedLimitController.h"
 #import "TorrentEventController.h"
 #import "SessionSettings.h"
@@ -126,7 +127,24 @@ static void initUnits()
     Config::ratio.none = NSLocalizedString(@"N/A", "No Ratio").UTF8String;
 }
 
-@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, TorrentTableDataSourceDelegate, NSMenuItemValidation, NSPopoverDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, TorrentDropControllerDelegate, TorrentFileActionsControllerDelegate, TorrentAddCoordinatorDelegate, TorrentOpeningControllerDelegate, TorrentRemovalControllerDelegate, UserNotificationControllerDelegate>
+@interface Controller ()<
+    TorrentCompletionControllerDelegate,
+    AutoImportControllerDelegate,
+    MainToolbarControllerDelegate,
+    NSApplicationDelegate,
+    TorrentTableDataSourceDelegate,
+    NSMenuItemValidation,
+    NSPopoverDelegate,
+    NSWindowDelegate,
+    PowerManagerDelegate,
+    RpcControllerDelegate,
+    SPUUpdaterDelegate,
+    TorrentDropControllerDelegate,
+    TorrentFileActionsControllerDelegate,
+    TorrentAddCoordinatorDelegate,
+    TorrentOpeningControllerDelegate,
+    TorrentRemovalControllerDelegate,
+    UserNotificationControllerDelegate>
 
 @property(nonatomic) MainWindowLayoutController* fLayout;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -152,6 +170,7 @@ static void initUnits()
 @property(nonatomic, readonly) TorrentQueueController* fQueueController;
 @property(nonatomic, readonly) TorrentEventController* fEvents;
 @property(nonatomic, readonly) SpeedLimitController* fSpeedLimit;
+@property(nonatomic, readonly) TorrentCompletionController* fCompletion;
 @property(nonatomic, readonly) TorrentTableUpdater* fTableUpdater;
 
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
@@ -681,17 +700,16 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [self.fHistory restoreTorrents:self.fTorrents forcePause:self.fPauseOnLaunch];
 
     self.fBadger = [[Badger alloc] init];
+    _fCompletion = [[TorrentCompletionController alloc] initWithWindow:self.fWindow defaults:self.fDefaults
+                                                         notifications:self.fNotifications
+                                                                badger:self.fBadger
+                                                               removal:self.fRemovalController
+                                                              delegate:self];
 
     //observe notifications
     NSNotificationCenter* nc = NSNotificationCenter.defaultCenter;
 
     [nc addObserver:self selector:@selector(updateUI) name:@"UpdateUI" object:nil];
-
-    [nc addObserver:self selector:@selector(torrentFinishedDownloading:) name:@"TorrentFinishedDownloading" object:nil];
-
-    [nc addObserver:self selector:@selector(torrentRestartedDownloading:) name:@"TorrentRestartedDownloading" object:nil];
-
-    [nc addObserver:self selector:@selector(torrentFinishedSeeding:) name:@"TorrentFinishedSeeding" object:nil];
 
     [nc addObserver:self selector:@selector(applyFilter) name:kTorrentDidChangeGroupNotification object:nil];
 
@@ -855,6 +873,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 {
     self.fQuitting = YES;
     [self.fSpeedLimit invalidate];
+    [self.fCompletion invalidate];
     [self.fEvents invalidate];
     [self.fRpcController invalidate];
 
@@ -1461,64 +1480,11 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     return torrent;
 }
 
-- (void)torrentFinishedDownloading:(NSNotification*)notification
+- (void)torrentCompletionController:(TorrentCompletionController*)controller didFinishSeeding:(Torrent*)torrent
 {
-    Torrent* torrent = notification.object;
-
-    if ([notification.userInfo[@"WasRunning"] boolValue]) {
-        if ([self.fDefaults boolForKey:@"PlayDownloadSound"]) {
-            NSSound* sound = [NSSound soundNamed:[self.fDefaults stringForKey:@"DownloadSound"]];
-            if (sound && !sound.isPlaying) {
-                [sound play];
-            }
-        }
-
-        [self.fNotifications notifyDownloadComplete:torrent];
-
-        if (!self.fWindow.mainWindow) {
-            [self.fBadger addCompletedTorrent:torrent];
-        }
-
-        //bounce download stack
-        [NSDistributedNotificationCenter.defaultCenter postNotificationName:@"com.apple.DownloadFileFinished"
-                                                                     object:torrent.dataLocation];
-    }
-
-    [self fullUpdateUI];
-}
-
-- (void)torrentRestartedDownloading:(NSNotification*)notification
-{
-    [self fullUpdateUI];
-}
-
-- (void)torrentFinishedSeeding:(NSNotification*)notification
-{
-    Torrent* torrent = notification.object;
-
-    if ([self.fDefaults boolForKey:@"PlaySeedingSound"]) {
-        NSSound* sound = [NSSound soundNamed:[self.fDefaults stringForKey:@"SeedingSound"]];
-        if (sound && !sound.isPlaying) {
-            [sound play];
-        }
-    }
-
-    [self.fNotifications notifySeedingComplete:torrent];
-
-    //removing from the list calls fullUpdateUI
-    if (torrent.removeWhenFinishSeeding) {
-        [self.fRemovalController removeConfirmedTorrents:@[ torrent ] deleteData:NO];
-    } else {
-        if (!self.fWindow.mainWindow) {
-            [self.fBadger addCompletedTorrent:torrent];
-        }
-
-        [self fullUpdateUI];
-
-        if ([self.fTableView.selectedTorrents containsObject:torrent]) {
-            [self.fInfoController updateInfoStats];
-            [self.fInfoController updateOptions];
-        }
+    if ([self.fTableView.selectedTorrents containsObject:torrent]) {
+        [self.fInfoController updateInfoStats];
+        [self.fInfoController updateOptions];
     }
 }
 
