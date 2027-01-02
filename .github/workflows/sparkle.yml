@@ -1,0 +1,85 @@
+name: Prepare Sparkle update
+run-name: Prepare Sparkle update for ${{ inputs.tag }}
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Published release tag (e.g. 4.2.0 or 4.3.0-beta.1)
+        required: true
+        type: string
+      previous:
+        description: Run ID of the last published feed, 'live' for the hosted feed, or 'initial' for the first release
+        required: true
+        type: string
+      deltas:
+        description: Generate patches from up to three earlier releases
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+  actions: read
+
+jobs:
+  prepare:
+    if: github.repository == 'retransmission/retransmission' && github.ref == 'refs/heads/main'
+    runs-on: macos-26
+    environment: sparkle
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Download the published macOS ZIP and release notes
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ inputs.tag }}
+        run: |
+          [[ $TAG =~ ^v?[0-9]+\.[0-9]+\.[0-9]+(-beta\.[0-9]+)?$ ]]
+          gh api "repos/$GITHUB_REPOSITORY/releases/tags/$TAG" > release.json
+          jq -e --arg tag "$TAG" '.tag_name == $tag and (.draft | not)' release.json
+          asset=Retransmission-macos-universal.zip
+          mkdir archives
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$TAG/$asset" -o "archives/$asset"
+      - name: Verify the release app
+        env:
+          TEAM_ID: ${{ vars.APPLE_TEAM_ID }}
+        run: |
+          [[ $TEAM_ID =~ ^[A-Z0-9]{10}$ ]]
+          ditto -x -k archives/Retransmission-macos-universal.zip product
+          cd product
+          codesign --verify --deep --strict -R="anchor apple generic and identifier \"org.retransmission.retransmission\" and certificate leaf[subject.OU] = \"$TEAM_ID\"" Retransmission.app
+          xcrun stapler validate Retransmission.app
+          spctl --assess --type execute --verbose=2 Retransmission.app
+      - name: Load the previous feed
+        env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIOUS: ${{ inputs.previous }}
+        run: |
+          case "$PREVIOUS" in
+            initial) echo 'Starting a new feed' ;;
+            live) curl -fsS https://update.retransmission.org/appcast.xml -o previous.xml ;;
+            *)
+              [[ $PREVIOUS =~ ^[0-9]+$ ]]
+              gh run download "$PREVIOUS" --name sparkle-update --dir previous
+              cp previous/appcast.xml previous.xml
+              ;;
+          esac
+      - name: Install Sparkle tools
+        run: |
+          curl -fsSL https://github.com/sparkle-project/Sparkle/releases/download/2.11.2/Sparkle-2.11.2.tar.xz -o tools.tar.xz
+          echo '5bf1bedbee125ed4de7fa2499969976ba5bd8e2a5bd0c2e3a6ad8757178ac528  tools.tar.xz' | shasum -a 256 -c -
+          tar -xf tools.tar.xz bin
+      - name: Sign and verify the update and appcast
+        env:
+          SPARKLE_PRIVATE_KEY: ${{ secrets.SPARKLE_PRIVATE_KEY }}
+          DELTAS: ${{ inputs.deltas }}
+        run: python3 release/macos/appcast.py
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sparkle-update
+          path: feed/
+          if-no-files-found: error
