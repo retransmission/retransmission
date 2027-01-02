@@ -973,7 +973,8 @@ void handle_rpc(struct evhttp_request* req, tr_rpc_server const* const server)
 
 [[nodiscard]] bool is_address_allowed(tr_rpc_server const* server, char const* address)
 {
-    if (!server->is_whitelist_enabled()) {
+    // A client of a Unix socket has no IP address
+    if (!server->is_whitelist_enabled() || server->bind_address_->is_unix_addr()) {
         return true;
     }
 
@@ -1002,8 +1003,8 @@ void handle_rpc(struct evhttp_request* req, tr_rpc_server const* const server)
 
 [[nodiscard]] bool isHostnameAllowed(tr_rpc_server const* server, evhttp_request* const req)
 {
-    /* If whitelist is disabled, no restrictions. */
-    if (!server->settings_.is_host_whitelist_enabled) {
+    // The host whitelist is there to stop DNS rebinding, and a browser can't connect to a Unix socket
+    if (!server->settings_.is_host_whitelist_enabled || server->bind_address_->is_unix_addr()) {
         return true;
     }
 
@@ -1745,11 +1746,6 @@ void tr_rpc_server::load(Settings&& settings)
                 fmt::arg("value", settings.bind_address_str)));
     }
 
-    if (bind_address_->is_unix_addr()) {
-        settings.is_whitelist_enabled = false;
-        settings.is_host_whitelist_enabled = false;
-    }
-
     {
         auto const lock = std::scoped_lock{ auth_mutex_ };
         settings.salted_password = to_salted(settings_.salted_password, settings.salted_password);
@@ -1770,13 +1766,15 @@ void tr_rpc_server::load(Settings&& settings)
         tr_logAddInfo(fmt::format("Serving RPC and Web requests on {address}", fmt::arg("address", rpc_uri)));
         session->run_in_session_thread(start_server, this);
 
-        if (this->is_whitelist_enabled()) {
+        // A Unix socket's file mode, not the IP whitelist, decides who can connect to it
+        auto const is_unix = bind_address_->is_unix_addr();
+        if (this->is_whitelist_enabled() && !is_unix) {
             tr_logAddInfo("Whitelist enabled");
         }
 
         if (this->is_password_enabled()) {
             tr_logAddInfo("Password required");
-        } else if (!this->is_whitelist_enabled()) {
+        } else if (!this->is_whitelist_enabled() && !is_unix) {
             tr_logAddWarn(
                 "The RPC server has no password and its IP whitelist is disabled. "
                 "Anyone who can reach it has full control. "
