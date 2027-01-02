@@ -110,7 +110,7 @@
 
     self.fCheckAllButton = [[NSButton alloc] init];
     self.fCheckAllButton.translatesAutoresizingMaskIntoConstraints = NO;
-    self.fCheckAllButton.bezelStyle = NSBezelStyleRoundRect;
+    self.fCheckAllButton.bezelStyle = NSBezelStyleAccessoryBarAction;
     self.fCheckAllButton.controlSize = NSControlSizeSmall;
     self.fCheckAllButton.font = [NSFont systemFontOfSize:[NSFont systemFontSizeForControlSize:NSControlSizeSmall]];
     self.fCheckAllButton.target = self;
@@ -119,7 +119,7 @@
 
     self.fUncheckAllButton = [[NSButton alloc] init];
     self.fUncheckAllButton.translatesAutoresizingMaskIntoConstraints = NO;
-    self.fUncheckAllButton.bezelStyle = NSBezelStyleRoundRect;
+    self.fUncheckAllButton.bezelStyle = NSBezelStyleAccessoryBarAction;
     self.fUncheckAllButton.controlSize = NSControlSizeSmall;
     self.fUncheckAllButton.font = [NSFont systemFontOfSize:[NSFont systemFontSizeForControlSize:NSControlSizeSmall]];
     self.fUncheckAllButton.target = self;

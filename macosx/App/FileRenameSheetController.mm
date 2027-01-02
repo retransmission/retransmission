@@ -100,14 +100,14 @@
 
     _cancelButton = [NSButton buttonWithTitle:NSLocalizedString(@"Cancel", "rename sheet button") target:self
                                        action:@selector(cancelRename:)];
-    _cancelButton.bezelStyle = NSBezelStyleRounded;
+    _cancelButton.bezelStyle = NSBezelStylePush;
     _cancelButton.keyEquivalent = @"\e";
     _cancelButton.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:_cancelButton];
 
     _renameButton = [NSButton buttonWithTitle:NSLocalizedString(@"Rename", "rename sheet button") target:self
                                        action:@selector(rename:)];
-    _renameButton.bezelStyle = NSBezelStyleRounded;
+    _renameButton.bezelStyle = NSBezelStylePush;
     _renameButton.keyEquivalent = @"\r";
     _renameButton.translatesAutoresizingMaskIntoConstraints = NO;
     [contentView addSubview:_renameButton];

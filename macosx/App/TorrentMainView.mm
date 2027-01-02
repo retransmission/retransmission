@@ -83,7 +83,7 @@
 {
     NSButton* button = [[NSButton alloc] init];
     [button setButtonType:NSButtonTypeMomentaryChange];
-    button.bezelStyle = NSBezelStyleTexturedSquare;
+    button.bezelStyle = NSBezelStyleSmallSquare;
     button.bordered = NO;
     button.image = [NSImage re_symbolNamed:imageName];
     button.imagePosition = NSImageOnly;

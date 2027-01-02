@@ -62,7 +62,7 @@ typedef NS_ENUM(NSInteger, FilterTypeTag) {
     self.fGroupsButton = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:YES];
     self.fGroupsButton.translatesAutoresizingMaskIntoConstraints = NO;
     self.fGroupsButton.controlSize = NSControlSizeMini;
-    self.fGroupsButton.bezelStyle = NSBezelStyleInline;
+    self.fGroupsButton.bezelStyle = NSBezelStyleBadge;
     self.fGroupsButton.font = [NSFont systemFontOfSize:[NSFont systemFontSizeForControlSize:NSControlSizeMini]];
     self.fGroupsButton.bordered = NO;
     [self.fGroupsButton.cell setArrowPosition:NSPopUpNoArrow];
@@ -122,7 +122,7 @@ typedef NS_ENUM(NSInteger, FilterTypeTag) {
         button.translatesAutoresizingMaskIntoConstraints = NO;
         button.showsBorderOnlyWhileMouseInside = YES;
         button.buttonType = NSButtonTypePushOnPushOff;
-        button.bezelStyle = NSBezelStyleRecessed;
+        button.bezelStyle = NSBezelStyleAccessoryBar;
         button.controlSize = NSControlSizeMini;
         button.font = [NSFont boldSystemFontOfSize:[NSFont smallSystemFontSize]];
         button.title = titles[i];

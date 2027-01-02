@@ -91,7 +91,7 @@
     NSButton* okButton = [[NSButton alloc] init];
     okButton.translatesAutoresizingMaskIntoConstraints = NO;
     okButton.title = LStr(@"OK");
-    okButton.bezelStyle = NSBezelStyleRounded;
+    okButton.bezelStyle = NSBezelStylePush;
     okButton.keyEquivalent = @"\r";
     okButton.target = self;
     okButton.action = @selector(saveRules:);
@@ -100,7 +100,7 @@
     NSButton* cancelButton = [[NSButton alloc] init];
     cancelButton.translatesAutoresizingMaskIntoConstraints = NO;
     cancelButton.title = LStr(@"Cancel");
-    cancelButton.bezelStyle = NSBezelStyleRounded;
+    cancelButton.bezelStyle = NSBezelStylePush;
     cancelButton.keyEquivalent = @"\e";
     cancelButton.target = self;
     cancelButton.action = @selector(cancelRules:);

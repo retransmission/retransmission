@@ -42,7 +42,7 @@ static CGFloat const defaultPadding = 19;
 {
     NSButton* button = [NSButton buttonWithTitle:title target:target action:action];
     button.translatesAutoresizingMaskIntoConstraints = NO;
-    button.bezelStyle = NSBezelStyleRounded;
+    button.bezelStyle = NSBezelStylePush;
     return button;
 }
 
@@ -50,7 +50,7 @@ static CGFloat const defaultPadding = 19;
 {
     NSPopUpButton* button = [[NSPopUpButton alloc] initWithFrame:NSZeroRect pullsDown:NO];
     button.translatesAutoresizingMaskIntoConstraints = NO;
-    button.bezelStyle = NSBezelStyleRounded;
+    button.bezelStyle = NSBezelStylePush;
     button.autoenablesItems = NO;
     return button;
 }
