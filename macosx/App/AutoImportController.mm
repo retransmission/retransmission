@@ -2,8 +2,6 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
-@import UserNotifications;
-
 #include <fcntl.h>
 #include <unistd.h>
 
@@ -192,16 +190,6 @@
         }
 
         [self.delegate autoImportController:self openTorrentFile:fullFile];
-
-        NSString* notificationTitle = NSLocalizedString(@"Torrent Added", "notification title");
-
-        NSString* identifier = [@"Torrent File Auto Added " stringByAppendingString:file];
-        UNMutableNotificationContent* content = [UNMutableNotificationContent new];
-        content.title = notificationTitle;
-        content.body = file;
-
-        UNNotificationRequest* request = [UNNotificationRequest requestWithIdentifier:identifier content:content trigger:nil];
-        [UNUserNotificationCenter.currentNotificationCenter addNotificationRequest:request withCompletionHandler:nil];
     }
 
     [self.fAutoImportTimer invalidate];
