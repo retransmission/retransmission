@@ -1,0 +1,3 @@
+interface:
+  display_name: "Retransmission Localization"
+  short_description: "Check translated strings, placeholders and layout"

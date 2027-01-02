@@ -1,0 +1,24 @@
+name: Documentation
+on:
+  pull_request:
+    branches: [main]
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+# A source file rename can break a link without changing any Markdown.
+jobs:
+  links:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install Markdown parser
+        run: |
+          python3 -m venv build/docs-venv
+          build/docs-venv/bin/python -m pip install --only-binary=:all: --require-hashes -r tools/docs/requirements.txt
+      - name: Check local links and images
+        run: build/docs-venv/bin/python tools/docs/check-links.py
