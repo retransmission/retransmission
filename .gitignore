@@ -4,8 +4,8 @@
 
 /beta
 /build
-Retransmission.xcodeproj/*.xcworkspace
-Retransmission.xcodeproj/xcuserdata
+/*.xcodeproj/*.xcworkspace
+/*.xcodeproj/xcuserdata
 /cli/transmissioncli
 /daemon/retransmission-daemon
 /daemon/transmission-proxy
