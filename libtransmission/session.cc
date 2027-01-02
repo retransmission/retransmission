@@ -1001,7 +1001,7 @@ size_t tr_session::count_queue_free_slots(tr_direction dir) const noexcept
     // count how many torrents are active
     auto active_count = size_t{};
     auto const stalled_enabled = queueStalledEnabled();
-    auto const stalled_if_idle_for_n_seconds = static_cast<time_t>(queueStalledMinutes() * 60);
+    auto const stalled_if_idle_for_n_seconds = queue_stalled_seconds();
     auto const now = tr_time();
     for (auto const* const tor : torrents()) {
         // is it the right activity?
@@ -2551,7 +2551,6 @@ bool tr_sessionGetQueueEnabled(tr_session const* session, tr_direction dir)
 void tr_sessionSetQueueStalledMinutes(tr_session* session, size_t minutes)
 {
     TR_ASSERT(session != nullptr);
-    TR_ASSERT(minutes > 0);
 
     session->settings_.queue_stalled_minutes = minutes;
 }

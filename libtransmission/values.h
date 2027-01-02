@@ -8,6 +8,7 @@
 #include <algorithm> // std::min()
 #include <array>
 #include <compare>
+#include <concepts>
 #include <cstddef> // size_t
 #include <cstdint> // for uint64_t
 #include <locale>
@@ -125,6 +126,12 @@ namespace detail
 
     return (whole * scale) + ((((num % den) * scale) + (den / 2U)) / den);
 }
+
+// `a * b`, saturating at UINT64_MAX
+[[nodiscard]] constexpr uint64_t saturating_product(uint64_t const a, uint64_t const b) noexcept
+{
+    return b != 0U && a > UINT64_MAX / b ? UINT64_MAX : a * b;
+}
 } // namespace detail
 
 template<typename UnitsEnum, Config::Units<UnitsEnum> const& units_>
@@ -135,12 +142,13 @@ public:
 
     constexpr Value() = default;
 
-    constexpr Value(uint64_t value, Units multiple)
-        : base_quantity_{ value * units_.multiplier(multiple) }
+    template<std::integral Number>
+    constexpr Value(Number const value, Units const multiple) noexcept
+        : base_quantity_{ detail::saturating_product(static_cast<uint64_t>(value), units_.multiplier(multiple)) }
     {
     }
 
-    template<typename Number>
+    template<std::floating_point Number>
     Value(Number value, Units multiple)
         : base_quantity_{ static_cast<uint64_t>(value * units_.multiplier(multiple)) }
     {
@@ -173,9 +181,9 @@ public:
         return ret += that;
     }
 
-    constexpr auto& operator*=(uint64_t mult) noexcept
+    constexpr auto& operator*=(uint64_t const mult) noexcept
     {
-        base_quantity_ *= mult;
+        base_quantity_ = detail::saturating_product(base_quantity_, mult);
         return *this;
     }
 

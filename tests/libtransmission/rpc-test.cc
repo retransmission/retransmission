@@ -10,6 +10,7 @@
 #include <future>
 #include <initializer_list>
 #include <iterator> // std::inserter
+#include <limits>
 #include <optional>
 #include <set>
 #include <span>
@@ -120,6 +121,10 @@ namespace
     auto const* const first = list != nullptr && !std::empty(*list) ? list->front().get_if<tr_variant::Map>() : nullptr;
     return first != nullptr ? first->value_if<int64_t>(key) : std::nullopt;
 }
+
+// The largest speed limit that RPC returns, in kB/s.
+// Where `size_t` has 64 bits, it's 384 B/s if the conversion to B/s wraps.
+auto constexpr MaxKByps = static_cast<int64_t>(std::min<uint64_t>(std::numeric_limits<size_t>::max(), 18'446'744'073'709'552U));
 
 struct OutOfRangeCase {
     tr_quark key;
@@ -1055,7 +1060,7 @@ TEST_F(RpcTest, torrentSetIgnoresOutOfRangeIntegers)
     static auto constexpr Cases = std::to_array<OutOfRangeCase>({
         { .key = TR_KEY_bandwidth_priority, .in_range = TR_PRI_HIGH, .out_of_range = 255 },
         { .key = TR_KEY_bandwidth_priority, .in_range = TR_PRI_HIGH, .out_of_range = 256 },
-        { .key = TR_KEY_download_limit, .in_range = 100, .out_of_range = -1 },
+        { .key = TR_KEY_download_limit, .in_range = MaxKByps, .out_of_range = -1 },
         { .key = TR_KEY_peer_limit, .in_range = 500, .out_of_range = 99999 },
         { .key = TR_KEY_peer_limit, .in_range = 500, .out_of_range = -1 },
         { .key = TR_KEY_queue_position, .in_range = 0, .out_of_range = -1 },
@@ -1063,7 +1068,7 @@ TEST_F(RpcTest, torrentSetIgnoresOutOfRangeIntegers)
         { .key = TR_KEY_seed_idle_limit, .in_range = 30, .out_of_range = -1 },
         { .key = TR_KEY_seed_idle_mode, .in_range = TR_IDLELIMIT_SINGLE, .out_of_range = 256 },
         { .key = TR_KEY_seed_ratio_mode, .in_range = TR_RATIOLIMIT_SINGLE, .out_of_range = 256 },
-        { .key = TR_KEY_upload_limit, .in_range = 100, .out_of_range = -1 },
+        { .key = TR_KEY_upload_limit, .in_range = MaxKByps, .out_of_range = -1 },
     });
 
     auto* const tor = zeroTorrentMagnetInit();
@@ -1139,8 +1144,8 @@ TEST_F(RpcTest, torrentAddRejectsOutOfRangeSequentialDownloadFromPiece)
 TEST_F(RpcTest, groupSetIgnoresOutOfRangeIntegers)
 {
     static auto constexpr Cases = std::to_array<OutOfRangeCase>({
-        { .key = TR_KEY_speed_limit_down, .in_range = 100, .out_of_range = -1 },
-        { .key = TR_KEY_speed_limit_up, .in_range = 100, .out_of_range = -1 },
+        { .key = TR_KEY_speed_limit_down, .in_range = MaxKByps, .out_of_range = -1 },
+        { .key = TR_KEY_speed_limit_up, .in_range = MaxKByps, .out_of_range = -1 },
     });
     static auto constexpr Name = "test"sv;
 
@@ -1161,10 +1166,10 @@ TEST_F(RpcTest, groupSetIgnoresOutOfRangeIntegers)
 TEST_F(RpcTest, sessionSetIgnoresOutOfRangeIntegers)
 {
     static auto constexpr Cases = std::to_array<OutOfRangeCase>({
-        { .key = TR_KEY_alt_speed_down, .in_range = 100, .out_of_range = -1 },
+        { .key = TR_KEY_alt_speed_down, .in_range = MaxKByps, .out_of_range = -1 },
         { .key = TR_KEY_alt_speed_time_begin, .in_range = 60, .out_of_range = -1 },
         { .key = TR_KEY_alt_speed_time_end, .in_range = 120, .out_of_range = -1 },
-        { .key = TR_KEY_alt_speed_up, .in_range = 100, .out_of_range = -1 },
+        { .key = TR_KEY_alt_speed_up, .in_range = MaxKByps, .out_of_range = -1 },
         { .key = TR_KEY_anti_brute_force_threshold, .in_range = 50, .out_of_range = -1 },
         { .key = TR_KEY_cache_size_mib, .in_range = 8, .out_of_range = -1 },
         { .key = TR_KEY_download_queue_size, .in_range = 3, .out_of_range = -1 },
@@ -1176,8 +1181,8 @@ TEST_F(RpcTest, sessionSetIgnoresOutOfRangeIntegers)
         { .key = TR_KEY_peer_limit_per_torrent, .in_range = 500, .out_of_range = -1 },
         { .key = TR_KEY_reqq, .in_range = 100, .out_of_range = -1 },
         { .key = TR_KEY_seed_queue_size, .in_range = 3, .out_of_range = -1 },
-        { .key = TR_KEY_speed_limit_down, .in_range = 100, .out_of_range = -1 },
-        { .key = TR_KEY_speed_limit_up, .in_range = 100, .out_of_range = -1 },
+        { .key = TR_KEY_speed_limit_down, .in_range = MaxKByps, .out_of_range = -1 },
+        { .key = TR_KEY_speed_limit_up, .in_range = MaxKByps, .out_of_range = -1 },
     });
 
     auto const set = [this](tr_quark const key, int64_t const value) {

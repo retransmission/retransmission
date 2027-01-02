@@ -512,7 +512,8 @@ void tr_sessionSetQueueEnabled(tr_session* session, tr_direction dir, bool do_li
 [[nodiscard]] size_t tr_sessionGetQueueStalledMinutes(tr_session const* session);
 
 /** @brief Consider torrent as 'stalled' when it's been inactive for N minutes.
-    Stalled torrents are left running but are not counted by `tr_sessionGetQueueSize()`. */
+    Stalled torrents are left running but are not counted by `tr_sessionGetQueueSize()`.
+    0 counts as 1. */
 void tr_sessionSetQueueStalledMinutes(tr_session* session, size_t minutes);
 
 /** @return true if torrents idle for over N minutes will be flagged as 'stalled' */

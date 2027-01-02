@@ -1452,8 +1452,7 @@ bool tr_torrentCanManualUpdate(tr_torrent const* tor)
 tr_stat tr_torrent::stats() const
 {
     static auto constexpr IsStalled = [](tr_torrent const* const tor, std::optional<time_t> idle_secs) {
-        return tor->session->queueStalledEnabled() &&
-            idle_secs > static_cast<time_t>(tor->session->queueStalledMinutes() * 60U);
+        return tor->session->queueStalledEnabled() && idle_secs > tor->session->queue_stalled_seconds();
     };
 
     auto const lock = unique_lock();

@@ -7,6 +7,7 @@
 #include <cstddef> // size_t
 #include <cstdint>
 #include <ctime>
+#include <limits>
 #include <mutex>
 #include <optional>
 #include <string_view>
@@ -305,7 +306,9 @@ void save_file_priorities(tr_variant::Map& map, tr_torrent const* const tor)
 [[nodiscard]] tr_variant::Map save_single_speed_limit(tr_torrent const* const tor, tr_direction const dir)
 {
     auto map = tr_variant::Map{ 3 };
-    map.try_emplace(TR_KEY_speed_Bps, tor->speed_limit(dir).base_quantity());
+    // a larger number would be saved as a negative one
+    static auto constexpr Max = uint64_t{ std::numeric_limits<int64_t>::max() };
+    map.try_emplace(TR_KEY_speed_Bps, std::min(tor->speed_limit(dir).base_quantity(), Max));
     map.try_emplace(TR_KEY_use_global_speed_limit, tor->uses_session_limits());
     map.try_emplace(TR_KEY_use_speed_limit, tor->uses_speed_limit(dir));
     return map;

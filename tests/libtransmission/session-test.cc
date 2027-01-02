@@ -13,6 +13,7 @@
 #include <filesystem>
 #include <future>
 #include <initializer_list>
+#include <limits>
 #include <map>
 #include <memory>
 #include <optional>
@@ -1597,6 +1598,19 @@ TEST_F(SessionTest, queuedTorrentStartsWhenASlotFrees)
 
     tr_sessionSetQueueSize(session_, tr_direction::Down, 1);
     EXPECT_TRUE(waitForStart(tor));
+}
+
+TEST_F(SessionTest, hugeQueueStalledMinutesSaturate)
+{
+    // where `size_t` has 64 bits, it's -60 if it wraps
+    tr_sessionSetQueueStalledMinutes(session_, std::numeric_limits<size_t>::max());
+    EXPECT_GT(session_->queue_stalled_seconds(), 60);
+}
+
+TEST_F(SessionTest, zeroQueueStalledMinutesCountsAsOne)
+{
+    tr_sessionSetQueueStalledMinutes(session_, 0U);
+    EXPECT_EQ(60, session_->queue_stalled_seconds());
 }
 
 } // namespace tr::test
