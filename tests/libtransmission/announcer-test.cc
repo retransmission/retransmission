@@ -752,6 +752,77 @@ TEST_F(AnnouncerTierTest, lateStartedAnswerSendsNoStoppedAtShutdown)
     });
 }
 
+// Removing a paused torrent stops it again.
+TEST_F(AnnouncerTierTest, pausedTorrentSendsNoStoppedAfterBindingChange)
+{
+    auto* const tor = startAndStopTorrent();
+    ASSERT_NE(nullptr, tor);
+
+    blockingRunInSessionThread([&] {
+        answerWithSuccess(1U);
+        announcer()->leave_binding();
+
+        tor->stop_now();
+        announcer()->upkeep();
+        EXPECT_EQ(2U, std::size(tracker_.announces));
+    });
+}
+
+TEST_F(AnnouncerTierTest, completedEndedByBindingChangeIsNotSentAgainWhilePaused)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+    blockingRunInSessionThread([&] {
+        answerWithSuccess(0U);
+        tr_announcerTorrentCompleted(tor);
+    });
+    ASSERT_TRUE(waitForAnnounceCount(2U));
+
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_COMPLETED, tracker_.announces.at(1U).request.event);
+        tor->stop_now();
+        announcer()->leave_binding(); // sends the "stopped"
+        answerCancelled(1U);
+
+        announcer()->upkeep();
+        EXPECT_EQ(3U, std::size(tracker_.announces));
+    });
+}
+
+TEST_F(AnnouncerTierTest, startedThatFailsAfterBindingChangeIsNotSentAgainWhilePaused)
+{
+    auto* const tor = startTorrent();
+    // the retry goes to the tier's other tracker, at once
+    ASSERT_TRUE(tr_torrentSetTrackerList(tor, "udp://tracker.invalid:6969/announce\nudp://backup.invalid:6969/announce"));
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STARTED, tracker_.announces.at(0U).request.event);
+        tor->stop_now();
+        announcer()->leave_binding(); // sends the "stopped"
+        answerWithError(0U, "Some tracker error"sv);
+
+        announcer()->upkeep();
+        EXPECT_EQ(2U, std::size(tracker_.announces));
+    });
+}
+
+// A paused torrent can still have a "completed" to retry.
+TEST_F(AnnouncerTierTest, bindingChangeDropsWhatAPausedTorrentHasQueued)
+{
+    auto* const tor = startAndStopTorrent();
+    ASSERT_NE(nullptr, tor);
+
+    blockingRunInSessionThread([&] {
+        answerWithSuccess(1U);
+        tr_announcerTorrentCompleted(tor);
+        announcer()->leave_binding();
+
+        announcer()->upkeep();
+        EXPECT_EQ(2U, std::size(tracker_.announces));
+    });
+}
+
 TEST_F(AnnouncerTierTest, scrapeEndedByBindingChangeRunsAgainAtOnce)
 {
     (void)startTorrent();

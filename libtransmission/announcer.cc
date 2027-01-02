@@ -154,7 +154,8 @@ public:
         tr::shared_string const& announce_url,
         tr_announce_event event,
         bool is_running_on_success,
-        tr_announce_response const& response);
+        size_t announce_binding_generation,
+        tr_announce_response response);
     void onScrapeDone(tr_scrape_response const& response);
 
     [[nodiscard]] tr_scrape_info* scrape_info(tr::shared_string url)
@@ -945,8 +946,9 @@ void tr_announcer_impl::onAnnounceDone(
     size_t const tier_id,
     tr::shared_string const& announce_url,
     tr_announce_event const event,
-    bool const is_running_on_success,
-    tr_announce_response const& response)
+    bool is_running_on_success,
+    size_t const announce_binding_generation,
+    tr_announce_response response)
 {
     using namespace announce_helpers;
     using namespace publish_helpers;
@@ -954,6 +956,17 @@ void tr_announcer_impl::onAnnounceDone(
     auto* const tier = getTier(this, response.info_hash, tier_id);
     if (tier == nullptr) {
         return;
+    }
+
+    if (announce_binding_generation != binding_generation) {
+        is_running_on_success = false; // leave_binding() sent the "stopped"
+        response.external_ip.reset();
+
+        // a retry would leave over the new binding
+        auto const failed = !response.did_connect || response.did_timeout || !std::empty(response.errmsg);
+        if (failed && (event == TR_ANNOUNCE_EVENT_STOPPED || !tier->tor->is_running())) {
+            response.cancelled = true;
+        }
     }
 
     // An answer from a tracker the tier has left, e.g. one an edit removed,
@@ -966,7 +979,8 @@ void tr_announcer_impl::onAnnounceDone(
         // a stopped torrent has nothing to start or to ask peers for, and a
         // cut off "stopped" must not leave over the new binding
         auto const is_stale = (response.cancelled && event == TR_ANNOUNCE_EVENT_STOPPED) ||
-            (!tier->tor->is_running() && (event == TR_ANNOUNCE_EVENT_STARTED || event == TR_ANNOUNCE_EVENT_NONE));
+            (!tier->tor->is_running() &&
+             (response.cancelled || event == TR_ANNOUNCE_EVENT_STARTED || event == TR_ANNOUNCE_EVENT_NONE));
         if (current != nullptr && !is_stale) {
             // The event goes ahead of those queued since, under the queue's usual rules.
             // A plain announce queued behind it would only repeat it.
@@ -1244,12 +1258,18 @@ void tr_announcer_impl::leave_binding()
             if (restart) {
                 tier_announce_event_push(&tier, TR_ANNOUNCE_EVENT_STOPPED, now);
             } else if (std::empty(events) || events.back() != TR_ANNOUNCE_EVENT_STOPPED) {
+                // a paused torrent has nothing to tell the next binding's tracker
+                events.clear();
+                tier_update_announce_priority(&tier);
                 continue;
             }
 
             // It goes out now, ahead of an announce in flight or a queued "completed":
             // a later one would leave over the next binding.
             events.pop_back();
+            if (!restart) {
+                events.clear();
+            }
             tier_update_announce_priority(&tier);
 
             // skip trackers that never saw us start; one with an announce in flight may have
@@ -1562,23 +1582,10 @@ void tierAnnounce(tr_announcer_impl* announcer, tr_tier* tier)
          announce_url = req.announce_url,
          event,
          is_running_on_success,
-         binding_generation = announcer->binding_generation](tr_announce_response response) {
-            if (!session->announcer_) {
-                return;
+         binding_generation = announcer->binding_generation](tr_announce_response const& response) {
+            if (session->announcer_) {
+                announcer->onAnnounceDone(tier_id, announce_url, event, is_running_on_success, binding_generation, response);
             }
-
-            auto const is_current_binding = binding_generation == announcer->binding_generation;
-            if (!is_current_binding) {
-                response.external_ip.reset();
-
-                // a retry would leave over the new binding
-                if (event == TR_ANNOUNCE_EVENT_STOPPED &&
-                    (!response.did_connect || response.did_timeout || !std::empty(response.errmsg))) {
-                    response.cancelled = true;
-                }
-            }
-
-            announcer->onAnnounceDone(tier_id, announce_url, event, is_running_on_success && is_current_binding, response);
         });
 }
 
