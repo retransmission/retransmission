@@ -37,12 +37,20 @@ public:
         tr::TimerMaker& timer_maker,
         int receive_window);
 
+    // Sets `ctx`'s callbacks for its sockets' reads, errors and state changes.
     static void init(struct_utp_context* ctx);
+
+    // The UTP_ON_STATE_CHANGE callback that init() sets, for a caller that sets its own.
+    static void on_state_change(UTPSocket* sock, int state);
 
     // Hands the data that sockets on this thread received since the last call to their
     // peer IOs, so that the ACKs which follow advertise the window after that read.
     // Call it after a batch of incoming UDP packets, before issuing deferred ACKs.
     static void read_received();
+
+    // Lets the sockets on this thread that libutp reported writable since the last call write.
+    // Call it after a batch of incoming UDP packets and after utp_check_timeouts().
+    static void write_writable();
 
     // The receive window of a µTP connection on a UDP socket whose SO_RCVBUF, as getsockopt()
     // reports it, is `udp_buffer`; 0 or less means unknown.

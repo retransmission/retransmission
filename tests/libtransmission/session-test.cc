@@ -1409,6 +1409,152 @@ TEST_F(UdpTest, sendsQueuedDatagramsBeforeTheNextCallback)
     EXPECT_EQ(std::size(buf), received.get_future().get());
 }
 
+// A stable buffer may be held uncopied, so flush() must send it before its owner
+// reuses it. Copied datagrams held with it go out in their places.
+TEST_F(UdpTest, stableSendsGoOutOnFlush)
+{
+#ifdef UDP_SEGMENT
+    // The session segments runs of these datagrams where the kernel can.
+    if (auto const problem = segmentationProblem()) {
+        GTEST_SKIP() << *problem;
+    }
+#endif
+
+    auto const receiver = LoopbackReceiver{ "127.0.0.1"sv };
+    ASSERT_TRUE(receiver.ok());
+
+    static auto constexpr Size = size_t{ 1200U };
+    static auto constexpr Count = size_t{ 5U };
+    // Outlives the callback, so that a datagram flush() left is sent with the reused bytes.
+    auto bufs = std::array<std::vector<uint8_t>, Count>{};
+    blockingRunInSessionThread([&] {
+        for (size_t i = 0; i < Count; ++i) {
+            auto& buf = bufs[i];
+            buf.assign(Size, static_cast<uint8_t>(i));
+            auto const is_stable = i % 2U == 0U;
+            udpCore()->sendto_soon(
+                std::data(buf),
+                Size,
+                receiver.addr(),
+                receiver.addrLen(),
+                tr_dont_fragment::SocketDefault,
+                is_stable);
+            if (!is_stable) {
+                std::ranges::fill(buf, uint8_t{ 0xFF }); // a copied buffer may be reused at once
+            }
+        }
+        udpCore()->flush();
+        for (auto& buf : bufs) {
+            std::ranges::fill(buf, uint8_t{ 0xFF });
+        }
+    });
+
+    for (size_t i = 0; i < Count; ++i) {
+        auto buf = std::vector<char>(Size + 1U);
+        ASSERT_EQ(Size, receiver.receive(buf, 2s)) << "datagram " << i;
+        buf.pop_back();
+        EXPECT_EQ(std::vector<char>(Size, static_cast<char>(i)), buf) << "datagram " << i << " was reused before it was sent";
+    }
+}
+
+#ifdef WITH_UTP
+namespace
+{
+// The session's libutp reuses the memory of the packets it frees. Each test makes it free a SYN in the
+// callback that sent it, and connects again, which takes that memory for the next SYN.
+class UtpSendTest : public UdpTest
+{
+protected:
+    using Header = std::array<uint8_t, 20>;
+
+    void SetUp() override
+    {
+        UdpTest::SetUp();
+        sent.clear();
+        ASSERT_NO_FATAL_FAILURE(bindReceiver(rx_, addr_));
+    }
+
+    // Records each packet, then sends it as the session does.
+    static uint64_t onSendto(utp_callback_arguments* const args)
+    {
+        std::copy_n(args->buf, std::size(Header{}), std::data(sent.emplace_back()));
+        auto const* const session = static_cast<tr_session*>(utp_context_get_userdata(args->context));
+        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-union-access)
+        tr_utp_send_to(session, args->buf, args->len, args->address, args->address_len, args->flags);
+        return {};
+    }
+
+    [[nodiscard]] UTPSocket* connect() const
+    {
+        auto* const ctx = session_->utp_context;
+        utp_set_callback(ctx, UTP_SENDTO, onSendto);
+        auto* const sock = utp_create_socket(ctx);
+        EXPECT_EQ(0, utp_connect(sock, to_, sizeof(addr_)));
+        return sock;
+    }
+
+    // Both SYNs must arrive as they were when libutp sent them.
+    void expectSynsArriveIntact()
+    {
+        auto const expected = blockingRunInSessionThread([] { return sent; });
+        ASSERT_GE(std::size(expected), 2U);
+        for (size_t i = 0; i < 2U; ++i) {
+            auto buf = Header{};
+            auto const n = recv(
+                rx_,
+                reinterpret_cast<char*>(std::data(buf)),
+                static_cast<TR_IF_WIN32(int, size_t)>(std::size(buf)),
+                0);
+            ASSERT_EQ(static_cast<TR_IF_WIN32(int, ssize_t)>(std::size(buf)), n) << tr_net_strerror(sockerrno);
+            EXPECT_EQ(expected[i], buf) << "SYN " << i;
+        }
+    }
+
+    static inline std::vector<Header> sent; // written on the session thread
+    sockaddr_in addr_ = {};
+    sockaddr const* const to_ = reinterpret_cast<sockaddr const*>(&addr_);
+};
+} // namespace
+
+TEST_F(UtpSendTest, packetGoesOutBeforeItsAckFreesIt)
+{
+    blockingRunInSessionThread([this] {
+        // The flush for a state change would hide a missing one for the incoming packet.
+        utp_set_callback(session_->utp_context, UTP_ON_STATE_CHANGE, [](utp_callback_arguments* /*args*/) -> uint64_t {
+            return {};
+        });
+        auto* const first = connect();
+
+        // the ACK of the SYN: type ST_STATE (2), version 1, the SYN's connection ID, and its seq_nr as ack_nr
+        auto ack = Header{ 0x21U };
+        std::copy_n(&sent.front()[2], 2U, &ack[2]);
+        std::copy_n(&sent.front()[16], 2U, &ack[18]);
+        EXPECT_TRUE(tr_utp_packet(std::data(ack), std::size(ack), to_, sizeof(addr_), session_));
+
+        utp_close(connect());
+        utp_close(first);
+    });
+    expectSynsArriveIntact();
+}
+
+TEST_F(UtpSendTest, packetGoesOutBeforeItsSocketIsDestroyed)
+{
+    blockingRunInSessionThread([this] {
+        static auto now_msec = uint64_t{ 1000U };
+        auto* const ctx = session_->utp_context;
+        utp_set_callback(ctx, UTP_GET_MILLISECONDS, [](utp_callback_arguments* /*args*/) { return now_msec; });
+
+        // libutp destroys a closed socket once its timeout is over.
+        utp_close(connect());
+        now_msec += 60000U;
+        utp_check_timeouts(ctx);
+
+        utp_close(connect());
+    });
+    expectSynsArriveIntact();
+}
+#endif
+
 // A datagram the kernel refuses is dropped alone: the datagrams queued before and after it arrive.
 TEST_F(UdpTest, dropsOnlyTheDatagramThatFails)
 {
