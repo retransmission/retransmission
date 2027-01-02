@@ -29,13 +29,6 @@ public:
     FilterListModel(Glib::RefPtr<ModelType> const& model, Glib::RefPtr<FilterType> const& filter);
 
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
-    ~FilterListModel() override;
-
-    FilterListModel(FilterListModel const&) = delete;
-    FilterListModel(FilterListModel&&) = delete;
-    FilterListModel& operator=(FilterListModel const&) = delete;
-    FilterListModel& operator=(FilterListModel&&) = delete;
-
     [[nodiscard]] guint get_n_items() const;
 #endif
 
@@ -45,8 +38,6 @@ public:
 
 private:
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
-    bool matches_all_ = false;
-
-    sigc::connection signal_changed_tag_;
+    Glib::RefPtr<FilterType> const filter_;
 #endif
 };

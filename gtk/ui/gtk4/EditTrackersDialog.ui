@@ -36,6 +36,8 @@ To add a new primary URL, add it after a blank line.]]></property>
                       <object class="GtkScrolledWindow" id="urls_view_scroll">
                         <property name="width-request">500</property>
                         <property name="height-request">166</property>
+                        <property name="hexpand">1</property>
+                        <property name="vexpand">1</property>
                         <property name="has-frame">1</property>
                         <property name="child">
                           <object class="GtkTextView" id="urls_view">

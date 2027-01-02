@@ -96,7 +96,7 @@ horizontal]]></property>
           </object>
         </child>
         <child>
-          <object class="gtkmm__CustomObject_9FilterBar" id="filterbar">
+          <object class="gtkmm__CustomObject_FilterBar" id="filterbar">
             <style>
               <class name="tr-pad-small"/>
             </style>
@@ -148,6 +148,7 @@ horizontal]]></property>
               <object class="GtkToggleButton" id="alt_speed_button">
                 <property name="has-frame">0</property>
                 <property name="receives-default">1</property>
+                <property name="action-name">win.alt-speed-enabled</property>
                 <child>
                   <object class="GtkImage" id="alt_speed_button_image">
                     <property name="icon-name">turtle-symbolic</property>

@@ -57,6 +57,18 @@ TEST(ShutdownStatusTest, aMoveLeadsAndShowsItsFiles)
     EXPECT_EQ("'Fedora' to '/media' — file 3 of 12, 1.20 GB of 4.70 GB", status.detail);
 }
 
+TEST(ShutdownStatusTest, aMoveAtZeroBytesShowsZeroNotNone)
+{
+    auto activity = draining();
+    auto move = make_op(Kind::Move, "Fedora", 0U, 4'700'000'000U);
+    move.destination = "/media";
+    activity.in_flight.emplace_back(move);
+
+    auto const status = make_shutdown_status(activity);
+    EXPECT_EQ("Moving files…", status.headline);
+    EXPECT_EQ("'Fedora' to '/media' — 0 B of 4.70 GB", status.detail);
+}
+
 TEST(ShutdownStatusTest, writesCountTheOthersAndTheBytesLeft)
 {
     auto activity = draining();

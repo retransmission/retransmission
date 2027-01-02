@@ -74,9 +74,7 @@ std::unique_ptr<RelocateDialog> RelocateDialog::create(
     tr::app::Session& core,
     std::vector<tr_torrent_id_t> const& torrent_ids)
 {
-    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("RelocateDialog.ui"));
-    return std::unique_ptr<RelocateDialog>(
-        gtr_get_widget_derived<RelocateDialog>(builder, "RelocateDialog", parent, core, torrent_ids));
+    return gtr_create_window<RelocateDialog>("RelocateDialog", parent, core, torrent_ids);
 }
 
 RelocateDialog::Impl::Impl(

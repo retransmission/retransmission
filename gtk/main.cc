@@ -4,7 +4,6 @@
 
 #include "Application.h"
 #include "GtkCompat.h"
-#include "Macros.h"
 #include "Notify.h"
 #include "Prefs.h"
 #include "Utils.h"
@@ -20,18 +19,15 @@
 
 #include <gtkmm.h>
 
-#include <giomm/file.h>
 #include <giomm/init.h>
 
 #include <glibmm/i18n.h>
 #include <glibmm/init.h>
 #include <glibmm/miscutils.h>
-#include <glibmm/objectbase.h>
 #include <glibmm/optioncontext.h>
 #include <glibmm/optionentry.h>
 #include <glibmm/optiongroup.h>
 #include <glibmm/ustring.h>
-#include <glibmm/wrap.h>
 
 #include <fmt/format.h>
 
@@ -42,7 +38,7 @@
 
 namespace
 {
-auto constexpr AppName = MY_NAME;
+auto constexpr AppName = TR_GTK_EXECUTABLE_NAME;
 
 [[nodiscard]] Glib::OptionEntry create_option_entry(
     Glib::ustring const& long_name,
@@ -56,17 +52,6 @@ auto constexpr AppName = MY_NAME;
     return entry;
 }
 
-[[nodiscard]] std::vector<std::string> arguments_of(int const argc, char** const argv)
-{
-    auto args = std::vector<std::string>{};
-    args.reserve(argc > 1 ? argc - 1 : 0);
-
-    for (int i = 1; i < argc; ++i) {
-        args.emplace_back(*std::next(argv, i));
-    }
-
-    return args;
-}
 } // namespace
 
 int main(int argc, char** argv)
@@ -80,14 +65,6 @@ int main(int argc, char** argv)
     Gio::init();
     Glib::init();
     Glib::set_application_name(TR_PROJ_APPNAME_TITLECASE);
-
-    /* Workaround "..." */
-    Gio::File::create_for_path(".");
-    Glib::wrap_register(
-        g_type_from_name("GLocalFile"),
-        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
-        [](GObject* object) -> Glib::ObjectBase* { return new Gio::File(G_FILE(object)); });
-    g_type_ensure(Gio::File::get_type());
 
     std::string config_dir;
     bool show_version = false;
@@ -157,7 +134,7 @@ int main(int argc, char** argv)
 
     if (auto const exit_code = startup_coordinator->delegate(
             intent,
-            [argc, argv] { return tr::interop::encode_metainfo_args(arguments_of(argc, argv)); },
+            [argc, argv] { return tr::interop::encode_metainfo_args({ std::next(argv), std::next(argv, argc) }); },
             activation_token);
         exit_code) {
         return *exit_code;

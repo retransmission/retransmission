@@ -125,9 +125,14 @@ def convert_dialog(obj):
     for p in buttons.findall('property'):
         buttons.remove(p)
     buttons.insert(0, prop('layout-style', 'center' if halign is not None and halign.text == 'center' else 'end'))
-    # so that the dialog's default response can make one of them the default widget
-    for button in buttons.findall('child/object'):
-        button.append(prop('can-default', 'True'))
+    # GTK 3's GtkButtonBox lays out secondary action widgets (such as Help) on its own,
+    # so GtkFixed spacers from GTK 4 boxes must be stripped; only GtkButton children take can-default.
+    for c in list(buttons.findall('child')):
+        sub = c.find('object')
+        if sub is not None and sub.get('class') == 'GtkFixed':
+            buttons.remove(c)
+        elif sub is not None and sub.get('class') == 'GtkButton':
+            sub.append(prop('can-default', 'True'))
     obj.insert(0, prop('border-width', '6'))
     obj.append(prop('type-hint', 'dialog'))
 

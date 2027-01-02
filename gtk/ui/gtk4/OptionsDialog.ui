@@ -27,7 +27,7 @@
               </object>
             </child>
             <child>
-              <object class="gtkmm__CustomObject_10PathButton" id="source_button">
+              <object class="gtkmm__CustomObject_PathButton" id="source_button">
                 <property name="hexpand">1</property>
                 <property name="title" translatable="yes">Select Source File</property>
                 <layout>
@@ -49,7 +49,7 @@
               </object>
             </child>
             <child>
-              <object class="gtkmm__CustomObject_10PathButton" id="destination_button">
+              <object class="gtkmm__CustomObject_PathButton" id="destination_button">
                 <property name="hexpand">1</property>
                 <property name="action">select-folder</property>
                 <property name="title" translatable="yes">Select Destination Folder</property>

@@ -183,12 +183,9 @@ private:
         return files_->tree();
     }
 
-    bool getAndSelectEventPath(double view_x, double view_y, Gtk::TreeViewColumn*& col, Gtk::TreeModel::Path& path);
-
     [[nodiscard]] std::vector<FileTree::Id> selected_rows() const;
 
     bool onViewButtonPressed(guint button, TrGdkModifierType state, double view_x, double view_y);
-    bool onViewPathToggled(Gtk::TreeViewColumn* col, Gtk::TreeModel::Path const& path);
     void onRowActivated(Gtk::TreeModel::Path const& path, Gtk::TreeViewColumn* col);
     void cell_edited_callback(Glib::ustring const& newname);
 
@@ -357,19 +354,32 @@ void FileList::Impl::onRowActivated(Gtk::TreeModel::Path const& path, Gtk::TreeV
     }
 }
 
-bool FileList::Impl::onViewPathToggled(Gtk::TreeViewColumn* col, Gtk::TreeModel::Path const& path)
+bool FileList::Impl::onViewButtonPressed(
+    guint const button,
+    TrGdkModifierType const state,
+    double const view_x,
+    double const view_y)
 {
-    if (col == nullptr || path.empty() || !is_choice_column(*col) || files_ == nullptr) {
+    if (button != GDK_BUTTON_PRIMARY ||
+        (state & (TR_GDK_MODIFIED_TYPE(SHIFT_MASK) | TR_GDK_MODIFIED_TYPE(CONTROL_MASK))) != TrGdkModifierType{}) {
         return false;
     }
 
-    auto const iter = store_->get_iter(path);
-    if (!iter) {
+    Gtk::TreeViewColumn* col = nullptr;
+    Gtk::TreeModel::Path path;
+    int cell_x = 0;
+    int cell_y = 0;
+    if (!view_->get_path_at_pos(static_cast<int>(view_x), static_cast<int>(view_y), path, col, cell_x, cell_y) ||
+        !is_choice_column(*col) || files_ == nullptr) {
         return false;
     }
 
-    auto const row = iter->get_value(file_cols.id);
+    view_->grab_focus();
+    if (auto const sel = view_->get_selection(); !sel->is_selected(path)) {
+        view_->set_cursor(path, *col, false);
+    }
 
+    auto const row = store_->get_iter(path)->get_value(file_cols.id);
     if (col->get_sort_column_id() == file_cols.priority.index()) {
         files_->priority_click(row, selected_rows());
     } else {
@@ -377,38 +387,6 @@ bool FileList::Impl::onViewPathToggled(Gtk::TreeViewColumn* col, Gtk::TreeModel:
     }
 
     return true;
-}
-
-bool FileList::Impl::getAndSelectEventPath(double view_x, double view_y, Gtk::TreeViewColumn*& col, Gtk::TreeModel::Path& path)
-{
-    int cell_x = 0;
-    int cell_y = 0;
-
-    if (view_->get_path_at_pos(static_cast<int>(view_x), static_cast<int>(view_y), path, col, cell_x, cell_y)) {
-        if (auto const sel = view_->get_selection(); !sel->is_selected(path)) {
-            sel->unselect_all();
-            sel->select(path);
-        }
-
-        return true;
-    }
-
-    return false;
-}
-
-bool FileList::Impl::onViewButtonPressed(guint button, TrGdkModifierType state, double view_x, double view_y)
-{
-    Gtk::TreeViewColumn* col = nullptr;
-    Gtk::TreeModel::Path path;
-    bool handled = false;
-
-    if (button == GDK_BUTTON_PRIMARY &&
-        (state & (TR_GDK_MODIFIED_TYPE(SHIFT_MASK) | TR_GDK_MODIFIED_TYPE(CONTROL_MASK))) == TrGdkModifierType{} &&
-        getAndSelectEventPath(view_x, view_y, col, path)) {
-        handled = onViewPathToggled(col, path);
-    }
-
-    return handled;
 }
 
 // `Application` reports a failure
@@ -463,11 +441,7 @@ FileList::Impl::Impl(
         auto* icon_rend = Gtk::make_managed<Gtk::CellRendererPixbuf>();
         col->pack_start(*icon_rend, false);
         col->add_attribute(icon_rend->property_gicon(), file_cols.icon);
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-        icon_rend->property_icon_size() = Gtk::IconSize::NORMAL;
-#else
-        icon_rend->property_stock_size() = Gtk::ICON_SIZE_MENU;
-#endif
+        icon_rend->IF_GTKMM4(property_icon_size() = Gtk::IconSize::NORMAL, property_stock_size() = Gtk::ICON_SIZE_MENU);
         auto* text_rend = Gtk::make_managed<Gtk::CellRendererText>();
         text_rend->property_editable() = files.can_rename();
         text_rend->property_ellipsize() = TR_PANGO_ELLIPSIZE_MODE(END);

@@ -27,6 +27,7 @@ class Prefs;
     Glib::RefPtr<Gtk::Builder> const& builder,
     tr::app::Prefs& prefs,
     gpointer callback_user_data);
+void gtr_actions_shutdown();
 void gtr_actions_handler(Glib::ustring const& action_name, gpointer user_data);
 
 void gtr_action_activate(Glib::ustring const& action_name);

@@ -31,6 +31,7 @@
 #include <giomm/file.h>
 
 #include <glibmm/convert.h>
+#include <glibmm/datetime.h>
 #include <glibmm/error.h>
 #include <glibmm/exceptionhandler.h>
 #include <glibmm/i18n.h>
@@ -63,10 +64,12 @@
 #include <iterator>
 #include <memory>
 #include <optional>
-#include <stack>
+#include <ranges>
 #include <stdexcept>
 #include <string>
+#include <tuple>
 #include <utility>
+#include <vector>
 
 #include <gtk/gtk.h>
 
@@ -125,9 +128,71 @@ Glib::ustring tr_strlsize(tr::Values::Storage const& storage)
     return storage.is_zero() ? Q_("None") : storage.to_string();
 }
 
-Glib::ustring tr_strlsize(guint64 n_bytes)
+Glib::ustring tr_strlsize(guint64 const n_bytes)
 {
     return tr_strlsize(Storage{ n_bytes, Storage::Units::Bytes });
+}
+
+Glib::ustring gtr_format_torrent_size(
+    tr::Values::Storage const& total,
+    uint64_t const file_count,
+    uint64_t const piece_count,
+    std::optional<uint32_t> const piece_size)
+{
+    auto str = tr_strlsize(total);
+    if (total.is_zero()) {
+        return str;
+    }
+
+    if (file_count > 0U) {
+        str = fmt::format(
+            fmt::runtime(ngettext(
+                "{total_size} in {file_count:L} file",
+                "{total_size} in {file_count:L} files",
+                gtr_plural_count(file_count))),
+            fmt::arg("total_size", str),
+            fmt::arg("file_count", file_count));
+    }
+
+    if (piece_count == 0U) {
+        return str;
+    }
+
+    str += ' ';
+
+    if (piece_size) {
+        str += fmt::format(
+            fmt::runtime(ngettext(
+                "({piece_count:L} BitTorrent piece @ {piece_size})",
+                "({piece_count:L} BitTorrent pieces @ {piece_size})",
+                gtr_plural_count(piece_count))),
+            fmt::arg("piece_count", piece_count),
+            fmt::arg("piece_size", Memory{ *piece_size, Memory::Units::Bytes }.to_string()));
+    } else {
+        str += fmt::format(
+            fmt::runtime(ngettext(
+                "({piece_count:L} BitTorrent piece)",
+                "({piece_count:L} BitTorrent pieces)",
+                gtr_plural_count(piece_count))),
+            fmt::arg("piece_count", piece_count));
+    }
+
+    return str;
+}
+
+std::optional<Glib::ustring> gtr_format_local_time(int64_t const timestamp, char const* const format)
+{
+    if (timestamp <= 0) {
+        return {};
+    }
+
+    if (auto const dt = Glib::DateTime::create_now_local(timestamp); dt.gobj() != nullptr) {
+        if (auto formatted = dt.format(format); !formatted.empty()) {
+            return formatted;
+        }
+    }
+
+    return {};
 }
 
 using DurationUnit = tr::app::Duration::Unit;
@@ -295,22 +360,15 @@ bool on_item_view_button_pressed(
 namespace
 {
 
-// NOTE: Estimated position (`get_position_from_allocation` vfunc is private)
-[[nodiscard]] std::optional<guint> get_position_from_allocation(Gtk::ListView& view, double view_x, double view_y)
+// the row's widget, or nullptr in the empty space below the rows
+[[nodiscard]] Gtk::Widget* find_row(Gtk::ListView& view, double const view_x, double const view_y)
 {
     auto* child = view.pick(view_x, view_y);
     while (child != nullptr && child->get_css_name() != "row") {
         child = child->get_parent();
     }
 
-    if (child == nullptr) {
-        return {};
-    }
-
-    double top_x = 0;
-    double top_y = 0;
-    child->translate_coordinates(view, 0, 0, top_x, top_y);
-    return static_cast<guint>((top_y + view.get_vadjustment()->get_value()) / child->get_allocated_height());
+    return child;
 }
 
 } // namespace
@@ -323,10 +381,10 @@ bool on_item_view_button_pressed(
     std::function<void(double, double)> const& callback)
 {
     if (context_menu_requested) {
-        if (auto const position = get_position_from_allocation(view, event_x, event_y); position.has_value()) {
-            if (auto const selection_model = view.get_model(); !selection_model->is_selected(position.value())) {
-                selection_model->select_item(position.value(), true);
-            }
+        if (auto* const row = find_row(view, event_x, event_y);
+            row != nullptr && (row->get_state_flags() & Gtk::StateFlags::SELECTED) == Gtk::StateFlags{}) {
+            // neither toggles nor extends the selection
+            row->activate_action("listitem.select", Glib::Variant<std::tuple<bool, bool>>::create({ false, false }));
         }
 
         if (callback) {
@@ -344,25 +402,28 @@ bool on_item_view_button_pressed(
 namespace
 {
 
-void on_item_view_button_released(Gtk::TreeView& view, double const event_x, double const event_y)
+[[nodiscard]] constexpr bool is_plain_primary_click(guint const button, TrGdkModifierType const state) noexcept
 {
-    if (Gtk::TreeModel::Path path; !view.get_path_at_pos(static_cast<int>(event_x), static_cast<int>(event_y), path)) {
-        view.get_selection()->unselect_all();
+    auto constexpr ExtendMask = static_cast<unsigned>(TR_GDK_MODIFIED_TYPE(CONTROL_MASK)) |
+        static_cast<unsigned>(TR_GDK_MODIFIED_TYPE(SHIFT_MASK));
+    return button == GDK_BUTTON_PRIMARY && (static_cast<unsigned>(state) & ExtendMask) == 0U;
+}
+
+void unselect_all(Gtk::TreeView& view)
+{
+    if (auto const selection = view.get_selection()) {
+        selection->unselect_all();
     }
 }
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 
-void on_item_view_button_released(Gtk::ListView& view, double const event_x, double const event_y)
+void unselect_all(Gtk::ListView& view)
 {
-    if (!get_position_from_allocation(view, event_x, event_y).has_value()) {
-        view.get_model()->unselect_all();
+    if (auto const selection_model = view.get_model()) {
+        selection_model->unselect_all();
     }
 }
-
-#endif
-
-#if GTKMM_CHECK_VERSION(4, 0, 0)
 
 [[nodiscard]] std::pair<int, int> convert_widget_to_bin_window_coords(Gtk::TreeView const& view, int view_x, int view_y)
 {
@@ -377,6 +438,48 @@ void on_item_view_button_released(Gtk::ListView& view, double const event_x, dou
     return { view_x, view_y };
 }
 
+[[nodiscard]] bool is_within_view(Gtk::Widget const& view, double const view_x, double const view_y)
+{
+    return view_x >= 0.0 && view_y >= 0.0 && view_x < view.get_width() && view_y < view.get_height();
+}
+
+[[nodiscard]] bool is_empty_view_space(Gtk::TreeView const& view, double const view_x, double const view_y)
+{
+    if (!is_within_view(view, view_x, view_y)) {
+        return false;
+    }
+
+    auto const [event_x, event_y] = convert_widget_to_bin_window_coords(
+        view,
+        static_cast<int>(view_x),
+        static_cast<int>(view_y));
+    Gtk::TreeModel::Path path;
+    return event_x >= 0 && event_y >= 0 && !view.get_path_at_pos(event_x, event_y, path);
+}
+
+[[nodiscard]] bool is_empty_view_space(Gtk::ListView& view, double const view_x, double const view_y)
+{
+    return is_within_view(view, view_x, view_y) && find_row(view, view_x, view_y) == nullptr;
+}
+
+#else
+
+[[nodiscard]] bool is_empty_bin_window_space(Gtk::TreeView const& view, double const event_x, double const event_y)
+{
+    if (event_x < 0.0 || event_y < 0.0) {
+        return false;
+    }
+
+    int widget_x = 0;
+    int widget_y = 0;
+    auto const bx = static_cast<int>(event_x);
+    auto const by = static_cast<int>(event_y);
+    view.convert_bin_window_to_widget_coords(bx, by, widget_x, widget_y);
+    Gtk::TreeModel::Path path;
+    return widget_x >= 0 && widget_y >= 0 && widget_x < view.get_allocated_width() && widget_y < view.get_allocated_height() &&
+        !view.get_path_at_pos(bx, by, path);
+}
+
 #endif
 
 template<typename T>
@@ -384,55 +487,85 @@ void setup_item_view_button_event_handling_impl(
     T& view,
     std::function<bool(guint, TrGdkModifierType, double, double, bool)> const& press_callback)
 {
+    auto const clear_on_release = std::make_shared<bool>(false);
+
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     auto controller = Gtk::GestureClick::create();
+    auto* const controller_ptr = controller.get();
     controller->set_button(0);
     controller->set_propagation_phase(Gtk::PropagationPhase::CAPTURE);
-    if (press_callback) {
-        controller->signal_pressed().connect(
-            [&view, press_callback, controller](int /*n_press*/, double view_x, double view_y) {
-                auto const [event_x, event_y] = convert_widget_to_bin_window_coords(
-                    view,
-                    static_cast<int>(view_x),
-                    static_cast<int>(view_y));
+    controller->signal_pressed().connect(
+        [&view, press_callback, controller_ptr, clear_on_release](int /*n_press*/, double const view_x, double const view_y) {
+            *clear_on_release = false;
 
-                auto* const sequence = controller->get_current_sequence();
-                auto const event = controller->get_last_event(sequence);
+            auto const [event_x, event_y] = convert_widget_to_bin_window_coords(
+                view,
+                static_cast<int>(view_x),
+                static_cast<int>(view_y));
+            if (event_x < 0 || event_y < 0) {
+                return; // on a tree view's header
+            }
 
-                if (event->get_event_type() == TR_GDK_EVENT_TYPE(BUTTON_PRESS) &&
-                    press_callback(
-                        event->get_button(),
-                        event->get_modifier_state(),
-                        event_x,
-                        event_y,
-                        event->triggers_context_menu())) {
-                    controller->set_sequence_state(sequence, Gtk::EventSequenceState::CLAIMED);
-                }
-            },
-            false);
-    }
-    controller->signal_released().connect([&view, controller](int /*n_press*/, double view_x, double view_y) {
-        auto const [event_x, event_y] = convert_widget_to_bin_window_coords(
-            view,
-            static_cast<int>(view_x),
-            static_cast<int>(view_y));
+            auto* const sequence = controller_ptr->get_current_sequence();
+            auto const event = controller_ptr->get_last_event(sequence);
+            if (event == nullptr || event->get_event_type() != Gdk::Event::Type::BUTTON_PRESS) {
+                return;
+            }
 
-        auto const event = controller->get_last_event(controller->get_current_sequence());
-        if (event->get_event_type() == TR_GDK_EVENT_TYPE(BUTTON_RELEASE)) {
-            on_item_view_button_released(view, event_x, event_y);
-        }
-    });
+            if (press_callback &&
+                press_callback(
+                    event->get_button(),
+                    event->get_modifier_state(),
+                    event_x,
+                    event_y,
+                    event->triggers_context_menu())) {
+                controller_ptr->set_sequence_state(sequence, Gtk::EventSequenceState::CLAIMED);
+                return;
+            }
+
+            *clear_on_release = is_plain_primary_click(event->get_button(), event->get_modifier_state()) &&
+                is_empty_view_space(view, view_x, view_y);
+        },
+        false);
+    controller->signal_released().connect(
+        [&view, controller_ptr, clear_on_release](int /*n_press*/, double const view_x, double const view_y) {
+            if (!std::exchange(*clear_on_release, false)) {
+                return;
+            }
+
+            auto const event = controller_ptr->get_last_event(controller_ptr->get_current_sequence());
+            if (event != nullptr && event->get_event_type() == Gdk::Event::Type::BUTTON_RELEASE &&
+                event->get_button() == GDK_BUTTON_PRIMARY && is_empty_view_space(view, view_x, view_y)) {
+                unselect_all(view);
+            }
+        });
     view.add_controller(controller);
 #else
-    if (press_callback) {
-        view.signal_button_press_event().connect(
-            [press_callback](GdkEventButton* event) {
-                return press_callback(event->button, event->state, event->x, event->y, event->button == GDK_BUTTON_SECONDARY);
-            },
-            false);
-    }
-    view.signal_button_release_event().connect([&view](GdkEventButton* event) {
-        on_item_view_button_released(view, event->x, event->y);
+    view.signal_button_press_event().connect(
+        [&view, press_callback, clear_on_release](GdkEventButton* const event) {
+            *clear_on_release = false;
+
+            auto const bin_window = view.get_bin_window();
+            if (!bin_window || event->window != bin_window->gobj() || event->type != GDK_BUTTON_PRESS) {
+                return false;
+            }
+
+            if (press_callback &&
+                press_callback(event->button, event->state, event->x, event->y, event->button == GDK_BUTTON_SECONDARY)) {
+                return true;
+            }
+
+            *clear_on_release = is_plain_primary_click(event->button, event->state) &&
+                is_empty_bin_window_space(view, event->x, event->y);
+            return false;
+        },
+        false);
+    view.signal_button_release_event().connect([&view, clear_on_release](GdkEventButton* const event) {
+        if (auto const bin_window = view.get_bin_window(); std::exchange(*clear_on_release, false) && bin_window &&
+            event->window == bin_window->gobj() && event->button == GDK_BUTTON_PRIMARY &&
+            is_empty_bin_window_space(view, event->x, event->y)) {
+            unselect_all(view);
+        }
         return false;
     });
 #endif
@@ -458,44 +591,22 @@ void setup_item_view_button_event_handling(
 
 #endif
 
-namespace
-{
-
-void object_signal_notify_callback(GObject* object, GParamSpec* /*param_spec*/, gpointer data)
-{
-    if (object != nullptr && data != nullptr) {
-        if (auto const* const slot = Glib::SignalProxyBase::data_to_slot(data); slot != nullptr) {
-            // NOLINTNEXTLINE(cppcoreguidelines-pro-type-static-cast-downcast)
-            (*static_cast<sigc::slot<TrObjectSignalNotifyCallback> const*>(slot))(Glib::wrap(object, true));
-        }
-    }
-}
-
-} // namespace
-
-Glib::SignalProxy<TrObjectSignalNotifyCallback> gtr_object_signal_notify(Glib::ObjectBase& object)
-{
-    static auto const object_signal_notify_info = Glib::SignalProxyInfo{
-        .signal_name = "notify",
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        .callback = reinterpret_cast<GCallback>(&object_signal_notify_callback),
-        // NOLINTNEXTLINE(cppcoreguidelines-pro-type-reinterpret-cast)
-        .notify_callback = reinterpret_cast<GCallback>(&object_signal_notify_callback),
-    };
-
-    return { &object, &object_signal_notify_info };
-}
-
-void gtr_object_notify_emit(Glib::ObjectBase& object)
-{
-    // NOLINTNEXTLINE(*-vararg)
-    g_signal_emit_by_name(object.gobj(), "notify", nullptr);
-}
-
 void gtr_open_file(std::string_view const filename)
 {
-    auto const filename_ustr = Glib::ustring{ filename.data(), filename.size() };
-    gtr_open_uri(Glib::filename_to_uri(filename_ustr).raw());
+    if (std::empty(filename)) {
+        return;
+    }
+
+    try {
+        gtr_open_uri(Glib::filename_to_uri(std::string{ filename }).raw());
+    } catch (Glib::ConvertError const& e) {
+        gtr_warning(
+            fmt::format(
+                "Couldn't convert filename '{path}' to URI: {error} ({error_code})",
+                fmt::arg("path", Glib::filename_display_name(std::string{ filename })),
+                fmt::arg("error", TR_GLIB_EXCEPTION_WHAT(e)),
+                fmt::arg("error_code", static_cast<int>(e.code()))));
+    }
 }
 
 void gtr_open_uri(std::string_view const uri)
@@ -553,6 +664,13 @@ public:
 EnumComboModelColumns const enum_combo_cols;
 
 } // namespace
+
+Gtk::TreeModel::iterator gtr_get_row(Glib::RefPtr<Gtk::ListStore> const& store, size_t const row)
+{
+    // O(log n), where stepping an iterator to the row is O(n)
+    auto children = store->children();
+    return row < children.size() ? store->get_iter(Gtk::TreeModel::Path(1U, static_cast<int>(row))) : children.end();
+}
 
 void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value)
 {
@@ -614,53 +732,41 @@ void gtr_priority_combo_init(Gtk::ComboBox& combo)
         });
 }
 
-void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible)
+void gtr_window_set_visible(Gtk::Window& root, bool const is_visible)
 {
     static auto const child_hidden_key = Glib::Quark("gtr-child-hidden");
 
-    auto* const widget_as_window = dynamic_cast<Gtk::Window*>(&widget);
-    if (widget_as_window == nullptr) {
-        widget.set_visible(is_visible);
-        return;
-    }
+    // Collect `root` and its affected transient descendants in parent-before-child order.
+    auto const toplevels = Gtk::Window::list_toplevels();
+    auto windows = std::vector<Gtk::Window*>{ &root };
 
-    /* toggle the transient children, too */
-    auto windows = std::stack<Gtk::Window*>();
-    windows.push(widget_as_window);
-
-    while (!windows.empty()) {
-        auto* const window = windows.top();
-        bool transient_child_found = false;
-
-        for (auto* const top_level_window : Gtk::Window::list_toplevels()) {
+    for (std::size_t i = 0U; i < std::size(windows); ++i) {
+        auto* const parent = windows[i];
+        for (auto* const toplevel : toplevels) {
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
-            if (top_level_window->get_window_type() != Gtk::WINDOW_TOPLEVEL) {
+            if (toplevel->get_window_type() != Gtk::WINDOW_TOPLEVEL) {
                 continue;
             }
 #endif
-
-            if (top_level_window->get_transient_for() != window || top_level_window->get_visible() == is_visible) {
-                continue;
+            if (toplevel->get_transient_for() == parent &&
+                (is_visible ? toplevel->get_data(child_hidden_key) != nullptr : toplevel->get_visible())) {
+                windows.push_back(toplevel);
             }
-
-            windows.push(top_level_window);
-            transient_child_found = true;
-            break;
         }
+    }
 
-        if (transient_child_found) {
-            continue;
-        }
-
-        if (is_visible && window->get_data(child_hidden_key) != nullptr) {
+    if (is_visible) {
+        for (auto* const window : windows) {
             window->steal_data(child_hidden_key);
             window->set_visible(true);
-        } else if (!is_visible) {
-            window->set_data(child_hidden_key, GINT_TO_POINTER(1));
+        }
+    } else {
+        for (auto* const window : std::views::reverse(windows)) {
+            if (window != &root) {
+                window->set_data(child_hidden_key, GINT_TO_POINTER(1));
+            }
             window->set_visible(false);
         }
-
-        windows.pop();
     }
 }
 
@@ -677,6 +783,18 @@ Gtk::Window& gtr_widget_get_window(Gtk::Widget& widget)
 #endif
 }
 
+sigc::connection gtr_widget_on_focus_enter(Gtk::Widget& widget, sigc::slot<void()> const& callback)
+{
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    auto const controller = Gtk::EventControllerFocus::create();
+    widget.add_controller(controller);
+    return controller->signal_enter().connect(callback);
+#else
+    widget.add_events(Gdk::FOCUS_CHANGE_MASK);
+    return widget.signal_focus_in_event().connect_notify(sigc::hide<0>(callback));
+#endif
+}
+
 sigc::connection gtr_widget_on_focus_leave(Gtk::Widget& widget, sigc::slot<void()> const& callback)
 {
 #if GTKMM_CHECK_VERSION(4, 0, 0)
@@ -689,26 +807,66 @@ sigc::connection gtr_widget_on_focus_leave(Gtk::Widget& widget, sigc::slot<void(
 #endif
 }
 
+void gtr_popover_set_child(Gtk::Popover& popover, Gtk::Widget& child)
+{
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    popover.set_child(child);
+#else
+    if (auto const* const old_child = popover.get_child(); old_child != nullptr) {
+        popover.remove();
+        // Gtk::Container::remove() leaves a removed managed child floating for the caller to delete.
+        // NOLINTNEXTLINE(cppcoreguidelines-owning-memory)
+        delete old_child;
+    }
+    popover.add(child);
+#endif
+}
+
+void gtr_popover_unparent([[maybe_unused]] Gtk::Popover& popover)
+{
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    popover.unparent();
+#endif
+}
+
+void gtr_popover_attach(Gtk::Popover& popover, Gtk::Widget& parent)
+{
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    popover.set_parent(parent);
+    parent.signal_destroy().connect(sigc::mem_fun(popover, &Gtk::Widget::unparent));
+#else
+    popover.set_relative_to(parent);
+#endif
+    popover.set_position(TR_GTK_POSITION_TYPE(BOTTOM));
+}
+
+void gtr_native_dialog_destroy(Gtk::NativeDialog& dialog)
+{
+    gtk_native_dialog_destroy(GTK_NATIVE_DIALOG(dialog.gobj()));
+}
+
 void gtr_widget_on_drop(Gtk::Widget& widget, TrDroppedFiles on_files, TrDroppedText on_text)
 {
 #if GTKMM_CHECK_VERSION(4, 0, 0)
-    using FileListValue = Glib::Value<GSList*>;
     using StringValue = Glib::Value<Glib::ustring>;
 
     auto const controller = Gtk::DropTarget::create(G_TYPE_INVALID, Gdk::DragAction::COPY);
     controller->set_gtypes(
-        on_text ? std::vector<GType>{ StringValue::value_type(), GDK_TYPE_FILE_LIST } :
+        on_text ? std::vector<GType>{ GDK_TYPE_FILE_LIST, StringValue::value_type() } :
                   std::vector<GType>{ GDK_TYPE_FILE_LIST });
     controller->signal_drop().connect(
         [on_files = std::move(on_files),
          on_text = std::move(on_text)](Glib::ValueBase const& value, double /*x*/, double /*y*/) {
             if (G_VALUE_HOLDS(value.gobj(), GDK_TYPE_FILE_LIST)) {
-                auto files = FileListValue{};
-                files.init(value.gobj());
+                auto* const file_list = static_cast<GdkFileList*>(g_value_get_boxed(value.gobj()));
+                if (file_list == nullptr) {
+                    return false;
+                }
+
                 return on_files(
                     Glib::SListHandler<Glib::RefPtr<Gio::File>>::slist_to_vector(
-                        files.get(),
-                        Glib::OwnershipType::OWNERSHIP_NONE));
+                        gdk_file_list_get_files(file_list),
+                        Glib::OwnershipType::OWNERSHIP_SHALLOW));
             }
 
             if (on_text && G_VALUE_HOLDS(value.gobj(), StringValue::value_type())) {
@@ -778,13 +936,17 @@ std::optional<double> gtr_spin_parse_number(Glib::ustring const& text)
         }
         value = (value * 10) + g_unichar_digit_value(*it);
     }
+    if (!std::isfinite(value)) {
+        return {};
+    }
     return negative ? -value : value;
 }
 
 double gtr_spin_round(Gtk::SpinButton const& spin, double const value) noexcept
 {
     auto const scale = std::pow(10.0, spin.get_digits());
-    return std::round(value * scale) / scale;
+    auto const scaled = value * scale;
+    return std::isfinite(scaled) ? std::round(scaled) / scale : value;
 }
 
 sigc::connection gtr_spin_on_input(Gtk::SpinButton& spin, TrSpinTextParser parse)
@@ -872,6 +1034,37 @@ void gtr_window_close_now(Gtk::Window& window)
 #endif
 }
 
+bool gtr_window_is_maximized(Gtk::Window const& window)
+{
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    return window.is_maximized();
+#else
+    auto const gdk_window = window.get_window();
+    return gdk_window != nullptr && (gdk_window->get_state() & Gdk::WINDOW_STATE_MAXIMIZED) != 0;
+#endif
+}
+
+void gtr_window_set_size(Gtk::Window& window, int const width, int const height)
+{
+    window.IF_GTKMM4(set_default_size, resize)(width, height);
+}
+
+void gtr_window_get_size(Gtk::Window const& window, int& width, int& height)
+{
+    window.IF_GTKMM4(get_default_size, get_size)(width, height);
+}
+
+void gtr_window_on_size_changed(Gtk::Window& window, sigc::slot<void()> const& callback)
+{
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+    window.property_default_width().signal_changed().connect(callback);
+    window.property_default_height().signal_changed().connect(callback);
+    window.property_maximized().signal_changed().connect(callback);
+#else
+    window.signal_size_allocate().connect(sigc::hide<0>(callback));
+#endif
+}
+
 void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_list::ParseError const& error)
 {
     auto const* fmt_str = "";
@@ -902,6 +1095,30 @@ void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_list::ParseErr
     gtr_show_error(gtr_widget_get_window(view), text);
 }
 
+void gtr_dialog_show(std::shared_ptr<Gtk::Dialog> dialog, Gtk::Window& parent, std::function<void(int)> on_response)
+{
+    auto* const raw = dialog.get();
+    g_signal_connect_object(
+        parent.gobj(),
+        "destroy",
+        G_CALLBACK(+[](GtkDialog* const target, GtkWindow* const /*owner*/) {
+            if (auto* const wrapped = Glib::wrap(target)) {
+                wrapped->response(TR_GTK_RESPONSE_TYPE(DELETE_EVENT));
+            }
+        }),
+        raw->gobj(),
+        G_CONNECT_SWAPPED);
+
+    raw->signal_response().connect(
+        [dialog = std::move(dialog), on_response = std::move(on_response)](int const response) mutable {
+            // The callback, and any signal connections it holds, go before `owned` tears down the dialog.
+            if (auto const owned = std::exchange(dialog, {}); owned && on_response) {
+                std::exchange(on_response, {})(response);
+            }
+        });
+    raw->show();
+}
+
 void gtr_show_error(Gtk::Window& parent, Glib::ustring const& primary, Glib::ustring const& secondary)
 {
     auto w = std::make_shared<Gtk::MessageDialog>(
@@ -914,8 +1131,7 @@ void gtr_show_error(Gtk::Window& parent, Glib::ustring const& primary, Glib::ust
     if (!std::empty(secondary)) {
         w->set_secondary_text(secondary);
     }
-    w->signal_response().connect([w](int /*response*/) mutable { w.reset(); });
-    w->show();
+    gtr_dialog_show(std::move(w), parent);
 }
 
 std::string gtr_activation_token()
@@ -924,9 +1140,9 @@ std::string gtr_activation_token()
         return token;
     }
 
+#if GTKMM_CHECK_VERSION(4, 0, 0)
     // GTK 4 moves the token into a GDK stash with no public getter. GTK's add_platform_data
     // fills platform data from that stash, so build it on a throwaway app and read it back.
-    // GTK 3 leaves the environment alone this early, so the code above answers there.
     // NOLINTNEXTLINE(*-vararg)
     auto* const app = G_APPLICATION(g_object_new(GTK_TYPE_APPLICATION, "flags", G_APPLICATION_NON_UNIQUE, nullptr));
 
@@ -943,10 +1159,19 @@ std::string gtr_activation_token()
     g_variant_unref(data);
     g_object_unref(app);
     return ret;
+#else
+    return {};
+#endif
 }
 
 void gtr_read_clipboard_text(std::function<void(Glib::ustring const& selection, Glib::ustring const& clipboard)> const& on_read)
 {
+    auto const display = Gdk::Display::get_default();
+    if (!display) {
+        on_read({}, {});
+        return;
+    }
+
 #if GTKMM_CHECK_VERSION(4, 0, 0)
     auto const read = [](Glib::RefPtr<Gdk::Clipboard> const& clipboard, std::function<void(Glib::ustring const&)> on_text) {
         clipboard->read_text_async([clipboard, on_text = std::move(on_text)](Glib::RefPtr<Gio::AsyncResult>& result) {
@@ -960,16 +1185,25 @@ void gtr_read_clipboard_text(std::function<void(Glib::ustring const& selection, 
         });
     };
 
-    read(Gdk::Display::get_default()->get_primary_clipboard(), [read, on_read](Glib::ustring const& selection) {
-        read(Gdk::Display::get_default()->get_clipboard(), [selection, on_read](Glib::ustring const& clipboard) {
-            on_read(selection, clipboard);
-        });
+    read(display->get_primary_clipboard(), [display, read, on_read](Glib::ustring const& selection) {
+        read(display->get_clipboard(), [selection, on_read](Glib::ustring const& clipboard) { on_read(selection, clipboard); });
     });
 #else
-    on_read(
-        Gtk::Clipboard::get(GDK_SELECTION_PRIMARY)->wait_for_text(),
-        Gtk::Clipboard::get(GDK_SELECTION_CLIPBOARD)->wait_for_text());
+    auto const primary = Gtk::Clipboard::get_for_display(display, GDK_SELECTION_PRIMARY);
+    primary->request_text([display, on_read](Glib::ustring const& selection) {
+        auto const clipboard = Gtk::Clipboard::get_for_display(display, GDK_SELECTION_CLIPBOARD);
+        clipboard->request_text([selection, on_read](Glib::ustring const& text) { on_read(selection, text); });
+    });
 #endif
+}
+
+void gtr_write_clipboard_text(Glib::ustring const& text)
+{
+    if (auto const display = Gdk::Display::get_default()) {
+        IF_GTKMM4(display->get_clipboard(), Gtk::Clipboard::get_for_display(display, GDK_SELECTION_CLIPBOARD))->set_text(text);
+        IF_GTKMM4(display->get_primary_clipboard(), Gtk::Clipboard::get_for_display(display, GDK_SELECTION_PRIMARY))
+            ->set_text(text);
+    }
 }
 
 void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const& buffer)

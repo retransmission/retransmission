@@ -25,9 +25,10 @@
 .Nd a bittorrent client
 .Sh SYNOPSIS
 .Nm retransmission-gtk
-.Fl ?
+.Fl ? | Fl v
 .Nm
-.Op Fl pqm
+.Op Fl pm
+.Op Fl g Ar directory
 .Op Ar torrent-file ...
 .Sh DESCRIPTION
 .Nm
@@ -41,6 +42,8 @@ information on the BitTorrent protocol see http://www.bittorrent.org/
 .Bl -tag -width Ds
 .It Fl ? Fl -help
 Show help options
+.It Fl v Fl -version
+Show version number and exit
 .It Fl p Fl -paused
 Start with all torrents paused
 .It Fl m Fl -minimized
@@ -100,7 +103,6 @@ and
 .Xr retransmission-create 1 ,
 .Xr retransmission-daemon 1 ,
 .Xr retransmission-edit 1 ,
-.Xr retransmission-gtk 1 ,
 .Xr retransmission-qt 1 ,
 .Xr retransmission-remote 1 ,
 .Xr retransmission-show 1

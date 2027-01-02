@@ -11,89 +11,87 @@
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
 #include "Utils.h"
 
-#include <gtkmm/liststore.h>
+#include <sigc++/adaptors/hide.h>
+#include <sigc++/functors/mem_fun.h>
 
-#include <algorithm>
 #include <iterator>
 #endif
 
+#if GTKMM_CHECK_VERSION(4, 0, 0)
+
 template<typename ItemT>
 SortListModel<ItemT>::SortListModel(Glib::RefPtr<Gio::ListModel> const& model, Glib::RefPtr<SorterType> const& sorter)
-#if GTKMM_CHECK_VERSION(4, 0, 0)
     : Gtk::SortListModel(model, sorter)
 {
 }
-#else
-    : Gtk::TreeModelSort(Gtk::ListStore::create(ItemT::get_columns()))
-{
-    follow(model);
 
+#else
+
+template<typename ItemT>
+SortListModel<ItemT>::SortListModel(Glib::RefPtr<Gio::ListModel> const& model, Glib::RefPtr<SorterType> const& sorter)
+    : Gtk::ListStore(ItemT::get_columns())
+    , model_(model)
+    , sorter_(sorter)
+{
+    sort();
+    set_sort_column(DEFAULT_SORT_COLUMN_ID, Gtk::SORT_ASCENDING);
+    sorter_->signal_changed().connect(sigc::hide(sigc::mem_fun(*this, &SortListModel::sort)));
+
+    on_items_changed(0U, 0U, model_->get_n_items());
+    model_->signal_items_changed().connect(sigc::mem_fun(*this, &SortListModel::on_items_changed));
+}
+
+template<typename ItemT>
+void SortListModel<ItemT>::sort()
+{
     static auto const& self_col = ItemT::get_columns().self;
 
-    auto const sort_func = [sorter](const_iterator const& lhs, const_iterator const& rhs) {
-        auto const* const lhs_self = lhs->get_value(self_col);
-        auto const* const rhs_self = rhs->get_value(self_col);
-
-        if (lhs_self == nullptr && rhs_self == nullptr) {
-            g_return_val_if_reached(0);
-        }
-
-        g_return_val_if_fail(lhs_self != nullptr, -1);
-        g_return_val_if_fail(rhs_self != nullptr, 1);
-
-        return sorter->compare(*lhs_self, *rhs_self);
-    };
-
-    set_default_sort_func(sort_func);
-
-    signal_changed_tag_ = sorter->signal_changed().connect(
-        [this, sort_func](auto /*changes*/) { set_default_sort_func(sort_func); });
+    // setting it sorts the rows
+    set_default_sort_func([sorter_ptr = sorter_.get()](const_iterator const& lhs, const_iterator const& rhs) {
+        return sorter_ptr->compare(*lhs->get_value(self_col), *rhs->get_value(self_col));
+    });
 }
 
 template<typename ItemT>
-SortListModel<ItemT>::~SortListModel()
+void SortListModel<ItemT>::item_changed(guint const position)
 {
-    signal_changed_tag_.disconnect();
-    items_changed_tag_.disconnect();
-    std::ranges::for_each(row_tags_, &sigc::connection::disconnect);
+    auto const& row = rows_[position];
+    row_changed(get_path(row), row);
 }
 
 template<typename ItemT>
-void SortListModel<ItemT>::follow(Glib::RefPtr<Gio::ListModel> const& model)
+void SortListModel<ItemT>::on_items_changed(guint const position, guint const removed, guint const added)
 {
-    auto const on_items_changed = [this, model = model.get()](guint position, guint removed, guint added) {
-        static auto const& columns = ItemT::get_columns();
-        auto const store = gtr_ptr_static_cast<Gtk::ListStore>(get_model());
+    static auto const& self_col = ItemT::get_columns().self;
 
-        auto const tags = std::next(row_tags_.begin(), position);
-        std::ranges::for_each(tags, std::next(tags, removed), &sigc::connection::disconnect);
-        row_tags_.erase(tags, std::next(tags, removed));
+    auto const old_rows = std::next(rows_.begin(), position);
+    for (auto row = old_rows; row != std::next(old_rows, removed); ++row) {
+        erase(*row);
+    }
+    rows_.erase(old_rows, std::next(old_rows, removed));
 
-        for (auto row = std::next(store->children().begin(), position), end = std::next(row, removed); row != end;) {
-            row = store->erase(row);
-        }
+    // add many, then sort once
+    if (added > 1U) {
+        set_sort_column(GTK_TREE_SORTABLE_UNSORTED_SORT_COLUMN_ID, Gtk::SORT_ASCENDING);
+    }
 
-        for (auto i = 0U; i < added; ++i) {
-            auto* const item = gtr_ptr_dynamic_cast<ItemT>(model->get_object(position + i)).get();
+    auto new_rows = std::vector<Gtk::TreeModel::iterator>{};
+    new_rows.reserve(added);
+    for (auto i = 0U; i < added; ++i) {
+        // filled as it is inserted, since the sort and the filter read a row as soon as it appears
+        auto self = Glib::Value<ItemT*>{};
+        self.init(self_col.type());
+        self.set(gtr_ptr_dynamic_cast<ItemT>(model_->get_object(position + i)).get());
+        auto column = self_col.index();
+        auto iter = GtkTreeIter{};
+        gtk_list_store_insert_with_valuesv(gobj(), &iter, -1, &column, self.gobj(), 1);
+        new_rows.emplace_back(GTK_TREE_MODEL(gobj()), &iter);
+    }
+    rows_.insert(std::next(rows_.begin(), position), new_rows.begin(), new_rows.end());
 
-            // filled as it is inserted, since the sort reads a row as soon as it appears
-            auto self = Glib::Value<ItemT*>{};
-            self.init(columns.self.type());
-            self.set(item);
-            auto column = columns.self.index();
-            gtk_list_store_insert_with_valuesv(store->gobj(), nullptr, static_cast<int>(position + i), &column, self.gobj(), 1);
-
-            // tells the views, and the sort, that the row changed
-            auto const row = store->children()[position + i];
-            row_tags_.insert(
-                std::next(row_tags_.begin(), position + i),
-                gtr_object_signal_notify(*item).connect(
-                    [store = store.get(), row](auto const& /*object*/) { store->row_changed(store->get_path(row), row); }));
-        }
-    };
-
-    items_changed_tag_ = model->signal_items_changed().connect(on_items_changed);
-    on_items_changed(0, 0, model->get_n_items());
+    if (added > 1U) {
+        set_sort_column(DEFAULT_SORT_COLUMN_ID, Gtk::SORT_ASCENDING);
+    }
 }
 
 #endif

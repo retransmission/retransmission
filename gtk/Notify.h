@@ -12,6 +12,7 @@ class Session;
 } // namespace tr::app
 
 void gtr_notify_init();
+void gtr_notify_shutdown();
 
 // Shows `notice`. Picking its action runs it on `core`.
 void gtr_notify(tr::app::Session& core, tr::app::Notice const& notice);

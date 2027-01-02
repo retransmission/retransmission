@@ -75,7 +75,7 @@
     </submenu>
     <submenu>
       <attribute name="label" translatable="yes">_Torrent</attribute>
-      <section>
+      <section id="torrent-info-section">
         <item>
           <attribute name="action">win.show-torrent-properties</attribute>
           <attribute name="icon">document-properties</attribute>
@@ -89,7 +89,7 @@
           <attribute name="accel">&lt;control&gt;E</attribute>
         </item>
       </section>
-      <section>
+      <section id="torrent-transfer-section">
         <item>
           <attribute name="action">win.torrent-start</attribute>
           <attribute name="icon">media-playback-start</attribute>
@@ -139,7 +139,7 @@
           <attribute name="accel">&lt;control&gt;P</attribute>
         </item>
       </section>
-      <section>
+      <section id="torrent-data-section">
         <item>
           <attribute name="action">win.relocate-torrent</attribute>
           <attribute name="label" translatable="yes">Set _Location…</attribute>
@@ -155,7 +155,7 @@
           <attribute name="label" translatable="yes">_Copy Magnet Link to Clipboard</attribute>
         </item>
       </section>
-      <section>
+      <section id="torrent-remove-section">
         <item>
           <attribute name="action">win.remove-torrent</attribute>
           <attribute name="icon">list-remove</attribute>
@@ -193,7 +193,7 @@
           <attribute name="label" translatable="yes">_Statusbar</attribute>
         </item>
       </section>
-      <section>
+      <section id="torrent-sort-section">
         <item>
           <attribute name="action">win.sort-torrents</attribute>
           <attribute name="label" translatable="yes">Sort by _Activity</attribute>
@@ -240,7 +240,7 @@
           <attribute name="target">sort_by_eta</attribute>
         </item>
       </section>
-      <section>
+      <section id="torrent-sort-reverse-section">
         <item>
           <attribute name="action">win.sort-reversed</attribute>
           <attribute name="label" translatable="yes">Re_verse Sort Order</attribute>
@@ -281,158 +281,12 @@
     </submenu>
   </menu>
 
+  <!-- Actions.cc adds the main menu's torrent and sort sections -->
   <menu id="main-window-popup">
     <section>
-      <item>
-        <attribute name="action">win.show-torrent-properties</attribute>
-        <attribute name="icon">document-properties</attribute>
-        <attribute name="label" translatable="yes">_Properties</attribute>
-        <attribute name="accel">&lt;alt&gt;Return</attribute>
-      </item>
-      <item>
-        <attribute name="action">win.open-torrent-folder</attribute>
-        <attribute name="icon">document-open</attribute>
-        <attribute name="label" translatable="yes">Open Fold_er</attribute>
-        <attribute name="accel">&lt;control&gt;E</attribute>
-      </item>
-    </section>
-    <section>
-      <submenu>
+      <submenu id="popup-sort-submenu">
         <attribute name="label" translatable="yes">_Sort Torrents By</attribute>
-        <section>
-          <item>
-            <attribute name="action">win.sort-torrents</attribute>
-            <attribute name="label" translatable="yes">Sort by _Activity</attribute>
-            <attribute name="target">sort_by_activity</attribute>
-          </item>
-          <item>
-            <attribute name="action">win.sort-torrents</attribute>
-            <attribute name="label" translatable="yes">Sort by A_ge</attribute>
-            <attribute name="target">sort_by_age</attribute>
-          </item>
-          <item>
-            <attribute name="action">win.sort-torrents</attribute>
-            <attribute name="label" translatable="yes">Sort by _Name</attribute>
-            <attribute name="target">sort_by_name</attribute>
-          </item>
-          <item>
-            <attribute name="action">win.sort-torrents</attribute>
-            <attribute name="label" translatable="yes">Sort by _Progress</attribute>
-            <attribute name="target">sort_by_progress</attribute>
-          </item>
-          <item>
-            <attribute name="action">win.sort-torrents</attribute>
-            <attribute name="label" translatable="yes">Sort by _Queue</attribute>
-            <attribute name="target">sort_by_queue</attribute>
-          </item>
-          <item>
-            <attribute name="action">win.sort-torrents</attribute>
-            <attribute name="label" translatable="yes">Sort by Rati_o</attribute>
-            <attribute name="target">sort_by_ratio</attribute>
-          </item>
-          <item>
-            <attribute name="action">win.sort-torrents</attribute>
-            <attribute name="label" translatable="yes">Sort by Si_ze</attribute>
-            <attribute name="target">sort_by_size</attribute>
-          </item>
-          <item>
-            <attribute name="action">win.sort-torrents</attribute>
-            <attribute name="label" translatable="yes">Sort by Stat_e</attribute>
-            <attribute name="target">sort_by_state</attribute>
-          </item>
-          <item>
-            <attribute name="action">win.sort-torrents</attribute>
-            <attribute name="label" translatable="yes">Sort by Time _Left</attribute>
-            <attribute name="target">sort_by_eta</attribute>
-          </item>
-        </section>
-        <section>
-          <item>
-            <attribute name="action">win.sort-reversed</attribute>
-            <attribute name="label" translatable="yes">Re_verse Sort Order</attribute>
-          </item>
-        </section>
       </submenu>
-    </section>
-    <section>
-      <item>
-        <attribute name="action">win.torrent-start</attribute>
-        <attribute name="icon">media-playback-start</attribute>
-        <attribute name="label" translatable="yes">_Start</attribute>
-        <attribute name="accel">&lt;control&gt;S</attribute>
-      </item>
-      <item>
-        <attribute name="action">win.torrent-start-now</attribute>
-        <attribute name="icon">media-playback-start</attribute>
-        <attribute name="label" translatable="yes">Start _Now</attribute>
-        <attribute name="accel">&lt;shift&gt;&lt;control&gt;S</attribute>
-      </item>
-      <item>
-        <attribute name="action">win.torrent-reannounce</attribute>
-        <attribute name="icon">network-workgroup</attribute>
-        <attribute name="label" translatable="yes">Ask Tracker for _More Peers</attribute>
-      </item>
-      <submenu>
-        <attribute name="label" translatable="yes">_Queue</attribute>
-        <section>
-          <item>
-            <attribute name="action">win.queue-move-top</attribute>
-            <attribute name="icon">go-top</attribute>
-            <attribute name="label" translatable="yes">Move to _Top</attribute>
-          </item>
-          <item>
-            <attribute name="action">win.queue-move-up</attribute>
-            <attribute name="icon">go-up</attribute>
-            <attribute name="label" translatable="yes">Move _Up</attribute>
-          </item>
-          <item>
-            <attribute name="action">win.queue-move-down</attribute>
-            <attribute name="icon">go-down</attribute>
-            <attribute name="label" translatable="yes">Move _Down</attribute>
-          </item>
-          <item>
-            <attribute name="action">win.queue-move-bottom</attribute>
-            <attribute name="icon">go-bottom</attribute>
-            <attribute name="label" translatable="yes">Move to _Bottom</attribute>
-          </item>
-        </section>
-      </submenu>
-      <item>
-        <attribute name="action">win.torrent-stop</attribute>
-        <attribute name="icon">media-playback-pause</attribute>
-        <attribute name="label" translatable="yes">_Pause</attribute>
-        <attribute name="accel">&lt;control&gt;P</attribute>
-      </item>
-    </section>
-    <section>
-      <item>
-        <attribute name="action">win.relocate-torrent</attribute>
-        <attribute name="label" translatable="yes">Set _Location…</attribute>
-      </item>
-      <item>
-        <attribute name="action">win.torrent-verify</attribute>
-        <attribute name="label" translatable="yes">_Verify Local Data</attribute>
-        <attribute name="accel">&lt;control&gt;V</attribute>
-      </item>
-      <item>
-        <attribute name="action">win.copy-magnet-link-to-clipboard</attribute>
-        <attribute name="icon">edit-copy</attribute>
-        <attribute name="label" translatable="yes">_Copy Magnet Link to Clipboard</attribute>
-      </item>
-    </section>
-    <section>
-      <item>
-        <attribute name="action">win.remove-torrent</attribute>
-        <attribute name="icon">list-remove</attribute>
-        <attribute name="label" translatable="yes" comments="Removes the torrent from the list and keeps its downloaded files">_Remove</attribute>
-        <attribute name="accel">Delete</attribute>
-      </item>
-      <item>
-        <attribute name="action">win.delete-torrent</attribute>
-        <attribute name="icon">edit-delete</attribute>
-        <attribute name="label" translatable="yes">_Delete Files and Remove</attribute>
-        <attribute name="accel">&lt;shift&gt;Delete</attribute>
-      </item>
     </section>
   </menu>
 
@@ -449,7 +303,6 @@
         <attribute name="action">win.open-torrent-from-url</attribute>
         <attribute name="icon">document-open</attribute>
         <attribute name="label" translatable="yes">Open _URL…</attribute>
-        <attribute name="accel"></attribute>
       </item>
     </section>
     <section>
