@@ -41,3 +41,7 @@ endif()
 if(TARGET retransmission-remote-test)
     add_dependencies(all-tests retransmission-remote-test)
 endif()
+
+if(CMAKE_SYSTEM_NAME STREQUAL "Darwin")
+    add_subdirectory(macosx)
+endif()

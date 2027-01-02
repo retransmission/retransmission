@@ -4,21 +4,7 @@
 
 @import AppKit;
 
-typedef NSString* FilterType NS_TYPED_EXTENSIBLE_ENUM;
-
-extern FilterType const FilterTypeNone;
-extern FilterType const FilterTypeActive;
-extern FilterType const FilterTypeDownload;
-extern FilterType const FilterTypeSeed;
-extern FilterType const FilterTypePause;
-extern FilterType const FilterTypeError;
-
-typedef NSString* FilterSearchType NS_TYPED_EXTENSIBLE_ENUM;
-
-extern FilterSearchType const FilterSearchTypeName;
-extern FilterSearchType const FilterSearchTypeTracker;
-
-extern NSInteger const kGroupFilterAllTag;
+#import "TorrentFilter.h"
 
 @interface FilterBarController : NSTitlebarAccessoryViewController<NSMenuItemValidation, NSSearchFieldDelegate, NSMenuDelegate>
 

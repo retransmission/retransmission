@@ -5,7 +5,6 @@
 @import Sparkle;
 @import QuickLookUI;
 
-#include <atomic> /* atomic, atomic_fetch_add_explicit, memory_order_relaxed */
 #include <iterator>
 #include <memory>
 #include <string_view>
@@ -32,6 +31,7 @@
 #import "AutoImportController.h"
 #import "Torrent.h"
 #import "TorrentGroup.h"
+#import "TorrentFilter.h"
 #import "TorrentSortDescriptors.h"
 #import "TorrentTableView.h"
 #import "TorrentContextMenuProvider.h"
@@ -2159,130 +2159,17 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)applyFilter
 {
-    NSString* filterType = [self.fDefaults stringForKey:@"Filter"];
-    BOOL filterActive = NO, filterDownload = NO, filterSeed = NO, filterPause = NO, filterError = NO, filterStatus = YES;
-    if ([filterType isEqualToString:FilterTypeActive]) {
-        filterActive = YES;
-    } else if ([filterType isEqualToString:FilterTypeDownload]) {
-        filterDownload = YES;
-    } else if ([filterType isEqualToString:FilterTypeSeed]) {
-        filterSeed = YES;
-    } else if ([filterType isEqualToString:FilterTypePause]) {
-        filterPause = YES;
-    } else if ([filterType isEqualToString:FilterTypeError]) {
-        filterError = YES;
-    } else {
-        filterStatus = NO;
-    }
-
-    NSInteger const groupFilterValue = [self.fDefaults integerForKey:@"FilterGroup"];
-    BOOL const filterGroup = groupFilterValue != kGroupFilterAllTag;
-
-    NSArray<NSString*>* searchStrings = self.fLayout.filterBar.searchStrings;
-    if (searchStrings && searchStrings.count == 0) {
-        searchStrings = nil;
-    }
-    BOOL const filterTracker = searchStrings && [[self.fDefaults stringForKey:@"FilterSearchType"] isEqualToString:FilterSearchTypeTracker];
-
-    std::atomic<int32_t> active{ 0 }, downloading{ 0 }, seeding{ 0 }, paused{ 0 }, error{ 0 };
-    // Pointers to be captured by Obj-C Block as const*
-    auto* activeRef = &active;
-    auto* downloadingRef = &downloading;
-    auto* seedingRef = &seeding;
-    auto* pausedRef = &paused;
-    auto* errorRef = &error;
-    //filter & get counts of each type
-    NSIndexSet* indexesOfNonFilteredTorrents = [self.fTorrents
-        indexesOfObjectsWithOptions:NSEnumerationConcurrent passingTest:^BOOL(Torrent* torrent, NSUInteger /*torrentIdx*/, BOOL* /*stopTorrentsEnumeration*/) {
-            //check status
-            if (torrent.active && !torrent.checkingWaiting) {
-                BOOL const isActive = torrent.transmitting;
-                if (isActive) {
-                    std::atomic_fetch_add_explicit(activeRef, 1, std::memory_order_relaxed);
-                }
-
-                if (torrent.seeding) {
-                    std::atomic_fetch_add_explicit(seedingRef, 1, std::memory_order_relaxed);
-                    if (filterStatus && !((filterActive && isActive) || filterSeed)) {
-                        return NO;
-                    }
-                } else {
-                    std::atomic_fetch_add_explicit(downloadingRef, 1, std::memory_order_relaxed);
-                    if (filterStatus && !((filterActive && isActive) || filterDownload)) {
-                        return NO;
-                    }
-                }
-            } else if (torrent.error) {
-                std::atomic_fetch_add_explicit(errorRef, 1, std::memory_order_relaxed);
-                if (filterStatus && !filterError) {
-                    return NO;
-                }
-            } else {
-                std::atomic_fetch_add_explicit(pausedRef, 1, std::memory_order_relaxed);
-                if (filterStatus && !filterPause) {
-                    return NO;
-                }
-            }
-
-            //checkGroup
-            if (filterGroup)
-                if (torrent.groupValue != groupFilterValue) {
-                    return NO;
-                }
-
-            //check text field
-            if (searchStrings) {
-                __block BOOL removeTextField = NO;
-                if (filterTracker) {
-                    NSArray<NSString*>* trackers = torrent.allTrackersFlat;
-
-                    //to count, we need each string in at least 1 tracker
-                    [searchStrings
-                        enumerateObjectsWithOptions:NSEnumerationConcurrent usingBlock:^(NSString* searchString, NSUInteger /*idx*/, BOOL* stop) {
-                            __block BOOL found = NO;
-                            [trackers enumerateObjectsWithOptions:NSEnumerationConcurrent
-                                                       usingBlock:^(NSString* tracker, NSUInteger /*trackerIdx*/, BOOL* stopEnumerateTrackers) {
-                                                           if ([tracker rangeOfString:searchString
-                                                                              options:(NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch)]
-                                                                   .location != NSNotFound) {
-                                                               found = YES;
-                                                               *stopEnumerateTrackers = YES;
-                                                           }
-                                                       }];
-                            if (!found) {
-                                removeTextField = YES;
-                                *stop = YES;
-                            }
-                        }];
-                } else {
-                    [searchStrings enumerateObjectsWithOptions:NSEnumerationConcurrent
-                                                    usingBlock:^(NSString* searchString, NSUInteger /*idx*/, BOOL* stop) {
-                                                        if ([torrent.name rangeOfString:searchString
-                                                                                options:(NSCaseInsensitiveSearch | NSDiacriticInsensitiveSearch)]
-                                                                .location == NSNotFound) {
-                                                            removeTextField = YES;
-                                                            *stop = YES;
-                                                        }
-                                                    }];
-                }
-
-                if (removeTextField) {
-                    return NO;
-                }
-            }
-
-            return YES;
-        }];
-
-    NSArray<Torrent*>* allTorrents = [self.fTorrents objectsAtIndexes:indexesOfNonFilteredTorrents];
-
-    //set button tooltips
-    if (self.fLayout.filterBar) {
-        [self.fLayout.filterBar setCountAll:self.fTorrents.count active:active.load() downloading:downloading.load()
-                                    seeding:seeding.load()
-                                     paused:paused.load()
-                                      error:error.load()];
-    }
+    TorrentFilterResult* result = FilterTorrents(
+        self.fTorrents,
+        [self.fDefaults stringForKey:@"Filter"],
+        [self.fDefaults integerForKey:@"FilterGroup"],
+        [self.fDefaults stringForKey:@"FilterSearchType"],
+        self.fLayout.filterBar.searchStrings);
+    NSArray<Torrent*>* allTorrents = result.torrents;
+    [self.fLayout.filterBar setCountAll:self.fTorrents.count active:result.active downloading:result.downloading
+                                seeding:result.seeding
+                                 paused:result.paused
+                                  error:result.error];
 
     //if either the previous or current lists are blank, set its value to the other
     BOOL const groupRows = allTorrents.count > 0 ?
@@ -2559,7 +2446,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     [self resetInfo]; //if group is already selected, but the torrents in it change
 
-    [self setBottomCountText:groupRows || filterStatus || filterGroup || searchStrings];
+    [self setBottomCountText:groupRows || result.filtering];
 
     if (self.fAddingTransfers) {
         self.fAddingTransfers = nil;

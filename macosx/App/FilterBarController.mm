@@ -7,18 +7,6 @@
 #import "NSStringAdditions.h"
 #import "NSImageAdditions.h"
 
-FilterType const FilterTypeNone = @"None";
-FilterType const FilterTypeActive = @"Active";
-FilterType const FilterTypeDownload = @"Download";
-FilterType const FilterTypeSeed = @"Seed";
-FilterType const FilterTypePause = @"Pause";
-FilterType const FilterTypeError = @"Error";
-
-FilterSearchType const FilterSearchTypeName = @"Name";
-FilterSearchType const FilterSearchTypeTracker = @"Tracker";
-
-NSInteger const kGroupFilterAllTag = -2;
-
 typedef NS_ENUM(NSInteger, FilterTypeTag) {
     FilterTypeTagName = 401,
     FilterTypeTagTracker = 402,
