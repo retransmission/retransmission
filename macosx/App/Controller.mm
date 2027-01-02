@@ -25,6 +25,7 @@
 #import "CocoaCompatibility.h"
 
 #import "Controller.h"
+#import "TorrentFileActionsController.h"
 #import "TorrentOpeningController.h"
 #import "TorrentURLParser.h"
 #import "UserNotificationController.h"
@@ -53,7 +54,6 @@
 #import "GlobalOptionsPopoverViewController.h"
 #import "MainToolbarController.h"
 #import "MainWindowLayoutController.h"
-#import "FileRenameSheetController.h"
 #import "BonjourController.h"
 #import "Badger.h"
 #import "DragOverlayWindow.h"
@@ -230,7 +230,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, TorrentAddCoordinatorDelegate, TorrentOpeningControllerDelegate, UserNotificationControllerDelegate>
+@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, TorrentFileActionsControllerDelegate, TorrentAddCoordinatorDelegate, TorrentOpeningControllerDelegate, UserNotificationControllerDelegate>
 
 @property(nonatomic) MainWindowLayoutController* fLayout;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -247,6 +247,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic, readonly) RpcController* fRpcController;
 
 @property(nonatomic, readonly) NSMutableArray<Torrent*>* fTorrents;
+@property(nonatomic, readonly) TorrentFileActionsController* fFileActions;
 @property(nonatomic, readonly) TorrentTableUpdater* fTableUpdater;
 @property(nonatomic, readonly) NSMutableDictionary<NSString*, Torrent*>* fTorrentHashes;
 
@@ -685,6 +686,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         _fTableUpdater = [[TorrentTableUpdater alloc] initWithTableView:self.fTableView defaults:_fDefaults];
         _fTorrentHashes = [[NSMutableDictionary alloc] init];
 
+        _fFileActions = [[TorrentFileActionsController alloc] initWithWindow:_fWindow delegate:self];
         _fAddCoordinator = [[TorrentAddCoordinator alloc] initWithDelegate:self];
         _fOpeningController = [[TorrentOpeningController alloc] initWithDefaults:_fDefaults coordinator:_fAddCoordinator
                                                                         delegate:self];
@@ -1045,6 +1047,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     //remove all torrent downloads
     [self.fURLDownloader stop];
+    [self.fFileActions stop];
 
     //remember window states
     [self.fDefaults setBool:self.fInfoController.window.visible forKey:@"InfoVisible"];
@@ -1510,87 +1513,12 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)moveDataFilesSelected:(id)sender
 {
-    [self moveDataFiles:self.fTableView.selectedTorrents];
-}
-
-- (void)moveDataFiles:(NSArray<Torrent*>*)torrents
-{
-    NSOpenPanel* panel = [NSOpenPanel openPanel];
-    panel.prompt = NSLocalizedString(@"Select", "Move torrent -> prompt");
-    panel.allowsMultipleSelection = NO;
-    panel.canChooseFiles = NO;
-    panel.canChooseDirectories = YES;
-    panel.canCreateDirectories = YES;
-
-    NSUInteger count = torrents.count;
-    if (count == 1) {
-        panel.message = [NSString
-            stringWithFormat:NSLocalizedString(@"Select the new folder for \"%@\".", "Move torrent -> select destination folder"),
-                             torrents[0].name];
-    } else {
-        panel.message = [NSString
-            localizedStringWithFormat:NSLocalizedString(@"Select the new folder for %lu data files.", "Move torrent -> select destination folder"),
-                                      count];
-    }
-
-    [panel beginSheetModalForWindow:self.fWindow completionHandler:^(NSInteger result) {
-        if (result == NSModalResponseOK) {
-            for (Torrent* torrent in torrents) {
-                [torrent moveTorrentDataFileTo:panel.URLs[0].path];
-            }
-        }
-    }];
+    [self.fFileActions moveDataFiles:self.fTableView.selectedTorrents];
 }
 
 - (void)copyTorrentFiles:(id)sender
 {
-    [self copyTorrentFileForTorrents:[[NSMutableArray alloc] initWithArray:self.fTableView.selectedTorrents]];
-}
-
-- (void)copyTorrentFileForTorrents:(NSMutableArray<Torrent*>*)torrents
-{
-    if (torrents.count == 0) {
-        return;
-    }
-
-    Torrent* torrent = torrents[0];
-
-    if (!torrent.magnet && [NSFileManager.defaultManager fileExistsAtPath:torrent.torrentLocation]) {
-        NSSavePanel* panel = [NSSavePanel savePanel];
-        panel.allowedContentTypes = @[ UTType.torrent ];
-        panel.extensionHidden = NO;
-
-        panel.nameFieldStringValue = torrent.name;
-
-        [panel beginSheetModalForWindow:self.fWindow completionHandler:^(NSInteger result) {
-            //copy torrent to new location with name of data file
-            if (result == NSModalResponseOK) {
-                [torrent copyTorrentFileTo:panel.URL.path];
-            }
-
-            [torrents removeObjectAtIndex:0];
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [self copyTorrentFileForTorrents:torrents];
-            });
-        }];
-    } else {
-        if (!torrent.magnet) {
-            NSAlert* alert = [[NSAlert alloc] init];
-            [alert addButtonWithTitle:NSLocalizedString(@"OK", "Torrent file copy alert -> button")];
-            alert.messageText = [NSString
-                stringWithFormat:NSLocalizedString(@"Copy of \"%@\" Cannot Be Created", "Torrent file copy alert -> title"),
-                                 torrent.name];
-            alert.informativeText = [NSString
-                stringWithFormat:NSLocalizedString(@"The torrent file (%@) cannot be found.", "Torrent file copy alert -> message"),
-                                 torrent.torrentLocation];
-            alert.alertStyle = NSAlertStyleWarning;
-
-            [alert runModal];
-        }
-
-        [torrents removeObjectAtIndex:0];
-        [self copyTorrentFileForTorrents:torrents];
-    }
+    [self.fFileActions copyTorrentFiles:self.fTableView.selectedTorrents];
 }
 
 - (void)copyMagnetLinks:(id)sender
@@ -1600,36 +1528,20 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)revealFile:(id)sender
 {
-    NSArray* selected = self.fTableView.selectedTorrents;
-    NSMutableArray* paths = [NSMutableArray arrayWithCapacity:selected.count];
-    for (Torrent* torrent in selected) {
-        NSString* location = torrent.dataLocation;
-        if (location) {
-            [paths addObject:[NSURL fileURLWithPath:location]];
-        }
-    }
-
-    if (paths.count > 0) {
-        [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:paths];
-    }
+    [self.fFileActions revealDataFiles:self.fTableView.selectedTorrents];
 }
 
 - (void)renameSelected:(id)sender
 {
     NSArray* selected = self.fTableView.selectedTorrents;
     NSAssert(selected.count == 1, @"1 transfer needs to be selected to rename, but %ld are selected", selected.count);
-    Torrent* torrent = selected[0];
+    [self.fFileActions renameTorrent:selected[0]];
+}
 
-    [FileRenameSheetController presentSheetForTorrent:torrent modalForWindow:self.fWindow completionHandler:^(BOOL didRename) {
-        if (didRename) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [self fullUpdateUI];
-
-                [NSNotificationCenter.defaultCenter postNotificationName:@"ResetInspector" object:self
-                                                                userInfo:@{ @"Torrent" : torrent }];
-            });
-        }
-    }];
+- (void)didRenameTorrent:(Torrent*)torrent
+{
+    [self fullUpdateUI];
+    [NSNotificationCenter.defaultCenter postNotificationName:@"ResetInspector" object:self userInfo:@{ @"Torrent" : torrent }];
 }
 
 - (void)announceSelectedTorrents:(id)sender
