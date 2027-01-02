@@ -103,7 +103,7 @@
 /* End PBXFileReference section */
 
 /* Begin PBXFileSystemSynchronizedBuildFileExceptionSet section */
-		0AA3CC62309E287500AA8A9E /* Exceptions for "App" folder in "Transmission" target */ = {
+		0AA3CC62309E287500AA8A9E /* Exceptions for "App" folder in "Retransmission" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
 			attributesByRelativePath = {
 				Sparkle.framework = (Weak, );
@@ -111,7 +111,7 @@
 			membershipExceptions = (
 				Info.plist,
 			);
-			target = 8D1107260486CEB800E47090 /* Transmission */;
+			target = 8D1107260486CEB800E47090 /* Retransmission */;
 		};
 		0AA3CC63309E291500AA8A9E /* Exceptions for "QuickLookExtension" folder in "QuickLookExtension" target */ = {
 			isa = PBXFileSystemSynchronizedBuildFileExceptionSet;
@@ -123,7 +123,7 @@
 /* End PBXFileSystemSynchronizedBuildFileExceptionSet section */
 
 /* Begin PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet section */
-		0AA3CC66309E29E100AA8A9E /* Exceptions for "App" folder in "Copy Files to Frameworks" phase from "Transmission" target */ = {
+		0AA3CC66309E29E100AA8A9E /* Exceptions for "App" folder in "Copy Files to Frameworks" phase from "Retransmission" target */ = {
 			isa = PBXFileSystemSynchronizedGroupBuildPhaseMembershipExceptionSet;
 			attributesByRelativePath = {
 				Sparkle.framework = (CodeSignOnCopy, );
@@ -152,8 +152,8 @@
 		0AA3C8C7309E27BE00AA8A9E /* App */ = {
 			isa = PBXFileSystemSynchronizedRootGroup;
 			exceptions = (
-				0AA3CC62309E287500AA8A9E /* Exceptions for "App" folder in "Transmission" target */,
-				0AA3CC66309E29E100AA8A9E /* Exceptions for "App" folder in "Copy Files to Frameworks" phase from "Transmission" target */,
+				0AA3CC62309E287500AA8A9E /* Exceptions for "App" folder in "Retransmission" target */,
+				0AA3CC66309E29E100AA8A9E /* Exceptions for "App" folder in "Copy Files to Frameworks" phase from "Retransmission" target */,
 			);
 			path = App;
 			sourceTree = "<group>";
@@ -219,7 +219,7 @@
 			name = Products;
 			sourceTree = "<group>";
 		};
-		29B97314FDCFA39411CA2CEA /* Transmission */ = {
+		29B97314FDCFA39411CA2CEA /* Retransmission */ = {
 			isa = PBXGroup;
 			children = (
 				080E96DDFE201D6D7F000001 /* Sources */,
@@ -228,7 +228,7 @@
 				A2F35BBA15C5A0A100EBF632 /* Frameworks */,
 				19C28FACFE9D520D11CA2CBB /* Products */,
 			);
-			name = Transmission;
+			name = Retransmission;
 			sourceTree = "<group>";
 			usesTabs = 0;
 		};
@@ -245,9 +245,9 @@
 /* End PBXGroup section */
 
 /* Begin PBXNativeTarget section */
-		8D1107260486CEB800E47090 /* Transmission */ = {
+		8D1107260486CEB800E47090 /* Retransmission */ = {
 			isa = PBXNativeTarget;
-			buildConfigurationList = 4DF0C596089918A300DD8943 /* Build configuration list for PBXNativeTarget "Transmission" */;
+			buildConfigurationList = 4DF0C596089918A300DD8943 /* Build configuration list for PBXNativeTarget "Retransmission" */;
 			buildPhases = (
 				8D1107290486CEB800E47090 /* Resources */,
 				8D11072C0486CEB800E47090 /* Sources */,
@@ -265,9 +265,9 @@
 			fileSystemSynchronizedGroups = (
 				0AA3C8C7309E27BE00AA8A9E /* App */,
 			);
-			name = Transmission;
+			name = Retransmission;
 			productInstallPath = "$(HOME)/Applications";
-			productName = Transmission;
+			productName = Retransmission;
 			productReference = 8D1107320486CEB800E47090 /* Retransmission.app */;
 			productType = "com.apple.product-type.application";
 		};
@@ -302,7 +302,7 @@
 			attributes = {
 				BuildIndependentTargetsInParallel = YES;
 				LastUpgradeCheck = 2610;
-				ORGANIZATIONNAME = "The Transmission Project";
+				ORGANIZATIONNAME = "The Retransmission Project";
 				TargetAttributes = {
 					8D1107260486CEB800E47090 = {
 						SystemCapabilities = {
@@ -316,7 +316,7 @@
 					};
 				};
 			};
-			buildConfigurationList = 4DF0C59A089918A300DD8943 /* Build configuration list for PBXProject "Transmission" */;
+			buildConfigurationList = 4DF0C59A089918A300DD8943 /* Build configuration list for PBXProject "Retransmission" */;
 			developmentRegion = en;
 			hasScannedForEncodings = 1;
 			knownRegions = (
@@ -344,12 +344,12 @@
 				af,
 				el,
 			);
-			mainGroup = 29B97314FDCFA39411CA2CEA /* Transmission */;
+			mainGroup = 29B97314FDCFA39411CA2CEA /* Retransmission */;
 			preferredProjectObjectVersion = 77;
 			projectDirPath = "";
 			projectRoot = "";
 			targets = (
-				8D1107260486CEB800E47090 /* Transmission */,
+				8D1107260486CEB800E47090 /* Retransmission */,
 				ED5E0E7B2CD30B180071433B /* QuickLookExtension */,
 				4D18389609DEC0030047D688 /* libtransmission */,
 			);
@@ -543,7 +543,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
-		4DF0C596089918A300DD8943 /* Build configuration list for PBXNativeTarget "Transmission" */ = {
+		4DF0C596089918A300DD8943 /* Build configuration list for PBXNativeTarget "Retransmission" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				0053D3D50C86774200545606 /* Debug */,
@@ -553,7 +553,7 @@
 			defaultConfigurationIsVisible = 0;
 			defaultConfigurationName = Debug;
 		};
-		4DF0C59A089918A300DD8943 /* Build configuration list for PBXProject "Transmission" */ = {
+		4DF0C59A089918A300DD8943 /* Build configuration list for PBXProject "Retransmission" */ = {
 			isa = XCConfigurationList;
 			buildConfigurations = (
 				0053D3DA0C86774200545606 /* Debug */,
