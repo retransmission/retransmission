@@ -8,6 +8,7 @@
 #include <cstdlib> // EXIT_FAILURE
 #include <string>
 #include <string_view>
+#include <utility> // std::move
 #include <vector>
 
 #include <fmt/format.h>
@@ -281,16 +282,17 @@ auto constexpr Options = std::to_array<tr_option>({
         changed = true;
     } else {
         if (!had_announce_list) {
-            al_vec = map->insert_or_assign(TR_KEY_announce_list, tr_variant::make_vector(2)).first.get_if<tr_variant::Vector>();
-
-            if (had_announce) {
-                /* we're moving from an 'announce' to an 'announce-list',
-                 * so copy the old announce URL to the list */
-                al_vec->emplace_back(tr_variant::make_vector(1))
-                    .get_if<tr_variant::Vector>()
-                    ->emplace_back(std::string_view{ *announce_opt });
-                changed = true;
-            }
+            /* we're moving from an 'announce' to an 'announce-list',
+             * so copy the old announce URL to the list.
+             * Copy it before inserting the list into the map:
+             * the insertion can relocate the string that announce_opt views. */
+            auto list = tr_variant::Vector{};
+            list.reserve(2U);
+            list.emplace_back(tr_variant::make_vector(1))
+                .get_if<tr_variant::Vector>()
+                ->emplace_back(std::string_view{ *announce_opt });
+            al_vec = map->insert_or_assign(TR_KEY_announce_list, std::move(list)).first.get_if<tr_variant::Vector>();
+            changed = true;
         }
 
         /* If the user-specified URL isn't in the announce list yet, add it */
