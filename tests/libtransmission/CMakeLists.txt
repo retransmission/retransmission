@@ -121,6 +121,7 @@ target_link_libraries(libtransmission-test
     PRIVATE
         ${TR_NAME}
         GTest::gtest_main
+        CURL::libcurl
         dht::dht
         libarchive::libarchive
         transmission::fmt-header-only
