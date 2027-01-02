@@ -177,17 +177,15 @@ void tr_session::apply_network_bindings(BindingChanges const& changes)
         // DHT must uninit before the new one inits, so it goes first.
         dht_.reset();
         if (interface_changed) {
-            // its closed sockets would resend over the new core
+            // the old context's closed sockets would resend over the new core
             tr_utp_close(this);
+            tr_utp_init(this);
         }
         // the old core must release the port before the new one binds it
         udp_core_.reset();
         // without a port, it opens no sockets: a binding that refuses them does so by design
         auto const udp_port = interface_binding_.refuses_sockets() ? tr_port{} : udpPort();
         udp_core_ = std::make_unique<tr_session::tr_udp_core>(*this, udp_port);
-        if (interface_changed) {
-            tr_utp_init(this);
-        }
     }
 
     // Sends out announce messages with advertisedPeerPort(), so this

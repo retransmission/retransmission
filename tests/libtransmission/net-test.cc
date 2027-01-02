@@ -14,6 +14,7 @@
 #ifdef _WIN32
 #include <ws2tcpip.h>
 #else
+#include <ifaddrs.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #endif
@@ -1091,10 +1092,20 @@ TEST_F(NetTest, isValidForPeers)
 TEST_F(NetTest, interfaceGatewayIsItsRouter)
 {
     EXPECT_FALSE(tr_net_interface_gateway(tr_interface_binding::resolve("lo0"sv)));
-    auto const gateway = tr_net_interface_gateway(tr_interface_binding::resolve("en0"sv));
-    if (!gateway) {
-        GTEST_SKIP() << "en0 has no IPv4 router";
+
+    struct ifaddrs* addrs = nullptr;
+    ASSERT_EQ(0, getifaddrs(&addrs));
+    auto has_ipv4 = false;
+    for (auto const* ifa = addrs; ifa != nullptr; ifa = ifa->ifa_next) {
+        has_ipv4 |= ifa->ifa_addr != nullptr && ifa->ifa_addr->sa_family == AF_INET && ifa->ifa_name == "en0"sv;
     }
+    freeifaddrs(addrs);
+    if (!has_ipv4) {
+        GTEST_SKIP() << "en0 has no IPv4 address";
+    }
+
+    auto const gateway = tr_net_interface_gateway(tr_interface_binding::resolve("en0"sv));
+    ASSERT_TRUE(gateway);
     EXPECT_TRUE(gateway->is_ipv4());
 }
 #endif
