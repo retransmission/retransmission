@@ -723,6 +723,35 @@ TEST_F(AnnouncerTierTest, stoppedEndedByBindingChangeIsNotSentAgainAtShutdown)
     });
 }
 
+// The "stopped" can still wait for its answer when the session closes.
+TEST_F(AnnouncerTierTest, stoppedInFlightAtBindingChangeIsNotSentAgainAtShutdown)
+{
+    ASSERT_NE(nullptr, startAndStopTorrent());
+
+    blockingRunInSessionThread([&] {
+        announcer()->leave_binding();
+
+        announcer()->startShutdown();
+        EXPECT_EQ(2U, std::size(tracker_.announces));
+    });
+}
+
+// The old binding's "stopped" ended what this answer says has started.
+TEST_F(AnnouncerTierTest, lateStartedAnswerSendsNoStoppedAtShutdown)
+{
+    (void)startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        announcer()->leave_binding();
+        ASSERT_EQ(2U, std::size(tracker_.announces));
+        answerWithSuccess(0U);
+
+        announcer()->startShutdown();
+        EXPECT_EQ(2U, std::size(tracker_.announces));
+    });
+}
+
 TEST_F(AnnouncerTierTest, scrapeEndedByBindingChangeRunsAgainAtOnce)
 {
     (void)startTorrent();

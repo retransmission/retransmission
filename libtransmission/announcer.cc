@@ -962,9 +962,6 @@ void tr_announcer_impl::onAnnounceDone(
     if (auto const* const current = tier->currentTracker();
         response.cancelled || current == nullptr || current->announce_url != announce_url) {
         tier->isAnnouncing = false;
-        if (response.cancelled && event == TR_ANNOUNCE_EVENT_STOPPED) {
-            tier->isRunning = false; // or removing the torrent would send another
-        }
 
         // a stopped torrent has nothing to start or to ask peers for, and a
         // cut off "stopped" must not leave over the new binding
@@ -1239,8 +1236,11 @@ void tr_announcer_impl::leave_binding()
         for (auto& tier : ta->tiers) {
             auto& events = tier.announce_events;
 
+            // the next binding's tracker has not seen us start, so it needs no "stopped"
+            bool const was_running = std::exchange(tier.isRunning, false);
+
             // a torrent whose start still looks for its files has not announced yet
-            bool const restart = tor->is_running() && (tier.isRunning || tier.isAnnouncing || !std::empty(events));
+            bool const restart = tor->is_running() && (was_running || tier.isAnnouncing || !std::empty(events));
             if (restart) {
                 tier_announce_event_push(&tier, TR_ANNOUNCE_EVENT_STOPPED, now);
             } else if (std::empty(events) || events.back() != TR_ANNOUNCE_EVENT_STOPPED) {
@@ -1253,12 +1253,11 @@ void tr_announcer_impl::leave_binding()
             tier_update_announce_priority(&tier);
 
             // skip trackers that never saw us start; one with an announce in flight may have
-            if (tier.isAnnouncing || (tier.isRunning && tier.lastAnnounceSucceeded)) {
+            if (tier.isAnnouncing || (was_running && tier.lastAnnounceSucceeded)) {
                 // the stop reports these; the next "started" counts afresh
                 stops_.emplace(create_announce_request(this, tor, &tier, TR_ANNOUNCE_EVENT_STOPPED));
                 tier.byteCounts = {};
             }
-            tier.isRunning = false;
 
             if (restart) {
                 tier_announce_event_push(&tier, TR_ANNOUNCE_EVENT_STARTED, now);
@@ -1568,7 +1567,8 @@ void tierAnnounce(tr_announcer_impl* announcer, tr_tier* tier)
                 return;
             }
 
-            if (binding_generation != announcer->binding_generation) {
+            auto const is_current_binding = binding_generation == announcer->binding_generation;
+            if (!is_current_binding) {
                 response.external_ip.reset();
 
                 // a retry would leave over the new binding
@@ -1578,7 +1578,7 @@ void tierAnnounce(tr_announcer_impl* announcer, tr_tier* tier)
                 }
             }
 
-            announcer->onAnnounceDone(tier_id, announce_url, event, is_running_on_success, response);
+            announcer->onAnnounceDone(tier_id, announce_url, event, is_running_on_success && is_current_binding, response);
         });
 }
 
