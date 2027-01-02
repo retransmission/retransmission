@@ -97,8 +97,12 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p dist work
-          # macOS: the artifact holds a finished zip (Retransmission.app at the root)
-          unzip -p in/binaries-macos-xcodebuild-universal-git-26.zip Retransmission.app.zip > dist/Retransmission-nightly-macos-universal.zip
+          # Keep the macOS packages intact, including Sparkle's symlinks.
+          for ext in zip dmg; do
+            asset="dist/Retransmission-nightly-macos-universal.$ext"
+            unzip -p in/binaries-macos-xcodebuild-universal-git-26.zip "Retransmission.app.$ext" > "$asset"
+            test -s "$asset"
+          done
           # Windows: pull the installer out of each artifact
           for pair in x64:windows-2022 arm64:windows-11-arm x86:windows-2022; do
             arch=${pair%%:*}
@@ -128,8 +132,8 @@ jobs:
           cp "$tb" "dist/${stem}-nightly.$(date -u +%Y%m%d)${ext}"
           assets=()
           mapfile -t assets < <(find dist -mindepth 1 -maxdepth 1 -type f)
-          if [ "${#assets[@]}" -ne 5 ]; then
-            echo "::error::expected five release assets; found ${#assets[@]}"
+          if [ "${#assets[@]}" -ne 6 ]; then
+            echo "::error::expected six release assets; found ${#assets[@]}"
             exit 1
           fi
           echo 'Staged assets:'

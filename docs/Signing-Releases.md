@@ -47,7 +47,7 @@ To try a change to the workflow, choose `test-signing` instead. It needs no appr
 
 The workflow signs the Release app and disk image with Developer ID.
 Apple notarizes both in one submission. The workflow staples each ticket and verifies both downloads before uploading them.
-Publishing is manual. Nightly builds use a separate workflow.
+Publishing is manual. Nightly builds offer the same DMG and ZIP formats without Developer ID signing or notarization.
 
 ### Retry a notarization check
 
