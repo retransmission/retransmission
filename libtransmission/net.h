@@ -519,9 +519,6 @@ struct tr_socket_address {
 // route the table has for the peer. nullopt on platforms that can't bind to an interface.
 [[nodiscard]] std::optional<uint32_t> tr_net_interface_mtu(tr_interface_binding const& binding);
 
-// the bound interface's first IPv4 address; nullopt when it has none
-[[nodiscard]] std::optional<tr_address> tr_net_interface_ipv4(tr_interface_binding const& binding);
-
 // false, with sockerrno set, when `binding` refuses the socket or the OS does
 [[nodiscard]] bool tr_netSetSocketInterface(tr_socket_t sock, tr_address_type type, tr_interface_binding const& binding);
 

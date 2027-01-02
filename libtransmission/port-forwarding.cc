@@ -6,7 +6,6 @@
 #include <algorithm>
 #include <chrono>
 #include <memory>
-#include <optional>
 
 #include <fmt/format.h>
 
@@ -196,10 +195,6 @@ private:
             natpmp_ = std::make_unique<tr_natpmp>();
         }
 
-        if (upnp_ == nullptr) {
-            upnp_ = tr_upnpInit();
-        }
-
         auto const old_state = state();
 
         if (natpmp_) {
@@ -217,30 +212,20 @@ private:
             natpmp_state_ = TR_PORT_UNMAPPED;
         }
 
-        // Bound, UPnP gets the interface's address, not its name. miniupnpc goes on with the
-        // default interface when it can't select the one it was given, but it also binds to an
-        // address, and that fails when the address is gone.
-        auto const upnp_address = is_interface_bound ? tr_net_interface_ipv4(binding) :
-                                                       std::optional{ mediator_.incoming_peer_address() };
-        // UPnP runs over a bound interface only while that interface can carry it:
-        // - a binding that refuses every peer socket would get a mapping no peer can use
-        // - miniupnpc fails discovery at once on an interface without an IPv4 address,
-        //   so it would retry on every pulse
-        // Until then UPnP sends nothing at all: even an unmap would reach the gateway over
-        // whatever other route there is. A mapping it holds is forgotten, so it isn't
-        // reported as still forwarded.
-        if (upnp_address) {
+        // miniupnpc can't bind its sockets to an interface, so a binding turns UPnP off.
+        // bind_interface_changing() removed the mapping that it had before.
+        if (!is_interface_bound) {
+            if (upnp_ == nullptr) {
+                upnp_ = tr_upnpInit();
+            }
+
             upnp_state_ = tr_upnpPulse(
                 upnp_,
                 mediator_.advertised_peer_port(),
                 mediator_.local_peer_port(),
                 is_enabled,
                 do_check,
-                upnp_address->display_name());
-        } else if (upnp_state_ == TR_PORT_MAPPED) {
-            tr_upnpDiscard(upnp_);
-            upnp_ = nullptr;
-            upnp_state_ = TR_PORT_UNMAPPED;
+                mediator_.incoming_peer_address().display_name());
         }
 
         if (auto const new_state = state(); new_state != old_state) {

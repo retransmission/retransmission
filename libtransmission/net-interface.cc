@@ -11,7 +11,6 @@
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
-#include <memory>
 #include <optional>
 #include <string>
 #include <string_view>
@@ -22,7 +21,6 @@
 #include <iphlpapi.h>
 #include <ws2tcpip.h>
 #else
-#include <ifaddrs.h>
 #include <net/if.h>
 #ifdef __APPLE__
 #include <net/route.h>
@@ -49,23 +47,6 @@ tr_interface_binding tr_interface_binding::resolve(std::string_view const name)
 
     auto const index = TrNetCanBindInterface ? if_nametoindex(std::string{ name }.c_str()) : 0U;
     return { .kind = index != 0U ? Kind::Interface : Kind::Unavailable, .name = std::string{ name }, .index = index };
-}
-
-std::optional<tr_address> tr_net_interface_ipv4([[maybe_unused]] tr_interface_binding const& binding)
-{
-#ifndef _WIN32
-    struct ifaddrs* ifa = nullptr;
-    if (binding.kind != tr_interface_binding::Kind::Interface || getifaddrs(&ifa) != 0) {
-        return {};
-    }
-    auto const ifa_uniq = std::unique_ptr<ifaddrs, void (*)(struct ifaddrs*)>{ ifa, freeifaddrs };
-    for (; ifa != nullptr; ifa = ifa->ifa_next) {
-        if (ifa->ifa_addr != nullptr && ifa->ifa_addr->sa_family == AF_INET && ifa->ifa_name == binding.name) {
-            return tr_socket_address::from_sockaddr(ifa->ifa_addr).transform([](auto const& addr) { return addr.address(); });
-        }
-    }
-#endif
-    return {};
 }
 
 std::optional<tr_address> tr_net_interface_gateway([[maybe_unused]] tr_interface_binding const& binding)
