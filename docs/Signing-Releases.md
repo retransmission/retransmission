@@ -34,3 +34,30 @@ To try a change to the workflow, choose `test-signing` instead. It needs no appr
 
 - **SignPath rejects the files:** its copy of a configuration may be older than ours. Otherwise, a file is missing or has an unexpected product name or version. The request's page in SignPath says which.
 - **`package` stops and asks for a signed uninstaller:** it got a different version of Inno Setup than `build` did. Start a new run.
+
+## macOS
+
+### Sign a release
+
+1. Open **Actions > Sign macOS > Run workflow** and choose `main` or a release branch.
+2. Check the commit and branch before approving the `macos-signing` deployment.
+3. Download the `signed-macos` artifact. Use the enclosed `Retransmission-macos-universal.zip` as the release asset. It contains the stapled app for Apple silicon and Intel Macs.
+
+The workflow builds Release, signs it with Developer ID and submits it to Apple for notarization.
+It checks the final ZIP by extracting it and verifying the signatures, notarization ticket and Gatekeeper assessment.
+Publishing is manual. Nightly builds use a separate workflow.
+
+### Set it up from scratch
+
+Create a GitHub environment named `macos-signing`. Restrict deployments to protected `main` and release branches (`*.*.x`).
+Require a maintainer's approval before the signing job can access these environment secrets.
+
+| Secret | Value |
+| --- | --- |
+| `MACOS_CERTIFICATE_P12` | Base64 of a password-protected PKCS#12 export containing one Developer ID Application certificate and its private key |
+| `MACOS_CERTIFICATE_PASSWORD` | Password for the export |
+| `APPLE_API_KEY_P8` | Full text of the App Store Connect team API private key, including the header, footer and line breaks |
+| `APPLE_API_KEY_ID` | Key ID for that team key |
+| `APPLE_API_ISSUER_ID` | Issuer ID from App Store Connect |
+
+Use the same Apple Developer team for the certificate and the API key.
