@@ -454,6 +454,10 @@ public:
     {
     }
 
+    void reset_connections() override
+    {
+    }
+
     [[nodiscard]] bool handle_message(
         uint8_t const* /*msg*/,
         size_t /*msglen*/,
@@ -860,6 +864,35 @@ TEST_F(AnnouncerTierTest, pausedTorrentIsScrapedWhenAddedAndAgainAfterAnAnswer)
         on_response(response);
 
         tr_timeUpdate(now + 86400);
+        announcer()->upkeep();
+        EXPECT_EQ(2U, std::size(tracker_.scrapes));
+        tr_timeUpdate(now);
+    });
+}
+
+// A rebind drops the answers still in flight, so a tier waiting for one must ask again.
+TEST_F(AnnouncerTierTest, flushStopsScrapesAgain)
+{
+    auto settings = tr_variant::Map{};
+    settings.try_emplace(TR_KEY_scrape_paused_torrents_enabled, true);
+    tr_sessionSet(session_, settings);
+
+    blockingRunInSessionThread([this] {
+        auto builder = tr_torrent_builder{ session_ };
+        EXPECT_TRUE(builder.set_metainfo_from_magnet_link(
+            "magnet:?xt=urn:btih:fa5794674a18241bec985ddc3390e3cb171345e4&tr=udp%3A%2F%2Ftracker.invalid%3A6969%2Fannounce"));
+        builder.set_paused(true);
+        EXPECT_NE(nullptr, tr_torrentNew(&builder, nullptr));
+
+        auto const now = tr_time();
+        tr_timeUpdate(now + 10);
+        announcer()->upkeep();
+        ASSERT_EQ(1U, std::size(tracker_.scrapes));
+
+        announcer()->upkeep();
+        EXPECT_EQ(1U, std::size(tracker_.scrapes));
+
+        announcer()->flushStops();
         announcer()->upkeep();
         EXPECT_EQ(2U, std::size(tracker_.scrapes));
         tr_timeUpdate(now);

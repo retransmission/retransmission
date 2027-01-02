@@ -872,6 +872,13 @@ struct tr_torrent {
 
     void start(bool bypass_queue, std::optional<bool> has_any_local_data);
 
+    // Restart a running torrent in two halves, announcing both events, so the
+    // caller can act between them. Session thread only.
+    // stop_for_restart() returns whether to call start_after_restart() afterwards:
+    // not for a torrent that was stopped already, or had a stop pending.
+    [[nodiscard]] bool stop_for_restart();
+    void start_after_restart();
+
     // Stops the torrent's peers, webseeds, and announces, then closes its
     // files and saves its resume file once its disk IO in flight has landed.
     void stop_now();
@@ -1450,7 +1457,14 @@ private:
         time_t date_started = {};
     };
 
-    void start_in_session_thread(std::optional<bool> has_any_local_data, StartUndo undo);
+    // A start() whose check for missing files is still to come.
+    struct PendingStart {
+        std::optional<bool> has_any_local_data;
+        StartUndo undo;
+    };
+
+    // Does nothing if `token` isn't the latest start's.
+    void start_in_session_thread(uint64_t token, std::optional<bool> has_any_local_data, StartUndo undo);
     void maybe_finish_stop_close();
 
     // Stops the torrent and verifies it. `NewTorrent` hashes only its first
@@ -1576,6 +1590,8 @@ private:
 
     // Changes with each start(), so a file lookup can tell it's stale.
     uint64_t start_token_ = 0U;
+
+    std::optional<PendingStart> pending_start_;
 
     // Changes with each refresh_current_dir(), so a file lookup can tell it's stale.
     uint64_t current_dir_token_ = 0U;

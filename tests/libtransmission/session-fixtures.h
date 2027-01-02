@@ -30,6 +30,7 @@
 
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/announcer.h> // tr_announcer_udp
 #include <libtransmission/crypto-utils.h> // tr_base64_decode()
 #include <libtransmission/env.h> // tr_env_key_exists()
 #include <libtransmission/error.h>
@@ -299,6 +300,25 @@ protected:
     [[nodiscard]] auto blockingRunInSessionThread(Func&& func, std::chrono::milliseconds::rep const msec)
     {
         return blockingRunInSessionThread(std::forward<Func>(func), std::chrono::milliseconds{ msec });
+    }
+
+    // the UDP core's IPv4 socket, read on the session thread
+    [[nodiscard]] tr_socket_t udpSocket4()
+    {
+        return blockingRunInSessionThread(
+            [this] { return session_->udp_core_ ? session_->udp_core_->socket4() : TR_BAD_SOCKET; });
+    }
+
+    // ends every UDP tracker connection, as its time limit would
+    void resetUdpTrackerConnections()
+    {
+        blockingRunInSessionThread([this] { session_->announcer_udp_->reset_connections(); });
+    }
+
+    // whether the session has a DHT, read on the session thread
+    [[nodiscard]] bool hasDht()
+    {
+        return blockingRunInSessionThread([this] { return session_->dht_ != nullptr; });
     }
 
     // Waits for `test` to hold, checking it on the session thread,

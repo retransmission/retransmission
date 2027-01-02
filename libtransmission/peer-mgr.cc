@@ -2994,6 +2994,14 @@ void enforceSessionPeerLimit(size_t const global_peer_limit, std::vector<tr_swar
 } // namespace disconnect_helpers
 } // namespace
 
+void tr_peerMgrCloseIncomingHandshakes(tr_peerMgr* manager)
+{
+    if (manager != nullptr) {
+        auto const lock = manager->unique_lock();
+        manager->incoming_handshakes.clear();
+    }
+}
+
 void tr_peerMgr::reconnect_pulse()
 {
     using namespace disconnect_helpers;
@@ -3019,6 +3027,12 @@ void tr_peerMgr::reconnect_pulse()
 
     // if we're over the per-session peer limits, cull some peers
     enforceSessionPeerLimit(session->peerLimit(), active_swarms_);
+
+    // A dial the binding refuses would count against the peer as unreachable,
+    // and that penalty would outlast the outage: the peer pool survives a rebind.
+    if (tr_net_interface_refuses_sockets(session->bind_interface())) {
+        return;
+    }
 
     // try to make new peer connections
     make_new_peer_connections();

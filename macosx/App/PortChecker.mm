@@ -2,19 +2,52 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
+#include <optional>
+#include <string_view>
+#include <utility>
+
+#include <libtransmission/quark.h>
+#include <libtransmission/rpcimpl.h>
+#include <libtransmission/string-utils.h>
+#include <libtransmission/variant.h>
+
 #import "PortChecker.h"
 
-#include "libtransmission/macros.h"
-
 static NSTimeInterval const kCheckFireInterval = 3.0;
+
+static PortStatus statusFromResponse(tr_variant const& response)
+{
+    auto const* const map = response.get_if<tr_variant::Map>();
+    if (map == nullptr) {
+        return PortStatusError;
+    }
+
+    if (auto const* const result = map->find_if<tr_variant::Map>(TR_KEY_result)) {
+        if (auto const isOpen = result->value_if<bool>(TR_KEY_port_is_open)) {
+            return *isOpen ? PortStatusOpen : PortStatusClosed;
+        }
+    }
+
+    if (auto const* const error = map->find_if<tr_variant::Map>(TR_KEY_error)) {
+        auto message = error->value_if<std::string_view>(TR_KEY_message);
+        if (auto const* const data = error->find_if<tr_variant::Map>(TR_KEY_data)) {
+            if (auto const detail = data->value_if<std::string_view>(TR_KEY_error_string)) {
+                message = detail;
+            }
+        }
+        NSLog(@"Unable to get port status: %@", tr_strv_to_utf8_nsstring(message.value_or(std::string_view{})));
+    }
+
+    return PortStatusError;
+}
 
 @interface PortChecker ()
 
 @property(nonatomic, weak) id<PortCheckerDelegate> fDelegate;
 @property(nonatomic) PortStatus fStatus;
 
-@property(nonatomic) NSURLSession* fSession;
-@property(nonatomic) NSURLSessionDataTask* fTask;
+@property(nonatomic, readonly) tr_session* fHandle;
+@property(nonatomic) BOOL fCancelled;
 
 @property(nonatomic) NSTimer* fTimer;
 
@@ -22,18 +55,17 @@ static NSTimeInterval const kCheckFireInterval = 3.0;
 
 @implementation PortChecker
 
-- (instancetype)initForPort:(NSInteger)portNumber delay:(BOOL)delay withDelegate:(id<PortCheckerDelegate>)delegate
+- (instancetype)initWithHandle:(tr_session*)handle delay:(BOOL)delay withDelegate:(id<PortCheckerDelegate>)delegate
 {
     if ((self = [super init])) {
-        _fSession = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration delegate:nil
-                                             delegateQueue:nil];
+        _fHandle = handle;
         _fDelegate = delegate;
 
         _fStatus = PortStatusChecking;
 
         __weak __auto_type weakSelf = self;
         _fTimer = [NSTimer scheduledTimerWithTimeInterval:kCheckFireInterval repeats:NO block:^(NSTimer* _Nonnull) {
-            [weakSelf startProbe:portNumber];
+            [weakSelf startProbe];
         }];
 
         if (!delay) {
@@ -56,54 +88,41 @@ static NSTimeInterval const kCheckFireInterval = 3.0;
 
 - (void)cancelProbe
 {
+    self.fCancelled = YES;
+
     [self.fTimer invalidate];
     self.fTimer = nil;
-
-    [self.fTask cancel];
 }
 
 #pragma mark - Private
 
-- (void)startProbe:(NSInteger)port
+- (void)startProbe
 {
     self.fTimer = nil;
 
-    NSString* urlString = [NSString stringWithFormat:@"%s/%ld", TR_PROJ_URL_PORTCHECK, port];
-    NSURLRequest* portProbeRequest = [NSURLRequest requestWithURL:[NSURL URLWithString:urlString]
-                                                      cachePolicy:NSURLRequestReloadIgnoringLocalAndRemoteCacheData
-                                                  timeoutInterval:15.0];
+    auto request = tr_variant::Map{ 3U };
+    request.try_emplace(TR_KEY_jsonrpc, JsonRpc::Version);
+    request.try_emplace(TR_KEY_method, tr_quark_get_string_view(TR_KEY_port_test));
+    request.try_emplace(TR_KEY_id, 1);
 
-    _fTask = [_fSession dataTaskWithRequest:portProbeRequest
-                          completionHandler:^(NSData* _Nullable data, NSURLResponse* _Nullable, NSError* _Nullable error) {
-                              if (error) {
-                                  NSLog(@"Unable to get port status: connection failed (%@)", error.localizedDescription);
-                                  [self callBackWithStatus:PortStatusError];
-                                  return;
-                              }
-                              NSString* probeString = [[NSString alloc] initWithData:data ?: NSData.data encoding:NSUTF8StringEncoding];
-                              if (!probeString) {
-                                  NSLog(@"Unable to get port status: invalid data received");
-                                  [self callBackWithStatus:PortStatusError];
-                              } else if ([probeString isEqualToString:@"1"]) {
-                                  [self callBackWithStatus:PortStatusOpen];
-                              } else if ([probeString isEqualToString:@"0"]) {
-                                  [self callBackWithStatus:PortStatusClosed];
-                              } else {
-                                  NSLog(@"Unable to get port status: invalid response (%@)", probeString);
-                                  [self callBackWithStatus:PortStatusError];
-                              }
-                          }];
-    [_fTask resume];
+    // The answer comes on the session's thread.
+    __weak __auto_type weakSelf = self;
+    tr_rpc_request_exec(self.fHandle, tr_variant{ std::move(request) }, [weakSelf](tr_variant&& response) {
+        auto const status = statusFromResponse(response);
+        dispatch_async(dispatch_get_main_queue(), ^{
+            [weakSelf finishWithStatus:status];
+        });
+    });
 }
 
-- (void)callBackWithStatus:(PortStatus)status
+- (void)finishWithStatus:(PortStatus)status
 {
-    self.fStatus = status;
+    if (self.fCancelled) {
+        return;
+    }
 
-    __auto_type delegate = self.fDelegate;
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [delegate portCheckerDidFinishProbing:self];
-    });
+    self.fStatus = status;
+    [self.fDelegate portCheckerDidFinishProbing:self];
 }
 
 @end

@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <array>
+#include <atomic>
 #include <chrono>
 #include <cstdint>
 #include <cstdlib>
@@ -24,6 +25,7 @@
 #include <libtransmission/constants.h>
 #include <libtransmission/crypto-utils.h> // tr_base64_encode()
 #include <libtransmission/env.h>
+#include <libtransmission/net.h> // tr_net_interface_refuses_sockets()
 #include <libtransmission/utils.h> // tr_num_parse()
 #include <libtransmission/web.h>
 
@@ -95,6 +97,9 @@ TEST(FetchOptionsTest, effectiveMaxFileSize)
     EXPECT_NE(TrWebDefaultMaxBodyBytes, options.effective_max_file_size());
 }
 
+// tr_web needs a Mediator; this one overrides only what tests set:
+// the user-agent so a test can confirm the header reaches the server,
+// the session-level bind addresses and bind interface, and the cookie file.
 class TestMediator final : public tr_web::Mediator
 {
 public:
@@ -130,7 +135,26 @@ public:
         return std::nullopt;
     }
 
+    // fetch() reads this on the caller's thread, so tests set it without a lock
+    [[nodiscard]] std::optional<std::string> bind_interface() const override
+    {
+        return bind_interface_;
+    }
+
+    [[nodiscard]] std::optional<std::string> cookieFile() const override
+    {
+        return cookie_file_;
+    }
+
+    [[nodiscard]] tr_web::Binding binding() const override
+    {
+        return { .bind_addresses = bind_addresses(), .bind_interface = bind_interface(), .generation = generation_ };
+    }
+
     std::optional<std::string> user_agent_;
+    std::optional<std::string> bind_interface_;
+    uint64_t generation_ = 0U; // as bind_interface_, read on the caller's thread
+    std::optional<std::string> cookie_file_; // read when a tr_web is created
 
 private:
     mutable std::mutex mutex_;
@@ -782,6 +806,221 @@ TEST_F(WebTest, timeoutIsReported)
     EXPECT_NE(std::string::npos, response.errmsg->find("curl error: ")) << *response.errmsg;
 }
 
+#ifdef __APPLE__
+auto constexpr LoopbackInterface = "lo0"sv;
+#else
+auto constexpr LoopbackInterface = "lo"sv;
+#endif
+
+TEST_F(WebTest, interfaceBindingKeepsBindAddress)
+{
+    if (tr_net_interface_refuses_sockets(LoopbackInterface)) {
+        GTEST_SKIP() << "this platform can't bind a socket to an interface";
+    }
+
+    // the loopback interface reaches the server, but 192.0.2.1 isn't
+    // its address, so a fetch that dropped the bind address would succeed
+    mediator_.setBindAddress(TR_AF_INET, "192.0.2.1");
+    mediator_.bind_interface_ = std::string{ LoopbackInterface };
+    auto const failure = fetch(options());
+    EXPECT_EQ(0, failure.status);
+    EXPECT_FALSE(failure.did_connect);
+
+    mediator_.setBindAddress(TR_AF_INET, "127.0.0.1");
+    auto const response = fetch(options());
+    EXPECT_EQ(200, response.status) << response.errmsg.value_or("");
+    EXPECT_EQ("127.0.0.1"sv, response.primary_ip);
+}
+
+TEST_F(WebTest, blockedInterfaceIsRefused)
+{
+    // a "blocked" binding completes the fetch as a failed connection
+    // without a request ever reaching the server
+    auto gate = ThreadGate{};
+    auto paused = pauseWebThread(gate.future());
+    ASSERT_EQ(std::future_status::ready, paused.wait_for(15s));
+
+    mediator_.bind_interface_ = "blocked";
+    auto user_data = int{};
+    auto future = fetchAsync(options("/blocked"sv, &user_data));
+
+    // the callback runs on tr_web's thread, never inside fetch()
+    EXPECT_EQ(std::future_status::timeout, future.wait_for(0s));
+    gate.open();
+    ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+
+    auto const response = future.get();
+    EXPECT_EQ(0, response.status);
+    EXPECT_FALSE(response.did_connect);
+    EXPECT_FALSE(response.did_timeout);
+    EXPECT_EQ(&user_data, response.user_data);
+    ASSERT_TRUE(response.errmsg);
+    EXPECT_TRUE(response.errmsg->contains("blocked"sv)) << *response.errmsg;
+    EXPECT_NE("/blocked"sv, server4_->lastRequest().uri);
+}
+
+TEST_F(WebTest, bindingChangeCancelsQueuedFetches)
+{
+    auto gate = ThreadGate{};
+    auto paused = pauseWebThread(gate.future());
+    ASSERT_EQ(std::future_status::ready, paused.wait_for(15s));
+
+    auto plain = fetchAsync(options("/plain"sv));
+    auto opts = options("/stopped"sv);
+    opts.finish_at_shutdown = true;
+    auto stopped = fetchAsync(std::move(opts));
+
+    mediator_.bind_interface_ = "blocked";
+    web_->binding_changed(++mediator_.generation_);
+    gate.open();
+
+    ASSERT_EQ(std::future_status::ready, plain.wait_for(15s));
+    auto const response = plain.get();
+    EXPECT_EQ(0, response.status);
+    EXPECT_FALSE(response.did_connect);
+    EXPECT_FALSE(response.did_timeout);
+    EXPECT_TRUE(response.errmsg);
+
+    // the other keeps the binding it was queued with
+    ASSERT_EQ(std::future_status::ready, stopped.wait_for(15s));
+    EXPECT_EQ(200, stopped.get().status);
+}
+
+TEST_F(WebTest, bindingChangeCancelsRunningFetches)
+{
+    // neither early fetch gets a reply until the gate opens
+    auto gate = ThreadGate{};
+    auto n_requests = std::atomic<int>{};
+    server4_->setHandler([&n_requests, resume = gate.future()](evhttp_request* req) {
+        ++n_requests;
+        if (evhttp_request_get_uri(req) == "/plain"sv) {
+            return;
+        }
+        resume.wait();
+        LoopbackServer::reply(req, HTTP_OK, "OK", "late"sv);
+    });
+
+    auto plain = fetchAsync(options("/plain"sv));
+    ASSERT_TRUE(tr::test::waitFor([&n_requests] { return n_requests == 1; }, 5s));
+    auto opts = options("/stopped"sv);
+    opts.finish_at_shutdown = true;
+    auto stopped = fetchAsync(std::move(opts));
+    ASSERT_TRUE(tr::test::waitFor([&n_requests] { return n_requests == 2; }, 5s));
+
+    web_->binding_changed(++mediator_.generation_);
+
+    // the change wakes the curl thread rather than waiting out its 1s poll
+    ASSERT_EQ(std::future_status::ready, plain.wait_for(500ms));
+    auto const response = plain.get();
+    EXPECT_FALSE(response.did_connect);
+    EXPECT_FALSE(response.did_timeout);
+
+    // the "stopped" and a fetch made after the change run on
+    auto later = fetchAsync(options("/later"sv));
+    EXPECT_EQ(std::future_status::timeout, stopped.wait_for(300ms));
+    gate.open();
+    ASSERT_EQ(std::future_status::ready, stopped.wait_for(15s));
+    EXPECT_EQ(200, stopped.get().status);
+    ASSERT_EQ(std::future_status::ready, later.wait_for(15s));
+    EXPECT_EQ(200, later.get().status);
+}
+
+TEST_F(WebTest, bindingChangeCancelsFetchesWaitingForAConnection)
+{
+    // never replies, so the first fetches keep every connection the host may have
+    auto n_requests = std::atomic<size_t>{};
+    server4_->setHandler([&n_requests](evhttp_request* /*req*/) { ++n_requests; });
+
+    auto fetches = std::vector<std::future<tr_web::FetchResponse>>{};
+    for (size_t i = 0; i < tr_web::MaxHostConnections * 2U; ++i) {
+        auto opts = options();
+        opts.timeout_secs = 60s;
+        fetches.push_back(fetchAsync(std::move(opts)));
+    }
+    ASSERT_TRUE(tr::test::waitFor([&n_requests] { return n_requests + MaxResets >= tr_web::MaxHostConnections; }, 5s));
+
+    web_->binding_changed(++mediator_.generation_);
+
+    for (auto& future : fetches) {
+        ASSERT_EQ(std::future_status::ready, future.wait_for(15s));
+        auto const response = future.get();
+        EXPECT_EQ(0, response.status);
+        EXPECT_FALSE(response.did_connect);
+        EXPECT_FALSE(response.did_timeout);
+    }
+    EXPECT_LE(n_requests, tr_web::MaxHostConnections + MaxResets);
+}
+
+TEST_F(WebTest, fetchAfterIdleBindingChangeCompletes)
+{
+    EXPECT_EQ(200, fetch(options()).status);
+    ASSERT_TRUE(tr::test::waitFor([this] { return web_->is_idle(); }, 5s));
+
+    for (auto i = 0; i < 20; ++i) {
+        // let the web thread go back to sleep before the next fetch must wake it
+        web_->binding_changed(++mediator_.generation_);
+        std::this_thread::sleep_for(5ms);
+        EXPECT_EQ(200, fetch(options()).status);
+    }
+}
+
+// fetch() can read the binding just before it changes, and queue just after
+TEST_F(WebTest, fetchMadeWithAnOldBindingIsCanceled)
+{
+    web_->binding_changed(mediator_.generation_ + 1U);
+
+    auto const response = fetchOnce(*web_, options("/old"sv));
+    EXPECT_EQ(0, response.status);
+    EXPECT_FALSE(response.did_connect);
+    EXPECT_TRUE(response.errmsg);
+    EXPECT_NE("/old"sv, server4_->lastRequest().uri);
+
+    auto opts = options("/stopped"sv);
+    opts.finish_at_shutdown = true;
+    EXPECT_EQ(200, fetch(std::move(opts)).status);
+
+    ++mediator_.generation_;
+    EXPECT_EQ(200, fetch(options()).status);
+}
+
+TEST_F(WebTest, connectionsNotReusedAcrossBindInterfaces)
+{
+    auto const response = fetch(options());
+    EXPECT_EQ(200, response.status);
+
+    // no socket can bind to a missing interface, so only a reused
+    // connection from the unbound fetch could carry this one
+    mediator_.bind_interface_ = "tr-no-such-interface";
+    auto const failure = fetch(options());
+    EXPECT_EQ(0, failure.status);
+    EXPECT_FALSE(failure.did_connect);
+}
+
+TEST_F(WebTest, cookiesNotSharedAcrossBindings)
+{
+    // every reply sets a cookie, which curl sends back on requests that share it
+    server4_->setHandler([](evhttp_request* req) {
+        static auto const SetCookie = std::array{ std::pair{ "Set-Cookie"s, "id=1; Path=/"s } };
+        LoopbackServer::reply(req, HTTP_OK, "OK", ""sv, SetCookie);
+    });
+    mediator_.cookie_file_ = fmt::format("{}/cookies.txt", sandboxDir());
+    auto const web = tr_web::create(mediator_);
+
+    mediator_.setBindAddress(TR_AF_INET, "127.0.0.1");
+    EXPECT_EQ(200, fetch(*web, options()).status);
+    EXPECT_EQ(200, fetch(*web, options()).status);
+    EXPECT_TRUE(server4_->lastRequest().headers.contains("cookie"));
+
+    // a network change replaces the connections but not the binding's cookies
+    web->network_changed();
+    EXPECT_EQ(200, fetch(*web, options()).status);
+    EXPECT_TRUE(server4_->lastRequest().headers.contains("cookie"));
+
+    mediator_.setBindAddress(TR_AF_INET, {});
+    EXPECT_EQ(200, fetch(*web, options()).status);
+    EXPECT_FALSE(server4_->lastRequest().headers.contains("cookie"));
+}
+
 TEST_F(WebTest, fetchWaitingForConnectionTimesOutFromFetch)
 {
     // never replies, so every fetch holds its connection until it times out
@@ -1215,6 +1454,7 @@ TEST_F(WebTest, shutdownCancelsAllButFetchesToFinish)
     ASSERT_EQ(std::future_status::ready, announce.wait_for(15s));
     EXPECT_EQ(200, announce.get().status);
 }
+
 TEST_F(WebTest, destroyRightAfterFetchDoesNotHang)
 {
     // Stress the shutdown path: destroying a tr_web immediately after a

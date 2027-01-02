@@ -348,6 +348,95 @@ TEST_F(TorrentTest, workQueuedBehindRemovalSkipsFreedTorrent)
     EXPECT_EQ(0U, peer_count);
 }
 
+TEST_F(TorrentTest, restartKeepsSeedRatioLimit)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    tr_torrentStartNow(tor);
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->activity() == TR_STATUS_SEED; }, 5000));
+
+    // A ratio of 0 is reached at once, but only the next rechoke pulse stops
+    // the torrent. Restarting before then must leave the limit in place.
+    auto const [is_running, ratio_mode] = blockingRunInSessionThread([tor] {
+        tr_torrentSetRatioMode(tor, TR_RATIOLIMIT_SINGLE);
+        tr_torrentSetRatioLimit(tor, 0.0);
+        EXPECT_TRUE(tor->stop_for_restart());
+        tor->start_after_restart();
+        return std::pair{ tor->is_running(), tr_torrentGetRatioMode(tor) };
+    });
+    EXPECT_TRUE(is_running);
+    EXPECT_EQ(TR_RATIOLIMIT_SINGLE, ratio_mode);
+}
+
+TEST_F(TorrentTest, restartFinishesPendingStop)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    tr_torrentStartNow(tor);
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->activity() == TR_STATUS_SEED; }, 5000));
+
+    // The seed limits stop a torrent on the next pulse. A restart in
+    // between must stop it at once, and leave it stopped.
+    auto const is_running = blockingRunInSessionThread([tor] {
+        tor->stop_soon();
+        EXPECT_FALSE(tor->stop_for_restart());
+        return tor->is_running();
+    });
+    EXPECT_FALSE(is_running);
+}
+
+// A restart that interrupts start()'s search for the files must not skip it.
+TEST_F(TorrentTest, restartKeepsMissingFilesCheck)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    ASSERT_NE(0U, tor->has_total());
+    for (tr_file_index_t i = 0U, n = tor->file_count(); i < n; ++i) {
+        auto const path = tr_torrentFindFile(tor, i);
+        ASSERT_FALSE(std::empty(path));
+        ASSERT_TRUE(tr_sys_path_remove(path));
+    }
+
+    auto const date_started = blockingRunInSessionThread([tor] {
+        auto const before = tr_torrentStat(tor).start_date;
+        tr_torrentStartNow(tor);
+        EXPECT_TRUE(tor->is_running());
+        EXPECT_TRUE(tor->stop_for_restart());
+        tor->start_after_restart();
+        return before;
+    });
+
+    EXPECT_TRUE(waitForInSessionThread([tor] { return tor->error().is_local_error(); }, 5000));
+    EXPECT_FALSE(blockingRunInSessionThread([tor] { return tor->is_running(); }));
+    EXPECT_EQ(date_started, blockingRunInSessionThread([tor] { return tr_torrentStat(tor).start_date; }));
+}
+
+TEST_F(TorrentTest, restartLeavesRemovedTorrentStopped)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    tr_torrentStartNow(tor);
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->activity() == TR_STATUS_SEED; }, 5000));
+
+    // Ask for the removal on this thread while the session thread is between
+    // the stop and the start, so the removal itself runs only after both.
+    auto stopped = std::promise<void>{};
+    auto removing = std::promise<void>{};
+    auto is_running = std::promise<bool>{};
+    session_->queue_session_thread([&] {
+        EXPECT_TRUE(tor->stop_for_restart());
+        stopped.set_value();
+        removing.get_future().wait();
+        tor->start_after_restart();
+        is_running.set_value(tor->is_running());
+    });
+
+    stopped.get_future().wait();
+    tr_torrentRemove(tor, false);
+    removing.set_value();
+    EXPECT_FALSE(is_running.get_future().get());
+}
+
 TEST_F(TorrentTest, setAnnounceListReportsSaveFailure)
 {
     auto* const tor = zeroTorrentInit(ZeroTorrentState::NoFiles);

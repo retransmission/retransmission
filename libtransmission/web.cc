@@ -145,6 +145,7 @@ using str_unique_ptr = std::unique_ptr<char, StrDeleter>;
 
 struct Route {
     tr_web::BindAddresses bind_addresses;
+    std::optional<std::string> bind_interface;
     std::optional<std::string> proxy_url;
     std::optional<std::string> unix_socket_path;
 
@@ -217,8 +218,6 @@ public:
             curl_ca_bundle = std::move(bundle);
         }
 
-        share_setopt();
-
         if (curl_ssl_verify) {
             auto const* bundle = std::empty(curl_ca_bundle) ? "none" : curl_ca_bundle.c_str();
             tr_logAddInfo(
@@ -281,8 +280,10 @@ public:
 
     void fetch(FetchOptions&& options)
     {
+        auto binding = mediator.binding();
         auto route = curl_helpers::Route{
-            .bind_addresses = mediator.bind_addresses(),
+            .bind_addresses = std::move(binding.bind_addresses),
+            .bind_interface = std::move(binding.bind_interface),
             .proxy_url = mediator.proxyUrl(),
             .unix_socket_path = options.unix_socket_path,
         };
@@ -303,13 +304,18 @@ public:
                 return;
             }
 
-            auto& task = queued_tasks_.emplace_back(*this, std::move(options), std::move(route));
+            auto& task = queued_tasks_.emplace_back(*this, std::move(options), std::move(route), binding.generation);
             task.self = std::prev(std::end(queued_tasks_));
             if (wake_pending_.exchange(true, std::memory_order_release)) {
                 return;
             }
         }
         wake_curl_thread();
+    }
+
+    [[nodiscard]] static bool is_blocked(curl_helpers::Route const& route)
+    {
+        return route.bind_interface && tr_net_interface_is_blocked(*route.bind_interface);
     }
 
     // Callers pass their lock to prove they hold tasks_mutex_.
@@ -334,9 +340,10 @@ public:
     class Task
     {
     public:
-        Task(tr_web::Impl& impl_in, tr_web::FetchOptions&& options_in, curl_helpers::Route route_in)
+        Task(tr_web::Impl& impl_in, tr_web::FetchOptions&& options_in, curl_helpers::Route route_in, uint64_t generation_in)
             : impl{ impl_in }
             , route{ std::move(route_in) }
+            , generation{ generation_in }
             , options_{ std::move(options_in) }
         {
             response.request_url = options_.url;
@@ -434,7 +441,7 @@ public:
             }
         }
 
-        [[nodiscard]] auto bind_address(tr_address_type const type) const
+        [[nodiscard]] std::optional<tr_address> bind_address(tr_address_type const type) const
         {
             return route.bind_addresses[type].and_then(&tr_address::from_string);
         }
@@ -482,6 +489,7 @@ public:
         tr_web::Impl& impl;
         tr_web::FetchResponse response;
         curl_helpers::Route const route;
+        uint64_t const generation; // see tr_web::Binding
 
         // The task's place in whichever list holds it: queued_tasks_, its
         // host's waiting list, or running_tasks_. Splicing keeps it valid.
@@ -704,6 +712,16 @@ public:
         }
 
         if (address->family == AF_INET || address->family == AF_INET6) {
+            // Pin and bind the socket as peer sockets are, or fail as they do where
+            // interfaces can't be bound. curl's own CURLOPT_INTERFACE isn't enough: on
+            // macOS it binds only the interface's address, leaving the egress interface
+            // to routing.
+            if (auto const& bind_interface = task->route.bind_interface;
+                bind_interface && !tr_netSetSocketInterface(sock, tr_af_to_ip_protocol(address->family), *bind_interface)) {
+                tr_net_close_socket(sock);
+                return CURL_SOCKET_BAD;
+            }
+
             if (auto const bind_addr = task->bind_address(tr_af_to_ip_protocol(address->family))) {
 #ifdef IP_BIND_ADDRESS_NO_PORT
                 static constexpr int One = 1;
@@ -741,18 +759,20 @@ public:
     [[nodiscard]] bool initEasy(Task& task, std::chrono::milliseconds const timeout)
     {
         TR_ASSERT(std::this_thread::get_id() == curl_thread->get_id());
+        TR_ASSERT(!is_blocked(task.route));
+        auto* const share = share_for(task.route);
         auto* const e = task.init_easy();
-        if (e == nullptr) {
+        if (share == nullptr || e == nullptr) {
             return false;
         }
 
-        // N.B. DO NOT set CURLOPT_INTERFACE, CURLOPT_LOCALPORT or CURLOPT_LOCALPORTRANGE.
+        // N.B. DO NOT set CURLOPT_LOCALPORT, CURLOPT_LOCALPORTRANGE, or CURLOPT_INTERFACE.
         // curl applies them to every socket it opens regardless of the address family it
-        // resolved, so an IPv4 bind address would also be forced onto IPv6 sockets.
-        // open_socket() binds each socket according to its resolved family instead.
+        // resolved, and binds after open_socket(), which has already pinned the interface
+        // and bound the address of the socket's family.
         // Separate multi handles isolate the connection caches for different routes.
 
-        (void)curl_easy_setopt(e, CURLOPT_SHARE, shared());
+        (void)curl_easy_setopt(e, CURLOPT_SHARE, share);
         (void)curl_easy_setopt(e, CURLOPT_DNS_CACHE_TIMEOUT, DnsCacheTimeoutSecs);
         (void)curl_easy_setopt(e, CURLOPT_AUTOREFERER, 1L);
         (void)curl_easy_setopt(e, CURLOPT_ACCEPT_ENCODING, "");
@@ -1016,6 +1036,29 @@ public:
         });
     }
 
+    // Whether the binding has changed since the task's fetch(), which needn't finish on the old one.
+    [[nodiscard]] bool is_outdated(Task const& task) const noexcept
+    {
+        return task.generation < applied_min_generation_ && !task.options().finish_at_shutdown;
+    }
+
+    // ends the task as a failed connection
+    void cancel_outdated(Task& task)
+    {
+        tr_logAddTrace(fmt::format("Canceled fetch of '{}': the binding changed", task.options().url));
+        task.set_error(CURLE_ABORTED_BY_CALLBACK);
+        remove_task(task);
+    }
+
+    void cancel_all_outdated()
+    {
+        for_each_unfinished([this](Task& task) {
+            if (is_outdated(task)) {
+                cancel_outdated(task);
+            }
+        });
+    }
+
     void timeout_all_at_deadline()
     {
         for_each_unfinished([this](Task& task) { timeout_task(task); });
@@ -1026,6 +1069,19 @@ public:
         {
             auto const lock = std::unique_lock{ tasks_mutex_ };
             network_changed_ = true;
+            wake_pending_.store(true, std::memory_order_release);
+        }
+        wake_curl_thread();
+    }
+
+    void binding_changed(uint64_t const generation)
+    {
+        {
+            auto const lock = std::unique_lock{ tasks_mutex_ };
+            if (min_generation_ == generation) {
+                return;
+            }
+            min_generation_ = generation;
             wake_pending_.store(true, std::memory_order_release);
         }
         wake_curl_thread();
@@ -1470,6 +1526,22 @@ public:
     // gives a waiting task its easy handle and adds it to a multi
     void start_task(Task& task, Clock::time_point const now)
     {
+        // fetch() read the binding before it changed, but queued the task after
+        if (is_outdated(task)) {
+            cancel_outdated(task);
+            return;
+        }
+
+        // A deliberate "bind to nothing" setting is refused before curl sees the
+        // request. It fails here, not in fetch(): a webseed records its request
+        // only after fetch() returns, so the callback must not run before that.
+        if (is_blocked(task.route)) {
+            tr_logAddTrace(fmt::format("Refusing fetch of '{}': interface binding is 'blocked'", task.options().url));
+            task.response.errmsg = "fetch refused: interface binding is 'blocked'";
+            remove_task(task);
+            return;
+        }
+
         auto timeout = 0ms; // none
         if (auto& entry = task.waiting_deadline; entry) {
             // never 0, which curl reads as none
@@ -1626,12 +1698,16 @@ public:
         for (;;) {
             auto drained_all = false;
             auto network_changed = false;
+            auto binding_changed = false;
             if (auto lock = std::unique_lock{ tasks_mutex_ }; lock.owns_lock()) {
                 // sleep until there's something to do.
                 // NB: a pending shutdown must stop the wait; if it prolonged
-                // it instead, the loop could sleep through its exit condition
+                // it instead, the loop could sleep through its exit condition.
+                // So must anything else that sets wake_pending_: fetch() doesn't
+                // wake this thread while it is set, and only the code below clears it.
                 auto const stop_waiting = [this, &lock] {
-                    return !is_idle(lock) || network_changed_ || deadline_exists();
+                    return !is_idle(lock) || network_changed_ || min_generation_ != applied_min_generation_ ||
+                        deadline_exists();
                 };
                 queued_tasks_cv_.wait(lock, stop_waiting);
 
@@ -1646,6 +1722,7 @@ public:
                 new_tasks.splice(std::end(new_tasks), queued_tasks_);
                 drained_all = deadline_exists();
                 network_changed = std::exchange(network_changed_, false);
+                binding_changed = std::exchange(applied_min_generation_, min_generation_) != min_generation_;
             }
 
             if (network_changed) {
@@ -1656,6 +1733,9 @@ public:
             add_waiting(new_tasks, now);
 
             // before any of them starts
+            if (binding_changed) {
+                cancel_all_outdated();
+            }
             if (!cancelled_unfinished_ && deadline_exists()) {
                 cancel_unfinished_at_shutdown();
                 cancelled_unfinished_ = drained_all;
@@ -1731,7 +1811,12 @@ public:
         }
     }
 
-    curl_helpers::shared_unique_ptr const curlsh_{ curl_share_init() };
+    // What one binding's fetches share, whatever their proxy.
+    // TLS sessions and cookies stay with their binding, so servers such as webseeds
+    // and the IP query service can't use them to link the addresses of two bindings.
+    // Trackers still can, by the announce key and peer ID.
+    // Declared before the multis, so their cached connections are cleaned up first.
+    std::map<std::pair<BindAddresses, std::optional<std::string>>, curl_helpers::shared_unique_ptr> shares_;
 
     small::vector<curl_helpers::MultiPoolNode, 2U> multi_pool_;
     std::atomic<bool> wake_pending_{ false };
@@ -1746,6 +1831,9 @@ public:
     std::condition_variable queued_tasks_cv_;
     std::list<Task> queued_tasks_; // from fetch(), not yet seen by the web thread
 
+    // The oldest binding generation whose fetches may still run. Guarded by tasks_mutex_.
+    uint64_t min_generation_ = 0U;
+
     // The tasks the web thread has taken and not yet removed. Only the web
     // thread changes it, and only under tasks_mutex_, so that is_idle() can read it.
     size_t n_unfinished_ = 0;
@@ -1758,24 +1846,43 @@ public:
     std::map<curl_helpers::Route, Pool> pools_;
     Deadlines waiting_deadlines_;
     bool cancelled_unfinished_ = false;
+    uint64_t applied_min_generation_ = 0U; // the min_generation_ whose older fetches have been canceled
 
-    [[nodiscard]] CURLSH* shared()
+    // Returns the share for this route's binding, making it if need be, or nullptr on failure.
+    [[nodiscard]] CURLSH* share_for(curl_helpers::Route const& route)
     {
-        return curlsh_.get();
+        auto key = std::pair{ route.bind_addresses, route.bind_interface };
+        if (auto const iter = shares_.find(key); iter != std::end(shares_)) {
+            return iter->second.get();
+        }
+
+        // A bind address can change often, e.g. with IPv6 privacy addresses,
+        // so drop the shares of bindings that have no multi left.
+        std::erase_if(shares_, [this](auto const& entry) {
+            return std::ranges::none_of(multi_pool_, [&entry](auto const& node) {
+                return node.route.bind_addresses == entry.first.first && node.route.bind_interface == entry.first.second;
+            });
+        });
+
+        auto share = make_share();
+        return share ? shares_.emplace(std::move(key), std::move(share)).first->second.get() : nullptr;
     }
 
-    void share_setopt()
+    [[nodiscard]] static curl_helpers::shared_unique_ptr make_share()
     {
         // Do *not* share HSTS cache
         // https://github.com/transmission/transmission/issues/5199
 
         // Each multi owns its connection cache to isolate different routes.
 
-        auto* const sh = shared();
-        curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE);
-        curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
-        curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
-        curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_PSL);
+        auto share = curl_helpers::shared_unique_ptr{ curl_share_init() };
+        if (auto* const sh = share.get(); sh != nullptr) {
+            curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE);
+            curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
+            curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
+            curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_PSL);
+        }
+        return share;
     }
 
     std::map<CURL*, uint64_t /*tr_time_msec()*/> paused_easy_handles;
@@ -1822,6 +1929,11 @@ void tr_web::stop()
 void tr_web::network_changed()
 {
     impl_->network_changed();
+}
+
+void tr_web::binding_changed(uint64_t const generation)
+{
+    impl_->binding_changed(generation);
 }
 
 bool tr_web::is_idle() const

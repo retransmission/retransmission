@@ -4,6 +4,8 @@
 
 @import Foundation;
 
+struct tr_session;
+
 NS_ASSUME_NONNULL_BEGIN
 
 typedef NS_ENUM(NSUInteger, PortStatus) { //
@@ -15,11 +17,15 @@ typedef NS_ENUM(NSUInteger, PortStatus) { //
 
 @protocol PortCheckerDelegate;
 
+// Asks the port check site whether the session's peer port is open, over the session's own network binding.
+// Use it on the main thread only.
 @interface PortChecker : NSObject
 
 @property(nonatomic, readonly) PortStatus status;
 
-- (instancetype)initForPort:(NSInteger)portNumber delay:(BOOL)delay withDelegate:(id<PortCheckerDelegate>)delegate;
+- (instancetype)initWithHandle:(struct tr_session*)handle delay:(BOOL)delay withDelegate:(id<PortCheckerDelegate>)delegate;
+
+// A cancelled probe never calls its delegate.
 - (void)cancelProbe;
 
 @end

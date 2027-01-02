@@ -101,7 +101,13 @@ private:
     {
     public:
         using IncomingCallback = void (*)(tr_socket_t, void*);
-        BoundSocket(struct event_base* base, tr_address const& addr, tr_port port, IncomingCallback cb, void* cb_data);
+        BoundSocket(
+            struct event_base* base,
+            tr_address const& addr,
+            tr_port port,
+            std::string_view bind_interface,
+            IncomingCallback cb,
+            void* cb_data);
         BoundSocket(BoundSocket&&) = delete;
         BoundSocket(BoundSocket const&) = delete;
         BoundSocket operator=(BoundSocket&&) = delete;
@@ -174,6 +180,8 @@ private:
 
         [[nodiscard]] std::optional<std::string> cookieFile() const override;
         [[nodiscard]] tr_web::BindAddresses bind_addresses() const override;
+        [[nodiscard]] std::optional<std::string> bind_interface() const override;
+        [[nodiscard]] tr_web::Binding binding() const override;
         [[nodiscard]] std::optional<std::string_view> userAgent() const override;
         [[nodiscard]] size_t clamp(int torrent_id, size_t byte_count) const override;
         [[nodiscard]] std::optional<std::string> proxyUrl() const override;
@@ -533,6 +541,12 @@ public:
     [[nodiscard]] bool useRpcWhitelist() const;
 
     // peer networking
+
+    // session thread, or under unique_lock()
+    [[nodiscard]] constexpr auto const& bind_interface() const noexcept
+    {
+        return settings().bind_interface;
+    }
 
     [[nodiscard]] constexpr auto const& peerCongestionAlgorithm() const noexcept
     {
@@ -1087,6 +1101,28 @@ private:
     void setSettings(tr::Settings const& settings_map, bool force);
     void setSettings(Settings&& settings, bool force);
 
+    // Rebuild the sockets and services that depend on the peer port and
+    // the bind address/interface settings. The flags say what changed
+    // since `old_settings`; setSettings() computes them from its diff, and
+    // on_now_timer() passes interface_changed to retry a failed binding.
+    void apply_network_bindings(
+        bool force,
+        bool interface_changed,
+        bool port_changed,
+        bool utp_changed,
+        Settings const& old_settings);
+
+    // Call around apply_network_bindings() when the interface changes. The
+    // first stops every running torrent, flushes the queued "stopped"
+    // announces (see tr_announcer::flushStops()) and removes the port
+    // mappings while the current binding is in place; the second starts
+    // those torrents again on the new one.
+    [[nodiscard]] std::vector<tr_torrent*> stop_torrents_for_rebind();
+    static void start_torrents_after_rebind(std::vector<tr_torrent*> const& restarting);
+
+    // Replace lpd_ with one for the current settings, or with none if they rule it out.
+    void restart_lpd();
+
     void closeImplPart1(std::promise<void>* closed_promise, std::chrono::milliseconds tracker_wait);
     void closeImplPart2(std::promise<void>* closed_promise);
     void log_slow_close();
@@ -1155,6 +1191,7 @@ private:
     friend void tr_sessionSetAltSpeedEnd(tr_session* session, size_t minutes_since_midnight);
     friend void tr_sessionSetAltSpeedFunc(tr_session* session, tr_altSpeedFunc func);
     friend void tr_sessionSetAltSpeed_KBps(tr_session* session, tr_direction dir, size_t limit_kbyps);
+    friend void tr_sessionSetBindInterface(tr_session* session, std::string_view bind_interface);
     friend void tr_sessionSetCompleteVerifyEnabled(tr_session* session, bool enabled);
     friend void tr_sessionSetDHTEnabled(tr_session* session, bool enabled);
     friend void tr_sessionSetDeleteSource(tr_session* session, bool delete_source);
@@ -1272,6 +1309,14 @@ private:
 
     mutable std::recursive_mutex session_mutex_;
 
+    // The OS index of settings_.bind_interface just before the sockets were
+    // bound, or 0 when the setting is empty/blocked or the interface was absent.
+    // on_now_timer() rebinds when the live index no longer matches.
+    unsigned bound_interface_index_ = 0U;
+
+    // Counts the changes of interface binding; see tr_web::binding_changed().
+    uint64_t binding_generation_ = 0U;
+
     tr_stats session_stats_{ config_dir_, time(nullptr), mayWriteConfigDir() };
 
     time_t torrents_loaded_time_ = 0;
@@ -1360,6 +1405,9 @@ private:
 
     // depends-on: lpd_mediator_
     std::unique_ptr<tr_lpd> lpd_;
+
+    // the IPv4 source address when lpd_ was created, for on_now_timer() to compare
+    std::optional<tr_address> lpd_source_addr_;
 
     // depends-on: udp_core_
     std::unique_ptr<AnnouncerUdpMediator> const announcer_udp_mediator_;

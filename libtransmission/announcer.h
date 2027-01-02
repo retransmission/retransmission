@@ -79,6 +79,14 @@ public:
     // Sends every torrent's "stopped" and stops announcing and scraping.
     virtual void startShutdown() = 0;
 
+    // Call before the network binding changes, once every torrent is stopped.
+    // Sends every queued "stopped" now, bypassing upkeep()'s per-pass limit, and
+    // drops any "completed" still ahead of it. The answers to earlier announces
+    // and scrapes, which the change may cancel, are ignored from then on.
+    // An HTTP stop is bound to the binding of the moment; a UDP one goes out on
+    // it only if its tracker connection is live.
+    virtual void flushStops() = 0;
+
     // "stopped" announces sent since startShutdown(), and how many trackers answered
     [[nodiscard]] virtual std::pair<size_t, size_t> stopsSentAndAnswered() const = 0;
 
@@ -137,6 +145,10 @@ public:
         virtual ~Mediator() noexcept = default;
         virtual void sendto(void const* buf, size_t buflen, sockaddr const* addr, socklen_t addrlen) = 0;
         [[nodiscard]] virtual std::optional<tr_address> announce_ip() const = 0;
+
+        // the session's bind_interface setting; empty means normal OS routing
+        [[nodiscard]] virtual std::string_view bind_interface() const = 0;
+
         [[nodiscard]] virtual std::optional<tr_socket_address> dns_lookup(
             tr_address_type ip_protocol,
             std::string_view name,
@@ -163,4 +175,12 @@ public:
         socklen_t fromlen) = 0;
 
     [[nodiscard]] virtual bool is_idle() const noexcept = 0;
+
+    // Fail every request still waiting for its tracker, with did_connect
+    // saying whether it was sent, and forget every
+    // tracker's connection ID; the next request reconnects.
+    // Call it when the source address changes, because trackers may tie
+    // the ID to the client's address, and a request made before the change
+    // must not leave from the new one.
+    virtual void reset_connections() = 0;
 };
