@@ -4,7 +4,7 @@
 
 @import Foundation;
 
-@interface BonjourController : NSObject<NSNetServiceDelegate>
+@interface BonjourController : NSObject
 
 @property(nonatomic, class, readonly) BonjourController* defaultController;
 @property(nonatomic, class, readonly) BOOL defaultControllerExists;
