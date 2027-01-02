@@ -41,10 +41,12 @@ To try a change to the workflow, choose `test-signing` instead. It needs no appr
 
 1. Open **Actions > Sign macOS > Run workflow** and choose `main` or a release branch.
 2. Check the commit and branch before approving the `macos-signing` deployment.
-3. Download the `signed-macos` artifact. Use the enclosed `Retransmission-macos-universal.zip` as the release asset. It contains the stapled app for Apple silicon and Intel Macs.
+3. Download the `signed-macos` artifact. Publish the enclosed files for Apple silicon and Intel Macs.
+   - `Retransmission-macos-universal.dmg` opens a Finder window where users can drag Retransmission into Applications.
+   - `Retransmission-macos-universal.zip` contains the stapled app.
 
-The workflow builds Release, signs it with Developer ID and submits it to Apple for notarization.
-It checks the final ZIP by extracting it and verifying the signatures, notarization ticket and Gatekeeper assessment.
+The workflow signs the Release app and disk image with Developer ID.
+Apple notarizes both in one submission. The workflow staples each ticket and verifies both downloads before uploading them.
 Publishing is manual. Nightly builds use a separate workflow.
 
 ### Set it up from scratch
