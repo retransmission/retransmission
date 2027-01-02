@@ -33,7 +33,6 @@
 #import "TorrentGroup.h"
 #import "TorrentFilter.h"
 #import "TorrentSortDescriptors.h"
-#import "TorrentTableSorter.h"
 #import "TorrentTableUpdater.h"
 #import "TorrentTableView.h"
 #import "TorrentContextMenuProvider.h"
@@ -247,7 +246,6 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 
 @property(nonatomic, readonly) NSMutableArray<Torrent*>* fTorrents;
 @property(nonatomic, readonly) TorrentTableUpdater* fTableUpdater;
-@property(nonatomic, readonly) TorrentTableSorter* fTableSorter;
 @property(nonatomic, readonly) NSMutableDictionary<NSString*, Torrent*>* fTorrentHashes;
 
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
@@ -682,8 +680,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         NSApp.delegate = self;
 
         _fTorrents = [[NSMutableArray alloc] init];
-        _fTableUpdater = [[TorrentTableUpdater alloc] initWithTableView:self.fTableView];
-        _fTableSorter = [[TorrentTableSorter alloc] initWithTableView:self.fTableView defaults:_fDefaults];
+        _fTableUpdater = [[TorrentTableUpdater alloc] initWithTableView:self.fTableView defaults:_fDefaults];
         _fTorrentHashes = [[NSMutableDictionary alloc] init];
 
         _fAddCoordinator = [[TorrentAddCoordinator alloc] initWithDelegate:self];
@@ -2080,7 +2077,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)sortTorrentsAndIncludeQueueOrder:(BOOL)includeQueueOrder
 {
-    [self.fTableSorter sortRows:self.fTableUpdater.rows includeQueueOrder:includeQueueOrder withinUpdates:NO];
+    [self.fTableUpdater sortIncludingQueueOrder:includeQueueOrder];
     self.fTableView.needsDisplay = YES;
 }
 
@@ -2092,228 +2089,14 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         [self.fDefaults integerForKey:@"FilterGroup"],
         [self.fDefaults stringForKey:@"FilterSearchType"],
         self.fLayout.filterBar.searchStrings);
-    NSArray<Torrent*>* allTorrents = result.torrents;
     [self.fLayout.filterBar setCountAll:self.fTorrents.count active:result.active downloading:result.downloading
                                 seeding:result.seeding
                                  paused:result.paused
                                   error:result.error];
 
-    //if either the previous or current lists are blank, set its value to the other
-    BOOL const groupRows = allTorrents.count > 0 ?
-        [self.fDefaults boolForKey:@"SortByGroup"] :
-        (self.fTableUpdater.rows.count > 0 && [self.fTableUpdater.rows[0] isKindOfClass:[TorrentGroup class]]);
-    BOOL const wasGroupRows = self.fTableUpdater.rows.count > 0 ? [self.fTableUpdater.rows[0] isKindOfClass:[TorrentGroup class]] : groupRows;
-
-#warning could probably be merged with later code somehow
-    //clear display cache for not-shown torrents
-    if (self.fTableUpdater.rows.count > 0) {
-        //for each torrent, removes the previous piece info if it's not in allTorrents, and keeps track of which torrents we already found in allTorrents
-        void (^removePreviousFinishedPieces)(id, NSUInteger, BOOL*) = ^(Torrent* torrent, NSUInteger /*idx*/, BOOL* /*stop*/) {
-            //we used to keep track of which torrents we already found in allTorrents, but it wasn't safe for concurrent enumeration
-            if (![allTorrents containsObject:torrent]) {
-                torrent.previousFinishedPieces = nil;
-            }
-        };
-
-        if (wasGroupRows) {
-            [self.fTableUpdater.rows
-                enumerateObjectsWithOptions:NSEnumerationConcurrent usingBlock:^(id obj, NSUInteger /*idx*/, BOOL* /*stop*/) {
-                    [((TorrentGroup*)obj).torrents enumerateObjectsWithOptions:NSEnumerationConcurrent
-                                                                    usingBlock:removePreviousFinishedPieces];
-                }];
-        } else {
-            [self.fTableUpdater.rows enumerateObjectsWithOptions:NSEnumerationConcurrent usingBlock:removePreviousFinishedPieces];
-        }
-    }
-
-    BOOL beganUpdates = NO;
-
-    //don't animate torrents when first launching
-    static dispatch_once_t onceToken;
-    dispatch_once(&onceToken, ^{
-        NSAnimationContext.currentContext.duration = 0;
-    });
-    [NSAnimationContext beginGrouping];
-
-    //add/remove torrents (and rearrange for groups), one by one
-    if (!groupRows && !wasGroupRows) {
-        beganUpdates = [self.fTableUpdater updateFlatRows:allTorrents];
-    } else if (groupRows && wasGroupRows) {
-        NSAssert(groupRows && wasGroupRows, @"Should have had group rows and should remain with group rows");
-
-#warning don't always do?
-        beganUpdates = YES;
-        [self.fTableView beginUpdates];
-
-        NSMutableIndexSet* unusedAllTorrentsIndexes = [NSMutableIndexSet indexSetWithIndexesInRange:NSMakeRange(0, allTorrents.count)];
-
-        NSMutableDictionary* groupsByIndex = [NSMutableDictionary dictionaryWithCapacity:self.fTableUpdater.rows.count];
-        for (TorrentGroup* group in self.fTableUpdater.rows) {
-            groupsByIndex[@(group.groupIndex)] = group;
-        }
-
-        NSUInteger const originalGroupCount = self.fTableUpdater.rows.count;
-        for (NSUInteger index = 0; index < originalGroupCount; ++index) {
-            TorrentGroup* group = self.fTableUpdater.rows[index];
-
-            NSMutableIndexSet* removeIndexes = [NSMutableIndexSet indexSet];
-
-            //needs to be a signed integer
-            for (NSUInteger indexInGroup = 0; indexInGroup < group.torrents.count; ++indexInGroup) {
-                Torrent* torrent = group.torrents[indexInGroup];
-                NSUInteger const allIndex = [allTorrents indexOfObjectAtIndexes:unusedAllTorrentsIndexes options:NSEnumerationConcurrent
-                                                                    passingTest:^BOOL(Torrent* obj, NSUInteger /*idx*/, BOOL* /*stop*/) {
-                                                                        return obj == torrent;
-                                                                    }];
-                if (allIndex == NSNotFound) {
-                    [removeIndexes addIndex:indexInGroup];
-                } else {
-                    BOOL markTorrentAsUsed = YES;
-
-                    NSInteger const groupValue = torrent.groupValue;
-                    if (groupValue != group.groupIndex) {
-                        TorrentGroup* newGroup = groupsByIndex[@(groupValue)];
-                        if (!newGroup) {
-                            newGroup = [[TorrentGroup alloc] initWithGroup:groupValue];
-                            groupsByIndex[@(groupValue)] = newGroup;
-                            [self.fTableUpdater.rows addObject:newGroup];
-
-                            [self.fTableView insertItemsAtIndexes:[NSIndexSet indexSetWithIndex:self.fTableUpdater.rows.count - 1]
-                                                         inParent:nil
-                                                    withAnimation:NSTableViewAnimationEffectFade];
-                            [self.fTableView isGroupCollapsed:groupValue] ? [self.fTableView collapseItem:newGroup] :
-                                                                            [self.fTableView expandItem:newGroup];
-                        } else //if we haven't processed the other group yet, we have to make sure we don't flag it for removal the next time
-                        {
-                            //ugggh, but shouldn't happen too often
-                            if ([self.fTableUpdater.rows indexOfObject:newGroup
-                                                               inRange:NSMakeRange(index + 1, originalGroupCount - (index + 1))] != NSNotFound) {
-                                markTorrentAsUsed = NO;
-                            }
-                        }
-
-                        [group.torrents removeObjectAtIndex:indexInGroup];
-                        [newGroup.torrents addObject:torrent];
-
-                        [self.fTableView moveItemAtIndex:indexInGroup inParent:group toIndex:newGroup.torrents.count - 1
-                                                inParent:newGroup];
-
-                        --indexInGroup;
-                    }
-
-                    if (markTorrentAsUsed) {
-                        [unusedAllTorrentsIndexes removeIndex:allIndex];
-                    }
-                }
-            }
-
-            if (removeIndexes.count > 0) {
-                [group.torrents removeObjectsAtIndexes:removeIndexes];
-                [self.fTableView removeItemsAtIndexes:removeIndexes inParent:group withAnimation:NSTableViewAnimationEffectFade];
-            }
-        }
-
-        //add remaining new torrents
-        for (Torrent* torrent in [allTorrents objectsAtIndexes:unusedAllTorrentsIndexes]) {
-            NSInteger const groupValue = torrent.groupValue;
-            TorrentGroup* group = groupsByIndex[@(groupValue)];
-            if (!group) {
-                group = [[TorrentGroup alloc] initWithGroup:groupValue];
-                groupsByIndex[@(groupValue)] = group;
-                [self.fTableUpdater.rows addObject:group];
-
-                [self.fTableView insertItemsAtIndexes:[NSIndexSet indexSetWithIndex:self.fTableUpdater.rows.count - 1] inParent:nil
-                                        withAnimation:NSTableViewAnimationEffectFade];
-                [self.fTableView isGroupCollapsed:groupValue] ? [self.fTableView collapseItem:group] : [self.fTableView expandItem:group];
-            }
-
-            [group.torrents addObject:torrent];
-
-            BOOL const newTorrent = [self.fTableUpdater isNewTorrent:torrent];
-            [self.fTableView insertItemsAtIndexes:[NSIndexSet indexSetWithIndex:group.torrents.count - 1] inParent:group
-                                    withAnimation:newTorrent ? NSTableViewAnimationSlideLeft : NSTableViewAnimationSlideDown];
-        }
-
-        //remove empty groups
-        NSIndexSet* removeGroupIndexes = [self.fTableUpdater.rows
-            indexesOfObjectsAtIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, originalGroupCount)]
-                              options:NSEnumerationConcurrent passingTest:^BOOL(id obj, NSUInteger /*idx*/, BOOL* /*stop*/) {
-                                  return ((TorrentGroup*)obj).torrents.count == 0;
-                              }];
-
-        if (removeGroupIndexes.count > 0) {
-            [self.fTableUpdater.rows removeObjectsAtIndexes:removeGroupIndexes];
-            [self.fTableView removeItemsAtIndexes:removeGroupIndexes inParent:nil withAnimation:NSTableViewAnimationEffectFade];
-        }
-
-        [self.fTableSorter sortGroupsWithinUpdates:self.fTableUpdater.rows];
-    } else {
-        NSAssert(groupRows != wasGroupRows, @"Trying toggling group-torrent reordering when we weren't expecting to.");
-
-        //set all groups as expanded
-        [self.fTableView removeAllCollapsedGroups];
-
-        // we need to remember selected values
-        NSArray<Torrent*>* selectedTorrents = self.fTableView.selectedTorrents;
-
-        beganUpdates = YES;
-        [self.fTableView beginUpdates];
-
-        [self.fTableView removeItemsAtIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.fTableUpdater.rows.count)]
-                                     inParent:nil
-                                withAnimation:NSTableViewAnimationSlideDown];
-
-        if (groupRows) {
-            //a map for quickly finding groups
-            NSMutableDictionary* groupsByIndex = [NSMutableDictionary dictionaryWithCapacity:GroupsController.groups.numberOfGroups];
-            for (Torrent* torrent in allTorrents) {
-                NSInteger const groupValue = torrent.groupValue;
-                TorrentGroup* group = groupsByIndex[@(groupValue)];
-                if (!group) {
-                    group = [[TorrentGroup alloc] initWithGroup:groupValue];
-                    groupsByIndex[@(groupValue)] = group;
-                }
-
-                [group.torrents addObject:torrent];
-            }
-
-            [self.fTableUpdater.rows setArray:groupsByIndex.allValues];
-
-            //we need the groups to be sorted, and we can do it without moving items in the table, too!
-            NSSortDescriptor* groupDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"groupOrderValue" ascending:YES];
-            [self.fTableUpdater.rows sortUsingDescriptors:@[ groupDescriptor ]];
-        } else
-            [self.fTableUpdater.rows setArray:allTorrents];
-
-        [self.fTableView insertItemsAtIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.fTableUpdater.rows.count)]
-                                     inParent:nil
-                                withAnimation:NSTableViewAnimationEffectFade];
-
-        if (groupRows) {
-            //actually expand group rows
-            for (TorrentGroup* group in self.fTableUpdater.rows)
-                [self.fTableView expandItem:group];
-        }
-
-        self.fTableView.selectedTorrents = selectedTorrents;
-    }
-
-    //sort the torrents (won't sort the groups, though)
-    [self.fTableSorter sortRows:self.fTableUpdater.rows includeQueueOrder:YES withinUpdates:beganUpdates];
-
-    if (beganUpdates) {
-        [self.fTableView endUpdates];
-    }
-    [NSAnimationContext endGrouping];
-
-    //reloaddata, otherwise the tableview has a bunch of empty cells
-    [self.fTableView reloadData];
-
-    [self resetInfo]; //if group is already selected, but the torrents in it change
-
-    [self setBottomCountText:groupRows || result.filtering];
-
-    [self.fTableUpdater finishInsertions];
+    BOOL const grouped = [self.fTableUpdater updateWithTorrents:result.torrents];
+    [self resetInfo];
+    [self setBottomCountText:grouped || result.filtering];
 }
 
 - (void)selectNextFilter:(id)sender

@@ -2,20 +2,20 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
-@import AppKit;
+@import Foundation;
 
 @class Torrent;
+@class TorrentTableView;
 
 @interface TorrentTableUpdater : NSObject
 
 @property(nonatomic, readonly) NSMutableArray* rows;
 
-- (instancetype)initWithTableView:(NSOutlineView*)tableView;
+- (instancetype)initWithTableView:(TorrentTableView*)tableView defaults:(NSUserDefaults*)defaults;
 - (void)markTorrentForInsertion:(Torrent*)torrent;
-- (BOOL)isNewTorrent:(Torrent*)torrent;
-- (void)finishInsertions;
+- (void)sortIncludingQueueOrder:(BOOL)includeQueueOrder;
 
-// A YES result leaves an update batch open for the final sort.
-- (BOOL)updateFlatRows:(NSArray<Torrent*>*)torrents;
+// Returns whether the displayed rows are grouped.
+- (BOOL)updateWithTorrents:(NSArray<Torrent*>*)torrents;
 
 @end
