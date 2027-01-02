@@ -23,6 +23,7 @@
 #import "CocoaCompatibility.h"
 
 #import "Controller.h"
+#import "TorrentEventController.h"
 #import "SessionSettings.h"
 #import "TorrentQueueController.h"
 #import "TorrentTableDataSource.h"
@@ -148,6 +149,7 @@ static void initUnits()
 @property(nonatomic, readonly) TorrentDropController* fDropController;
 @property(nonatomic, readonly) TorrentTableDataSource* fTableDataSource;
 @property(nonatomic, readonly) TorrentQueueController* fQueueController;
+@property(nonatomic, readonly) TorrentEventController* fEvents;
 @property(nonatomic, readonly) TorrentTableUpdater* fTableUpdater;
 
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
@@ -532,41 +534,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         _fLib = tr_sessionInit(default_config_dir, YES, settings, trashDataFile);
         _fHistory = [[TorrentHistoryController alloc] initWithConfigDirectory:@(default_config_dir.c_str())];
 
-        tr_sessionSetIdleLimitHitCallback(_fLib, [controller = self](tr_torrent_id_t const tor_id) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                auto* const torrent = [Torrent torrentForId:tor_id inTorrents:controller.fTorrents];
-                [torrent idleLimitHit];
-            });
-        });
-        tr_sessionSetQueueStartCallback(_fLib, [](tr_torrent_id_t const /*tor_id*/) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                //posting asynchronously with coalescing to prevent stack overflow on lots of torrents changing state at the same time
-                [NSNotificationQueue.defaultQueue enqueueNotification:[NSNotification notificationWithName:@"UpdateTorrentsState"
-                                                                                                    object:nil]
-                                                         postingStyle:NSPostASAP
-                                                         coalesceMask:NSNotificationCoalescingOnName
-                                                             forModes:nil];
-            });
-        });
-        tr_sessionSetRatioLimitHitCallback(_fLib, [controller = self](tr_torrent_id_t const tor_id) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                auto* const torrent = [Torrent torrentForId:tor_id inTorrents:controller.fTorrents];
-                [torrent ratioLimitHit];
-            });
-        });
-        tr_sessionSetMetadataCallback(_fLib, [controller = self](tr_torrent_id_t const tor_id) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                auto* const torrent = [Torrent torrentForId:tor_id inTorrents:controller.fTorrents];
-                [torrent metadataRetrieved];
-            });
-        });
-        tr_sessionSetCompletenessCallback(_fLib, [controller = self](tr_torrent_id_t const tor_id, tr_completeness const status, bool const was_running) {
-            dispatch_async(dispatch_get_main_queue(), ^{
-                auto* const torrent = [Torrent torrentForId:tor_id inTorrents:controller.fTorrents];
-                [torrent completenessChange:status wasRunning:was_running];
-            });
-        });
-
         _fMainView = [[TorrentMainView alloc] initWithFrame:NSZeroRect];
         _fWindow = [[TorrentMainWindow alloc] initWindowWithContentView:_fMainView];
 
@@ -575,6 +542,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         NSApp.delegate = self;
 
         _fTorrents = [[NSMutableArray alloc] init];
+        _fEvents = [[TorrentEventController alloc] initWithLib:_fLib torrents:_fTorrents];
         _fTableUpdater = [[TorrentTableUpdater alloc] initWithTableView:self.fTableView defaults:_fDefaults];
         _fQueueController = [[TorrentQueueController alloc] initWithTorrents:_fTorrents tableUpdater:_fTableUpdater];
         _fTableDataSource = [[TorrentTableDataSource alloc] initWithTableUpdater:_fTableUpdater defaults:_fDefaults delegate:self];
@@ -892,6 +860,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 - (void)applicationWillTerminate:(NSNotification*)notification
 {
     self.fQuitting = YES;
+    [self.fEvents invalidate];
     [self.fRpcController invalidate];
 
     [PowerManager.shared stop];
