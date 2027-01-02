@@ -227,7 +227,7 @@
 "Are you sure you want to remove this tracker?" = "Вы действительно хотите удалить этот трекер?";
 
 /* Stats reset -> title */
-"Are you sure you want to reset usage statistics?" = "Вы действительно хотите очистить статистику?";
+"Reset your statistics?" = "Вы действительно хотите очистить статистику?";
 
 /* inspector -> peer table -> header tool tip */
 "Available" = "Доступен";
@@ -1006,7 +1006,7 @@
 "This transfer is active. Once removed, continuing the transfer will require the torrent file or magnet link." = "Раздача активна. Для восстановления удаленной раздачи потребуется оригинальный торрент-файл или magnet-ссылка.";
 
 /* Stats reset -> message */
-"This will clear the global statistics displayed by Transmission. Individual transfer statistics will not be affected." = "Общая статистика Transmission будет сброшена. Статистика индивидуальных раздач сохранится.";
+"This will clear the global statistics displayed by %@. Individual torrent statistics will not be affected." = "Общая статистика %@ будет сброшена. Статистика индивидуальных раздач сохранится.";
 
 /* Inspector -> tracker table */
 "Tier %ld" = "%ld уровень";

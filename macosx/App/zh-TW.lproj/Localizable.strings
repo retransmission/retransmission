@@ -227,7 +227,7 @@
 "Are you sure you want to remove this tracker?" = "您確定要移除此追蹤器嗎？";
 
 /* Stats reset -> title */
-"Are you sure you want to reset usage statistics?" = "您確定要重設用量統計資料嗎？";
+"Reset your statistics?" = "您確定要重設用量統計資料嗎？";
 
 /* inspector -> peer table -> header tool tip */
 "Available" = "可用";
@@ -1006,7 +1006,7 @@
 "This transfer is active. Once removed, continuing the transfer will require the torrent file or magnet link." = "這個傳輸仍在活躍中。若您將其移除，需要使用 torrent 檔案或磁力連結才能繼續傳輸。";
 
 /* Stats reset -> message */
-"This will clear the global statistics displayed by Transmission. Individual transfer statistics will not be affected." = "將會清除 Transmission 顯示的全域統計資料。個別傳輸的統計資料不會受影響。";
+"This will clear the global statistics displayed by %@. Individual torrent statistics will not be affected." = "將會清除 %@ 顯示的全域統計資料。個別傳輸的統計資料不會受影響。";
 
 /* Inspector -> tracker table */
 "Tier %ld" = "層級 %ld";

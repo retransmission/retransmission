@@ -227,7 +227,7 @@
 "Are you sure you want to remove this tracker?" = "Είστε σίγουροι ότι θέλετε να αφαιρέσετε αυτόν τον ιχνηλάτη;";
 
 /* Stats reset -> title */
-"Are you sure you want to reset usage statistics?" = "Είστε σίγουροι ότι θέλετε να επαναφέρετε τα στατιστικά χρήσης;";
+"Reset your statistics?" = "Είστε σίγουροι ότι θέλετε να επαναφέρετε τα στατιστικά χρήσης;";
 
 /* inspector -> peer table -> header tool tip */
 "Available" = "Διαθέσιμο";
@@ -1006,7 +1006,7 @@
 "This transfer is active. Once removed, continuing the transfer will require the torrent file or magnet link." = "Αυτή η μεταφορά είναι ενεργή. Μετά την αφαίρεση, για τη συνέχισή της θα απαιτηθεί το αρχείο torrent ή ο σύνδεσμος μαγνήτη.";
 
 /* Stats reset -> message */
-"This will clear the global statistics displayed by Transmission. Individual transfer statistics will not be affected." = "Αυτό θα διαγράψει τα καθολικά στατιστικά που εμφανίζονται από το Transmission. Τα μεμονωμένα στατιστικά μεταφοράς δεν θα επηρεαστούν.";
+"This will clear the global statistics displayed by %@. Individual torrent statistics will not be affected." = "Αυτό θα διαγράψει τα καθολικά στατιστικά που εμφανίζονται από το %@. Τα μεμονωμένα στατιστικά μεταφοράς δεν θα επηρεαστούν.";
 
 /* Inspector -> tracker table */
 "Tier %ld" = "Βαθμίδα %ld";

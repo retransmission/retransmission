@@ -227,7 +227,7 @@
 "Are you sure you want to remove this tracker?" = "このトラッカーを削除しますか？";
 
 /* Stats reset -> title */
-"Are you sure you want to reset usage statistics?" = "使用統計を初期化しますか？";
+"Reset your statistics?" = "使用統計を初期化しますか？";
 
 /* inspector -> peer table -> header tool tip */
 "Available" = "入手可能";
@@ -1006,7 +1006,7 @@
 "This transfer is active. Once removed, continuing the transfer will require the torrent file or magnet link." = "転送中です。一度削除すると、その転送を続行するにはトレントファイルかマグネットリンクが必要になります。";
 
 /* Stats reset -> message */
-"This will clear the global statistics displayed by Transmission. Individual transfer statistics will not be affected." = "Transmission 全体統計を消去します。個々の転送の統計情報には影響ありません。";
+"This will clear the global statistics displayed by %@. Individual torrent statistics will not be affected." = "%@ 全体統計を消去します。個々の転送の統計情報には影響ありません。";
 
 /* Inspector -> tracker table */
 "Tier %ld" = "ティア %ld";

@@ -227,7 +227,7 @@
 "Are you sure you want to remove this tracker?" = "Är du säker på att du vill ta bort denna spårare?";
 
 /* Stats reset -> title */
-"Are you sure you want to reset usage statistics?" = "Är du säker på att du vill återställa användarstatistiken?";
+"Reset your statistics?" = "Är du säker på att du vill återställa användarstatistiken?";
 
 /* inspector -> peer table -> header tool tip */
 "Available" = "Tillgänglig";
@@ -1006,7 +1006,7 @@
 "This transfer is active. Once removed, continuing the transfer will require the torrent file or magnet link." = "Denna överföring är aktiv. När den har tagits bort kommer torrentfilen eller magnetlänken att krävas för att fortsätta överföringen.";
 
 /* Stats reset -> message */
-"This will clear the global statistics displayed by Transmission. Individual transfer statistics will not be affected." = "Detta kommer att rensa den globala statistiken som visas av Transmission. Individuell överföringsstatistik kommer inte att påverkas.";
+"This will clear the global statistics displayed by %@. Individual torrent statistics will not be affected." = "Detta kommer att rensa den globala statistiken som visas av %@. Individuell överföringsstatistik kommer inte att påverkas.";
 
 /* Inspector -> tracker table */
 "Tier %ld" = "Nivå %ld";
