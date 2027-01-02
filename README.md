@@ -11,7 +11,9 @@ Visit https://retransmission.org/ for more information.
 
 ## Documentation
 
-[Retransmission's documentation](docs/README.md) is currently out-of-date, but the team has recently begun a new project to update it and is looking for volunteers. If you're interested, please feel free to submit pull requests!
+The [documentation index](docs/README.md) covers using Retransmission, running a server,
+developing clients, integrating with the RPC API and maintaining releases.
+Contributions to the documentation are welcome.
 
 ## Command line interface notes
 
@@ -43,7 +45,9 @@ $ sudo cmake --install .
 
 ### Building Retransmission from the nightly builds
 
-Download a tarball from https://build.retransmission.org/ and follow the steps from the previous section.
+Download the dated `retransmission-*-nightly.*.tar.xz` archive from the
+[nightly release](https://github.com/retransmission/retransmission/releases/tag/nightly).
+Follow the steps above using the downloaded filename and extracted directory.
 
 If you're new to building programs from source code, this is typically easier than building from Git.
 

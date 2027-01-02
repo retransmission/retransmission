@@ -1,6 +1,6 @@
-This checklist helps to diagnose the most common reasons for bad speeds &mdash; or no speed at all &mdash; and tells where to find more help if the checklist does not find the problem.
-
-Please go through the _entire checklist_ before asking for more help! Otherwise the forum helpers will likely just point you back here.
+Work through this checklist to narrow down the cause of slow transfers.
+If you still need help, share your results in
+[GitHub Discussions](https://github.com/retransmission/retransmission/discussions).
 
 ## 1. Is it your network?
 If you are not sure whether the problem is a specific torrent or your network, it is easy to get a point of reference &mdash; add a fast torrent for benchmarking. Many users visit [the Ubuntu torrent page](https://torrent.ubuntu.com), scan down the page for the line with the most seeders and downloaders, and join the swarm for a few minutes to see what speeds they will reach.
@@ -43,5 +43,8 @@ Opening a closed port is often the most frustrating task in BitTorrent. The good
 
 You can also test your port status at [canyouseeme.org](https://www.canyouseeme.org/).
 
-## 10. Is it a Retransmission Bug?
-If you have looked at all the reasons above and none of them fit &mdash; Ubuntu downloaded quickly, and you got the latest version of Retransmission, and there are plenty of seeds _and_ downloaders in your torrent, yet things are _still_ slow &mdash; then maybe you have found a Retransmission bug. Please report an issue at the bug tracker. Make sure to give enough information! Vague bug reports waste everyone's time and will probably just get you referred back to this page.
+## 10. Could this be a bug?
+
+If you can reproduce the slowdown on the current release, follow the
+[bug reporting guide](Bug-Submission.md#slow-speeds) and include your
+benchmark results and the checks you tried.

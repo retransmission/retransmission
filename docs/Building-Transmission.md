@@ -15,7 +15,7 @@ git clone --recurse-submodules https://github.com/retransmission/retransmission 
 cd Retransmission
 ```
 
-If building from source is too daunting for you, check out the [nightly builds](https://build.retransmission.org/).
+If building from source is too daunting for you, check out the [nightly builds](https://retransmission.org/nightly/).
 (Note: These are untested snapshots. Use them with care.)
 
 ### Building the native app with Xcode ###
