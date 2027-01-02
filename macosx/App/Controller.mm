@@ -34,6 +34,7 @@
 #import "TorrentFilter.h"
 #import "TorrentSortDescriptors.h"
 #import "TorrentTableSorter.h"
+#import "TorrentTableUpdater.h"
 #import "TorrentTableView.h"
 #import "TorrentContextMenuProvider.h"
 #import "CreatorWindowController.h"
@@ -245,7 +246,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic, readonly) RpcController* fRpcController;
 
 @property(nonatomic, readonly) NSMutableArray<Torrent*>* fTorrents;
-@property(nonatomic, readonly) NSMutableArray* fDisplayedTorrents;
+@property(nonatomic, readonly) TorrentTableUpdater* fTableUpdater;
 @property(nonatomic, readonly) TorrentTableSorter* fTableSorter;
 @property(nonatomic, readonly) NSMutableDictionary<NSString*, Torrent*>* fTorrentHashes;
 
@@ -275,8 +276,6 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 
 @property(nonatomic) TorrentOpeningController* fOpeningController;
 @property(nonatomic) TorrentURLDownloader* fURLDownloader;
-
-@property(nonatomic) NSMutableSet<Torrent*>* fAddingTransfers;
 
 @property(nonatomic) TorrentAddCoordinator* fAddCoordinator;
 @property(nonatomic) URLSheetWindowController* fUrlSheetController;
@@ -683,7 +682,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         NSApp.delegate = self;
 
         _fTorrents = [[NSMutableArray alloc] init];
-        _fDisplayedTorrents = [[NSMutableArray alloc] init];
+        _fTableUpdater = [[TorrentTableUpdater alloc] initWithTableView:self.fTableView];
         _fTableSorter = [[TorrentTableSorter alloc] initWithTableView:self.fTableView defaults:_fDefaults];
         _fTorrentHashes = [[NSMutableDictionary alloc] init];
 
@@ -1136,15 +1135,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 - (void)registerAddedTorrent:(Torrent*)torrent
 {
     [self.fTorrents addObject:torrent];
-    [self markTorrentForInsertion:torrent];
-}
-
-- (void)markTorrentForInsertion:(Torrent*)torrent
-{
-    if (!self.fAddingTransfers) {
-        self.fAddingTransfers = [[NSMutableSet alloc] init];
-    }
-    [self.fAddingTransfers addObject:torrent];
+    [self.fTableUpdater markTorrentForInsertion:torrent];
 }
 
 - (void)openCreatedFile:(NSNotification*)notification
@@ -1470,13 +1461,13 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     };
 
     //if not removed from the displayed torrents here, fullUpdateUI might cause a crash
-    if (self.fDisplayedTorrents.count > 0) {
-        if ([self.fDisplayedTorrents[0] isKindOfClass:[TorrentGroup class]]) {
-            for (TorrentGroup* group in self.fDisplayedTorrents) {
+    if (self.fTableUpdater.rows.count > 0) {
+        if ([self.fTableUpdater.rows[0] isKindOfClass:[TorrentGroup class]]) {
+            for (TorrentGroup* group in self.fTableUpdater.rows) {
                 doTableRemoval(group.torrents, group);
             }
         } else {
-            doTableRemoval(self.fDisplayedTorrents, nil);
+            doTableRemoval(self.fTableUpdater.rows, nil);
         }
 
         if (beganUpdate) {
@@ -1893,8 +1884,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     if (filtering) {
         NSUInteger count = self.fTableView.numberOfRows; //have to factor in collapsed rows
-        if (count > 0 && ![self.fDisplayedTorrents[0] isKindOfClass:[Torrent class]]) {
-            count -= self.fDisplayedTorrents.count;
+        if (count > 0 && ![self.fTableUpdater.rows[0] isKindOfClass:[Torrent class]]) {
+            count -= self.fTableUpdater.rows.count;
         }
 
         totalTorrentsString = [NSString stringWithFormat:NSLocalizedString(@"%@ of %@", "Status bar transfer count"),
@@ -1915,7 +1906,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         //if it's not shown, see if it's in a collapsed row
         if ([self.fDefaults boolForKey:@"SortByGroup"]) {
             __block TorrentGroup* parent = nil;
-            [self.fDisplayedTorrents enumerateObjectsWithOptions:NSEnumerationConcurrent
+            [self.fTableUpdater.rows enumerateObjectsWithOptions:NSEnumerationConcurrent
                                                       usingBlock:^(TorrentGroup* group, NSUInteger /*idx*/, BOOL* stop) {
                                                           if ([group.torrents containsObject:torrent]) {
                                                               parent = group;
@@ -1938,7 +1929,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             //if it's not shown, it has to be in a collapsed row...again
             if ([self.fDefaults boolForKey:@"SortByGroup"]) {
                 __block TorrentGroup* parent = nil;
-                [self.fDisplayedTorrents enumerateObjectsWithOptions:NSEnumerationConcurrent
+                [self.fTableUpdater.rows enumerateObjectsWithOptions:NSEnumerationConcurrent
                                                           usingBlock:^(TorrentGroup* group, NSUInteger /*idx*/, BOOL* stop) {
                                                               if ([group.torrents containsObject:torrent]) {
                                                                   parent = group;
@@ -2089,7 +2080,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)sortTorrentsAndIncludeQueueOrder:(BOOL)includeQueueOrder
 {
-    [self.fTableSorter sortRows:self.fDisplayedTorrents includeQueueOrder:includeQueueOrder withinUpdates:NO];
+    [self.fTableSorter sortRows:self.fTableUpdater.rows includeQueueOrder:includeQueueOrder withinUpdates:NO];
     self.fTableView.needsDisplay = YES;
 }
 
@@ -2110,12 +2101,12 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     //if either the previous or current lists are blank, set its value to the other
     BOOL const groupRows = allTorrents.count > 0 ?
         [self.fDefaults boolForKey:@"SortByGroup"] :
-        (self.fDisplayedTorrents.count > 0 && [self.fDisplayedTorrents[0] isKindOfClass:[TorrentGroup class]]);
-    BOOL const wasGroupRows = self.fDisplayedTorrents.count > 0 ? [self.fDisplayedTorrents[0] isKindOfClass:[TorrentGroup class]] : groupRows;
+        (self.fTableUpdater.rows.count > 0 && [self.fTableUpdater.rows[0] isKindOfClass:[TorrentGroup class]]);
+    BOOL const wasGroupRows = self.fTableUpdater.rows.count > 0 ? [self.fTableUpdater.rows[0] isKindOfClass:[TorrentGroup class]] : groupRows;
 
 #warning could probably be merged with later code somehow
     //clear display cache for not-shown torrents
-    if (self.fDisplayedTorrents.count > 0) {
+    if (self.fTableUpdater.rows.count > 0) {
         //for each torrent, removes the previous piece info if it's not in allTorrents, and keeps track of which torrents we already found in allTorrents
         void (^removePreviousFinishedPieces)(id, NSUInteger, BOOL*) = ^(Torrent* torrent, NSUInteger /*idx*/, BOOL* /*stop*/) {
             //we used to keep track of which torrents we already found in allTorrents, but it wasn't safe for concurrent enumeration
@@ -2125,13 +2116,13 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         };
 
         if (wasGroupRows) {
-            [self.fDisplayedTorrents
+            [self.fTableUpdater.rows
                 enumerateObjectsWithOptions:NSEnumerationConcurrent usingBlock:^(id obj, NSUInteger /*idx*/, BOOL* /*stop*/) {
                     [((TorrentGroup*)obj).torrents enumerateObjectsWithOptions:NSEnumerationConcurrent
                                                                     usingBlock:removePreviousFinishedPieces];
                 }];
         } else {
-            [self.fDisplayedTorrents enumerateObjectsWithOptions:NSEnumerationConcurrent usingBlock:removePreviousFinishedPieces];
+            [self.fTableUpdater.rows enumerateObjectsWithOptions:NSEnumerationConcurrent usingBlock:removePreviousFinishedPieces];
         }
     }
 
@@ -2146,66 +2137,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     //add/remove torrents (and rearrange for groups), one by one
     if (!groupRows && !wasGroupRows) {
-        NSMutableIndexSet* addIndexes = [NSMutableIndexSet indexSet];
-        NSMutableIndexSet* removePreviousIndexes = [NSMutableIndexSet
-            indexSetWithIndexesInRange:NSMakeRange(0, self.fDisplayedTorrents.count)];
-
-        //for each of the torrents to add, find if it already exists (and keep track of those we've already added & those we need to remove)
-        [allTorrents enumerateObjectsWithOptions:0 usingBlock:^(Torrent* obj, NSUInteger previousIndex, BOOL* /*stopEnumerate*/) {
-            NSUInteger const currentIndex = [self.fDisplayedTorrents
-                indexOfObjectAtIndexes:removePreviousIndexes
-                               options:NSEnumerationConcurrent
-                           passingTest:^BOOL(id objDisplay, NSUInteger /*idx*/, BOOL* /*stop*/) {
-                               return obj == objDisplay;
-                           }];
-            if (currentIndex == NSNotFound) {
-                [addIndexes addIndex:previousIndex];
-            } else {
-                [removePreviousIndexes removeIndex:currentIndex];
-            }
-        }];
-
-        if (addIndexes.count > 0 || removePreviousIndexes.count > 0) {
-            beganUpdates = YES;
-            [self.fTableView beginUpdates];
-
-            //remove torrents we didn't find
-            if (removePreviousIndexes.count > 0) {
-                [self.fDisplayedTorrents removeObjectsAtIndexes:removePreviousIndexes];
-                [self.fTableView removeItemsAtIndexes:removePreviousIndexes inParent:nil withAnimation:NSTableViewAnimationSlideDown];
-            }
-
-            //add new torrents
-            if (addIndexes.count > 0) {
-                //slide new torrents in differently
-                if (self.fAddingTransfers) {
-                    NSIndexSet* newAddIndexes = [allTorrents
-                        indexesOfObjectsAtIndexes:addIndexes
-                                          options:NSEnumerationConcurrent
-                                      passingTest:^BOOL(Torrent* obj, NSUInteger /*idx*/, BOOL* /*stop*/) {
-                                          return [self.fAddingTransfers containsObject:obj];
-                                      }];
-
-                    [addIndexes removeIndexes:newAddIndexes];
-
-                    [self.fDisplayedTorrents addObjectsFromArray:[allTorrents objectsAtIndexes:newAddIndexes]];
-                    [self.fTableView insertItemsAtIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(
-                                                                                                     self.fDisplayedTorrents.count -
-                                                                                                         newAddIndexes.count,
-                                                                                                     newAddIndexes.count)]
-                                                 inParent:nil
-                                            withAnimation:NSTableViewAnimationSlideLeft];
-                }
-
-                [self.fDisplayedTorrents addObjectsFromArray:[allTorrents objectsAtIndexes:addIndexes]];
-                [self.fTableView
-                    insertItemsAtIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(
-                                                                                    self.fDisplayedTorrents.count - addIndexes.count,
-                                                                                    addIndexes.count)]
-                                inParent:nil
-                           withAnimation:NSTableViewAnimationSlideDown];
-            }
-        }
+        beganUpdates = [self.fTableUpdater updateFlatRows:allTorrents];
     } else if (groupRows && wasGroupRows) {
         NSAssert(groupRows && wasGroupRows, @"Should have had group rows and should remain with group rows");
 
@@ -2215,14 +2147,14 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         NSMutableIndexSet* unusedAllTorrentsIndexes = [NSMutableIndexSet indexSetWithIndexesInRange:NSMakeRange(0, allTorrents.count)];
 
-        NSMutableDictionary* groupsByIndex = [NSMutableDictionary dictionaryWithCapacity:self.fDisplayedTorrents.count];
-        for (TorrentGroup* group in self.fDisplayedTorrents) {
+        NSMutableDictionary* groupsByIndex = [NSMutableDictionary dictionaryWithCapacity:self.fTableUpdater.rows.count];
+        for (TorrentGroup* group in self.fTableUpdater.rows) {
             groupsByIndex[@(group.groupIndex)] = group;
         }
 
-        NSUInteger const originalGroupCount = self.fDisplayedTorrents.count;
+        NSUInteger const originalGroupCount = self.fTableUpdater.rows.count;
         for (NSUInteger index = 0; index < originalGroupCount; ++index) {
-            TorrentGroup* group = self.fDisplayedTorrents[index];
+            TorrentGroup* group = self.fTableUpdater.rows[index];
 
             NSMutableIndexSet* removeIndexes = [NSMutableIndexSet indexSet];
 
@@ -2244,9 +2176,9 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
                         if (!newGroup) {
                             newGroup = [[TorrentGroup alloc] initWithGroup:groupValue];
                             groupsByIndex[@(groupValue)] = newGroup;
-                            [self.fDisplayedTorrents addObject:newGroup];
+                            [self.fTableUpdater.rows addObject:newGroup];
 
-                            [self.fTableView insertItemsAtIndexes:[NSIndexSet indexSetWithIndex:self.fDisplayedTorrents.count - 1]
+                            [self.fTableView insertItemsAtIndexes:[NSIndexSet indexSetWithIndex:self.fTableUpdater.rows.count - 1]
                                                          inParent:nil
                                                     withAnimation:NSTableViewAnimationEffectFade];
                             [self.fTableView isGroupCollapsed:groupValue] ? [self.fTableView collapseItem:newGroup] :
@@ -2254,7 +2186,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
                         } else //if we haven't processed the other group yet, we have to make sure we don't flag it for removal the next time
                         {
                             //ugggh, but shouldn't happen too often
-                            if ([self.fDisplayedTorrents indexOfObject:newGroup
+                            if ([self.fTableUpdater.rows indexOfObject:newGroup
                                                                inRange:NSMakeRange(index + 1, originalGroupCount - (index + 1))] != NSNotFound) {
                                 markTorrentAsUsed = NO;
                             }
@@ -2288,33 +2220,33 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             if (!group) {
                 group = [[TorrentGroup alloc] initWithGroup:groupValue];
                 groupsByIndex[@(groupValue)] = group;
-                [self.fDisplayedTorrents addObject:group];
+                [self.fTableUpdater.rows addObject:group];
 
-                [self.fTableView insertItemsAtIndexes:[NSIndexSet indexSetWithIndex:self.fDisplayedTorrents.count - 1] inParent:nil
+                [self.fTableView insertItemsAtIndexes:[NSIndexSet indexSetWithIndex:self.fTableUpdater.rows.count - 1] inParent:nil
                                         withAnimation:NSTableViewAnimationEffectFade];
                 [self.fTableView isGroupCollapsed:groupValue] ? [self.fTableView collapseItem:group] : [self.fTableView expandItem:group];
             }
 
             [group.torrents addObject:torrent];
 
-            BOOL const newTorrent = [self.fAddingTransfers containsObject:torrent];
+            BOOL const newTorrent = [self.fTableUpdater isNewTorrent:torrent];
             [self.fTableView insertItemsAtIndexes:[NSIndexSet indexSetWithIndex:group.torrents.count - 1] inParent:group
                                     withAnimation:newTorrent ? NSTableViewAnimationSlideLeft : NSTableViewAnimationSlideDown];
         }
 
         //remove empty groups
-        NSIndexSet* removeGroupIndexes = [self.fDisplayedTorrents
+        NSIndexSet* removeGroupIndexes = [self.fTableUpdater.rows
             indexesOfObjectsAtIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, originalGroupCount)]
                               options:NSEnumerationConcurrent passingTest:^BOOL(id obj, NSUInteger /*idx*/, BOOL* /*stop*/) {
                                   return ((TorrentGroup*)obj).torrents.count == 0;
                               }];
 
         if (removeGroupIndexes.count > 0) {
-            [self.fDisplayedTorrents removeObjectsAtIndexes:removeGroupIndexes];
+            [self.fTableUpdater.rows removeObjectsAtIndexes:removeGroupIndexes];
             [self.fTableView removeItemsAtIndexes:removeGroupIndexes inParent:nil withAnimation:NSTableViewAnimationEffectFade];
         }
 
-        [self.fTableSorter sortGroupsWithinUpdates:self.fDisplayedTorrents];
+        [self.fTableSorter sortGroupsWithinUpdates:self.fTableUpdater.rows];
     } else {
         NSAssert(groupRows != wasGroupRows, @"Trying toggling group-torrent reordering when we weren't expecting to.");
 
@@ -2327,7 +2259,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         beganUpdates = YES;
         [self.fTableView beginUpdates];
 
-        [self.fTableView removeItemsAtIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.fDisplayedTorrents.count)]
+        [self.fTableView removeItemsAtIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.fTableUpdater.rows.count)]
                                      inParent:nil
                                 withAnimation:NSTableViewAnimationSlideDown];
 
@@ -2345,21 +2277,21 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
                 [group.torrents addObject:torrent];
             }
 
-            [self.fDisplayedTorrents setArray:groupsByIndex.allValues];
+            [self.fTableUpdater.rows setArray:groupsByIndex.allValues];
 
             //we need the groups to be sorted, and we can do it without moving items in the table, too!
             NSSortDescriptor* groupDescriptor = [NSSortDescriptor sortDescriptorWithKey:@"groupOrderValue" ascending:YES];
-            [self.fDisplayedTorrents sortUsingDescriptors:@[ groupDescriptor ]];
+            [self.fTableUpdater.rows sortUsingDescriptors:@[ groupDescriptor ]];
         } else
-            [self.fDisplayedTorrents setArray:allTorrents];
+            [self.fTableUpdater.rows setArray:allTorrents];
 
-        [self.fTableView insertItemsAtIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.fDisplayedTorrents.count)]
+        [self.fTableView insertItemsAtIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.fTableUpdater.rows.count)]
                                      inParent:nil
                                 withAnimation:NSTableViewAnimationEffectFade];
 
         if (groupRows) {
             //actually expand group rows
-            for (TorrentGroup* group in self.fDisplayedTorrents)
+            for (TorrentGroup* group in self.fTableUpdater.rows)
                 [self.fTableView expandItem:group];
         }
 
@@ -2367,7 +2299,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 
     //sort the torrents (won't sort the groups, though)
-    [self.fTableSorter sortRows:self.fDisplayedTorrents includeQueueOrder:YES withinUpdates:beganUpdates];
+    [self.fTableSorter sortRows:self.fTableUpdater.rows includeQueueOrder:YES withinUpdates:beganUpdates];
 
     if (beganUpdates) {
         [self.fTableView endUpdates];
@@ -2381,9 +2313,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     [self setBottomCountText:groupRows || result.filtering];
 
-    if (self.fAddingTransfers) {
-        self.fAddingTransfers = nil;
-    }
+    [self.fTableUpdater finishInsertions];
 }
 
 - (void)selectNextFilter:(id)sender
@@ -2501,7 +2431,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     if (item) {
         return ((TorrentGroup*)item).torrents.count;
     } else {
-        return self.fDisplayedTorrents.count;
+        return self.fTableUpdater.rows.count;
     }
 }
 
@@ -2510,7 +2440,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     if (item) {
         return ((TorrentGroup*)item).torrents[index];
     } else {
-        return self.fDisplayedTorrents[index];
+        return self.fTableUpdater.rows[index];
     }
 }
 
@@ -2610,7 +2540,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         if (newRow != NSOutlineViewDropOnItemIndex) {
             TorrentGroup* group = (TorrentGroup*)item;
             //find torrent to place under
-            NSArray* groupTorrents = group ? group.torrents : self.fDisplayedTorrents;
+            NSArray* groupTorrents = group ? group.torrents : self.fTableUpdater.rows;
             Torrent* topTorrent = nil;
             for (NSInteger i = newRow - 1; i >= 0; i--) {
                 Torrent* tempTorrent = groupTorrents[i];
@@ -2641,7 +2571,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
             for (Torrent* torrent in movingTorrents) {
                 TorrentGroup* oldParent = item ? [self.fTableView parentForItem:torrent] : nil;
-                NSMutableArray* oldTorrents = oldParent ? oldParent.torrents : self.fDisplayedTorrents;
+                NSMutableArray* oldTorrents = oldParent ? oldParent.torrents : self.fTableUpdater.rows;
                 NSUInteger const oldIndex = [oldTorrents indexOfObject:torrent];
 
                 if (item == oldParent) {
@@ -3387,7 +3317,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)rpcController:(RpcController*)controller didAddTorrent:(Torrent*)torrent
 {
-    [self markTorrentForInsertion:torrent];
+    [self.fTableUpdater markTorrentForInsertion:torrent];
 
     [self fullUpdateUI];
 }
