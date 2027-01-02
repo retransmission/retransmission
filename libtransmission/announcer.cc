@@ -1126,7 +1126,7 @@ void tr_announcer_impl::onAnnounceDone(
             tier->byteCounts[TR_ANN_CORRUPT] = 0;
         }
 
-        if (!is_stopped && std::empty(tier->announce_events)) {
+        if (!is_stopped && tier->tor->is_running() && std::empty(tier->announce_events)) {
             /* the queue is empty, so enqueue a periodic update */
             auto const i = tier->announceIntervalSec;
             tr_logAddTraceTier(tier, fmt::format("Sending periodic reannounce in {} seconds", i));

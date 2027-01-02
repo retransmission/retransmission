@@ -956,3 +956,28 @@ TEST_F(AnnouncerTierTest, stoppedTorrentDoesNotRetryAPlainAnnounce)
         tr_timeUpdate(now);
     });
 }
+
+TEST_F(AnnouncerTierTest, stoppedTorrentThatCompletesDoesNotKeepAnnouncing)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+    blockingRunInSessionThread([this] { answerWithSuccess(0U); });
+    tr_torrentStop(tor);
+    ASSERT_TRUE(waitForAnnounceCount(2U));
+
+    // e.g. the user no longer wants the files that are missing
+    blockingRunInSessionThread([this, tor] {
+        answerWithSuccess(1U);
+        tr_announcerTorrentCompleted(tor);
+        announcer()->upkeep();
+        ASSERT_EQ(3U, std::size(tracker_.announces));
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_COMPLETED, tracker_.announces[2].request.event);
+        answerWithSuccess(2U);
+
+        auto const now = tr_time();
+        tr_timeUpdate(now + 3600);
+        announcer()->upkeep();
+        EXPECT_EQ(3U, std::size(tracker_.announces));
+        tr_timeUpdate(now);
+    });
+}
