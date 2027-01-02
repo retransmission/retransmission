@@ -886,3 +886,98 @@ TEST_F(AnnouncerTierTest, upkeepStartsTheTiersItHadNoRoomForOnItsNextPass)
         EXPECT_EQ(N, std::size(tracker_.announces));
     });
 }
+
+// A tracker that never hears of the new start lists the torrent as stopped.
+TEST_F(AnnouncerTierTest, restartSurvivesAFailedStop)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+    blockingRunInSessionThread([this] { answerWithSuccess(0U); });
+
+    tr_torrentStop(tor);
+    ASSERT_TRUE(waitForAnnounceCount(2U));
+    tr_torrentStartNow(tor);
+
+    blockingRunInSessionThread([this, tor] {
+        ASSERT_TRUE(tor->is_running());
+        ASSERT_EQ(TR_ANNOUNCE_EVENT_STOPPED, tracker_.announces[1].request.event);
+        answerWithError(1U, "Bad Gateway"sv);
+
+        // go to the retry and no further, since a scrape would be due later on
+        auto const now = tr_time();
+        tr_timeUpdate(tr_announcerTracker(tor, 0U).nextAnnounceTime);
+        announcer()->upkeep();
+        ASSERT_EQ(3U, std::size(tracker_.announces));
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STOPPED, tracker_.announces[2].request.event);
+        answerWithSuccess(2U);
+
+        announcer()->upkeep();
+        ASSERT_EQ(4U, std::size(tracker_.announces));
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STARTED, tracker_.announces[3].request.event);
+        answerWithSuccess(3U);
+        EXPECT_NE(0, tr_announcerTracker(tor, 0U).nextAnnounceTime);
+        tr_timeUpdate(now);
+    });
+}
+
+TEST_F(AnnouncerTierTest, stoppedTorrentDoesNotRetryAPlainAnnounce)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+    blockingRunInSessionThread([this, tor] {
+        answerWithSuccess(0U);
+        tr_announcerManualAnnounce(tor);
+        announcer()->upkeep();
+    });
+    ASSERT_TRUE(waitForAnnounceCount(2U));
+
+    // the stop is queued behind the announce in flight, which then fails
+    tr_torrentStop(tor);
+    ASSERT_TRUE(waitForInSessionThread([tor] { return !tor->is_running(); }, 5000));
+
+    blockingRunInSessionThread([this] {
+        answerWithError(1U, "Bad Gateway"sv);
+
+        // the stop waits out the retry interval
+        announcer()->upkeep();
+        EXPECT_EQ(2U, std::size(tracker_.announces));
+
+        // long enough for the retries, but not for a scrape, which would hold back later announces
+        auto const now = tr_time();
+        tr_timeUpdate(now + 100);
+        announcer()->upkeep();
+        ASSERT_EQ(3U, std::size(tracker_.announces));
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STOPPED, tracker_.announces[2].request.event);
+        answerWithSuccess(2U);
+
+        tr_timeUpdate(now + 200);
+        announcer()->upkeep();
+        EXPECT_EQ(3U, std::size(tracker_.announces));
+        tr_timeUpdate(now);
+    });
+}
+
+TEST_F(AnnouncerTierTest, stoppedTorrentThatCompletesDoesNotKeepAnnouncing)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+    blockingRunInSessionThread([this] { answerWithSuccess(0U); });
+    tr_torrentStop(tor);
+    ASSERT_TRUE(waitForAnnounceCount(2U));
+
+    // e.g. the user no longer wants the files that are missing
+    blockingRunInSessionThread([this, tor] {
+        answerWithSuccess(1U);
+        tr_announcerTorrentCompleted(tor);
+        announcer()->upkeep();
+        ASSERT_EQ(3U, std::size(tracker_.announces));
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_COMPLETED, tracker_.announces[2].request.event);
+        answerWithSuccess(2U);
+
+        auto const now = tr_time();
+        tr_timeUpdate(now + 3600);
+        announcer()->upkeep();
+        EXPECT_EQ(3U, std::size(tracker_.announces));
+        tr_timeUpdate(now);
+    });
+}

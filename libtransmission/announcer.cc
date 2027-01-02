@@ -824,6 +824,26 @@ void tier_announce_event_push(tr_tier* tier, tr_announce_event e, time_t announc
     tr_logAddTraceTier(tier, fmt::format("announcing in {} seconds", difftime(announce_at, tr_time())));
 }
 
+// Queue an event again when its announce failed or went to a tracker the tier has left.
+// It goes ahead of the events queued since, under the queue's usual rules,
+// so that the tracker hears of starts and stops in order.
+void tier_announce_event_requeue(tr_tier* const tier, tr_announce_event const e, time_t const announce_at)
+{
+    // a stopped torrent has nothing to start or to ask peers for
+    if (!tier->tor->is_running() && (e == TR_ANNOUNCE_EVENT_STARTED || e == TR_ANNOUNCE_EVENT_NONE)) {
+        tier->announceAt = announce_at; // what is queued goes out then
+        return;
+    }
+
+    // A plain announce queued behind it would only repeat it.
+    tier_announce_remove_trailing(tier, TR_ANNOUNCE_EVENT_NONE);
+    auto const queued = std::exchange(tier->announce_events, {});
+    tier_announce_event_push(tier, e, announce_at);
+    for (auto const queued_event : queued) {
+        tier_announce_event_push(tier, queued_event, announce_at);
+    }
+}
+
 [[nodiscard]] auto tier_announce_event_pull(tr_tier* tier)
 {
     auto const e = tier->announce_events.front();
@@ -874,7 +894,7 @@ void on_announce_error(tr_tier* tier, std::string_view err, tr_announce_event e,
                 fmt::arg("error", err),
                 fmt::arg("count", interval),
                 fmt::arg("url", announce_url)));
-        tier_announce_event_push(tier, e, tr_time() + interval);
+        tier_announce_event_requeue(tier, e, tr_time() + interval);
     }
 }
 
@@ -956,20 +976,8 @@ void tr_announcer_impl::onAnnounceDone(
     // says nothing about the tracker it uses now, which gets the same event next.
     if (auto const* const current = tier->currentTracker(); current == nullptr || current->announce_url != announce_url) {
         tier->isAnnouncing = false;
-
-        // a stopped torrent has nothing to start or to ask peers for
-        auto const is_stale = !tier->tor->is_running() &&
-            (event == TR_ANNOUNCE_EVENT_STARTED || event == TR_ANNOUNCE_EVENT_NONE);
-        if (current != nullptr && !is_stale) {
-            // The event goes ahead of those queued since, under the queue's usual rules.
-            // A plain announce queued behind it would only repeat it.
-            tier_announce_remove_trailing(tier, TR_ANNOUNCE_EVENT_NONE);
-            auto const queued = std::exchange(tier->announce_events, {});
-            auto const now = tr_time();
-            tier_announce_event_push(tier, event, now);
-            for (auto const queued_event : queued) {
-                tier_announce_event_push(tier, queued_event, now);
-            }
+        if (current != nullptr) {
+            tier_announce_event_requeue(tier, event, tr_time());
         }
         tier->tor->torrent_announcer->wake();
         return;
@@ -1118,7 +1126,7 @@ void tr_announcer_impl::onAnnounceDone(
             tier->byteCounts[TR_ANN_CORRUPT] = 0;
         }
 
-        if (!is_stopped && std::empty(tier->announce_events)) {
+        if (!is_stopped && tier->tor->is_running() && std::empty(tier->announce_events)) {
             /* the queue is empty, so enqueue a periodic update */
             auto const i = tier->announceIntervalSec;
             tr_logAddTraceTier(tier, fmt::format("Sending periodic reannounce in {} seconds", i));
