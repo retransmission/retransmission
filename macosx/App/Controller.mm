@@ -27,6 +27,7 @@
 
 #import "Controller.h"
 #import "TorrentOpeningController.h"
+#import "TorrentURLParser.h"
 #import "UserNotificationController.h"
 #import "AutoImportController.h"
 #import "Torrent.h"
@@ -1187,31 +1188,12 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)openURL:(NSString*)urlString
 {
-    if ([urlString rangeOfString:@"magnet:" options:(NSAnchoredSearch | NSCaseInsensitiveSearch)].location != NSNotFound) {
+    if ([TorrentURLParser isMagnet:urlString]) {
         [self.fOpeningController openMagnet:urlString];
-    } else {
-        if ([urlString rangeOfString:@"://"].location == NSNotFound) {
-            if ([urlString rangeOfString:@"."].location == NSNotFound) {
-                NSInteger beforeCom;
-                if ((beforeCom = [urlString rangeOfString:@"/"].location) != NSNotFound) {
-                    urlString = [NSString stringWithFormat:@"http://www.%@.com/%@",
-                                                           [urlString substringToIndex:beforeCom],
-                                                           [urlString substringFromIndex:beforeCom + 1]];
-                } else {
-                    urlString = [NSString stringWithFormat:@"http://www.%@.com/", urlString];
-                }
-            } else {
-                urlString = [@"http://" stringByAppendingString:urlString];
-            }
-        }
-
-        NSURL* url = [NSURL URLWithString:urlString];
-        if (url == nil) {
-            NSLog(@"Detected non-URL string \"%@\". Ignoring.", urlString);
-            return;
-        }
-
+    } else if (NSURL* url = [TorrentURLParser downloadURLFromString:urlString]) {
         [self.fURLDownloader downloadURL:url];
+    } else {
+        NSLog(@"Detected non-URL string \"%@\". Ignoring.", urlString);
     }
 }
 
@@ -1235,44 +1217,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)openPasteboard
 {
-    // 1. If Pasteboard contains URL objects, we treat those and only those
-    NSArray<NSURL*>* arrayOfURLs = [NSPasteboard.generalPasteboard readObjectsForClasses:@[ [NSURL class] ] options:nil];
-
-    if (arrayOfURLs.count > 0) {
-        for (NSURL* url in arrayOfURLs) {
-            [self openURL:url.absoluteString];
-        }
-        return;
-    }
-
-    // 2. If Pasteboard contains String objects, we'll search for both links and magnets
-    NSArray<NSString*>* arrayOfStrings = [NSPasteboard.generalPasteboard readObjectsForClasses:@[ [NSString class] ] options:nil];
-    if (arrayOfStrings.count == 0) {
-        return;
-    }
-    // The link detector (can't detect magnets)
-    NSDataDetector* linkDetector = [NSDataDetector dataDetectorWithTypes:NSTextCheckingTypeLink error:nil];
-    // The magnet detector
-    // https://www.bittorrent.org/beps/bep_0009.html defines the magnet URI format as `magnet:?query` where query is non-empty.
-    // https://datatracker.ietf.org/doc/html/rfc3986 defines the query format rigorously as `([!$\&-;=?-Z_a-z~]|%[0-9A-F]{2})*`.
-    // But `tr_urlParse` acknowledges that magnet links can be malformed by "not escaping text in the display name".
-    // Those malformed magnets aren't URI anymore, and since a display name can potentially contain any Unicode except '/' (see `isUnixReservedChar`), we may want to be liberal on what we accept.
-    // In practice, copy-pasted magnets might most often be separated by Horizontal tab, Line feed, Carriage Return, Space, XML delimiters '<' '>', JSON delimiter '"' and Markdown delimiter '`'.
-    // But for now, we'll keep the historical separator choice from 8392476b30491ffe7d8d64210f5cf3c3dd1d69ca, whitespaceAndNewlineCharacterSet, which is `[\p{Z}\v]`.
-    NSRegularExpression* magnetDetector = [NSRegularExpression regularExpressionWithPattern:@"magnet:?([^\\p{Z}\\v])+" options:kNilOptions
-                                                                                      error:nil];
-    for (NSString* itemString in arrayOfStrings) {
-        // We open all links
-        for (NSTextCheckingResult* result in [linkDetector matchesInString:itemString options:0 range:NSMakeRange(0, itemString.length)]) {
-            [self openURL:result.URL.absoluteString];
-        }
-
-        // We open all magnets
-        for (
-            NSTextCheckingResult* result in [magnetDetector matchesInString:itemString options:0
-                                                                      range:NSMakeRange(0, itemString.length)]) {
-            [self openURL:[itemString substringWithRange:result.range]];
-        }
+    for (NSString* address in [TorrentURLParser addressesFromPasteboard:NSPasteboard.generalPasteboard]) {
+        [self openURL:address];
     }
 }
 
