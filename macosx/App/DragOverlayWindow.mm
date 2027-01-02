@@ -7,9 +7,7 @@
 #import "NSStringAdditions.h"
 #import "NSImageAdditions.h"
 
-#include <libtransmission/torrent-metainfo.h>
 #import "UTTypeAdditions.h"
-#import "NSURLAdditions.h"
 
 @interface DragOverlayWindow ()
 
@@ -52,41 +50,8 @@
     return self;
 }
 
-- (void)setTorrents:(NSArray<NSString*>*)files
+- (void)setTorrentCount:(NSUInteger)count name:(NSString*)name fileCount:(NSUInteger)fileCount size:(uint64_t)size
 {
-    uint64_t size = 0;
-    NSUInteger count = 0;
-
-    NSString* name;
-    NSUInteger fileCount = 0;
-
-    for (NSString* file in files) {
-        auto fileURL = [NSURL fileURLWithPath:file];
-        if (fileURL.isTorrentFile) {
-            auto metainfo = tr_torrent_metainfo{};
-            if (metainfo.parse_torrent_file(file.UTF8String)) {
-                ++count;
-
-                size += metainfo.total_size();
-
-                auto const n_files = metainfo.file_count();
-                fileCount += n_files;
-                // only useful when one torrent
-                if (count == 1) {
-                    if (n_files == 1) {
-                        name = [NSString convertedStringFromCString:metainfo.file_subpath(0).c_str()];
-                    } else {
-                        name = @(metainfo.name().c_str());
-                    }
-                }
-            }
-        }
-    }
-
-    if (count <= 0) {
-        return;
-    }
-
     //set strings and icon
     NSString* secondString = [NSString stringForFileSize:size];
     if (count > 1) {

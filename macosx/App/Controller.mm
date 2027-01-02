@@ -18,13 +18,13 @@
 #include <libtransmission/macros.h>
 #include <libtransmission/string-utils.h>
 #include <libtransmission/torrent-builder.h>
-#include <libtransmission/torrent-metainfo.h>
 #include <libtransmission/values.h>
 #include <libtransmission/variant.h>
 
 #import "CocoaCompatibility.h"
 
 #import "Controller.h"
+#import "TorrentDropController.h"
 #import "TorrentSharingController.h"
 #import "TorrentHistoryController.h"
 #import "TorrentRemovalController.h"
@@ -59,7 +59,6 @@
 #import "MainWindowLayoutController.h"
 #import "BonjourController.h"
 #import "Badger.h"
-#import "DragOverlayWindow.h"
 #import "NSImageAdditions.h"
 #import "NSMutableArrayAdditions.h"
 #import "NSStringAdditions.h"
@@ -68,7 +67,6 @@
 #import "PowerManager.h"
 #import "Utils.h"
 #import "UTTypeAdditions.h"
-#import "NSURLAdditions.h"
 #import "MenuProvider.h"
 #import "NSMenuAdditions.h"
 #import "TorrentMainWindow.h"
@@ -231,7 +229,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, TorrentFileActionsControllerDelegate, TorrentAddCoordinatorDelegate, TorrentOpeningControllerDelegate, TorrentRemovalControllerDelegate, UserNotificationControllerDelegate>
+@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, TorrentDropControllerDelegate, TorrentFileActionsControllerDelegate, TorrentAddCoordinatorDelegate, TorrentOpeningControllerDelegate, TorrentRemovalControllerDelegate, UserNotificationControllerDelegate>
 
 @property(nonatomic) MainWindowLayoutController* fLayout;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -252,6 +250,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic, readonly) TorrentRemovalController* fRemovalController;
 @property(nonatomic, readonly) TorrentHistoryController* fHistory;
 @property(nonatomic, readonly) TorrentSharingController* fSharingController;
+@property(nonatomic, readonly) TorrentDropController* fDropController;
 @property(nonatomic, readonly) TorrentTableUpdater* fTableUpdater;
 
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
@@ -261,8 +260,6 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic) AutoImportController* fAutoImportController;
 
 @property(nonatomic, readonly) NSUserDefaults* fDefaults;
-
-@property(nonatomic) DragOverlayWindow* fOverlayWindow;
 
 @property(nonatomic) NSTimer* fTimer;
 @property(nonatomic) BOOL fTimerStatsPending;
@@ -688,6 +685,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         _fRemovalController = [[TorrentRemovalController alloc] initWithWindow:_fWindow defaults:_fDefaults torrents:_fTorrents
                                                                   tableUpdater:_fTableUpdater
                                                                       delegate:self];
+        _fDropController = [[TorrentDropController alloc] initWithWindow:_fWindow delegate:self];
         _fSharingController = [[TorrentSharingController alloc] initWithWindow:_fWindow tableView:self.fTableView];
         _fFileActions = [[TorrentFileActionsController alloc] initWithWindow:_fWindow delegate:self];
         _fAddCoordinator = [[TorrentAddCoordinator alloc] initWithDelegate:self];
@@ -2022,103 +2020,27 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (NSDragOperation)draggingEntered:(id<NSDraggingInfo>)info
 {
-    NSPasteboard* pasteboard = info.draggingPasteboard;
-    if ([pasteboard.types containsObject:NSPasteboardTypeFileURL]) {
-        //check if any torrent files can be added
-        BOOL torrent = NO;
-        NSArray<NSURL*>* files = [pasteboard readObjectsForClasses:@[ NSURL.class ]
-                                                           options:@{ NSPasteboardURLReadingFileURLsOnlyKey : @YES }];
-        for (NSURL* fileToParse in files) {
-            if (fileToParse.isTorrentFile) {
-                torrent = YES;
-                auto metainfo = tr_torrent_metainfo{};
-                if (metainfo.parse_torrent_file(fileToParse.path.UTF8String)) {
-                    if (!self.fOverlayWindow) {
-                        self.fOverlayWindow = [[DragOverlayWindow alloc] initForWindow:self.fWindow];
-                    }
-                    NSMutableArray<NSString*>* filesToOpen = [NSMutableArray arrayWithCapacity:files.count];
-                    for (NSURL* fileToOpen in files) {
-                        [filesToOpen addObject:fileToOpen.path];
-                    }
-                    [self.fOverlayWindow setTorrents:filesToOpen];
-
-                    return NSDragOperationCopy;
-                }
-            }
-        }
-
-        //create a torrent file if a single file
-        if (!torrent && files.count == 1) {
-            if (!self.fOverlayWindow) {
-                self.fOverlayWindow = [[DragOverlayWindow alloc] initForWindow:self.fWindow];
-            }
-            [self.fOverlayWindow setFile:[files[0] lastPathComponent]];
-
-            return NSDragOperationCopy;
-        }
-    } else if ([pasteboard.types containsObject:NSPasteboardTypeURL]) {
-        if (!self.fOverlayWindow) {
-            self.fOverlayWindow = [[DragOverlayWindow alloc] initForWindow:self.fWindow];
-        }
-        [self.fOverlayWindow setURL:[NSURL URLFromPasteboard:pasteboard].relativeString];
-
-        return NSDragOperationCopy;
-    }
-
-    return NSDragOperationNone;
+    return [self.fDropController previewDrop:info.draggingPasteboard];
 }
 
 - (void)draggingExited:(id<NSDraggingInfo>)info
 {
-    if (self.fOverlayWindow) {
-        [self.fOverlayWindow fadeOut];
-    }
+    [self.fDropController hidePreview];
 }
 
 - (BOOL)performDragOperation:(id<NSDraggingInfo>)info
 {
-    if (self.fOverlayWindow) {
-        [self.fOverlayWindow fadeOut];
-    }
+    return [self.fDropController performDrop:info.draggingPasteboard];
+}
 
-    NSPasteboard* pasteboard = info.draggingPasteboard;
-    if ([pasteboard.types containsObject:NSPasteboardTypeFileURL]) {
-        BOOL torrent = NO, accept = YES;
+- (void)openDroppedTorrentFiles:(NSArray<NSString*>*)paths
+{
+    [self.fOpeningController openFiles:paths addType:AddTypeManual forcePath:nil];
+}
 
-        //create an array of files that can be opened
-        NSArray<NSURL*>* files = [pasteboard readObjectsForClasses:@[ NSURL.class ]
-                                                           options:@{ NSPasteboardURLReadingFileURLsOnlyKey : @YES }];
-        NSMutableArray<NSString*>* filesToOpen = [NSMutableArray arrayWithCapacity:files.count];
-        for (NSURL* file in files) {
-            if (file.isTorrentFile) {
-                torrent = YES;
-                auto metainfo = tr_torrent_metainfo{};
-                if (metainfo.parse_torrent_file(file.path.UTF8String)) {
-                    [filesToOpen addObject:file.path];
-                }
-            }
-        }
-
-        if (filesToOpen.count > 0) {
-            [self.fOpeningController openFiles:filesToOpen addType:AddTypeManual forcePath:nil];
-        } else {
-            if (!torrent && files.count == 1) {
-                [CreatorWindowController createTorrentFile:self.fLib forFile:files[0]];
-            } else {
-                accept = NO;
-            }
-        }
-
-        return accept;
-    } else if ([pasteboard.types containsObject:NSPasteboardTypeURL]) {
-        NSURL* url;
-        if ((url = [NSURL URLFromPasteboard:pasteboard])) {
-            [self openURL:url.absoluteString];
-            return YES;
-        }
-    }
-
-    return NO;
+- (void)createTorrentForDroppedFile:(NSURL*)file
+{
+    [CreatorWindowController createTorrentFile:self.fLib forFile:file];
 }
 
 - (void)toggleSmallView:(id)sender
