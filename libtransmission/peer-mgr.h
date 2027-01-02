@@ -785,6 +785,11 @@ void tr_peerMgrAddTorrent(tr_peerMgr* manager, struct tr_torrent* tor);
 
 void tr_peerMgrTorrentAvailability(tr_torrent const* tor, std::span<int8_t> tab);
 
+// Maps the connected peer at `socket_address` onto the bins of `tab`:
+// 0 where it has none of the bin's pieces, 2 where it has one that we lack, 1 otherwise.
+// Returns false if there is no such peer.
+[[nodiscard]] bool tr_peerMgrPeerPieces(tr_torrent const* tor, tr_socket_address const& socket_address, std::span<int8_t> tab);
+
 [[nodiscard]] uint64_t tr_peerMgrGetDesiredAvailable(tr_torrent const* tor);
 
 [[nodiscard]] std::vector<tr_peer_stat> tr_peerMgrPeerStats(tr_torrent const* tor);

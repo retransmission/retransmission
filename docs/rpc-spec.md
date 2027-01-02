@@ -361,6 +361,8 @@ Files are returned in the order they are laid out in the torrent. References to 
 | `client_is_choked`      | boolean    | tr_peer_stat
 | `client_is_interested`  | boolean    | tr_peer_stat
 | `client_name`           | string     | tr_peer_stat
+| `desired_reqs_reason`   | string     | what sets `desired_reqs_to_peer`: `none` (we can't download from the peer now), `peer_limit` (the peer's `reqq`), `our_limit` (the most we ask of a peer that gave no `reqq`), `least` (the least we ask of any peer), or `speed` (enough for its download speed, or for our download limit if that is lower)
+| `desired_reqs_to_peer`  | number     | tr_peer_stat: how many of our requests we want to keep waiting at the peer; 0 while we can't download from it
 | `flag_str`              | string     | tr_peer_stat
 | `have_total`            | number     | tr_peer_stat
 | `is_downloading_from`   | boolean    | tr_peer_stat
@@ -375,6 +377,7 @@ Files are returned in the order they are laid out in the torrent. References to 
 | `progress`              | double     | tr_peer_stat; an estimate before the torrent has metadata, afterwards `have_total` / `total_size`
 | `rate_to_client` (B/s)  | number     | tr_peer_stat
 | `rate_to_peer` (B/s)    | number     | tr_peer_stat
+| `reqq`                  | number or null | tr_peer_stat: the most waiting requests that the peer accepts; null if it did not say
 | `supports_holepunch`    | boolean    | tr_peer_stat
 | `supports_pex`          | boolean    | tr_peer_stat: we and the peer swap peer lists (PEX)
 | `canonical_priority`    | number     | tr_known_peer_stat: BEP 40 priority
@@ -601,6 +604,26 @@ Request parameters:
 | `name` | string | the file or folder's new name
 
 Response parameters: `path`, `name`, and `id`, holding the torrent ID integer
+
+### 3.8 A peer's pieces
+Method name: `torrent_peer_pieces`
+
+Shows which parts of a torrent a connected peer has.
+
+Request parameters:
+
+| Key | Value Type | Description
+|:--|:--|:--
+| `ids` | array | the torrent list, as described in 3.1 (must only be 1 torrent)
+| `address` | string | the peer's `address`, as in `torrent_get`'s `peers`
+| `port` | number | the peer's `port`, as in `torrent_get`'s `peers`
+| `count` | number | how many equal parts to divide the torrent's pieces into, at least 1
+
+Response parameters:
+
+| Key | Value Type | Description
+|:--|:--|:--
+| `pieces` | array of numbers | one number for each part, and no more parts than the torrent has pieces: `0` if the peer has no piece of the part, `2` if it has one that we do not have, `1` otherwise
 
 ## 4  Session requests
 ### 4.1 Session parameters
@@ -1233,9 +1256,13 @@ Transmission 4.2.0 (`rpc_version_semver` 6.1.0, `rpc_version`: 20)
 | `session_get` | :warning: **DEPRECATED** `cache_size_mib`. The memory cache is being removed, making this setting moot. The setting will still be gettable and settable via RPC `session_get` and `session_set` until Transmission 5.0.0 to avoid client breakage, but it will be otherwise unused in libtransmission. Clients should stop using this key.
 | `torrent_get` | new arg `known_peers`
 | `torrent_get` | new arg `peers.canonical_priority`
+| `torrent_get` | new arg `peers.desired_reqs_reason`
+| `torrent_get` | new arg `peers.desired_reqs_to_peer`
 | `torrent_get` | new arg `peers.is_blocklisted`
 | `torrent_get` | new arg `peers.is_seed`
 | `torrent_get` | new arg `peers.is_upload_only`
 | `torrent_get` | new arg `peers.prefers_encryption`
+| `torrent_get` | new arg `peers.reqq`
 | `torrent_get` | new arg `peers.supports_pex`
 | `torrent_get` | new arg `peers.supports_utp`
+| `torrent_peer_pieces` | new method

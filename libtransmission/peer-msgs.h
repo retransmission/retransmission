@@ -14,6 +14,8 @@
 #include <cstddef> // for size_t
 #include <ctime> // for time_t
 #include <memory>
+#include <optional>
+#include <utility> // std::pair
 
 #include "libtransmission/bep55-holepunch.h"
 #include "libtransmission/net.h" // tr_socket_address
@@ -142,7 +144,12 @@ public:
     virtual void pulse() = 0;
 
     // how many blocks could we request from this peer right now?
-    [[nodiscard]] virtual size_t max_available_reqs() const = 0;
+    [[nodiscard]] virtual std::pair<size_t, tr_desired_reqs_reason> max_available_reqs() const = 0;
+
+    // see the `tr_peer_stat` fields `desired_reqs_to_peer` and `reqq`
+    [[nodiscard]] virtual size_t desired_request_count() const noexcept = 0;
+    [[nodiscard]] virtual tr_desired_reqs_reason desired_request_reason() const noexcept = 0;
+    [[nodiscard]] virtual std::optional<size_t> peer_reqq() const noexcept = 0;
 
     virtual void on_torrent_got_metainfo() = 0;
 

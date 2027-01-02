@@ -117,6 +117,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "corrupt"sv, // .resume
     "corruptEver"sv, // rpc
     "corrupt_ever"sv, // rpc
+    "count"sv, // rpc
     "created by"sv, // .torrent
     "creation date"sv, // .torrent
     "creator"sv, // rpc
@@ -134,6 +135,8 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "delete_local_data"sv, // rpc
     "desiredAvailable"sv, // rpc
     "desired_available"sv, // rpc
+    "desired_reqs_reason"sv, // rpc
+    "desired_reqs_to_peer"sv, // rpc
     "destination"sv, // .resume
     "details-window-height"sv, // gtk app, qt app
     "details-window-width"sv, // gtk app, qt app
@@ -721,6 +724,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "torrent_duplicate"sv, // rpc
     "torrent_file"sv, // rpc
     "torrent_get"sv, // rpc
+    "torrent_peer_pieces"sv, // rpc
     "torrent_reannounce"sv, // rpc
     "torrent_remove"sv, // rpc
     "torrent_rename_path"sv, // rpc

@@ -921,7 +921,7 @@ public:
             // 1 s of requests leaves blocks for faster peers; fast peers get 2 s
             // for second copies so a long round-trip doesn't run them dry.
             auto const byps = peer->get_piece_speed(now_msec, tr_direction::PeerToClient).base_quantity();
-            auto const max_reqs = uint64_t{ peer->max_available_reqs() };
+            auto const max_reqs = uint64_t{ peer->max_available_reqs().first };
             auto const max_takeover = static_cast<size_t>(std::min(max_reqs, std::max(uint64_t{ 1U }, byps / TrBlockSize)));
             auto const max_copy = byps >= MinMarginByps ? static_cast<size_t>(std::min(max_reqs, byps / (TrBlockSize / 2U))) :
                                                           max_takeover;
@@ -2327,6 +2327,31 @@ void tr_peerMgrTorrentAvailability(tr_torrent const* tor, std::span<int8_t> cons
     }
 }
 
+bool tr_peerMgrPeerPieces(tr_torrent const* tor, tr_socket_address const& socket_address, std::span<int8_t> const tab)
+{
+    TR_ASSERT(tr_isTorrent(tor));
+
+    auto const lock = tor->unique_lock();
+    auto const& peers = tor->swarm->peers;
+    auto const iter = std::ranges::find_if(peers, [&socket_address](auto const& peer) {
+        return peer->socket_address() == socket_address;
+    });
+    if (iter == std::end(peers)) {
+        return false;
+    }
+
+    std::ranges::fill(tab, int8_t{});
+    auto const n_pieces = tor->piece_count();
+    TR_ASSERT(!std::empty(tab) || n_pieces == 0U); // the caller has a bin for each piece at most, and at least one
+    for (tr_piece_index_t piece = 0; piece < n_pieces; ++piece) {
+        if ((*iter)->has_piece(piece)) {
+            auto& bin = tab[piece * uint64_t{ std::size(tab) } / n_pieces];
+            bin = std::max(bin, tor->has_piece(piece) ? int8_t{ 1 } : int8_t{ 2 });
+        }
+    }
+    return true;
+}
+
 tr_swarm_stats tr_swarmGetStats(tr_swarm const* const swarm)
 {
     TR_ASSERT(swarm != nullptr);
@@ -2466,6 +2491,9 @@ namespace peer_stat_helpers
 
     stats.active_reqs_to_peer = peer->active_req_count(tr_direction::ClientToPeer);
     stats.active_reqs_to_client = peer->active_req_count(tr_direction::PeerToClient);
+    stats.desired_reqs_to_peer = peer->desired_request_count();
+    stats.desired_reqs_reason = peer->desired_request_reason();
+    stats.reqq = peer->peer_reqq();
 
     stats.flag_str.clear();
     stats.flag_str.reserve(9);

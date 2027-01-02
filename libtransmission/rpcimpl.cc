@@ -588,6 +588,22 @@ namespace make_torrent_field_helpers
     return tr_variant{ std::move(vec) };
 }
 
+[[nodiscard]] constexpr std::string_view desired_reqs_reason_name(tr_desired_reqs_reason const reason) noexcept
+{
+    switch (reason) {
+    case tr_desired_reqs_reason::PeerLimit:
+        return "peer_limit"sv;
+    case tr_desired_reqs_reason::OurLimit:
+        return "our_limit"sv;
+    case tr_desired_reqs_reason::Least:
+        return "least"sv;
+    case tr_desired_reqs_reason::Speed:
+        return "speed"sv;
+    default:
+        return "none"sv;
+    }
+}
+
 [[nodiscard]] constexpr std::string_view peer_from_name(tr_peer_from const from) noexcept
 {
     switch (from) {
@@ -660,7 +676,7 @@ void add_transport_keys(tr_variant::Map& peer_map, tr_peer_transport_stat const&
     auto peers_vec = tr_variant::Vector{};
     peers_vec.reserve(std::size(peers));
     for (auto const& peer : peers) {
-        auto peer_map = tr_variant::Map{ 55U };
+        auto peer_map = tr_variant::Map{ 58U };
         peer_map.try_emplace(TR_KEY_active_reqs_to_client, peer.active_reqs_to_client);
         peer_map.try_emplace(TR_KEY_active_reqs_to_peer, peer.active_reqs_to_peer);
         peer_map.try_emplace(TR_KEY_address, peer.addr);
@@ -668,6 +684,10 @@ void add_transport_keys(tr_variant::Map& peer_map, tr_peer_transport_stat const&
         peer_map.try_emplace(TR_KEY_client_is_interested, peer.client_is_interested);
         peer_map.try_emplace(TR_KEY_client_name, peer.user_agent);
         peer_map.try_emplace(TR_KEY_peer_id, tr_base64_encode(std::string_view{ peer.peer_id.data(), peer.peer_id.size() }));
+        peer_map.try_emplace(
+            TR_KEY_desired_reqs_reason,
+            tr_variant::unmanaged_string(desired_reqs_reason_name(peer.desired_reqs_reason)));
+        peer_map.try_emplace(TR_KEY_desired_reqs_to_peer, peer.desired_reqs_to_peer);
         peer_map.try_emplace(TR_KEY_flag_str, peer.flag_str);
         peer_map.try_emplace(TR_KEY_have_total, peer.have_total);
         peer_map.try_emplace(TR_KEY_is_downloading_from, peer.is_downloading_from);
@@ -683,6 +703,7 @@ void add_transport_keys(tr_variant::Map& peer_map, tr_peer_transport_stat const&
         peer_map.try_emplace(TR_KEY_progress, peer.progress.quotient());
         peer_map.try_emplace(TR_KEY_rate_to_client, peer.rate_to_client.base_quantity());
         peer_map.try_emplace(TR_KEY_rate_to_peer, peer.rate_to_peer.base_quantity());
+        peer_map.try_emplace(TR_KEY_reqq, tr::serializer::to_variant(peer.reqq));
         peer_map.try_emplace(TR_KEY_bytes_to_peer, peer.bytes_to_peer);
         peer_map.try_emplace(TR_KEY_bytes_to_client, peer.bytes_to_client);
         add_known_peer_keys(peer_map, peer.known);
@@ -2693,6 +2714,45 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
 
 // ---
 
+[[nodiscard]] std::pair<JsonRpc::Error::Code, std::string> torrentPeerPieces(
+    tr_session* session,
+    tr_variant::Map const& args_in,
+    tr_variant::Map& args_out)
+{
+    using namespace JsonRpc;
+
+    auto const torrents = getTorrents(session, args_in);
+    if (std::size(torrents) != 1U) {
+        return { Error::INVALID_PARAMS, "torrent_peer_pieces requires 1 torrent"s };
+    }
+
+    auto const address = args_in.value_if<std::string_view>(TR_KEY_address);
+    auto const port = args_in.value_if<uint16_t>(TR_KEY_port);
+    auto const count = args_in.value_if<int64_t>(TR_KEY_count).value_or(0);
+    if (!address || !port || count <= 0) {
+        return { Error::INVALID_PARAMS, "address, port, or a positive count is missing"s };
+    }
+
+    auto const parsed_address = tr_address::from_string(*address);
+    if (!parsed_address) {
+        return { Error::INVALID_PARAMS, "address is not an IP address"s };
+    }
+
+    auto const* const tor = torrents.front();
+    auto pieces = std::vector<int8_t>(std::min(count, static_cast<int64_t>(tor->piece_count())));
+    if (!tr_peerMgrPeerPieces(tor, { *parsed_address, tr_port::from_host(*port) }, pieces)) {
+        return { Error::INVALID_PARAMS, "no connected peer has that address and port"s };
+    }
+
+    auto vec = tr_variant::Vector{};
+    vec.reserve(std::size(pieces));
+    std::ranges::copy(pieces, std::back_inserter(vec));
+    args_out.try_emplace(TR_KEY_pieces, std::move(vec));
+    return { Error::SUCCESS, std::string{} };
+}
+
+// ---
+
 [[nodiscard]] std::pair<JsonRpc::Error::Code, std::string> sessionClose(
     tr_session* session,
     tr_variant::Map const& /*args_in*/,
@@ -2743,6 +2803,7 @@ auto constexpr SyncHandlers = std::to_array<MethodHandler<SyncHandler>>({
     { .name = "session_stats"sv, .func = sessionStats, .has_side_effects = false },
     { .name = "session_stats_reset"sv, .func = sessionStatsReset, .has_side_effects = true },
     { .name = "torrent_get"sv, .func = torrentGet, .has_side_effects = false },
+    { .name = "torrent_peer_pieces"sv, .func = torrentPeerPieces, .has_side_effects = false },
     { .name = "torrent_reannounce"sv, .func = torrentReannounce, .has_side_effects = true },
     { .name = "torrent_remove"sv, .func = torrentRemove, .has_side_effects = true },
     { .name = "torrent_set"sv, .func = torrentSet, .has_side_effects = true },
