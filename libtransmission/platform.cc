@@ -343,7 +343,7 @@ std::string tr_getWebClientDir([[maybe_unused]] tr_session const* session)
     auto app_ref = CFURLCopyFileSystemPath(app_url, kCFURLPOSIXPathStyle);
     auto const buflen = CFStringGetMaximumSizeOfFileSystemRepresentation(app_ref);
     auto buf = std::vector<char>(buflen, '\0');
-    bool const success = CFStringGetFileSystemRepresentation(app_ref, std::data(buf), std::size(buf));
+    [[maybe_unused]] bool const success = CFStringGetFileSystemRepresentation(app_ref, std::data(buf), std::size(buf));
     TR_ASSERT(success);
     CFRelease(app_url);
     CFRelease(app_ref);

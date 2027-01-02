@@ -3,8 +3,6 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
-#if !defined(NDEBUG) || defined(TR_FORCE_ASSERTIONS)
-
 #include <iostream>
 #include <string_view>
 
@@ -15,5 +13,3 @@
     std::cerr << "assertion failed: " << message << " (" << file << ':' << line << ")\n";
     abort();
 }
-
-#endif

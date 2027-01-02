@@ -5,11 +5,11 @@
 
 #pragma once
 
-#if !defined(NDEBUG) || defined(TR_FORCE_ASSERTIONS)
-
 #include <string_view>
 
 [[noreturn]] void tr_assert_report(std::string_view file, long line, std::string_view message);
+
+#if !defined(NDEBUG) || defined(TR_FORCE_ASSERTIONS)
 
 #define TR_ASSERT(x) ((x) ? (void)0 : tr_assert_report(__FILE__, __LINE__, #x))
 #define TR_ASSERT_MSG(x, message) ((x) ? (void)0 : tr_assert_report(__FILE__, __LINE__, message))
