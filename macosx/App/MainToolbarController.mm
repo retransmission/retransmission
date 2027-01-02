@@ -3,7 +3,7 @@
 // License text can be found in the licenses/ folder.
 
 #import "MainToolbarController.h"
-#import "Torrent.h"
+#import "TorrentActionAvailability.h"
 
 typedef NSString* ToolbarItemIdentifier NS_TYPED_EXTENSIBLE_ENUM;
 
@@ -287,56 +287,15 @@ typedef NS_ENUM(NSUInteger, ToolbarGroupTag) { //
         return self.delegate.mainToolbarHasSelection;
     }
 
-    // enable all torrents pause/resume segment
-    if ([ident isEqualToString:ToolbarItemIdentifierPauseResumeAll]) {
+    BOOL const all = [ident isEqualToString:ToolbarItemIdentifierPauseResumeAll];
+    if (all || [ident isEqualToString:ToolbarItemIdentifierPauseResumeSelected]) {
         NSToolbarItemGroup* group = (NSToolbarItemGroup*)toolbarItem;
-
-        BOOL canPauseAll = NO;
-        for (Torrent* torrent in self.delegate.mainToolbarAllTorrents) {
-            if (torrent.active || torrent.waitingToStart) {
-                canPauseAll = YES;
-                break;
-            }
-        }
-
-        BOOL canResumeAll = NO;
-        for (Torrent* torrent in self.delegate.mainToolbarAllTorrents) {
-            if (!torrent.active && !torrent.waitingToStart && !torrent.finishedSeeding) {
-                canResumeAll = YES;
-                break;
-            }
-        }
-
-        group.subitems[ToolbarGroupTagPause].enabled = canPauseAll;
-        group.subitems[ToolbarGroupTagResume].enabled = canResumeAll;
-
-        return canPauseAll || canResumeAll;
-    }
-
-    // enable selected torrents pause/resume segment
-    if ([ident isEqualToString:ToolbarItemIdentifierPauseResumeSelected]) {
-        NSToolbarItemGroup* group = (NSToolbarItemGroup*)toolbarItem;
-
-        BOOL canPauseSelected = NO;
-        for (Torrent* torrent in self.delegate.selectedTorrents) {
-            if (torrent.active || torrent.waitingToStart) {
-                canPauseSelected = YES;
-                break;
-            }
-        }
-
-        BOOL canResumeSelected = NO;
-        for (Torrent* torrent in self.delegate.selectedTorrents) {
-            if (!torrent.active && !torrent.waitingToStart) {
-                canResumeSelected = YES;
-                break;
-            }
-        }
-
-        group.subitems[ToolbarGroupTagPause].enabled = canPauseSelected;
-        group.subitems[ToolbarGroupTagResume].enabled = canResumeSelected;
-
-        return canPauseSelected || canResumeSelected;
+        NSArray<Torrent*>* torrents = all ? self.delegate.mainToolbarAllTorrents : self.delegate.selectedTorrents;
+        BOOL const pause = CanPauseTorrents(torrents);
+        BOOL const resume = all ? CanResumeAllTorrents(torrents) : CanResumeSelectedTorrents(torrents);
+        group.subitems[ToolbarGroupTagPause].enabled = pause;
+        group.subitems[ToolbarGroupTagResume].enabled = resume;
+        return pause || resume;
     }
 
     //set info item
