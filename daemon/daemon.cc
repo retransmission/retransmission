@@ -499,7 +499,7 @@ void print_message(
     if (ostream != nullptr) {
         auto buf = std::array<char, 64>{};
         auto const timestr = tr_logGetTimeStr(now, std::data(buf), std::size(buf));
-        fmt::print(ostream, "[{:s}] {:s} {:s}\n", timestr, level_name(level), out.c_str());
+        tr_logWrite(ostream, fmt::format("[{:s}] {:s} {:s}\n", timestr, level_name(level), out.c_str()));
     }
 #ifdef HAVE_SYSLOG
 
@@ -587,7 +587,7 @@ bool tr_daemon::reopen_log_file(char const* filename)
             fmt::arg("path", filename),
             fmt::arg("error", tr_strerror(err)),
             fmt::arg("error_code", err));
-        fmt::print(stderr, "{:s}\n", errmsg);
+        tr_logWrite(stderr, fmt::format("{:s}\n", errmsg));
         return false;
     }
 
@@ -1120,7 +1120,7 @@ int tr_daemon::start([[maybe_unused]] bool foreground)
 
     sd_notify(0, fmt::format("STATUS=Closing {:s} session...\n", TR_PROJ_APPNAME).c_str());
 
-    fmt::print("Closing {:s} session...", TR_PROJ_APPNAME);
+    tr_logWrite(stdout, "Closing " TR_PROJ_APPNAME " session..."sv);
 
     status_timer.reset();
 
@@ -1131,7 +1131,7 @@ int tr_daemon::start([[maybe_unused]] bool foreground)
     tr_sessionSaveSettings(my_session_, config_dir_, settings_);
     tr_sessionClose(my_session_);
     pump_log_messages(log_stream_);
-    fmt::print(" done.\n");
+    tr_logWrite(stdout, " done.\n"sv);
 
     /* shutdown */
 #ifdef HAVE_SYSLOG

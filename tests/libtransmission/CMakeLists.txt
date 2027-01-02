@@ -38,6 +38,7 @@ target_sources(libtransmission-test
         json-test.cc
         local-data-test-utils.h
         local-data-test.cc
+        log-test.cc
         lpd-test.cc
         magnet-metainfo-test.cc
         makemeta-test.cc
