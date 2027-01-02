@@ -3,13 +3,19 @@
 // or any future license endorsed by Mnemosaic LLC.
 // License text can be found in the licenses/ folder.
 
+#include <algorithm>
+#include <chrono>
 #include <cstddef>
+#include <iterator>
 #include <string_view>
+#include <vector>
 
 #include <gtest/gtest.h>
 
 #include <libtransmission/transmission.h>
 
+#include <libtransmission/file-utils.h> // tr_file_read()
+#include <libtransmission/file.h> // tr_sys_path_remove()
 #include <libtransmission/net.h>
 #include <libtransmission/session.h> // tr_session.addressIsBlocked()
 #include <libtransmission/tr-strbuf.h>
@@ -59,6 +65,20 @@ protected:
         "# this is a comment\n"
         "// this is a comment\n"sv;
 
+    // The format version of the .bin files that Transmission 4 writes.
+    static auto constexpr BinPrefixV3 = "-tr-blocklist-file-format-v3-"sv;
+
+    // Gives the .bin file of `src_file` another format version.
+    static void setBinPrefix(std::string_view const src_file, std::string_view const prefix)
+    {
+        auto const bin_file = tr_pathbuf{ src_file, ".bin"sv };
+        auto contents = std::vector<char>{};
+        ASSERT_TRUE(tr_file_read(bin_file, contents));
+        ASSERT_GE(std::size(contents), std::size(prefix));
+        std::ranges::copy(prefix, std::begin(contents));
+        createFileWithContents(bin_file, std::data(contents), std::size(contents));
+    }
+
     [[nodiscard]] bool addressIsBlocked(char const* address_str)
     {
         auto const addr = tr_address::from_string(address_str);
@@ -106,6 +126,74 @@ TEST_F(BlocklistTest, parsing)
     EXPECT_FALSE(addressIsBlocked("2a05:d012:8b5:6501:b6d2:c4fb:b11:5181"));
     EXPECT_FALSE(addressIsBlocked("1::1"));
     EXPECT_FALSE(addressIsBlocked("ffff::ffff"));
+}
+
+TEST_F(BlocklistTest, cidrPrefixLengths)
+{
+    auto const path = tr_pathbuf{ session_->configDir(), "/blocklists/level1"sv };
+    createFileWithContents(path, "1.2.3.4/32\n5.6.7.8/31\n9.9.9.9/33\n"sv);
+    tr_sessionReloadBlocklists(session_);
+    tr_blocklistSetEnabled(session_, true);
+
+    EXPECT_EQ(2U, tr_blocklistGetRuleCount(session_));
+    EXPECT_FALSE(addressIsBlocked("1.2.3.3"));
+    EXPECT_TRUE(addressIsBlocked("1.2.3.4"));
+    EXPECT_FALSE(addressIsBlocked("1.2.3.5"));
+    EXPECT_FALSE(addressIsBlocked("5.6.7.7"));
+    EXPECT_TRUE(addressIsBlocked("5.6.7.8"));
+    EXPECT_TRUE(addressIsBlocked("5.6.7.9"));
+    EXPECT_FALSE(addressIsBlocked("5.6.7.10"));
+    EXPECT_FALSE(addressIsBlocked("9.9.9.9"));
+
+    // an empty prefix covers every IPv4 address
+    createFileWithContents(path, "0.0.0.0/0\n"sv);
+    tr_sessionReloadBlocklists(session_);
+    EXPECT_TRUE(addressIsBlocked("0.0.0.1"));
+    EXPECT_TRUE(addressIsBlocked("255.255.255.255"));
+}
+
+TEST_F(BlocklistTest, outdatedBinFile)
+{
+    // the .bin file is newer than its source file, so only its format version can get it rebuilt
+    auto const path = tr_pathbuf{ session_->configDir(), "/blocklists/level1"sv };
+    createFileWithContents(path, Contents1);
+    setMtime(path, -1h);
+    createFileWithContents(tr_pathbuf{ path, ".bin"sv }, BinPrefixV3);
+
+    tr_sessionReloadBlocklists(session_);
+    EXPECT_EQ(6U, tr_blocklistGetRuleCount(session_));
+}
+
+TEST_F(BlocklistTest, outdatedBinFileWithoutSource)
+{
+    auto const path = tr_pathbuf{ session_->configDir(), "/blocklists/level1"sv };
+    tr_blocklistSetEnabled(session_, true);
+
+    // a v3 file keeps its rules
+    createFileWithContents(path, Contents1);
+    tr_sessionReloadBlocklists(session_);
+    setBinPrefix(path, BinPrefixV3);
+    tr_sys_path_remove(path);
+    tr_sessionReloadBlocklists(session_);
+    EXPECT_EQ(6U, tr_blocklistGetRuleCount(session_));
+    EXPECT_TRUE(addressIsBlocked("10.1.2.3"));
+    EXPECT_FALSE(addressIsBlocked("217.0.0.1"));
+    EXPECT_TRUE(addressIsBlocked("2001:db8:dead:beef:dead:beef:dead:beef"));
+
+    // except for a rule that covers all of IPv4
+    createFileWithContents(path, "0.0.0.0/0\nIPv6 example:2001:db8::-2001:db8:ffff:ffff:ffff:ffff:ffff:ffff\n"sv);
+    tr_sessionReloadBlocklists(session_);
+    setBinPrefix(path, BinPrefixV3);
+    tr_sys_path_remove(path);
+    tr_sessionReloadBlocklists(session_);
+    EXPECT_EQ(1U, tr_blocklistGetRuleCount(session_));
+    EXPECT_FALSE(addressIsBlocked("10.1.2.3"));
+    EXPECT_TRUE(addressIsBlocked("2001:db8:dead:beef:dead:beef:dead:beef"));
+
+    // a file in any other format is not loaded
+    setBinPrefix(path, "-tr-blocklist-file-format-v2-"sv);
+    tr_sessionReloadBlocklists(session_);
+    EXPECT_EQ(0U, tr_blocklistGetRuleCount(session_));
 }
 
 TEST_F(BlocklistTest, reloading)
