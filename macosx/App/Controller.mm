@@ -23,6 +23,7 @@
 #import "CocoaCompatibility.h"
 
 #import "Controller.h"
+#import "SpeedLimitController.h"
 #import "TorrentEventController.h"
 #import "SessionSettings.h"
 #import "TorrentQueueController.h"
@@ -150,6 +151,7 @@ static void initUnits()
 @property(nonatomic, readonly) TorrentTableDataSource* fTableDataSource;
 @property(nonatomic, readonly) TorrentQueueController* fQueueController;
 @property(nonatomic, readonly) TorrentEventController* fEvents;
+@property(nonatomic, readonly) SpeedLimitController* fSpeedLimit;
 @property(nonatomic, readonly) TorrentTableUpdater* fTableUpdater;
 
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
@@ -566,16 +568,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         _fQuitting = NO;
         _fGlobalPopoverShown = NO;
 
-        tr_sessionSetAltSpeedFunc(_fLib, [controller = self](bool const active, bool const by_user) {
-            NSDictionary* const dict = @{ @"Active" : @(active), @"ByUser" : @(by_user) };
-            dispatch_async(dispatch_get_main_queue(), ^{
-                [controller altSpeedToggledCallbackIsLimited:dict];
-            });
-        });
-        BOOL const usesSpeedLimitSched = [_fDefaults boolForKey:@"SpeedLimitAuto"];
-        if (usesSpeedLimitSched) {
-            [_fDefaults setBool:tr_sessionUsesAltSpeed(_fLib) forKey:@"SpeedLimit"];
-        }
+        _fNotifications = [[UserNotificationController alloc] initWithDelegate:self];
+        _fSpeedLimit = [[SpeedLimitController alloc] initWithLib:_fLib defaults:_fDefaults notifications:_fNotifications];
 
         _fRpcController = [[RpcController alloc] initWithLib:_fLib torrents:_fTorrents delegate:self];
 
@@ -718,6 +712,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [nc addObserver:self selector:@selector(applyFilter) name:@"UpdateGroups" object:nil];
 
     [self.fLayout installBarsWithSession:self.fLib];
+    self.fSpeedLimit.statusBar = self.fLayout.statusBar;
     [self fullUpdateUI];
 
     //timer to update the interface every second
@@ -740,7 +735,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)applicationWillFinishLaunching:(NSNotification*)notification
 {
-    self.fNotifications = [[UserNotificationController alloc] initWithDelegate:self];
     [self.fNotifications start];
 
     MenuProvider* menuProvider = [[MenuProvider alloc] initWithController:self];
@@ -860,6 +854,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 - (void)applicationWillTerminate:(NSNotification*)notification
 {
     self.fQuitting = YES;
+    [self.fSpeedLimit invalidate];
     [self.fEvents invalidate];
     [self.fRpcController invalidate];
 
@@ -1671,26 +1666,12 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)toggleSpeedLimit:(id)sender
 {
-    [self.fDefaults setBool:![self.fDefaults boolForKey:@"SpeedLimit"] forKey:@"SpeedLimit"];
-    [self speedLimitChanged:sender];
+    [self.fSpeedLimit toggle];
 }
 
 - (void)speedLimitChanged:(id)sender
 {
-    tr_sessionUseAltSpeed(self.fLib, [self.fDefaults boolForKey:@"SpeedLimit"]);
-    [self.fLayout.statusBar updateSpeedFieldsToolTips];
-}
-
-- (void)altSpeedToggledCallbackIsLimited:(NSDictionary*)dict
-{
-    BOOL const isLimited = [dict[@"Active"] boolValue];
-
-    [self.fDefaults setBool:isLimited forKey:@"SpeedLimit"];
-    [self.fLayout.statusBar updateSpeedFieldsToolTips];
-
-    if (![dict[@"ByUser"] boolValue]) {
-        [self.fNotifications notifySpeedLimitChanged:isLimited];
-    }
+    [self.fSpeedLimit apply];
 }
 
 - (void)autoImportController:(AutoImportController*)controller openTorrentFile:(NSString*)path
@@ -1841,7 +1822,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     SEL action = menuItem.action;
 
     if (action == @selector(toggleSpeedLimit:)) {
-        menuItem.state = [self.fDefaults boolForKey:@"SpeedLimit"] ? NSControlStateValueOn : NSControlStateValueOff;
+        menuItem.state = self.fSpeedLimit.enabled ? NSControlStateValueOn : NSControlStateValueOff;
         return YES;
     }
 
