@@ -27,6 +27,8 @@
 #include <ws2tcpip.h>
 #else
 #include <netinet/in.h>
+#include <sys/resource.h> // getrlimit(), setrlimit()
+#include <sys/select.h> // FD_SETSIZE
 #include <sys/socket.h>
 #include <sys/time.h> // timeval
 #include <unistd.h> // symlink()
@@ -788,6 +790,33 @@ TEST_F(SessionTest, statsRatioHasNoDataUntilBytesMove)
     EXPECT_EQ(0U, stats.downloadedBytes);
     EXPECT_TRUE(stats.ratio.is_none());
 }
+
+#ifndef _WIN32
+TEST_F(SessionTest, raisesALowOpenFileLimit)
+{
+    // below every FD_SETSIZE, of which NetBSD's 256 is the smallest
+    static auto constexpr Low = rlim_t{ 128U };
+
+    auto old_limit = rlimit{};
+    ASSERT_EQ(0, getrlimit(RLIMIT_NOFILE, &old_limit));
+    if (old_limit.rlim_max <= Low) {
+        GTEST_SKIP() << "this process can't open more than " << Low << " files";
+    }
+
+    closeSession();
+    auto limit = old_limit;
+    limit.rlim_cur = Low;
+    ASSERT_EQ(0, setrlimit(RLIMIT_NOFILE, &limit));
+
+    auto* const session = tr_sessionInit(sandboxDir(), false, quietSettings());
+    EXPECT_EQ(0, getrlimit(RLIMIT_NOFILE, &limit));
+    EXPECT_GT(limit.rlim_cur, Low);
+    EXPECT_LE(limit.rlim_cur, rlim_t{ FD_SETSIZE });
+    tr_sessionClose(session, 1);
+
+    std::ignore = setrlimit(RLIMIT_NOFILE, &old_limit);
+}
+#endif
 
 namespace
 {
