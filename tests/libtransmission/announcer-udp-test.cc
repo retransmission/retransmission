@@ -36,6 +36,7 @@
 #include <libtransmission/net.h>
 #include <libtransmission/peer-mgr.h> // for tr_pex
 #include <libtransmission/session.h> // tr_peerIdInit
+#include <libtransmission/string-utils.h> // tr_strv_to_utf8_string()
 #include "libtransmission/timer.h"
 #include <libtransmission/timer-ev.h>
 #include <libtransmission/tr-buffer.h>
@@ -376,6 +377,9 @@ protected:
     static auto constexpr ErrorAction = uint32_t{ 3 };
 
     static auto constexpr DefaultScrapeUrl = "https://127.0.0.1/scrape"sv;
+
+    // a tracker's message can be in any encoding
+    static auto constexpr Latin1Errmsg = "Refus\xe9"sv;
 };
 } // namespace
 
@@ -542,7 +546,7 @@ TEST_F(AnnouncerUdpTest, canHandleScrapeError)
     expected_response.rows[0].downloaders = std::nullopt;
     expected_response.scrape_url = DefaultScrapeUrl;
     expected_response.min_request_interval = 0;
-    expected_response.errmsg = "Unrecognized info-hash"s;
+    expected_response.errmsg = tr_strv_to_utf8_string(Latin1Errmsg, false);
 
     // build the request
     auto request = buildScrapeRequestFromResponse(expected_response);
@@ -574,7 +578,7 @@ TEST_F(AnnouncerUdpTest, canHandleScrapeError)
         connection_id);
 
     // Have the tracker respond to the request with an "unable to scrape" error
-    EXPECT_TRUE(sendError(*announcer, scrape_transaction_id, expected_response.errmsg, from_ptr, fromlen));
+    EXPECT_TRUE(sendError(*announcer, scrape_transaction_id, Latin1Errmsg, from_ptr, fromlen));
 
     // confirm that announcer processed the response
     ASSERT_TRUE(response.has_value());
@@ -595,7 +599,7 @@ TEST_F(AnnouncerUdpTest, canHandleConnectError)
     expected_response.rows[0].downloaders = std::nullopt;
     expected_response.scrape_url = DefaultScrapeUrl;
     expected_response.min_request_interval = 0;
-    expected_response.errmsg = "Unable to Connect"s;
+    expected_response.errmsg = tr_strv_to_utf8_string(Latin1Errmsg, false);
 
     // build the announcer
     auto mediator = MockMediator{};
@@ -616,8 +620,8 @@ TEST_F(AnnouncerUdpTest, canHandleConnectError)
     // Inspect that request for validity.
     auto transaction_id = parseConnectionRequest(waitForAnnouncerToSendMessage(mediator, from_ptr, &fromlen));
 
-    // Have the tracker respond to the request with an "unable to connect" error
-    EXPECT_TRUE(sendError(*announcer, transaction_id, expected_response.errmsg, from_ptr, fromlen));
+    // Have the tracker respond to the request with an error
+    EXPECT_TRUE(sendError(*announcer, transaction_id, Latin1Errmsg, from_ptr, fromlen));
 
     // Confirm that announcer processed the response
     ASSERT_TRUE(response.has_value());
@@ -1185,7 +1189,7 @@ TEST_F(AnnouncerUdpTest, announceDualStackNoneSuccessful)
     expected_response.downloads = std::nullopt; // not specified in UDP announce
     expected_response.pex = {};
     expected_response.pex6 = {};
-    expected_response.errmsg = "Failed"s;
+    expected_response.errmsg = tr_strv_to_utf8_string(Latin1Errmsg, false);
     expected_response.warning = {};
     expected_response.tracker_id = {}; // not specified in UDP announce
     expected_response.external_ip = {};
@@ -1221,7 +1225,7 @@ TEST_F(AnnouncerUdpTest, announceDualStackNoneSuccessful)
         expectEqual(request, udp_ann_req);
 
         // Have the tracker respond to the request
-        EXPECT_TRUE(sendError(*announcer, udp_ann_req.transaction_id, expected_response.errmsg, from_ptr, fromlen));
+        EXPECT_TRUE(sendError(*announcer, udp_ann_req.transaction_id, Latin1Errmsg, from_ptr, fromlen));
 
         // Failed responses will only be processed if none of the announce requests are successful
         // Or in other words, at most one failed response will be processed for each announce event

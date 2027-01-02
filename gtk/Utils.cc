@@ -1224,7 +1224,9 @@ void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const
 
 void gtr_label_set_text(Gtk::Label& lb, Glib::ustring const& text)
 {
-    if (lb.get_text() != text) {
+    // Glib::ustring's own comparison crashes on text that isn't UTF-8, e.g. a path.
+    // text.c_str(), not text.raw(): the label keeps only the text before the first NUL.
+    if (lb.get_text().raw() != text.c_str()) {
         lb.set_text(text);
     }
 }

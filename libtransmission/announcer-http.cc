@@ -31,6 +31,7 @@
 #include "libtransmission/net.h"
 #include "libtransmission/peer-mgr.h" /* pex */
 #include "libtransmission/session.h"
+#include "libtransmission/string-utils.h" // tr_strv_to_utf8_string()
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
 #include "libtransmission/web-utils.h"
@@ -360,9 +361,9 @@ void tr_announcerParseHttpAnnounceResponse(tr_announce_response& response, std::
         bool String(std::string_view value, Context const& /*context*/) override
         {
             if (pathIs("failure reason"sv)) {
-                response_.errmsg = value;
+                response_.errmsg = tr_strv_to_utf8_string(value, false);
             } else if (pathIs("warning message"sv)) {
-                response_.warning = value;
+                response_.warning = tr_strv_to_utf8_string(value, false);
             } else if (pathIs("tracker id"sv)) {
                 response_.tracker_id = value;
             } else if (pathIs("peers"sv)) {
@@ -579,7 +580,7 @@ void tr_announcerParseHttpScrapeResponse(tr_scrape_response& response, std::stri
         bool String(std::string_view value, Context const& /*context*/) override
         {
             if (pathIs("failure reason"sv)) {
-                response_.errmsg = value;
+                response_.errmsg = tr_strv_to_utf8_string(value, false);
             } else {
                 tr_logAddDebug(fmt::format("unexpected path '{}' str '{}'", path(), value), log_name_);
             }
