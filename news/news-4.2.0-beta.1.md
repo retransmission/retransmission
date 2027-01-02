@@ -30,6 +30,7 @@ This is our first release since we forked from Transmission over six months ago.
 * Multi-gigabyte torrents and multi-gigabit downloads maintain steady speeds without stalls when completing pieces or tracking thousands of active requests. ([#677](https://github.com/retransmission/retransmission/pull/677), [#679](https://github.com/retransmission/retransmission/pull/679), [#941](https://github.com/retransmission/retransmission/pull/941), [#1004](https://github.com/retransmission/retransmission/pull/1004))
 * Encrypted peer connections establish handshakes and transfer data faster, raising top speeds when encryption is enabled. ([#109](https://github.com/retransmission/retransmission/pull/109), [#672](https://github.com/retransmission/retransmission/pull/672), [#678](https://github.com/retransmission/retransmission/pull/678), [#681](https://github.com/retransmission/retransmission/pull/681), [#699](https://github.com/retransmission/retransmission/pull/699))
 * Outgoing TCP and VPN-tunneled connections run more smoothly by waiting properly for TCP handshakes to finish and reading full data blocks instead of waking up on every tunnel packet. ([#713](https://github.com/retransmission/retransmission/pull/713), [#758](https://github.com/retransmission/retransmission/pull/758), [#759](https://github.com/retransmission/retransmission/pull/759))
+* Peers no longer drop idle connections: keepalive messages, unsent since Transmission 4.1.0, are sent again. ([#794](https://github.com/retransmission/retransmission/pull/794))
 
 ## Improved µTP Support
 
