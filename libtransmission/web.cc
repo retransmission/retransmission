@@ -463,13 +463,15 @@ public:
 
         [[nodiscard]] bool add_response_header(std::string_view const line)
         {
-            // Like curl >= 8.4.0, start over after each redirect.
+            // Start over after each redirect, as curl >= 8.4.0 does for its own limit.
+            // A retry with credentials counts as a redirect.
             // Don't look for response boundaries in the lines: an FTP server can send any line it likes.
             auto n_redirects = long{};
             (void)curl_easy_getinfo(easy(), CURLINFO_REDIRECT_COUNT, &n_redirects);
             if (n_redirects_ != n_redirects) {
                 n_redirects_ = n_redirects;
                 n_header_bytes_ = 0U;
+                response.headers.clear();
             }
 
             // curl's own limit doesn't cover FTP, nor HTTP before 8.3.0, nor HTTP trailers before 8.23.0

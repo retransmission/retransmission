@@ -423,6 +423,43 @@ TEST_F(WebTest, responseHeadersAreCaptured)
     EXPECT_FALSE(response.header("X-Does-Not-Exist"));
 }
 
+TEST_F(WebTest, redirectHeadersAreNotKept)
+{
+    server4_->setHandler([this](evhttp_request* req) {
+        if (server4_->lastRequest().uri == "/redirect"sv) {
+            LoopbackServer::reply(req, HTTP_MOVETEMP, "Found", {}, { { { "Location", "/" } } });
+        } else {
+            LoopbackServer::reply(req, HTTP_OK, "OK", {}, { { { "X-Final", "final" } } });
+        }
+    });
+
+    auto const response = fetch(options("/redirect"));
+    EXPECT_EQ(200, response.status);
+    EXPECT_EQ("final"sv, response.header("X-Final"));
+    EXPECT_FALSE(response.header("Location"));
+}
+
+TEST_F(WebTest, authChallengeHeadersAreNotKept)
+{
+    server4_->setHandler([this](evhttp_request* req) {
+        if (!server4_->lastRequest().headers.contains("authorization")) {
+            LoopbackServer::reply(req, 401, "Unauthorized", {}, { { { "WWW-Authenticate", R"(Basic realm="test")" } } });
+        } else {
+            LoopbackServer::reply(req, HTTP_OK, "OK", {}, { { { "X-Final", "final" } } });
+        }
+    });
+
+    auto opts = options();
+    opts.username = "aladdin";
+    opts.password = "opensesame";
+    opts.auth_scheme = tr_web::FetchOptions::AuthScheme::Any;
+
+    auto const response = fetch(std::move(opts));
+    EXPECT_EQ(200, response.status);
+    EXPECT_EQ("final"sv, response.header("X-Final"));
+    EXPECT_FALSE(response.header("WWW-Authenticate"));
+}
+
 TEST_F(WebTest, basicAuthSendsCredentials)
 {
     auto opts = options();
