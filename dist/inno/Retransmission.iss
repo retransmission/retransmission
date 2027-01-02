@@ -84,6 +84,10 @@ Type: files; Name: "{app}\retransmission-create.exe"; Components: not cli
 Type: files; Name: "{app}\retransmission-edit.exe"; Components: not cli
 Type: files; Name: "{app}\retransmission-show.exe"; Components: not cli
 
+[Dirs]
+; without this flag, a folder that PrepareToInstall made would stay after an uninstall
+Name: "{app}"; Flags: uninsalwaysuninstall
+
 [Files]
 ; a signed installer must not contain an unsigned program
 #define ProgramFlags "ignoreversion" + (Defined(Signed) ? " signcheck" : "")
@@ -206,6 +210,7 @@ const
   SERVICE_CONTROL_STOP = 1;
   SC_STATUS_PROCESS_INFO = 0;
   SYNCHRONIZE = $00100000;
+  FILE_PERSISTENT_ACLS = $00000008;
 
 type
   TServiceStatusProcess = record
@@ -244,6 +249,8 @@ function WaitForSingleObject(Handle: THandle; Milliseconds: DWORD): DWORD;
   external 'WaitForSingleObject@kernel32.dll stdcall';
 function CloseHandle(ObjectHandle: THandle): BOOL;
   external 'CloseHandle@kernel32.dll stdcall';
+function GetVolumeInformation(RootPathName: String; VolumeName: THandle; VolumeNameSize: DWORD; SerialNumber, MaxComponentLength: THandle; var FileSystemFlags: DWORD; FileSystemName: THandle; FileSystemNameSize: DWORD): BOOL;
+  external 'GetVolumeInformationW@kernel32.dll stdcall';
 
 #if QtMajorVer == "5"
 function InitializeSetup(): Boolean;
@@ -255,6 +262,69 @@ begin
     SuppressibleMsgBox('{#AppName} requires the Windows Universal C Runtime (KB2999226). Install available Windows Updates and try again.', mbCriticalError, MB_OK, IDOK);
 end;
 #endif
+
+function RunAndLog(const Filename, Params: String): Boolean;
+var
+  ResultCode: Integer;
+begin
+  // without SW_HIDE, the console window shows unless Setup is logging
+  Result := ExecAndLogOutput(ExpandConstant('{sys}\') + Filename, ExpandConstant(Params), '', SW_HIDE, ewWaitUntilTerminated, ResultCode, nil) and (ResultCode = 0);
+  if not Result then
+    Log(Format('%s %s failed (%d)', [Filename, Params, ResultCode]));
+end;
+
+// FAT drives have none to set
+function DriveHasPermissions(const Dir: String): Boolean;
+var
+  Flags: DWORD;
+begin
+  Result := False;
+  if GetVolumeInformation(AddBackslash(ExtractFileDrive(Dir)), 0, 0, 0, 0, Flags, 0, 0) then
+    Result := (Flags and FILE_PERSISTENT_ACLS) <> 0;
+end;
+
+// Set fixed permissions, because inherited ones vary with the install location
+function SetAppDirPermissions(): Boolean;
+begin
+  // a folder that already existed can have its own owner and permissions
+  Result := RunAndLog('takeown.exe', '/f "{app}" /a');
+  // on an upgrade, this would briefly undo what the last install set
+  if Result and (CompareText(WizardForm.PrevAppDir, ExpandConstant('{app}')) <> 0) then
+    Result := RunAndLog('icacls.exe', '"{app}" /reset');
+  if Result then
+    Result := RunAndLog('icacls.exe', '"{app}" /inheritance:r /grant:r' +
+      ' *S-1-5-18:(OI)(CI)F' + // SYSTEM
+      ' *S-1-5-32-544:(OI)(CI)F' + // Administrators
+      ' *S-1-5-32-545:(OI)(CI)RX' + // Users
+      // Program Files gives its subfolders the next two, and sandboxed apps have no access without them
+      ' *S-1-15-2-1:(OI)(CI)RX' + // ALL APPLICATION PACKAGES
+      ' *S-1-15-2-2:(OI)(CI)RX'); // ALL RESTRICTED APPLICATION PACKAGES
+end;
+
+// False if the folder is missing or unreadable
+function IsEmptyDir(const Dir: String): Boolean;
+var
+  FindRec: TFindRec;
+begin
+  Result := FindFirst(Dir + '\*', FindRec);
+  if not Result then
+    Exit;
+  repeat
+    Result := (FindRec.Name = '.') or (FindRec.Name = '..');
+  until not Result or not FindNext(FindRec);
+  FindClose(FindRec);
+end;
+
+// True if the folder is in use, but not by an earlier install
+function HasOtherFiles(const Dir: String): Boolean;
+begin
+  // PrevAppDir doesn't know about the MSI or the other architecture's installer, so look for their programs:
+  // one per component, by full name because "retransmission-*.exe" also matches Setup's own file.
+  Result := (CompareText(WizardForm.PrevAppDir, Dir) <> 0) and DirExists(Dir) and not IsEmptyDir(Dir) and
+    not FileExists(Dir + '\retransmission-qt.exe') and
+    not FileExists(Dir + '\retransmission-daemon.exe') and
+    not FileExists(Dir + '\retransmission-remote.exe');
+end;
 
 function StopDaemonService(const RemoveService: Boolean): Boolean;
 var
@@ -336,8 +406,9 @@ begin
     Result := Format('Removing the previous version failed (exit code %d).', [ResultCode]);
     Exit;
   end;
+  // the uninstaller exits before it deletes itself and then its folder
   Steps := 0;
-  while FileExists(UninstallExe) and (Steps < 50) do
+  while (FileExists(UninstallExe) or IsEmptyDir(ExtractFileDir(UninstallExe))) and (Steps < 50) do
   begin
     Sleep(200);
     Steps := Steps + 1;
@@ -346,9 +417,23 @@ end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 var
-  PrevProductCode, ProductCode: String;
+  AppDir, PrevProductCode, ProductCode: String;
   ResultCode: Integer;
 begin
+  AppDir := ExpandConstant('{app}');
+  if not DriveHasPermissions(AppDir) then
+  begin
+    Result := Format('{#AppName} can''t be installed in "%s" because that drive doesn''t support file permissions. Choose a folder on an NTFS drive. If {#AppName} is already installed there, uninstall it first.', [AppDir]);
+    Exit;
+  end;
+
+  // everything in the folder gets its new permissions
+  if HasOtherFiles(AppDir) then
+  begin
+    Result := Format('The folder "%s" has other files in it. Choose a new or empty folder. If an older version is installed there, uninstall it first.', [AppDir]);
+    Exit;
+  end;
+
   // the daemon's files can't be replaced while the service runs
   if not StopDaemonService(False) then
   begin
@@ -388,6 +473,12 @@ begin
       Exit;
     end;
   end;
+
+  // the removals above can delete the folder, and [Files] inherits its permissions
+  if not ForceDirectories(AppDir) then
+    Result := Format('Creating the folder "%s" failed.', [AppDir])
+  else if not SetAppDirPermissions() then
+    Result := Format('Setting the permissions of "%s" failed.', [AppDir]);
 end;
 
 function NeedRestart(): Boolean;

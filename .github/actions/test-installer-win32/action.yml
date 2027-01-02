@@ -25,10 +25,26 @@ runs:
           if ($Env:DEPS_PREFIX) {
             Rename-Item $Env:DEPS_PREFIX (Split-Path $HiddenDepsPrefix -Leaf)
           }
+          # a file named like Setup's own is not an earlier install
+          New-Item "$AppDir\retransmission-setup.exe" -Force | Out-Null
+          $Refused = Start-Process $Setup ($Flags + @("/DIR=`"$AppDir`"", "/LOG=`"$Log`"")) -Wait -PassThru
+          if ($Refused.ExitCode -ne 7) { throw "installing beside other files exited with $($Refused.ExitCode), not 7" }
+          Remove-Item $AppDir -Recurse
           foreach ($Pass in 'install', 'upgrade') {
+            # start the upgrade from inherited permissions
+            if ($Pass -eq 'upgrade') { icacls $AppDir /reset }
             $Install = Start-Process $Setup ($Flags + @('/COMPONENTS=qt,daemon,cli,web', "/DIR=`"$AppDir`"", "/LOG=`"$Log`"")) -Wait -PassThru
             if ($Install.ExitCode -ne 0) { throw "the $Pass exited with $($Install.ExitCode)" }
             (Get-Service Retransmission).WaitForStatus('Running', '00:00:30')
+            $Extra = (Get-Acl $AppDir, "$AppDir\*").Access | Where-Object {
+              "$($_.IdentityReference)" -notin 'NT AUTHORITY\SYSTEM', 'BUILTIN\Administrators' -and
+              $_.FileSystemRights -ne 'ReadAndExecute, Synchronize'
+            }
+            if ($Extra) { throw "the $Pass left extra permissions for $($Extra.IdentityReference | Sort-Object -Unique)" }
+            $Sids = (Get-Acl $AppDir).GetAccessRules($true, $true, [Security.Principal.SecurityIdentifier]).IdentityReference.Value
+            # SYSTEM, Administrators, Users, ALL APPLICATION PACKAGES, ALL RESTRICTED APPLICATION PACKAGES
+            $Missing = 'S-1-5-18', 'S-1-5-32-544', 'S-1-5-32-545', 'S-1-15-2-1', 'S-1-15-2-2' | Where-Object { $_ -notin $Sids }
+            if ($Missing) { throw "the $Pass left no permissions for $Missing" }
           }
           $Service = Get-Service Retransmission
           if ($Service.UserName -ne 'NT AUTHORITY\LocalService') { throw "the service runs as $($Service.UserName)" }
