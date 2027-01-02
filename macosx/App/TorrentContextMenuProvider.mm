@@ -3,6 +3,7 @@
 // License text can be found in the licenses/ folder.
 
 #import "TorrentContextMenuProvider.h"
+#import "CocoaCompatibility.h"
 #import "NSMenuAdditions.h"
 
 #define LStr(key) NSLocalizedStringFromTable(key, @"TorrentContextMenu", @"")
@@ -84,7 +85,7 @@
     [menu addItem:saveAsItem];
 
     // 11. Share Torrent File
-    [menu addShareItemWithTitle:LStr(@"Share Torrent File") delegate:(id<NSMenuDelegate>)target];
+    TRAddShareItem(menu, LStr(@"Share Torrent File"), (id<NSMenuDelegate>)target);
 
     // 12. Copy Magnet Link to Clipboard
     NSMenuItem* magnetItem = [NSMenuItem createItemWithTitle:LStr(@"Copy Magnet Link to Clipboard") target:target

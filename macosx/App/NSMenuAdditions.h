@@ -16,9 +16,5 @@
 
 @interface NSMenu (Submenu)
 + (instancetype)makeGroupsSubmenu;
-- (void)addShareItemWithTitle:(NSString*)title delegate:(id<NSMenuDelegate>)delegate;
-- (void)updateShareItemWithURLs:(NSArray<NSURL*>*)urls
-                       delegate:(id<NSSharingServicePickerDelegate>)delegate API_AVAILABLE(macos(13.0));
 @property(nonatomic, readonly) BOOL isGroupsSubmenu;
-@property(nonatomic, readonly) BOOL isShareSubmenu;
 @end

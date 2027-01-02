@@ -3,6 +3,7 @@
 // License text can be found in the licenses/ folder.
 
 #import "MenuProvider.h"
+#import "CocoaCompatibility.h"
 #import "NSMenuAdditions.h"
 #import "TorrentSortDescriptors.h"
 
@@ -107,7 +108,7 @@
                                   keyEquivalent:@"s"];
     saveAs.symbolName = @"arrow.down.doc";
 
-    [menu addShareItemWithTitle:LStr(@"Share Torrent File") delegate:(id<NSMenuDelegate>)self.controller];
+    TRAddShareItem(menu, LStr(@"Share Torrent File"), (id<NSMenuDelegate>)self.controller);
 
     [menu addItemWithTitle:LStr(@"Copy Magnet Link to Clipboard") action:@selector(copyMagnetLinks:) keyEquivalent:@""];
 

@@ -238,7 +238,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuDelegate, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
+@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuDelegate, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, TRShareMenuDelegate, UNUserNotificationCenterDelegate>
 
 @property(nonatomic) NSLayoutConstraint* fMinHeightConstraint;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -1190,14 +1190,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         if (mainWindow) {
             [alert beginSheetModalForWindow:mainWindow completionHandler:nil];
         } else {
-            if (@available(macOS 14.0, *)) {
-                [NSApp activate];
-            }
-#if __MAC_OS_X_VERSION_MIN_REQUIRED < __MAC_14_0
-            else {
-                [NSRunningApplication.currentApplication activateWithOptions:NSApplicationActivateIgnoringOtherApps];
-            }
-#endif
+            TRActivateApplication();
             [alert runModal];
         }
     });
@@ -3186,14 +3179,9 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             [groupMenu removeItemAtIndex:0];
             [menu addItem:item];
         }
-    } else if (@available(macOS 13.0, *)) {
-        [menu updateShareItemWithURLs:self.selectedTorrentFileURLs delegate:self];
+    } else {
+        TRUpdateShareMenu(menu, self.selectedTorrentFileURLs, self);
     }
-#if __MAC_OS_X_VERSION_MIN_REQUIRED < __MAC_13_0
-    else if (menu.isShareSubmenu) {
-        [self updateShareMenu:menu];
-    }
-#endif
 }
 
 - (void)setGroup:(id)sender
@@ -3633,33 +3621,12 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     return fileURLs;
 }
 
-#if __MAC_OS_X_VERSION_MIN_REQUIRED < __MAC_13_0
 - (void)performShareMenuAction:(NSMenuItem*)sender
 {
     NSSharingService* service = sender.representedObject;
     service.delegate = self;
     [service performWithItems:self.selectedTorrentFileURLs];
 }
-
-- (void)updateShareMenu:(NSMenu*)menu
-{
-    [menu removeAllItems];
-    NSArray<NSURL*>* urls = [self selectedTorrentFileURLs];
-    if (urls.count == 0) {
-        return;
-    }
-
-    NSArray<NSSharingService*>* services = [NSSharingService sharingServicesForItems:urls];
-    for (NSSharingService* service in services) {
-        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:service.title action:@selector(performShareMenuAction:)
-                                               keyEquivalent:@""];
-        item.image = service.image;
-        item.representedObject = service;
-        item.target = self;
-        [menu addItem:item];
-    }
-}
-#endif
 
 #pragma mark - NSSharingServicePickerDelegate
 

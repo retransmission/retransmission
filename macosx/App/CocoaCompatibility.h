@@ -6,17 +6,12 @@
 
 NS_ASSUME_NONNULL_BEGIN
 
-// Compatibility declarations to build `@available(macOS 13.0, *)` code with older Xcode 12.5.1 (the last macOS 11.0 compatible Xcode)
-#ifndef __MAC_13_0
-
-typedef NS_ENUM(NSInteger, NSColorWellStyle) {
-    NSColorWellStyleMinimal = 1,
-} API_AVAILABLE(macos(13.0));
-
-@interface NSColorWell ()
-@property(assign) NSColorWellStyle colorWellStyle API_AVAILABLE(macos(13.0));
+@protocol TRShareMenuDelegate<NSSharingServicePickerDelegate>
+- (void)performShareMenuAction:(NSMenuItem*)sender;
 @end
 
-#endif
+void TRActivateApplication(void);
+void TRAddShareItem(NSMenu* menu, NSString* title, id<NSMenuDelegate> delegate);
+void TRUpdateShareMenu(NSMenu* menu, NSArray<NSURL*>* urls, id<TRShareMenuDelegate> delegate);
 
 NS_ASSUME_NONNULL_END
