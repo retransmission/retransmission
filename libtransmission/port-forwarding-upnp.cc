@@ -35,6 +35,8 @@
 #error miniupnpc >= 1.7 is required
 #endif
 
+using namespace std::literals;
+
 namespace
 {
 // miniupnpc added named IGD statuses in 2.3.0. Keep supported 2.2.x system builds compatible.
@@ -105,6 +107,10 @@ struct tr_upnp {
     bool isMapped = false;
     UpnpState state = UpnpState::WillDiscover;
 
+    // When to look for a router again, unless there's another port to map.
+    std::chrono::steady_clock::time_point discover_at;
+    tr_port discover_port;
+
     // Used to return discovery and IGD validation from a worker thread
     // to be processed without blocking in tr_upnpPulse().
     // This will be pending while the state is UpnpState::Discovering.
@@ -113,6 +119,9 @@ struct tr_upnp {
 
 namespace
 {
+// Mapping a port runs on the session thread, and takes seconds if the router doesn't answer.
+constexpr auto RetryInterval = 1min;
+
 [[nodiscard]] constexpr auto port_fwd_state(UpnpState upnp_state, bool is_mapped)
 {
     switch (upnp_state) {
@@ -319,8 +328,13 @@ tr_port_forwarding_state tr_upnpPulse(
     bool do_port_check,
     std::string bindaddr)
 {
-    if (is_enabled && handle->state == UpnpState::WillDiscover) {
+    auto const now = std::chrono::steady_clock::now();
+    if (is_enabled && handle->state == UpnpState::WillDiscover &&
+        (handle->discover_at <= now || handle->discover_port != local_port)) {
         TR_ASSERT(!handle->discover_future);
+
+        handle->discover_at = now + RetryInterval;
+        handle->discover_port = local_port;
 
         auto task = std::packaged_task<std::unique_ptr<UpnpDiscoveryResult>(std::string)>{ discover_and_validate_thread_func };
         handle->discover_future = task.get_future();
@@ -370,15 +384,27 @@ tr_port_forwarding_state tr_upnpPulse(
         handle->state = UpnpState::WillUnmap;
     }
 
-    if (is_enabled && handle->isMapped && do_port_check &&
-        (get_specific_port_mapping_entry(handle, "TCP") != UPNPCOMMAND_SUCCESS ||
-         get_specific_port_mapping_entry(handle, "UDP") != UPNPCOMMAND_SUCCESS)) {
-        tr_logAddInfo(
-            fmt::format(
-                "Local port {local_port} is not forwarded to {advertised_port}",
-                fmt::arg("local_port", handle->local_port.host()),
-                fmt::arg("advertised_port", handle->advertised_port.host())));
-        handle->isMapped = false;
+    // Don't check a mapping that's about to be removed: a check with no answer would cancel the unmap.
+    if (handle->state == UpnpState::Idle && handle->isMapped && do_port_check) {
+        auto err = get_specific_port_mapping_entry(handle, "TCP");
+        if (err == UPNPCOMMAND_SUCCESS) {
+            err = get_specific_port_mapping_entry(handle, "UDP");
+        }
+
+        if (err != UPNPCOMMAND_SUCCESS) {
+            tr_logAddInfo(
+                fmt::format(
+                    "Local port {local_port} is not forwarded to {advertised_port}",
+                    fmt::arg("local_port", handle->local_port.host()),
+                    fmt::arg("advertised_port", handle->advertised_port.host())));
+            handle->isMapped = false;
+        }
+
+        // No answer, so this may not be our router anymore, e.g. if this computer moved to another network.
+        // An error from the router itself is positive, and mapping the port again may fix it.
+        if (err < 0) {
+            handle->state = UpnpState::WillDiscover;
+        }
     }
 
     if (handle->state == UpnpState::WillUnmap) {
@@ -430,12 +456,13 @@ tr_port_forwarding_state tr_upnpPulse(
                     fmt::arg("advertised_port", advertised_port.host())));
             handle->advertised_port = advertised_port;
             handle->local_port = local_port;
+            handle->state = UpnpState::Idle;
         } else {
             tr_logAddInfo("If your router supports UPnP, please make sure UPnP is enabled!");
             handle->advertised_port = {};
             handle->local_port = {};
+            handle->state = UpnpState::WillDiscover;
         }
-        handle->state = UpnpState::Idle;
     }
 
     return port_fwd_state(handle->state, handle->isMapped);
