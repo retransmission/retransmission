@@ -2,7 +2,7 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
-@import AppKit;
+#import "MenuActions.h"
 
 @class AddMagnetWindowController;
 @class AddWindowController;
@@ -12,7 +12,7 @@
 
 struct tr_session;
 
-@interface Controller : NSObject
+@interface Controller : NSObject<MenuActions>
 
 /// Quits if another copy is running, registers the default settings, and on the first launch offers the import from Transmission.
 /// Runs while the app finishes launching.

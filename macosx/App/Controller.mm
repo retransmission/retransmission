@@ -238,7 +238,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuDelegate, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, TRShareMenuDelegate, UNUserNotificationCenterDelegate>
+@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, TRShareMenuDelegate, UNUserNotificationCenterDelegate>
 
 @property(nonatomic) NSLayoutConstraint* fMinHeightConstraint;
 @property(nonatomic) TorrentMainWindow* fWindow;

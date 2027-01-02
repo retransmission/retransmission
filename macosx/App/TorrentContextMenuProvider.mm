@@ -10,10 +10,7 @@
 
 @implementation TorrentContextMenuProvider
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wundeclared-selector"
-
-+ (NSMenu*)makeRowContextMenuWithTarget:(Controller*)target
++ (NSMenu*)makeRowContextMenuWithTarget:(id<MenuActions>)target
 {
     NSMenu* menu = [[NSMenu alloc] initWithTitle:@"ContextRowMenu"];
 
@@ -59,7 +56,7 @@
     // 7. Group (with submenu)
     NSMenuItem* groupItem = [NSMenuItem createItemWithTitle:LStr(@"Group") target:nil action:nil symbolName:@"pin"];
     NSMenu* groupSubmenu = [NSMenu makeGroupsSubmenu];
-    groupSubmenu.delegate = (id<NSMenuDelegate>)target;
+    groupSubmenu.delegate = target;
     groupItem.submenu = groupSubmenu;
     [menu addItem:groupItem];
 
@@ -85,7 +82,7 @@
     [menu addItem:saveAsItem];
 
     // 11. Share Torrent File
-    TRAddShareItem(menu, LStr(@"Share Torrent File"), (id<NSMenuDelegate>)target);
+    TRAddShareItem(menu, LStr(@"Share Torrent File"), target);
 
     // 12. Copy Magnet Link to Clipboard
     NSMenuItem* magnetItem = [NSMenuItem createItemWithTitle:LStr(@"Copy Magnet Link to Clipboard") target:target
@@ -118,7 +115,7 @@
     return menu;
 }
 
-+ (NSMenu*)makeNoRowContextMenuWithTarget:(Controller*)target
++ (NSMenu*)makeNoRowContextMenuWithTarget:(id<MenuActions>)target
 {
     NSMenu* menu = [[NSMenu alloc] initWithTitle:@"ContextNoRowMenu"];
 
@@ -149,7 +146,5 @@
 
     return menu;
 }
-
-#pragma clang diagnostic pop
 
 @end

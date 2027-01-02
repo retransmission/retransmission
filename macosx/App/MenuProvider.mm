@@ -7,14 +7,22 @@
 #import "NSMenuAdditions.h"
 #import "TorrentSortDescriptors.h"
 
+@import Sparkle;
+
+// AppKit resolves these actions through the responder chain at runtime.
+@interface NSWindow (UndoMenuActions)
+- (void)undo:(id)sender;
+- (void)redo:(id)sender;
+@end
+
 #define LStr(key) NSLocalizedStringFromTable(key, @"AppMenu", @"")
 
 @interface MenuProvider ()
-@property(weak, nonatomic) id controller;
+@property(weak, nonatomic) id<MenuActions> controller;
 @end
 
 @implementation MenuProvider
-- (instancetype)initWithController:(id)controller
+- (instancetype)initWithController:(id<MenuActions>)controller
 {
     if (self = [super init]) {
         self.controller = controller;
@@ -22,10 +30,7 @@
     return self;
 }
 
-#pragma clang diagnostic push
-#pragma clang diagnostic ignored "-Wundeclared-selector"
-
-- (NSMenu*)buildMainMenu:(id)sparkleController
+- (NSMenu*)buildMainMenu:(SPUStandardUpdaterController*)sparkleController
 {
     NSMenu* mainMenu = [[NSMenu alloc] initWithTitle:@""];
 
@@ -40,7 +45,7 @@
     return mainMenu;
 }
 
-- (NSMenu*)buildAppMenu:(id)sparkleController
+- (NSMenu*)buildAppMenu:(SPUStandardUpdaterController*)sparkleController
 {
     NSMenu* menu = [[NSMenu alloc] initWithTitle:LStr(@"Retransmission")];
 
@@ -108,7 +113,7 @@
                                   keyEquivalent:@"s"];
     saveAs.symbolName = @"arrow.down.doc";
 
-    TRAddShareItem(menu, LStr(@"Share Torrent File"), (id<NSMenuDelegate>)self.controller);
+    TRAddShareItem(menu, LStr(@"Share Torrent File"), self.controller);
 
     [menu addItemWithTitle:LStr(@"Copy Magnet Link to Clipboard") action:@selector(copyMagnetLinks:) keyEquivalent:@""];
 
@@ -248,7 +253,7 @@
     startAllQ.symbolName = @"stopwatch";
     [menu addItem:[NSMenuItem separatorItem]];
     NSMenu* groupSubmenu = [NSMenu makeGroupsSubmenu];
-    groupSubmenu.delegate = (id<NSMenuDelegate>)self.controller;
+    groupSubmenu.delegate = self.controller;
     NSMenuItem* groupItem = [menu addItemWithTitle:LStr(@"Group") action:nil keyEquivalent:@""];
     groupItem.submenu = groupSubmenu;
     groupItem.symbolName = @"pin";
@@ -309,7 +314,5 @@
     github.symbolName = @"keyboard";
     return menu;
 }
-
-#pragma clang diagnostic pop
 
 @end
