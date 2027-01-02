@@ -1,27 +1,54 @@
-Retransmission is fundamentally a BitTorrent client and communicates with other BitTorrent peers.
-In addition to this Retransmission supports network-based remote control, whereby an authorised user may control the Retransmission core from the same or another machine via the [Retransmission JSON RPC protocol](rpc-spec.md).
-To make remote control easier from an arbitrary machine, Retransmission core can also serve a JavaScript web application to any browser and which in turn makes JSON RPC calls back to the Retransmission core.
+# Retransmission architecture
 
-The core components and methods of control are shown below:
+A session in [libtransmission](../libtransmission/) owns the torrents
+and coordinates peer connections, tracker requests and disk I/O.
+To trace an operation, first identify the process running the session.
+It determines where downloads live and which process must stay running.
 
-![Architecture](https://transmission.github.io/wiki-images/Transmission_Architecture.gif)
+## Who owns the session?
 
-From the above diagram it can be seen that a Retransmission core may be controlled by the following:
- * _Local_ directly linked GUI (macOS, GTK+)
- * _Local_ or _remote_ Qt GUI
- * _Local_ or _remote_ command line utility
- * _Local_ or _remote_ Retransmission web application running in a web browser
+| Client | Where the session runs | How the client controls it |
+| --- | --- | --- |
+| [Native macOS app](../macosx/README.md) | Inside the app | Direct calls to the core |
+| [GTK](../gtk/) and [Qt](../qt/) in embedded mode | Inside the app | In-process RPC through the shared application layer |
+| GTK and Qt in remote mode | In the selected server process | RPC over HTTP |
+| [Web client](../web/src/remote.js) and [retransmission-remote](../utils/remote.cc) | In the selected server process | RPC over HTTP |
 
-The multiple methods of controlling Retransmission and the various native GUIs available result in several different Retransmission products as shown in the figure below:
+The [daemon](../daemon/daemon.cc) runs a session without a desktop UI.
+An app with an embedded session can also serve RPC clients when remote
+access is enabled. A browser on the same machine still uses HTTP.
+Closing the browser leaves the session running.
 
-![Products](https://transmission.github.io/wiki-images/Transmission_Products.gif)
+## Trace a torrent list request
 
-The products are:
- * Retransmission desktop - macOS
- * Retransmission desktop - Windows, Linux/Qt
- * Retransmission desktop - Linux/GTK+
- * Retransmission daemon (headless)
- * Retransmission command line
+Consider a GTK window showing torrents from a daemon.
 
-The Retransmission packages available on various distributions may include one or more of these components.
-Note. Although the diagram shows "Transmission Desktop Qt" as being a Qt GUI with Retransmission core, the Qt component may be packaged on its own as a purely remote tool.
+1. The [shared application layer](architecture/application-layer.md)
+   selects the fields and torrent IDs for a `torrent_get` request.
+2. The daemon's [HTTP server](../libtransmission/rpc-server.cc) receives
+   the request and hands it to the [RPC dispatcher](../libtransmission/rpcimpl.cc).
+3. The `torrentGet` handler reads the requested data from the daemon's
+   session. GTK receives a reply and updates its local model.
+
+In embedded mode, GTK calls the same RPC implementation in process.
+If a field is wrong in both modes, check the requested fields and the
+handler. If only remote mode fails, also check the endpoint, HTTP
+response and server version. The native macOS torrent list has its own
+[statistics refresh path](../macosx/README.md#follow-a-ui-update).
+
+## Where to make a change
+
+- **Transfer behavior** — Start in [the session](../libtransmission/session.cc)
+  or [torrent implementation](../libtransmission/torrent.cc). A core
+  change can affect every client.
+- **RPC contract** — Update the [protocol specification](rpc-spec.md)
+  and [RPC tests](../tests/libtransmission/rpc-test.cc) alongside the
+  implementation. Check callers that select fields explicitly.
+- **Presentation** — Keep shared GTK and Qt model behavior in
+  [libtransmission-app](../libtransmission-app/). Put toolkit-specific
+  interactions in the corresponding client.
+- **Web interface** — Edit [web sources](../web/src/) and follow the
+  [web build guide](../web/README.md) for the generated bundle.
+
+[Run tests locally](development/testing.md) and
+[check which jobs CI selected](maintainers/ci.md) for the affected components.
