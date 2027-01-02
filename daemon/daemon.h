@@ -5,6 +5,7 @@
 
 #pragma once
 
+#include <atomic>
 #include <cstdio>
 #include <string>
 #include <vector>
@@ -24,6 +25,13 @@ public:
     [[nodiscard]] int start(bool foreground);
     void periodic_update();
     void reconfigure();
+
+    // Has the thread that runs start() call reconfigure(). Safe to call from any thread.
+    void reconfigure_soon() noexcept
+    {
+        reload_pending_ = true;
+    }
+
     void stop();
 
 private:
@@ -32,7 +40,7 @@ private:
     int sigfd_ = -1;
 #endif /* HAVE_SYS_SIGNALFD_H */
     std::vector<tr::evhelpers::event_unique_ptr> sig_evs_;
-    bool seen_hup_ = false;
+    std::atomic<bool> reload_pending_ = false;
     std::string config_dir_;
     tr::Settings settings_;
     tr_session* my_session_ = nullptr;
