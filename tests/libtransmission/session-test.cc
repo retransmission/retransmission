@@ -1013,14 +1013,26 @@ protected:
         settings().insert_or_assign(TR_KEY_peer_port_random_on_start, true);
         SessionTest::SetUp();
 
-        // A session whose random port is taken runs without a UDP socket, so draw another. Ports in
-        // the random range are often taken: it overlaps Linux's ephemeral ports, and on WSL with
-        // mirrored networking, the ports of Windows' own sockets too.
-        static auto constexpr MaxPorts = 10;
-        for (auto n = 1; n < MaxPorts && !is_valid_socket(udpCore()->socket4()); ++n) {
-            blockingRunInSessionThread([this] { std::ignore = tr_sessionSetPeerPortRandom(session_); });
+        if (!is_valid_socket(udpCore()->socket4())) {
+            ASSERT_NO_FATAL_FAILURE(drawFreePort());
         }
-        ASSERT_TRUE(is_valid_socket(udpCore()->socket4())) << "no free UDP port in " << MaxPorts << " random tries";
+    }
+
+    // Moves the session to another random port. A session whose port is taken runs without a UDP
+    // socket, so this draws until the IPv4 one binds. Ports in the random range are often taken:
+    // it overlaps Linux's ephemeral ports, and on WSL with mirrored networking, the ports of
+    // Windows' own sockets too.
+    void drawFreePort()
+    {
+        static auto constexpr MaxPorts = 10;
+        auto bound = false;
+        for (auto n = 0; n < MaxPorts && !bound; ++n) {
+            bound = blockingRunInSessionThread([this] {
+                std::ignore = tr_sessionSetPeerPortRandom(session_);
+                return is_valid_socket(udpCore()->socket4());
+            });
+        }
+        ASSERT_TRUE(bound) << "no free UDP port in " << MaxPorts << " random tries";
     }
 
     void TearDown() override
@@ -1496,6 +1508,38 @@ TEST_F(UdpTest, stopsSegmentingWhenNineAddressesRefuse)
     GTEST_SKIP() << "no UDP_SEGMENT to refuse";
 #endif
 }
+
+// The DHT sends on the session's UDP sockets, which these settings replace.
+TEST_F(UdpTest, dhtKeepsWorkingWhenSettingsReplaceTheUdpSockets)
+{
+    auto const receiver = LoopbackReceiver{ "127.0.0.1" };
+    ASSERT_TRUE(receiver.ok());
+
+    auto const pings = [this, &receiver] {
+        blockingRunInSessionThread([this, &receiver] {
+            ASSERT_TRUE(dht());
+            auto const node = tr_socket_address::from_sockaddr(receiver.addr());
+            ASSERT_TRUE(node);
+            dht()->maybe_add_node(node->address(), node->port());
+        });
+        auto buf = std::array<char, 1500>{};
+        return receiver.receive(buf, 5s).has_value();
+    };
+
+    // Move to a port that is in the session's settings. A port drawn at startup isn't there, so the next
+    // settings change would move the session to the configured port, which other test processes share.
+    ASSERT_NO_FATAL_FAILURE(drawFreePort());
+
+    tr_sessionSetDHTEnabled(session_, true);
+    ASSERT_TRUE(pings());
+
+    tr_sessionSetUTPEnabled(session_, !tr_sessionIsUTPEnabled(session_));
+    EXPECT_TRUE(pings());
+
+    ASSERT_NO_FATAL_FAILURE(drawFreePort());
+    EXPECT_TRUE(pings());
+}
+
 #ifdef WITH_UTP
 // The UDP sockets open before the µTP context exists, so the context must still get the
 // receive window that fits them: a whole window may arrive at once.

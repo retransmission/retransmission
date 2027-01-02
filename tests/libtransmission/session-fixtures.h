@@ -453,6 +453,9 @@ protected:
 
         session_ = sessionInit(settings());
 
+        // A DHT that a test turns on doesn't look up or contact the public bootstrap hosts.
+        session_->use_default_dht_bootstraps_ = false;
+
         if (seed) {
             startThreadlessDiskIo(*seed);
         }

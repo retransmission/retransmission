@@ -393,6 +393,11 @@ public:
         return session_.mayWriteConfigDir();
     }
 
+    [[nodiscard]] bool use_default_bootstraps() const override
+    {
+        return session_.use_default_dht_bootstraps_;
+    }
+
     [[nodiscard]] tr::TimerMaker& timer_maker() override
     {
         return session_.timerMaker();
@@ -1242,6 +1247,10 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
     }
 
     if (!udp_core_ || force || addr_changed || port_changed || utp_changed) {
+        // The DHT holds the old core's sockets, so it goes first and is made anew below.
+        // Then the old core has to let go of the port before the new one can bind it.
+        dht_.reset();
+        udp_core_.reset();
         udp_core_ = std::make_unique<tr_session::tr_udp_core>(*this, udpPort());
     }
 
@@ -1257,7 +1266,7 @@ void tr_session::setSettings(tr_session::Settings&& settings_in, bool force)
 
     if (!new_settings.dht_enabled) {
         dht_.reset();
-    } else if (force || !dht_ || port_changed || addr_changed || new_settings.dht_enabled != old_settings.dht_enabled) {
+    } else if (!dht_) {
         dht_ = tr_dht::create(*dht_mediator_, advertisedPeerPort(), udp_core_->socket4(), udp_core_->socket6());
     }
 
