@@ -85,6 +85,11 @@ QVariant FileTreeModel::data(QModelIndex const& index, int role) const
         break;
 
     case Qt::ToolTipRole:
+        if (column == COL_NAME) {
+            return Utils::plainToolTip(names_[idOf(index)]);
+        }
+        break;
+
     case Qt::EditRole:
         if (column == COL_NAME) {
             return names_[idOf(index)];

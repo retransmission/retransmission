@@ -13,6 +13,8 @@
 #include <QSignalSpy>
 #include <QString>
 #include <QTest>
+#include <QTextDocument> // Qt::mightBeRichText()
+#include <QTextDocumentFragment>
 
 #include <libtransmission/values.h>
 
@@ -68,6 +70,23 @@ private slots:
         // a folder sums its wanted files
         QCOMPARE(docs.siblingAtColumn(FileTreeModel::COL_SIZE).data(FileTreeModel::SortRole).toULongLong(), quint64{ 300U });
         QCOMPARE(bravo.siblingAtColumn(FileTreeModel::COL_WANTED).data().toInt(), static_cast<int>(Qt::Checked));
+    }
+
+    static void aToolTipShowsANameAsItIs()
+    {
+        Client client;
+        auto& model = client.model;
+        client.files.set_preview(
+            std::vector{ make_torrent_file("<b>bold & plain.txt"sv, 1U), make_torrent_file("a & b.txt"sv, 1U) });
+
+        for (auto const& name : { QStringLiteral("<b>bold & plain.txt"), QStringLiteral("a & b.txt") }) {
+            auto const index = child(model, {}, name);
+            QVERIFY(index.isValid());
+
+            auto const tip = index.data(Qt::ToolTipRole).toString();
+            // QToolTip shows its text as HTML when it might be rich text
+            QCOMPARE(Qt::mightBeRichText(tip) ? QTextDocumentFragment::fromHtml(tip).toPlainText() : tip, name);
+        }
     }
 
     static void editsChangeRowsInPlace()

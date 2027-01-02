@@ -9,6 +9,7 @@
 
 #include "AccessibleSqueezeLabel.h"
 #include "SqueezeLabel.h"
+#include "Utils.h"
 
 AccessibleSqueezeLabel::AccessibleSqueezeLabel(QWidget* widget)
     : QAccessibleWidget(widget, QAccessible::EditableText)
@@ -22,7 +23,8 @@ QString AccessibleSqueezeLabel::text(QAccessible::Text kind) const
         return label()->text();
 
     case QAccessible::Description:
-        return !label()->accessibleDescription().isEmpty() || label()->toolTip() != label()->text() ?
+        // an elided label's tooltip repeats its text
+        return !label()->accessibleDescription().isEmpty() || label()->toolTip() != Utils::plainToolTip(label()->text()) ?
             QAccessibleWidget::text(kind) :
             QString{};
 

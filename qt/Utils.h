@@ -60,6 +60,12 @@ public:
 
     [[nodiscard]] static QString removeTrailingDirSeparator(QString const& path);
 
+    // `text` as a tooltip that shows it as it is. Qt shows a tooltip that looks like HTML as HTML,
+    // with no format to set, and a file name or a tracker's message can look like HTML.
+    // The result may be markup. When it is a widget's tooltip, also set the widget's accessible
+    // description to `text`: unset, that is the tooltip.
+    [[nodiscard]] static QString plainToolTip(QString const& text);
+
     static void narrowRect(QRect& rect, int dx1, int dx2, Qt::LayoutDirection direction);
 
     // Makes `column` just wide enough for its title and each of `samples`.

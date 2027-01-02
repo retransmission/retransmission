@@ -1145,7 +1145,8 @@ void MainWindow::refreshNetworkIndicator() const
     }();
 
     ui_.networkLabel->setPixmap(icons::icon(icon_type).pixmap(QSize{ 16, 16 }));
-    ui_.networkLabel->setToolTip(tip);
+    ui_.networkLabel->setToolTip(Utils::plainToolTip(tip));
+    ui_.networkLabel->setAccessibleDescription(tip);
 }
 
 void MainWindow::dragEnterEvent(QDragEnterEvent* event)
