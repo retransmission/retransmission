@@ -6,6 +6,7 @@
 #include "FreeSpaceLabel.h"
 
 #include "Timer.h"
+#include "Utils.h"
 
 #include <libtransmission-app/free-space.h>
 #include <libtransmission-app/session.h>
@@ -60,7 +61,7 @@ void FreeSpaceLabel::Impl::update()
         break;
     }
 
-    label_.set_markup(std::empty(text) ? std::string{} : fmt::format("<i>{:s}</i>", text.raw()));
+    gtr_label_set_text(label_, text);
 }
 
 FreeSpaceLabel::FreeSpaceLabel(

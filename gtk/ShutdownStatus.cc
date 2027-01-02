@@ -10,6 +10,7 @@
 #include <libtransmission-app/closing-status.h>
 
 #include <libtransmission/transmission.h>
+#include <libtransmission/values.h>
 
 #include <glibmm/i18n.h>
 
@@ -45,6 +46,11 @@ using Headline = tr::app::ClosingStatus::Headline;
     return _("Shutting down…");
 }
 
+[[nodiscard]] std::string format_bytes(uint64_t const bytes)
+{
+    return tr::Values::Storage{ bytes, tr::Values::Storage::Units::Bytes }.to_string();
+}
+
 [[nodiscard]] std::string detail_text(tr::app::ClosingStatus const& status)
 {
     switch (status.detail) {
@@ -59,7 +65,7 @@ using Headline = tr::app::ClosingStatus::Headline;
             fmt::runtime(ngettext(
                 "Writing '{name}' and {count:L} more — {size} remaining",
                 "Writing '{name}' and {count:L} more — {size} remaining",
-                static_cast<unsigned long>(status.other_writes))),
+                gtr_plural_count(status.other_writes))),
             fmt::arg("name", status.torrent_name),
             fmt::arg("count", status.other_writes),
             fmt::arg("size", tr_strlsize(status.bytes_left)));
@@ -69,7 +75,7 @@ using Headline = tr::app::ClosingStatus::Headline;
             fmt::runtime(_("'{name}' to '{path}' — {done} of {total}")),
             fmt::arg("name", status.torrent_name),
             fmt::arg("path", status.destination),
-            fmt::arg("done", tr_strlsize(status.done)),
+            fmt::arg("done", format_bytes(status.done)),
             fmt::arg("total", tr_strlsize(status.total)));
 
     case Detail::MovingFileOfFiles:
@@ -79,7 +85,7 @@ using Headline = tr::app::ClosingStatus::Headline;
             fmt::arg("path", status.destination),
             fmt::arg("file", status.file_number),
             fmt::arg("files", status.file_count),
-            fmt::arg("done", tr_strlsize(status.done)),
+            fmt::arg("done", format_bytes(status.done)),
             fmt::arg("total", tr_strlsize(status.total)));
 
     case Detail::Removing:
@@ -87,7 +93,7 @@ using Headline = tr::app::ClosingStatus::Headline;
             fmt::runtime(ngettext(
                 "'{name}' — {done:L} of {total:L} file",
                 "'{name}' — {done:L} of {total:L} files",
-                static_cast<unsigned long>(status.total))),
+                gtr_plural_count(status.total))),
             fmt::arg("name", status.torrent_name),
             fmt::arg("done", status.done),
             fmt::arg("total", status.total));
@@ -110,21 +116,23 @@ using Headline = tr::app::ClosingStatus::Headline;
 ShutdownStatus make_shutdown_status(tr_disk_activity const& activity)
 {
     auto const status = tr::app::closing_status(activity);
-    auto const n_waiting = static_cast<unsigned long>(status.waiting_count);
     auto detail = detail_text(status);
 
-    if (n_waiting != 0U && std::empty(detail)) {
+    if (status.waiting_count != 0U && std::empty(detail)) {
         detail = fmt::format(
-            fmt::runtime(ngettext("{count:L} more torrent waiting", "{count:L} more torrents waiting", n_waiting)),
-            fmt::arg("count", n_waiting));
-    } else if (n_waiting != 0U) {
+            fmt::runtime(ngettext(
+                "{count:L} more torrent waiting",
+                "{count:L} more torrents waiting",
+                gtr_plural_count(status.waiting_count))),
+            fmt::arg("count", status.waiting_count));
+    } else if (status.waiting_count != 0U) {
         detail = fmt::format(
             fmt::runtime(ngettext(
                 "{status}, and {count:L} more torrent waiting",
                 "{status}, and {count:L} more torrents waiting",
-                n_waiting)),
+                gtr_plural_count(status.waiting_count))),
             fmt::arg("status", detail),
-            fmt::arg("count", n_waiting));
+            fmt::arg("count", status.waiting_count));
     }
 
     return { .headline = headline_text(status.headline), .detail = std::move(detail) };

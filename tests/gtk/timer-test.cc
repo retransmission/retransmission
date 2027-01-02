@@ -123,3 +123,28 @@ TEST_F(GlibTimerTest, aCallbackCanDestroyItsTimer)
     spin_for(50ms);
     EXPECT_EQ(1, fired);
 }
+
+TEST_F(GlibTimerTest, negativeIntervalFiresImmediatelyInsteadOfWrapping)
+{
+    auto fired = 0;
+    auto const timer = maker_.create([&fired] { ++fired; });
+
+    timer->start_single_shot(-1ms);
+    ASSERT_TRUE(spin_until([&fired] { return fired == 1; }));
+}
+
+TEST_F(GlibTimerTest, setRepeatingRestartsARunningTimer)
+{
+    auto fired = 0;
+    auto const timer = maker_.create();
+    timer->set_callback([&fired, &timer] {
+        if (++fired == 1) {
+            timer->set_repeating(false);
+        }
+    });
+
+    timer->start_repeating(5ms);
+    ASSERT_TRUE(spin_until([&fired] { return fired == 2; }));
+    spin_for(50ms);
+    EXPECT_EQ(2, fired);
+}

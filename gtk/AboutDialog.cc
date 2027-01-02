@@ -63,11 +63,7 @@ AboutDialog::AboutDialog(
     set_title(gtr_with_app_name(get_title()));
 
     auto* const icon = gtr_get_widget<Gtk::Image>(builder, "icon_image");
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    icon->set_from_icon_name(TR_GTK_ICON_NAME);
-#else
-    icon->set_from_icon_name(TR_GTK_ICON_NAME, Gtk::ICON_SIZE_DIALOG);
-#endif
+    icon->IF_GTKMM4(set_from_icon_name(TR_GTK_ICON_NAME), set_from_icon_name(TR_GTK_ICON_NAME, Gtk::ICON_SIZE_DIALOG));
 
     update_title();
     auto* const copyright = gtr_get_widget<Gtk::Label>(builder, "copyright_label");
@@ -95,6 +91,5 @@ void AboutDialog::update_title() const
 
 std::unique_ptr<AboutDialog> AboutDialog::create(Gtk::Window& parent, tr::app::Session& core)
 {
-    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("AboutDialog.ui"));
-    return std::unique_ptr<AboutDialog>{ gtr_get_widget_derived<AboutDialog>(builder, "AboutDialog", parent, core) };
+    return gtr_create_window<AboutDialog>("AboutDialog", parent, core);
 }

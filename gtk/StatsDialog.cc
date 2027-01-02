@@ -22,6 +22,7 @@
 #include <sigslot/signal.hpp>
 
 #include <memory>
+#include <utility>
 
 static auto constexpr TrResponseReset = 1;
 
@@ -61,19 +62,11 @@ private:
 namespace
 {
 
-void setLabel(Gtk::Label* l, Glib::ustring const& str)
+[[nodiscard]] auto startedTimesText(uint64_t const n)
 {
-    gtr_label_set_text(*l, str);
-}
-
-void setLabelFromRatio(Gtk::Label* l, tr::Values::Ratio const& ratio)
-{
-    setLabel(l, ratio.to_string());
-}
-
-[[nodiscard]] auto startedTimesText(uint64_t n)
-{
-    return fmt::format(fmt::runtime(ngettext("Started {count:L} time", "Started {count:L} times", n)), fmt::arg("count", n));
+    return fmt::format(
+        fmt::runtime(ngettext("Started {count:L} time", "Started {count:L} times", gtr_plural_count(n))),
+        fmt::arg("count", n));
 }
 
 } // namespace
@@ -81,17 +74,17 @@ void setLabelFromRatio(Gtk::Label* l, tr::Values::Ratio const& ratio)
 void StatsDialog::Impl::updateStats()
 {
     auto const& stats = core_.stats();
-    setLabel(one_up_lb_, tr_strlsize(stats.uploadedBytes));
-    setLabel(one_down_lb_, tr_strlsize(stats.downloadedBytes));
-    setLabel(one_time_lb_, tr_format_time(stats.secondsActive));
-    setLabelFromRatio(one_ratio_lb_, stats.ratio);
+    gtr_label_set_text(*one_up_lb_, tr_strlsize(stats.uploadedBytes));
+    gtr_label_set_text(*one_down_lb_, tr_strlsize(stats.downloadedBytes));
+    gtr_label_set_text(*one_time_lb_, tr_format_time(stats.secondsActive));
+    gtr_label_set_text(*one_ratio_lb_, stats.ratio.to_string());
 
     auto const& total = core_.cumulative_stats();
-    setLabel(all_sessions_lb_, startedTimesText(total.sessionCount));
-    setLabel(all_up_lb_, tr_strlsize(total.uploadedBytes));
-    setLabel(all_down_lb_, tr_strlsize(total.downloadedBytes));
-    setLabel(all_time_lb_, tr_format_time(total.secondsActive));
-    setLabelFromRatio(all_ratio_lb_, total.ratio);
+    gtr_label_set_text(*all_sessions_lb_, startedTimesText(total.sessionCount));
+    gtr_label_set_text(*all_up_lb_, tr_strlsize(total.uploadedBytes));
+    gtr_label_set_text(*all_down_lb_, tr_strlsize(total.downloadedBytes));
+    gtr_label_set_text(*all_time_lb_, tr_format_time(total.secondsActive));
+    gtr_label_set_text(*all_ratio_lb_, total.ratio.to_string());
 }
 
 void StatsDialog::Impl::dialogResponse(int response)
@@ -112,16 +105,14 @@ void StatsDialog::Impl::dialogResponse(int response)
 
         // The prompt asks about this session's statistics only. The response handler owns the connection,
         // so it lasts as long as the prompt.
-        auto const stopped_tag = std::make_shared<sigslot::scoped_connection>(
+        auto stopped_tag = std::make_shared<sigslot::scoped_connection>(
             core_.stopped.connect_scoped([prompt = w.get()] { prompt->response(TR_GTK_RESPONSE_TYPE(CANCEL)); }));
 
-        w->signal_response().connect([&core = core_, w, stopped_tag](int inner_response) mutable {
+        gtr_dialog_show(std::move(w), dialog_, [&core = core_, stopped_tag = std::move(stopped_tag)](int const inner_response) {
             if (inner_response == TrResponseReset) {
                 core.reset_session_stats();
             }
-            w.reset();
         });
-        w->show();
     }
 
     if (response == TR_GTK_RESPONSE_TYPE(CLOSE)) {
@@ -144,8 +135,7 @@ StatsDialog::~StatsDialog() = default;
 
 std::unique_ptr<StatsDialog> StatsDialog::create(Gtk::Window& parent, tr::app::Session& core)
 {
-    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("StatsDialog.ui"));
-    return std::unique_ptr<StatsDialog>(gtr_get_widget_derived<StatsDialog>(builder, "StatsDialog", parent, core));
+    return gtr_create_window<StatsDialog>("StatsDialog", parent, core);
 }
 
 StatsDialog::Impl::Impl(StatsDialog& dialog, Glib::RefPtr<Gtk::Builder> const& builder, tr::app::Session& core)

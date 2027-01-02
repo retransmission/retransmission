@@ -6,7 +6,6 @@
 #include "SystemTrayIcon.h"
 
 #include "Actions.h"
-#include "Macros.h"
 #include "Utils.h"
 
 #include <libtransmission-app/session.h>
@@ -60,7 +59,7 @@ auto constexpr TrayIconName = TR_PROJ_APPNAME "-tray-icon";
 #endif
 
 #if defined(TR_SYS_TRAY_IMPL_APPINDICATOR)
-auto constexpr AppName = MY_NAME;
+auto constexpr AppName = TR_GTK_EXECUTABLE_NAME;
 #endif
 
 } // namespace
@@ -84,31 +83,42 @@ public:
     [[nodiscard]] bool is_shown() const;
 
 private:
+#if defined(TR_SYS_TRAY_IMPL_STATUS_ICON)
     static void activated();
     void popup(guint button, guint when);
 
     [[nodiscard]] std::string make_tooltip_text(tr::app::TransferStats const& stats) const;
 
-private:
     tr::app::Session& core_;
+#endif
 
 #if !defined(TR_SYS_TRAY_IMPL_NONE)
-    Gtk::Menu* menu_;
+    Gtk::Menu* menu_ = nullptr;
 #endif
 
 #if defined(TR_SYS_TRAY_IMPL_APPINDICATOR)
-    AppIndicator* indicator_;
+    AppIndicator* indicator_ = nullptr;
 #elif defined(TR_SYS_TRAY_IMPL_STATUS_ICON)
     Glib::RefPtr<Gtk::StatusIcon> icon_;
 #endif
 };
 
-#if defined(TR_SYS_TRAY_IMPL_APPINDICATOR)
+#if !defined(TR_SYS_TRAY_IMPL_NONE)
 
 SystemTrayIcon::Impl::~Impl()
 {
+#if defined(TR_SYS_TRAY_IMPL_APPINDICATOR)
     g_object_unref(indicator_);
+#endif
+
+    if (menu_ != nullptr && menu_->get_attach_widget() != nullptr) {
+        menu_->detach();
+    }
 }
+
+#endif
+
+#if defined(TR_SYS_TRAY_IMPL_APPINDICATOR)
 
 void SystemTrayIcon::Impl::refresh(tr::app::TransferStats const& /*stats*/)
 {
@@ -139,8 +149,6 @@ bool SystemTrayIcon::Impl::is_shown() const
 
 #elif defined(TR_SYS_TRAY_IMPL_STATUS_ICON)
 
-SystemTrayIcon::Impl::~Impl() = default;
-
 void SystemTrayIcon::Impl::activated()
 {
     gtr_action_activate("toggle-main-window");
@@ -165,6 +173,24 @@ void SystemTrayIcon::Impl::set_shutting_down(std::string const& message)
 bool SystemTrayIcon::Impl::is_shown() const
 {
     return icon_->is_embedded();
+}
+
+std::string SystemTrayIcon::Impl::make_tooltip_text(tr::app::TransferStats const& stats) const
+{
+    using tr::app::TrayTip;
+
+    switch (tr::app::tray_tip(stats, core_.has_network_error())) {
+    case TrayTip::NetworkError:
+        return _("Network error");
+    case TrayTip::Speeds:
+        return tr::app::speeds_text(stats.speed_down, stats.speed_up);
+    case TrayTip::SpeedUp:
+        return tr::app::speed_up_text(stats.speed_up);
+    case TrayTip::Idle:
+        return _("Idle");
+    }
+
+    return {};
 }
 
 #endif
@@ -229,8 +255,10 @@ std::unique_ptr<SystemTrayIcon> SystemTrayIcon::create(Gtk::Window& main_window,
     return is_available() ? std::make_unique<SystemTrayIcon>(main_window, core) : nullptr;
 }
 
-SystemTrayIcon::Impl::Impl([[maybe_unused]] Gtk::Window& main_window, tr::app::Session& core)
+SystemTrayIcon::Impl::Impl([[maybe_unused]] Gtk::Window& main_window, [[maybe_unused]] tr::app::Session& core)
+#if defined(TR_SYS_TRAY_IMPL_STATUS_ICON)
     : core_(core)
+#endif
 {
 #if !defined(TR_SYS_TRAY_IMPL_NONE)
     auto const icon_name = getIconName();
@@ -254,22 +282,4 @@ SystemTrayIcon::Impl::Impl([[maybe_unused]] Gtk::Window& main_window, tr::app::S
     icon_->signal_activate().connect(&Impl::activated);
     icon_->signal_popup_menu().connect(sigc::mem_fun(*this, &Impl::popup));
 #endif
-}
-
-std::string SystemTrayIcon::Impl::make_tooltip_text(tr::app::TransferStats const& stats) const
-{
-    using tr::app::TrayTip;
-
-    switch (tr::app::tray_tip(stats, core_.has_network_error())) {
-    case TrayTip::NetworkError:
-        return _("Network error");
-    case TrayTip::Speeds:
-        return tr::app::speeds_text(stats.speed_down, stats.speed_up);
-    case TrayTip::SpeedUp:
-        return tr::app::speed_up_text(stats.speed_up);
-    case TrayTip::Idle:
-        return _("Idle");
-    }
-
-    return {};
 }

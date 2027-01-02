@@ -193,6 +193,5 @@ void SessionDialog::show_config_dir_busy() const
 
 std::unique_ptr<SessionDialog> SessionDialog::create(Gtk::Window& parent, tr::app::Session& core, tr::app::Prefs const& prefs)
 {
-    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path("SessionDialog.ui"));
-    return std::unique_ptr<SessionDialog>(gtr_get_widget_derived<SessionDialog>(builder, "SessionDialog", parent, core, prefs));
+    return gtr_create_window<SessionDialog>("SessionDialog", parent, core, prefs);
 }

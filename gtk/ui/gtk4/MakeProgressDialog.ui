@@ -21,7 +21,9 @@
               </object>
             </child>
             <child>
-              <object class="GtkProgressBar" id="progress_bar"/>
+              <object class="GtkProgressBar" id="progress_bar">
+                <property name="show-text">1</property>
+              </object>
             </child>
           </object>
         </child>

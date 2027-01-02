@@ -53,20 +53,18 @@ Note that Transmission existed in C for over a decade and those idioms don't cha
 
 ## Pull Requests
 
-When submitting a pull request, please add a one-sentence paragraph that begins with `Notes: ` for the release notes script.
+If a change affects users, add a short paragraph starting with `Notes:` to the PR description.
+Describe what users will notice in one sentence. For example:
 
-- If this is a change that a user wouldn't care about -- say, a fix to a CI script -- use "Notes: none"
-- If this is a change that affects users directly, describe the change in those terms:
-  - GOOD: "Notes: Added the ability to download torrents in sequential order."
-  - GOOD: "Notes: Fixed a crash when removing local data after a torrent completes."
-  - GOOD: "Notes: Improved performance when downloading from peers using µTP."
-- If this is a change that doesn't affect users but is important to packagers, describe it in those terms.
-  - GOOD: "Notes: The Qt UI now requires Qt 5.15 or higher."
-  - GOOD: "Notes: Migrated from C++17 to C++20."
-- Pay attention to your audience: these are release notes, not commit messages.
-  - BAD: "fix: crash in tr_swarmGetStats"
-  - BAD: "address minor clang warning"
-  - BAD: "Refactor: add libtransmission::Values."
+> Notes: Fixed a crash when removing local data after a torrent completes.
+
+For changes that only affect packagers, describe what they need to build or distribute the release.
+
+> Notes: Building the Qt client now requires Qt 5.15 or later.
+
+If the change needs no release note, such as a CI script fix, remove the
+`Notes:` paragraph and apply the `notes:none` label. If you cannot apply
+labels, ask a maintainer to add it.
 
 ## Considerations
 

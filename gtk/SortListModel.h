@@ -12,9 +12,8 @@
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 #include <gtkmm/sortlistmodel.h>
 #else
-#include <gtkmm/treemodelsort.h>
-
-#include <sigc++/connection.h>
+#include <gtkmm/liststore.h>
+#include <gtkmm/treemodel.h>
 
 #include <vector>
 #endif
@@ -23,7 +22,7 @@ template<typename ItemT>
 class SorterBase;
 
 template<typename ItemT>
-class SortListModel : public IF_GTKMM4(Gtk::SortListModel, Gtk::TreeModelSort)
+class SortListModel : public IF_GTKMM4(Gtk::SortListModel, Gtk::ListStore)
 {
 public:
     using SorterType = SorterBase<ItemT>;
@@ -32,12 +31,8 @@ public:
     SortListModel(Glib::RefPtr<Gio::ListModel> const& model, Glib::RefPtr<SorterType> const& sorter);
 
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
-    ~SortListModel() override;
-
-    SortListModel(SortListModel const& other) = delete;
-    SortListModel(SortListModel&& other) = delete;
-    SortListModel operator=(SortListModel const& other) = delete;
-    SortListModel operator=(SortListModel&& other) = delete;
+    // redraws the row of the item at `position` in the model
+    void item_changed(guint position);
 #endif
 
     [[nodiscard]] static Glib::RefPtr<SortListModel<ItemT>> create(
@@ -46,11 +41,12 @@ public:
 
 private:
 #if !GTKMM_CHECK_VERSION(4, 0, 0)
-    // GTK 3's views read a TreeModel, so the sorted model is a ListStore whose rows follow `model`'s items
-    void follow(Glib::RefPtr<Gio::ListModel> const& model);
+    // GTK 3's views read a TreeModel, so this is a ListStore whose rows follow `model_`'s items
+    void on_items_changed(guint position, guint removed, guint added);
+    void sort();
 
-    std::vector<sigc::connection> row_tags_; // each row's item's notify, in row order
-    sigc::connection items_changed_tag_;
-    sigc::connection signal_changed_tag_;
+    Glib::RefPtr<Gio::ListModel> const model_;
+    Glib::RefPtr<SorterType> const sorter_;
+    std::vector<Gtk::TreeModel::iterator> rows_; // by position in `model_`; a sort keeps them valid
 #endif
 };

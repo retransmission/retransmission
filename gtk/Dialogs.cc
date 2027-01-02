@@ -5,6 +5,7 @@
 #include "Dialogs.h"
 
 #include "GtkCompat.h"
+#include "Utils.h"
 
 #include <libtransmission-app/remove-prompt.h>
 #include <libtransmission-app/session.h>
@@ -14,9 +15,11 @@
 #include <glibmm/i18n.h>
 
 #include <fmt/format.h>
+#include <fmt/ranges.h> // fmt::join()
 #include <sigslot/signal.hpp>
 
 #include <memory>
+#include <ranges>
 #include <string>
 #include <utility>
 #include <vector>
@@ -36,7 +39,7 @@ using tr::app::RemovePrompt;
 
     case RemovePrompt::Question::RemoveMany:
         return fmt::format(
-            fmt::runtime(ngettext("Remove {count:L} torrent?", "Remove {count:L} torrents?", count)),
+            fmt::runtime(ngettext("Remove {count:L} torrent?", "Remove {count:L} torrents?", gtr_plural_count(count))),
             fmt::arg("count", count));
 
     case RemovePrompt::Question::DeleteOne:
@@ -47,7 +50,7 @@ using tr::app::RemovePrompt;
             fmt::runtime(ngettext(
                 "Delete this {count:L} torrent's downloaded files?",
                 "Delete these {count:L} torrents' downloaded files?",
-                count)),
+                gtr_plural_count(count))),
             fmt::arg("count", count));
     }
 
@@ -95,15 +98,6 @@ void gtr_confirm_remove(
         return;
     }
 
-    auto secondary_text = std::string{};
-    for (auto const note : prompt->notes) {
-        if (!secondary_text.empty()) {
-            secondary_text += '\n';
-        }
-
-        secondary_text += note_text(note);
-    }
-
     auto d = std::make_shared<Gtk::MessageDialog>(
         parent,
         question_text(*prompt),
@@ -112,7 +106,7 @@ void gtr_confirm_remove(
         TR_GTK_BUTTONS_TYPE(NONE),
         true /*modal*/);
 
-    d->set_secondary_text(secondary_text);
+    d->set_secondary_text(fmt::format("{}", fmt::join(prompt->notes | std::views::transform(&note_text), "\n")));
 
     d->add_button(_("_Cancel"), TR_GTK_RESPONSE_TYPE(CANCEL));
     d->add_button(delete_files ? _("_Delete") : _("_Remove"), TR_GTK_RESPONSE_TYPE(ACCEPT));
@@ -123,14 +117,13 @@ void gtr_confirm_remove(
     auto stopped_tag = std::make_shared<sigslot::scoped_connection>(
         core.stopped.connect_scoped([dialog = d.get()] { dialog->response(TR_GTK_RESPONSE_TYPE(CANCEL)); }));
 
-    d->signal_response().connect(
-        [d, &core, hashes = std::move(prompt->hashes), delete_files, stopped_tag](int response) mutable {
+    gtr_dialog_show(
+        std::move(d),
+        parent,
+        [&core, hashes = std::move(prompt->hashes), delete_files, stopped_tag = std::move(stopped_tag)](
+            int const response) mutable {
             if (response == TR_GTK_RESPONSE_TYPE(ACCEPT)) {
                 core.remove_torrents(std::move(hashes), delete_files);
             }
-
-            d.reset();
         });
-
-    d->show();
 }

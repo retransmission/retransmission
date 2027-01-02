@@ -14,6 +14,7 @@
 #include <libtransmission/macros.h>
 
 #include <giomm/asyncresult.h>
+#include <giomm/cancellable.h>
 #include <giomm/dbusproxy.h>
 
 #include <glibmm/error.h>
@@ -21,30 +22,51 @@
 #include <glibmm/ustring.h>
 #include <glibmm/variant.h>
 
+#include <sigc++/connection.h>
+
 #include <fmt/format.h>
+#include <sigslot/signal.hpp>
 
 #include <map>
+#include <memory>
+#include <unordered_map>
+#include <utility>
+#include <variant> // std::monostate
 #include <vector>
 
-using namespace std::literals;
-
 using StringVariantType = Glib::Variant<Glib::ustring>;
-using StringListVariantType = Glib::Variant<std::vector<Glib::ustring>>;
-using UInt32VariantType = Glib::Variant<guint32>;
 
 namespace
 {
 
-auto constexpr NotificationsDbusName = "org.freedesktop.Notifications"sv;
-auto constexpr NotificationsDbusCoreObject = "/org/freedesktop/Notifications"sv;
-auto constexpr NotificationsDbusCoreInterface = "org.freedesktop.Notifications"sv;
+auto constexpr* NotificationsDbusName = "org.freedesktop.Notifications";
+auto constexpr* NotificationsDbusCoreObject = "/org/freedesktop/Notifications";
+auto constexpr* NotificationsDbusCoreInterface = "org.freedesktop.Notifications";
+
+struct SessionWatch {
+    std::shared_ptr<tr::app::Session> token;
+    sigslot::scoped_connection stop_tag;
+};
 
 Glib::RefPtr<Gio::DBus::Proxy> proxy;
-std::map<guint32, tr::app::Session*> active_notifications; // the session each one's action runs on
+Glib::RefPtr<Gio::Cancellable> cancellable;
+sigc::connection signal_conn;
+std::map<guint32, std::weak_ptr<tr::app::Session>> active_notifications; // the session each one's action runs on
+std::unordered_map<tr::app::Session*, SessionWatch> session_stops;
 tr::app::NoticeService service;
+
+void forget_session(tr::app::Session* const core)
+{
+    session_stops.erase(core);
+    std::erase_if(active_notifications, [](auto const& entry) { return entry.second.expired(); });
+}
 
 void get_capabilities_callback(Glib::RefPtr<Gio::AsyncResult> const& res)
 {
+    if (!proxy) {
+        return; // shut down
+    }
+
     auto result = Glib::VariantContainerBase();
 
     try {
@@ -53,38 +75,37 @@ void get_capabilities_callback(Glib::RefPtr<Gio::AsyncResult> const& res)
         return;
     }
 
-    if (!result || result.get_n_children() != 1 || !result.get_child(0).is_of_type(StringListVariantType::variant_type())) {
-        return;
-    }
-
-    auto const caps = Glib::VariantBase::cast_dynamic<StringListVariantType>(result.get_child(0)).get();
-
-    for (auto const& cap : caps) {
-        service.add_capability(cap.raw());
+    if (auto const caps = gtr_variant_child<std::vector<Glib::ustring>>(result, 0U)) {
+        for (auto const& cap : *caps) {
+            service.add_capability(cap.raw());
+        }
     }
 }
 
 void g_signal_callback(
     Glib::ustring const& /*sender_name*/,
     Glib::ustring const& signal_name,
-    Glib::VariantContainerBase params)
+    Glib::VariantContainerBase const& params)
 {
-    g_return_if_fail(params.get_n_children() > 0 && params.get_child(0).is_of_type(UInt32VariantType::variant_type()));
+    if (signal_name != "NotificationClosed" && signal_name != "ActionInvoked") {
+        return;
+    }
 
-    auto const id = Glib::VariantBase::cast_dynamic<UInt32VariantType>(params.get_child(0)).get();
-    auto const n_it = active_notifications.find(id);
+    auto const id = gtr_variant_child<guint32>(params, 0U);
+    if (!id) {
+        return;
+    }
 
+    auto const n_it = active_notifications.find(*id);
     if (n_it == active_notifications.end()) {
         return;
     }
 
-    if (signal_name == "NotificationClosed") {
+    auto const session = n_it->second.lock();
+    if (signal_name == "NotificationClosed" || !session) {
         active_notifications.erase(n_it);
-    } else if (
-        signal_name == "ActionInvoked" && params.get_n_children() > 1 &&
-        params.get_child(1).is_of_type(StringVariantType::variant_type())) {
-        auto const action_key = Glib::VariantBase::cast_dynamic<StringVariantType>(params.get_child(1)).get();
-        if (auto const path = tr::app::run_notice_action(*n_it->second, action_key.raw()); path) {
+    } else if (auto const action_key = gtr_variant_child<Glib::ustring>(params, 1U)) {
+        if (auto const path = tr::app::run_notice_action(*session, action_key->raw()); path) {
             gtr_open_file(*path);
         }
     }
@@ -92,6 +113,10 @@ void g_signal_callback(
 
 void dbus_proxy_ready_callback(Glib::RefPtr<Gio::AsyncResult> const& res)
 {
+    if (!cancellable) {
+        return; // shut down
+    }
+
     try {
         proxy = Gio::DBus::Proxy::create_for_bus_finish(res);
     } catch (Glib::Error const& e) {
@@ -104,29 +129,49 @@ void dbus_proxy_ready_callback(Glib::RefPtr<Gio::AsyncResult> const& res)
         return;
     }
 
-    proxy->signal_signal().connect(&g_signal_callback);
-    proxy->call("GetCapabilities", &get_capabilities_callback);
+    signal_conn = proxy->signal_signal().connect(&g_signal_callback);
+    proxy->call("GetCapabilities", &get_capabilities_callback, cancellable);
 }
 
 } // namespace
 
 void gtr_notify_init()
 {
+    cancellable = Gio::Cancellable::create();
+
     Gio::DBus::Proxy::create_for_bus(
         TR_GIO_DBUS_BUS_TYPE(SESSION),
-        std::string(NotificationsDbusName),
-        std::string(NotificationsDbusCoreObject),
-        std::string(NotificationsDbusCoreInterface),
+        NotificationsDbusName,
+        NotificationsDbusCoreObject,
+        NotificationsDbusCoreInterface,
         &dbus_proxy_ready_callback,
+        cancellable,
         {},
         TR_GIO_DBUS_PROXY_FLAGS(DO_NOT_LOAD_PROPERTIES));
+}
+
+void gtr_notify_shutdown()
+{
+    if (cancellable) {
+        cancellable->cancel();
+        cancellable = {};
+    }
+    signal_conn.disconnect();
+    active_notifications.clear();
+    session_stops.clear();
+    service = {};
+    proxy = {};
 }
 
 namespace
 {
 
-void notify_callback(Glib::RefPtr<Gio::AsyncResult> const& res, tr::app::Session* const core)
+void notify_callback(Glib::RefPtr<Gio::AsyncResult> const& res, std::weak_ptr<tr::app::Session> const& session)
 {
+    if (!proxy) {
+        return; // shut down
+    }
+
     auto result = Glib::VariantContainerBase();
 
     try {
@@ -135,13 +180,13 @@ void notify_callback(Glib::RefPtr<Gio::AsyncResult> const& res, tr::app::Session
         return;
     }
 
-    if (!result || result.get_n_children() != 1 || !result.get_child(0).is_of_type(UInt32VariantType::variant_type())) {
+    if (session.expired()) {
         return;
     }
 
-    auto const id = Glib::VariantBase::cast_dynamic<UInt32VariantType>(result.get_child(0)).get();
-
-    active_notifications.try_emplace(id, core);
+    if (auto const id = gtr_variant_child<guint32>(result, 0U)) {
+        active_notifications.insert_or_assign(*id, session);
+    }
 }
 
 [[nodiscard]] Glib::ustring action_label(tr::app::Notice::Action const action)
@@ -167,13 +212,14 @@ void gtr_notify(tr::app::Session& core, tr::app::Notice const& notice)
     using tr::app::Notice;
 
     // no notification service, or not yet; dbus_proxy_ready_callback() reports a failure
-    if (proxy == nullptr) {
+    if (!proxy) {
         return;
     }
 
+    // picked by count, not ngettext(): no number is shown, and some languages' singular form also covers 21, 31, ...
     auto const summary = notice.kind == Notice::Kind::Added ?
         Glib::ustring{ _("Torrent Added") } :
-        Glib::ustring{ ngettext("Torrent Complete", "Torrents Complete", gtr_plural_count(std::size(notice.names))) };
+        Glib::ustring{ std::size(notice.names) == 1U ? _("Torrent Complete") : _("Torrents Complete") };
 
     std::vector<Glib::ustring> actions;
     if (service.offers_action(notice)) {
@@ -192,16 +238,29 @@ void gtr_notify(tr::app::Session& core, tr::app::Notice const& notice)
         }
     }
 
+    auto const params = gtr_variant_tuple(
+        Glib::ustring(TR_PROJ_APPNAME_TITLECASE), // app_name
+        0U, // replaces_id
+        Glib::ustring(TR_GTK_ICON_NAME), // app_icon
+        summary, // summary
+        Glib::ustring{ service.body(notice) }, // body
+        actions,
+        hints,
+        -1);
+
+    if (actions.empty()) {
+        proxy->call("Notify", cancellable, params);
+        return;
+    }
+
+    auto [watch_it, inserted] = session_stops.try_emplace(&core);
+    if (inserted) {
+        watch_it->second.token = std::shared_ptr<tr::app::Session>{ std::make_shared<std::monostate const>(), &core };
+        watch_it->second.stop_tag = core.stopped.connect_scoped([core_ptr = &core] { forget_session(core_ptr); });
+    }
     proxy->call(
         "Notify",
-        [core = &core](auto& res) { notify_callback(res, core); },
-        gtr_variant_tuple(
-            Glib::ustring(TR_PROJ_APPNAME_TITLECASE), // app_name
-            0U, // replaces_id
-            Glib::ustring(TR_GTK_ICON_NAME), // app_icon
-            summary, // summary
-            Glib::ustring{ service.body(notice) }, // body
-            actions,
-            hints,
-            -1));
+        [session = std::weak_ptr{ watch_it->second.token }](auto& res) { notify_callback(res, session); },
+        cancellable,
+        params);
 }

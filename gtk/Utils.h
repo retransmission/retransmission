@@ -11,19 +11,23 @@
 
 #include <gtkmm/builder.h>
 #include <gtkmm/combobox.h>
+#include <gtkmm/dialog.h>
 #include <gtkmm/label.h>
+#include <gtkmm/liststore.h>
+#include <gtkmm/nativedialog.h>
+#include <gtkmm/popover.h>
 #include <gtkmm/spinbutton.h>
 #include <gtkmm/textbuffer.h>
 #include <gtkmm/textview.h>
+#include <gtkmm/treemodel.h>
+#include <gtkmm/treemodelcolumn.h>
 #include <gtkmm/treeview.h>
 #include <gtkmm/widget.h>
 #include <gtkmm/window.h>
 
 #include <giomm/file.h>
 
-#include <glibmm/objectbase.h>
 #include <glibmm/refptr.h>
-#include <glibmm/signalproxy.h>
 #include <glibmm/ustring.h>
 #include <glibmm/variant.h>
 
@@ -40,7 +44,6 @@
 #include <concepts>
 #include <cstddef>
 #include <cstdint>
-#include <ctime>
 #include <functional>
 #include <limits>
 #include <memory>
@@ -62,6 +65,14 @@ void gtr_run_on_ui_thread(std::function<void()> func);
 
 [[nodiscard]] Glib::ustring tr_strlsize(guint64 size_in_bytes);
 [[nodiscard]] Glib::ustring tr_strlsize(tr::Values::Storage const& storage);
+[[nodiscard]] Glib::ustring gtr_format_torrent_size(
+    tr::Values::Storage const& total,
+    uint64_t file_count,
+    uint64_t piece_count,
+    std::optional<uint32_t> piece_size);
+
+// nullopt for no time, i.e. 0, and for one out of range
+[[nodiscard]] std::optional<Glib::ustring> gtr_format_local_time(int64_t timestamp, char const* format);
 
 // Use this, not tr::interop::activation_token(): GTK 4 moves the token out of
 // the environment before main() runs, and this knows where it went.
@@ -74,6 +85,22 @@ template<typename... Ts>
 {
     return Glib::VariantContainerBase::create_tuple(
         std::vector<Glib::VariantBase>{ Glib::Variant<std::remove_cvref_t<Ts>>::create(std::forward<Ts>(args))... });
+}
+
+template<typename T>
+[[nodiscard]] std::optional<T> gtr_variant_child(Glib::VariantContainerBase const& tuple, gsize const index)
+{
+    if (!tuple || index >= tuple.get_n_children()) {
+        return {};
+    }
+
+    auto child = Glib::VariantBase{};
+    tuple.get_child(child, index);
+    if (!child.is_of_type(Glib::Variant<T>::variant_type())) {
+        return {};
+    }
+
+    return Glib::Variant<T>{ child.gobj(), true }.get();
 }
 
 // Clamps a count to `ngettext()`'s `unsigned long` range so large counts don't wrap into a wrong plural form.
@@ -96,11 +123,6 @@ template<std::integral T>
 [[nodiscard]] std::string tr_format_time_from_now(int64_t seconds);
 [[nodiscard]] std::string tr_format_time_left(int64_t seconds);
 
-using TrObjectSignalNotifyCallback = void(Glib::RefPtr<Glib::ObjectBase const> const&);
-
-[[nodiscard]] Glib::SignalProxy<TrObjectSignalNotifyCallback> gtr_object_signal_notify(Glib::ObjectBase& object);
-void gtr_object_notify_emit(Glib::ObjectBase& object);
-
 template<typename T>
 [[nodiscard]] inline GParamSpec* gtr_get_param_spec(char const* name, char const* nick, char const* blurb)
 {
@@ -113,13 +135,20 @@ template<typename T>
 void gtr_open_file(std::string_view filename);
 void gtr_open_uri(std::string_view uri);
 
-/* backwards-compatible wrapper around gtk_widget_set_visible() */
-void gtr_widget_set_visible(Gtk::Widget& widget, bool is_visible);
+// Shows or hides `root` along with its transient children, restoring only transient children hidden this way.
+void gtr_window_set_visible(Gtk::Window& root, bool is_visible);
 
 [[nodiscard]] Gtk::Window& gtr_widget_get_window(Gtk::Widget& widget);
 
-// `widget` can lose focus as it is destroyed: pass a `sigc::trackable` slot or disconnect the result first.
+// `widget` can gain or lose focus as it is shown or destroyed: pass a `sigc::trackable` slot or disconnect the result first.
+sigc::connection gtr_widget_on_focus_enter(Gtk::Widget& widget, sigc::slot<void()> const& callback);
 sigc::connection gtr_widget_on_focus_leave(Gtk::Widget& widget, sigc::slot<void()> const& callback);
+
+void gtr_popover_set_child(Gtk::Popover& popover, Gtk::Widget& child);
+void gtr_popover_unparent(Gtk::Popover& popover);
+void gtr_popover_attach(Gtk::Popover& popover, Gtk::Widget& parent);
+
+void gtr_native_dialog_destroy(Gtk::NativeDialog& dialog);
 
 using TrDroppedFiles = std::function<bool(std::vector<Glib::RefPtr<Gio::File>> const&)>;
 using TrDroppedText = std::function<bool(Glib::ustring const&)>;
@@ -149,6 +178,24 @@ void gtr_window_raise(Gtk::Window& window);
 // then drops it if another window holds a modal grab by then, e.g. a dialog just opened.
 void gtr_window_close_now(Gtk::Window& window);
 
+[[nodiscard]] bool gtr_window_is_maximized(Gtk::Window const& window);
+void gtr_window_set_size(Gtk::Window& window, int width, int height);
+void gtr_window_get_size(Gtk::Window const& window, int& width, int& height);
+// calls back after a resize, a maximize or a restore
+void gtr_window_on_size_changed(Gtk::Window& window, sigc::slot<void()> const& callback);
+
+// `store`'s row number `row`, or `end()` if there is none
+[[nodiscard]] Gtk::TreeModel::iterator gtr_get_row(Glib::RefPtr<Gtk::ListStore> const& store, size_t row);
+
+// sets a cell only to a new value: any set redraws the row
+template<typename T>
+void gtr_set_cell(auto&& row, Gtk::TreeModelColumn<T> const& column, std::type_identity_t<T> const& value)
+{
+    if (row.get_value(column) != value) {
+        row.set_value(column, value);
+    }
+}
+
 void gtr_priority_combo_init(Gtk::ComboBox& combo);
 
 void gtr_combo_box_set_enum(Gtk::ComboBox& combo, std::vector<std::pair<Glib::ustring, int>> const& items);
@@ -158,6 +205,10 @@ void gtr_combo_box_set_active_enum(Gtk::ComboBox& combo, int value);
 
 // selects the URL that `error` names, from parsing `view`'s text, and says what is wrong with it
 void gtr_show_tracker_text_error(Gtk::TextView& view, tr_announce_parse_error const& error);
+
+// Shows a self-owning `dialog`, dismissing it with DELETE_EVENT if `parent` is destroyed first
+// and invoking `on_response` at most once before releasing `dialog`.
+void gtr_dialog_show(std::shared_ptr<Gtk::Dialog> dialog, Gtk::Window& parent, std::function<void(int)> on_response = {});
 
 // a modal error box on `parent`; `secondary` may be empty
 void gtr_show_error(Gtk::Window& parent, Glib::ustring const& primary, Glib::ustring const& secondary = {});
@@ -198,6 +249,8 @@ void setup_item_view_button_event_handling(
 void gtr_read_clipboard_text(
     std::function<void(Glib::ustring const& selection, Glib::ustring const& clipboard)> const& on_read);
 
+void gtr_write_clipboard_text(Glib::ustring const& text);
+
 // fills `buffer` with a tracker announce URL from the primary selection or the clipboard, if either holds one
 void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const& buffer);
 
@@ -205,6 +258,16 @@ void gtr_paste_clipboard_tracker_into_buffer(Glib::RefPtr<Gtk::TextBuffer> const
 void gtr_label_set_text(Gtk::Label& lb, Glib::ustring const& text);
 
 [[nodiscard]] std::string gtr_get_full_resource_path(std::string const& rel_path);
+
+// Fills in the {speed_units} field of the label of `widget`, which names the units of the speed beside it.
+template<typename T>
+void gtr_label_set_speed_units(T& widget)
+{
+    widget.set_label(
+        fmt::format(
+            fmt::runtime(widget.get_label().raw()),
+            fmt::arg("speed_units", tr::Values::Speed::units().display_name(tr::Values::Speed::Units::KByps))));
+}
 
 // Fills in the {appname} field of an already-translated string, such as one from a .ui file.
 [[nodiscard]] Glib::ustring gtr_with_app_name(Glib::ustring const& text);
@@ -220,21 +283,13 @@ struct RequestError;
 template<typename T, typename U>
 [[nodiscard]] inline Glib::RefPtr<T> gtr_ptr_static_cast(Glib::RefPtr<U> const& ptr)
 {
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    return std::static_pointer_cast<T>(ptr);
-#else
-    return Glib::RefPtr<T>::cast_static(ptr);
-#endif
+    return IF_GTKMM4(std::static_pointer_cast<T>(ptr), Glib::RefPtr<T>::cast_static(ptr));
 }
 
 template<typename T, typename U>
 [[nodiscard]] inline Glib::RefPtr<T> gtr_ptr_dynamic_cast(Glib::RefPtr<U> const& ptr)
 {
-#if GTKMM_CHECK_VERSION(4, 0, 0)
-    return std::dynamic_pointer_cast<T>(ptr);
-#else
-    return Glib::RefPtr<T>::cast_dynamic(ptr);
-#endif
+    return IF_GTKMM4(std::dynamic_pointer_cast<T>(ptr), Glib::RefPtr<T>::cast_dynamic(ptr));
 }
 
 template<>
@@ -276,6 +331,14 @@ T* gtr_get_widget_derived(Glib::RefPtr<Gtk::Builder> const& builder, Glib::ustri
     builder->get_widget_derived(name, widget, std::forward<ArgTs>(args)...);
     return widget;
 #endif
+}
+
+// the window `name` from the .ui file of the same name
+template<typename T, typename... ArgTs>
+[[nodiscard]] std::unique_ptr<T> gtr_create_window(std::string const& name, ArgTs&&... args)
+{
+    auto const builder = Gtk::Builder::create_from_resource(gtr_get_full_resource_path(name + ".ui"));
+    return std::unique_ptr<T>{ gtr_get_widget_derived<T>(builder, name, std::forward<ArgTs>(args)...) };
 }
 
 template<typename F>

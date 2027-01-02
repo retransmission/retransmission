@@ -10,15 +10,18 @@
 
 #include <libtransmission/quark.h>
 
+#include <giomm/menu.h>
 #include <giomm/simpleaction.h>
 
 #include <glibmm/i18n.h>
 #include <glibmm/variant.h>
 
+#include <sigslot/signal.hpp>
+
 #include <array>
 #include <string>
-#include <string_view>
 #include <unordered_map>
+#include <utility>
 
 #if GTKMM_CHECK_VERSION(4, 0, 0)
 #include <gtkmm/shortcut.h>
@@ -30,10 +33,7 @@
 #include <giomm/menulinkiter.h>
 
 #include <stack>
-#include <utility>
 #endif
-
-using namespace std::string_view_literals;
 
 using VariantString = Glib::Variant<Glib::ustring>;
 
@@ -47,72 +47,99 @@ void action_cb(Gio::SimpleAction const& action, gpointer user_data)
     gtr_actions_handler(action.get_name(), user_data);
 }
 
-void sort_changed_cb(Gio::SimpleAction& action, Glib::VariantBase const& value, gpointer /*user_data*/)
-{
-    action.set_state(value);
-    my_prefs->set(TR_KEY_sort_mode, Glib::VariantBase::cast_dynamic<VariantString>(value).get());
-}
-
 constexpr auto ShowToggleEntries = std::array{
-    "toggle-main-window"sv,
-    "toggle-message-log"sv,
+    "toggle-main-window",
+    "toggle-message-log",
 };
 
-void toggle_pref_cb(Gio::SimpleAction& action, gpointer prefs_key)
-{
-    bool val = false;
-    action.get_state(val);
-    val = !val;
-
-    action.set_state(Glib::Variant<bool>::create(val));
-    my_prefs->set(GPOINTER_TO_INT(prefs_key), val);
-}
-
-constexpr auto PrefToggleEntries = std::to_array<std::pair<std::string_view, tr_quark>>({
-    { "alt-speed-enabled"sv, TR_KEY_alt_speed_enabled },
-    { "compact-view"sv, TR_KEY_compact_view },
-    { "show-filterbar"sv, TR_KEY_show_filterbar },
-    { "show-statusbar"sv, TR_KEY_show_statusbar },
-    { "show-toolbar"sv, TR_KEY_show_toolbar },
-    { "sort-reversed"sv, TR_KEY_sort_reversed },
+constexpr auto PrefToggleEntries = std::to_array<std::pair<char const*, tr_quark>>({
+    { "alt-speed-enabled", TR_KEY_alt_speed_enabled },
+    { "compact-view", TR_KEY_compact_view },
+    { "show-filterbar", TR_KEY_show_filterbar },
+    { "show-statusbar", TR_KEY_show_statusbar },
+    { "show-toolbar", TR_KEY_show_toolbar },
+    { "sort-reversed", TR_KEY_sort_reversed },
 });
 
 constexpr auto Entries = std::array{
-    "change-session"sv,
-    "copy-magnet-link-to-clipboard"sv,
-    "delete-torrent"sv,
-    "deselect-all"sv,
-    "donate"sv,
-    "edit-preferences"sv,
-    "help"sv,
-    "new-torrent"sv,
-    "open-torrent"sv,
-    "open-torrent-folder"sv,
-    "open-torrent-from-url"sv,
-    "pause-all-torrents"sv,
-    "present-main-window"sv,
-    "queue-move-bottom"sv,
-    "queue-move-down"sv,
-    "queue-move-top"sv,
-    "queue-move-up"sv,
-    "quit"sv,
-    "relocate-torrent"sv,
-    "remove-torrent"sv,
-    "select-all"sv,
-    "show-about-dialog"sv,
-    "show-stats"sv,
-    "show-torrent-properties"sv,
-    "start-all-torrents"sv,
-    "torrent-reannounce"sv,
-    "torrent-start"sv,
-    "torrent-start-now"sv,
-    "torrent-stop"sv,
-    "torrent-verify"sv,
+    "change-session",
+    "copy-magnet-link-to-clipboard",
+    "delete-torrent",
+    "deselect-all",
+    "donate",
+    "edit-preferences",
+    "help",
+    "new-torrent",
+    "open-torrent",
+    "open-torrent-folder",
+    "open-torrent-from-url",
+    "pause-all-torrents",
+    "present-main-window",
+    "queue-move-bottom",
+    "queue-move-down",
+    "queue-move-top",
+    "queue-move-up",
+    "quit",
+    "relocate-torrent",
+    "remove-torrent",
+    "select-all",
+    "show-about-dialog",
+    "show-stats",
+    "show-torrent-properties",
+    "start-all-torrents",
+    "torrent-reannounce",
+    "torrent-start",
+    "torrent-start-now",
+    "torrent-stop",
+    "torrent-verify",
 };
 
 Gtk::Builder* my_builder = nullptr;
 
 std::unordered_map<Glib::ustring, Glib::RefPtr<Gio::SimpleAction>> key_to_action;
+sigslot::scoped_connection prefs_tag;
+
+[[nodiscard]] Glib::RefPtr<Gio::SimpleAction> get_action(Glib::ustring const& name)
+{
+    return key_to_action.at(name);
+}
+
+// activating a pref's action sets only the pref; the action's state follows it here
+void sync_pref_action(tr_quark const key)
+{
+    if (key == TR_KEY_sort_mode) {
+        get_action("sort-torrents")->set_state(VariantString::create(my_prefs->get<std::string>(key)));
+    }
+
+    for (auto const& [action_name, prefs_key] : PrefToggleEntries) {
+        if (prefs_key == key) {
+            get_action(action_name)->set_state(Glib::Variant<bool>::create(my_prefs->get<bool>(key)));
+        }
+    }
+}
+
+// the popup shares these sections with the main menu
+void fill_popup_menu()
+{
+    auto const get_menu = [](char const* const name) {
+        return gtr_action_get_object<Gio::Menu>(name);
+    };
+
+    auto const popup = get_menu("main-window-popup");
+    if (!popup || popup->get_n_items() > 1) {
+        return;
+    }
+
+    popup->insert_section(0, get_menu("torrent-info-section"));
+    for (auto const* const name : { "torrent-transfer-section", "torrent-data-section", "torrent-remove-section" }) {
+        popup->append_section(get_menu(name));
+    }
+
+    auto const popup_sort = get_menu("popup-sort-submenu");
+    for (auto const* const name : { "torrent-sort-section", "torrent-sort-reverse-section" }) {
+        popup_sort->append_section(get_menu(name));
+    }
+}
 
 } // namespace
 
@@ -121,60 +148,59 @@ Glib::RefPtr<Gio::SimpleActionGroup> gtr_actions_init(
     tr::app::Prefs& prefs,
     gpointer callback_user_data)
 {
+    gtr_actions_shutdown();
+
     my_builder = builder.get();
     my_prefs = &prefs;
+    fill_popup_menu();
 
     auto action_group = Gio::SimpleActionGroup::create();
+    auto const add_action = [&action_group](Glib::RefPtr<Gio::SimpleAction> const& action) {
+        action_group->add_action(action);
+        key_to_action.insert_or_assign(action->get_name(), action);
+    };
 
     {
-        auto const action_name = Glib::ustring{ "sort-torrents" };
-        auto const current_val = prefs.get<std::string>(TR_KEY_sort_mode);
-        auto const action = Gio::SimpleAction::create_radio_string(action_name, current_val);
-        action->signal_activate().connect([a = action.get()](auto const& value) { sort_changed_cb(*a, value, nullptr); });
-        action_group->add_action(action);
-        key_to_action.try_emplace(action_name, action);
+        auto const action = Gio::SimpleAction::create_radio_string("sort-torrents", prefs.get<std::string>(TR_KEY_sort_mode));
+        action->signal_activate().connect([](Glib::VariantBase const& value) {
+            my_prefs->set(TR_KEY_sort_mode, Glib::VariantBase::cast_dynamic<VariantString>(value).get());
+        });
+        add_action(action);
     }
 
-    for (auto const& action_name_view : ShowToggleEntries) {
-        auto const action_name = Glib::ustring{ std::string{ action_name_view } };
+    for (auto const* const action_name : ShowToggleEntries) {
         auto const action = Gio::SimpleAction::create_bool(action_name);
         action->signal_activate().connect(
             [a = action.get(), callback_user_data](auto const& /*value*/) { action_cb(*a, callback_user_data); });
-        action_group->add_action(action);
-        key_to_action.try_emplace(action_name, action);
+        add_action(action);
     }
 
-    for (auto const& [action_name_view, prefs_name_quark] : PrefToggleEntries) {
-        auto const action_name = Glib::ustring{ std::string{ action_name_view } };
+    for (auto const& [action_name, prefs_name_quark] : PrefToggleEntries) {
         auto const action = Gio::SimpleAction::create_bool(action_name, prefs.get<bool>(prefs_name_quark));
-        action->signal_activate().connect([a = action.get(), prefs_name_quark](auto const& /*value*/) {
-            toggle_pref_cb(*a, GINT_TO_POINTER(prefs_name_quark));
-        });
-        action_group->add_action(action);
-        key_to_action.try_emplace(action_name, action);
+        action->signal_activate().connect(
+            [key = prefs_name_quark](auto const& /*value*/) { my_prefs->set(key, !my_prefs->get<bool>(key)); });
+        add_action(action);
     }
 
-    for (auto const& action_name_view : Entries) {
-        auto const action_name = Glib::ustring{ std::string{ action_name_view } };
+    for (auto const* const action_name : Entries) {
         auto const action = Gio::SimpleAction::create(action_name);
         action->signal_activate().connect(
             [a = action.get(), callback_user_data](auto const& /*value*/) { action_cb(*a, callback_user_data); });
-        action_group->add_action(action);
-        key_to_action.try_emplace(action_name, action);
+        add_action(action);
     }
+
+    prefs_tag = prefs.observe_changes(&sync_pref_action);
 
     return action_group;
 }
 
-namespace
+void gtr_actions_shutdown()
 {
-
-[[nodiscard]] Glib::RefPtr<Gio::SimpleAction> get_action(Glib::ustring const& name)
-{
-    return key_to_action.at(name);
+    prefs_tag.disconnect();
+    key_to_action.clear();
+    my_builder = nullptr;
+    my_prefs = nullptr;
 }
-
-} // namespace
 
 void gtr_action_activate(Glib::ustring const& name)
 {

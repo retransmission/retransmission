@@ -5,7 +5,7 @@ add_dependencies(all-tests ${TR_PROJ_APPNAME}-gtk)
 add_test(
     NAME GTK.desktop-file
     COMMAND ${CMAKE_COMMAND}
-        -Ddesktop_file=${CMAKE_BINARY_DIR}/gtk/${TR_PROJ_APPNAME}-gtk.desktop
+        -Ddesktop_file=${PROJECT_BINARY_DIR}/gtk/${TR_PROJ_APPNAME}-gtk.desktop
         -Dapp_name=${TR_PROJ_APPNAME_TITLECASE}
         -Dicon_name=${TR_GTK_ICON_NAME}
         -Dexe=$<TARGET_FILE_BASE_NAME:${TR_PROJ_APPNAME}-gtk>
