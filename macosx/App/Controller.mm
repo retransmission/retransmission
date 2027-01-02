@@ -238,7 +238,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
+@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuDelegate, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
 
 @property(nonatomic) NSLayoutConstraint* fMinHeightConstraint;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -265,7 +265,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 
 @property(nonatomic, readonly) NSUserDefaults* fDefaults;
 
-@property(nonatomic, readonly) NSString* fConfigDirectory;
+@property(nonatomic, readonly) NSURL* fTransferHistoryURL;
 
 @property(nonatomic) DragOverlayWindow* fOverlayWindow;
 
@@ -598,8 +598,11 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 
     NSUserDefaults* const defaults = NSUserDefaults.standardUserDefaults;
-    [defaults registerDefaults:[NSDictionary dictionaryWithContentsOfFile:[NSBundle.mainBundle pathForResource:@"Defaults"
-                                                                                                        ofType:@"plist"]]];
+    NSURL* defaultsURL = [NSBundle.mainBundle URLForResource:@"Defaults" withExtension:@"plist"];
+    NSDictionary* settings = defaultsURL ? [NSDictionary dictionaryWithContentsOfURL:defaultsURL error:nil] : nil;
+    if (settings) {
+        [defaults registerDefaults:settings];
+    }
 
     // Two apps working on the same downloads would each change files the other is using.
     if (isTransmissionRunning() && sharesDownloadsWithTransmission()) {
@@ -649,7 +652,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         auto const default_config_dir = tr::platform::get_default_config_dir(TR_PROJ_APPNAME_TITLECASE);
         _fLib = tr_sessionInit(default_config_dir, YES, settings, trashDataFile);
-        _fConfigDirectory = @(default_config_dir.c_str());
+        NSURL* configURL = [NSURL fileURLWithPath:@(default_config_dir.c_str()) isDirectory:YES];
+        _fTransferHistoryURL = [configURL URLByAppendingPathComponent:kTransferPlist];
 
         tr_sessionSetIdleLimitHitCallback(_fLib, [controller = self](tr_torrent_id_t const tor_id) {
             dispatch_async(dispatch_get_main_queue(), ^{
@@ -845,8 +849,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     //update previous transfers state by recreating a torrent from history
     //and comparing to torrents already loaded via tr_sessionLoadTorrents
-    NSString* historyFile = [self.fConfigDirectory stringByAppendingPathComponent:kTransferPlist];
-    NSArray* history = [NSArray arrayWithContentsOfFile:historyFile];
+    NSArray* history = [NSArray arrayWithContentsOfURL:self.fTransferHistoryURL error:nil];
 
     if (history) {
         // theoretical max without doing a lot of work
@@ -1189,9 +1192,12 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         } else {
             if (@available(macOS 14.0, *)) {
                 [NSApp activate];
-            } else {
-                [NSApp activateIgnoringOtherApps:YES];
             }
+#if __MAC_OS_X_VERSION_MIN_REQUIRED < __MAC_14_0
+            else {
+                [NSRunningApplication.currentApplication activateWithOptions:NSApplicationActivateIgnoringOtherApps];
+            }
+#endif
             [alert runModal];
         }
     });
@@ -2590,8 +2596,12 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         self.fTorrentHashes[torrent.hashString] = torrent;
     }
 
-    NSString* historyFile = [self.fConfigDirectory stringByAppendingPathComponent:kTransferPlist];
-    [history writeToFile:historyFile atomically:YES];
+    NSError* error = nil;
+    NSData* data = [NSPropertyListSerialization dataWithPropertyList:history format:NSPropertyListXMLFormat_v1_0 options:0
+                                                               error:&error];
+    if (![data writeToURL:self.fTransferHistoryURL options:NSDataWritingAtomic error:&error]) {
+        NSLog(@"Failed to save transfer history: %@", error);
+    }
 }
 
 - (void)setSort:(NSMenuItem*)sender
@@ -3176,9 +3186,14 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             [groupMenu removeItemAtIndex:0];
             [menu addItem:item];
         }
-    } else if (menu.isShareSubmenu) {
+    } else if (@available(macOS 13.0, *)) {
+        [menu updateShareItemWithURLs:self.selectedTorrentFileURLs delegate:self];
+    }
+#if __MAC_OS_X_VERSION_MIN_REQUIRED < __MAC_13_0
+    else if (menu.isShareSubmenu) {
         [self updateShareMenu:menu];
     }
+#endif
 }
 
 - (void)setGroup:(id)sender
@@ -3618,6 +3633,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     return fileURLs;
 }
 
+#if __MAC_OS_X_VERSION_MIN_REQUIRED < __MAC_13_0
 - (void)performShareMenuAction:(NSMenuItem*)sender
 {
     NSSharingService* service = sender.representedObject;
@@ -3643,6 +3659,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         [menu addItem:item];
     }
 }
+#endif
 
 #pragma mark - NSSharingServicePickerDelegate
 
