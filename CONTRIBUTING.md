@@ -31,13 +31,14 @@ The project also welcomes changes that:
 
 ## Getting Started
 
-On macOS, the native app (`Retransmission.app`) and its core engine (`libtransmission`) can be built with Xcode or CMake.
-The CLI tools and daemon are built only with CMake.
+See [Building Retransmission](docs/Building-Transmission.md) for prerequisites and build commands.
+
+On macOS, build `Retransmission.app` with the Retransmission scheme in `Retransmission.xcodeproj`.
+Xcode runs CMake and Ninja to build `libtransmission` and its dependencies.
+Use CMake directly for the daemon and command-line tools.
 
 When adding or removing core C++ source files, update `libtransmission/CMakeLists.txt`.
 The native Xcode project uses the same source list.
-
-See [README.md](README.md) for information on building Retransmission from source.
 
 ## Style
 
