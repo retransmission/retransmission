@@ -1,5 +1,17 @@
 include(GoogleTest)
 
+add_library(test-assets STATIC
+    test-assets.cc
+    test-assets.h)
+
+set_property(
+    TARGET test-assets
+    PROPERTY FOLDER "tests")
+
+target_compile_definitions(test-assets
+    PRIVATE
+        LIBTRANSMISSION_TEST_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets")
+
 add_executable(libtransmission-test)
 
 target_sources(libtransmission-test
@@ -106,7 +118,6 @@ file(RELATIVE_PATH WEB_CLIENT_INSTALL_SUBDIR ${CMAKE_INSTALL_FULL_DATADIR} ${TR_
 
 target_compile_definitions(libtransmission-test
     PRIVATE
-        -DLIBTRANSMISSION_TEST_ASSETS_DIR="${CMAKE_CURRENT_SOURCE_DIR}/assets"
         LIBTRANSMISSION_TEST_WEB_CLIENT_INSTALL_SUBDIR="${WEB_CLIENT_INSTALL_SUBDIR}"
         __TRANSMISSION__
         $<$<BOOL:${ENABLE_UTP}>:WITH_UTP>)
@@ -127,6 +138,7 @@ target_link_libraries(libtransmission-test
         libevent::core
         libevent::extra
         $<$<BOOL:${ENABLE_UTP}>:libutp::libutp>
+        test-assets
         wildmat)
 
 tr_setup_gtest_target(libtransmission-test "LT.")

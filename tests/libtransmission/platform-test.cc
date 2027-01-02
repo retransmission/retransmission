@@ -19,6 +19,7 @@
 #include <libtransmission/tr-strbuf.h>
 
 #include "session-fixtures.h"
+#include "test-assets.h"
 
 using namespace std::literals;
 
@@ -161,7 +162,7 @@ private:
 TEST_F(PlatformTest, defaultDownloadDirXdg)
 {
     setenv("HOME", sandboxDir().c_str(), 1);
-    setenv("XDG_CONFIG_HOME", LIBTRANSMISSION_TEST_ASSETS_DIR, 1);
+    setenv("XDG_CONFIG_HOME", tr::test::assetsDir(), 1);
 
     auto const expected = fmt::format("{:s}/UserDirsDownloads"sv, sandboxDir());
     auto const actual = tr::platform::get_download_dir();

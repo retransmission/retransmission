@@ -14,8 +14,8 @@
 
 #include <libtransmission/torrent-queue.h>
 #include <libtransmission/torrent.h>
-#include <libtransmission/tr-strbuf.h>
 
+#include "test-assets.h"
 #include "test-fixtures.h"
 
 using namespace std::literals;
@@ -67,7 +67,7 @@ TEST_F(TorrentQueueTest, addRemoveToFromQueue)
 
     auto owned = std::vector<std::unique_ptr<tr_torrent>>{};
     for (auto const& name : TorFilenames) {
-        auto const path = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, '/', name };
+        auto const path = tr::test::assetPath(name);
         auto tm = tr_torrent_metainfo{};
         EXPECT_TRUE(tm.parse_torrent_file(path));
 
@@ -108,7 +108,7 @@ TEST_F(TorrentQueueTest, setQueuePos)
 
     auto owned = std::vector<std::unique_ptr<tr_torrent>>{};
     for (auto const& name : TorFilenames) {
-        auto const path = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, '/', name };
+        auto const path = tr::test::assetPath(name);
         auto tm = tr_torrent_metainfo{};
         EXPECT_TRUE(tm.parse_torrent_file(path));
 
@@ -151,7 +151,7 @@ TEST_F(TorrentQueueTest, toFromFile)
 
     auto owned = std::vector<std::unique_ptr<tr_torrent>>{};
     for (auto const& name : TorFilenames) {
-        auto const path = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, '/', name };
+        auto const path = tr::test::assetPath(name);
         auto tm = tr_torrent_metainfo{};
         EXPECT_TRUE(tm.parse_torrent_file(path));
 

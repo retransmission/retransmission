@@ -31,6 +31,7 @@
 #include <libtransmission/types.h>
 
 #include "session-fixtures.h"
+#include "test-assets.h"
 
 using namespace std::literals;
 
@@ -199,7 +200,7 @@ TEST_F(TorrentMetainfoTest, parseBencFuzz)
 
 TEST_F(TorrentMetainfoTest, AndroidTorrent)
 {
-    auto const filename = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, "/Android-x86 8.1 r6 iso.torrent"sv };
+    auto const filename = assetPath("Android-x86 8.1 r6 iso.torrent"sv);
 
     auto builder = tr_torrent_builder{ session_ };
     auto error = tr_error{};
@@ -213,7 +214,7 @@ TEST_F(TorrentMetainfoTest, AndroidTorrent)
 TEST_F(TorrentMetainfoTest, builderSaveContents)
 {
     auto const sandbox = tr::test::Sandbox::createSandbox(::testing::TempDir(), TR_PROJ_APPNAME "-test-XXXXXX");
-    auto const src_filename = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, "/Android-x86 8.1 r6 iso.torrent"sv };
+    auto const src_filename = assetPath("Android-x86 8.1 r6 iso.torrent"sv);
     auto const tgt_filename = tr_pathbuf{ sandbox, "save-contents-test.torrent" };
 
     // try saving without passing any metainfo.
@@ -232,7 +233,7 @@ TEST_F(TorrentMetainfoTest, builderSaveContents)
 
     // the saved contents should match the source file's contents
     auto src_contents = std::vector<char>{};
-    EXPECT_TRUE(tr_file_read(src_filename.sv(), src_contents, &error));
+    EXPECT_TRUE(tr_file_read(src_filename, src_contents, &error));
     auto tgt_contents = std::vector<char>{};
     EXPECT_TRUE(tr_file_read(tgt_filename.sv(), tgt_contents, &error));
     EXPECT_EQ(src_contents, tgt_contents);
@@ -252,7 +253,7 @@ TEST_F(TorrentMetainfoTest, saveAnnounceList)
     auto constexpr Tiers = std::to_array<tr_tracker_tier_t>({ 0, 1, 2 });
 
     // first, set up a scratch torrent
-    auto const src_filename = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, "/Android-x86 8.1 r6 iso.torrent"sv };
+    auto const src_filename = assetPath("Android-x86 8.1 r6 iso.torrent"sv);
     auto const tgt_filename = tr_pathbuf{ sandboxDir(), "/save-announce-list-test.torrent"sv };
     auto error = tr_error{};
     EXPECT_TRUE(tr_sys_path_copy(src_filename, tgt_filename, &error)) << error;
@@ -353,14 +354,14 @@ TEST_F(TorrentMetainfoTest, saveAnnounceListKeepsTheInfoDictsBytes)
 TEST_F(TorrentMetainfoTest, magnetInfoHash)
 {
     // compatibility with magnet torrents created by Transmission <= 3.0
-    auto const src_filename = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, "/gimp-2.10.32-1-arm64.dmg.torrent"sv };
+    auto const src_filename = assetPath("gimp-2.10.32-1-arm64.dmg.torrent"sv);
     auto tm = tr_torrent_metainfo{};
     EXPECT_TRUE(tm.parse_torrent_file(src_filename));
 }
 
 TEST_F(TorrentMetainfoTest, HoffmanStyleWebseeds)
 {
-    auto const src_filename = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, "/debian-11.2.0-amd64-DVD-1.iso.torrent"sv };
+    auto const src_filename = assetPath("debian-11.2.0-amd64-DVD-1.iso.torrent"sv);
     auto tm = tr_torrent_metainfo{};
     EXPECT_TRUE(tm.parse_torrent_file(src_filename));
     EXPECT_EQ(size_t{ 2 }, tm.webseed_count());
@@ -374,7 +375,7 @@ TEST_F(TorrentMetainfoTest, HoffmanStyleWebseeds)
 
 TEST_F(TorrentMetainfoTest, GetRightStyleWebseedList)
 {
-    auto const src_filename = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, "/webseed-getright-list.torrent"sv };
+    auto const src_filename = assetPath("webseed-getright-list.torrent"sv);
     auto tm = tr_torrent_metainfo{};
     EXPECT_TRUE(tm.parse_torrent_file(src_filename));
     EXPECT_EQ(size_t{ 2 }, tm.webseed_count());
@@ -384,7 +385,7 @@ TEST_F(TorrentMetainfoTest, GetRightStyleWebseedList)
 
 TEST_F(TorrentMetainfoTest, GetRightStyleWebseedString)
 {
-    auto const src_filename = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, "/webseed-getright-string.torrent"sv };
+    auto const src_filename = assetPath("webseed-getright-string.torrent"sv);
     auto tm = tr_torrent_metainfo{};
     EXPECT_TRUE(tm.parse_torrent_file(src_filename));
     EXPECT_EQ(size_t{ 1 }, tm.webseed_count());
@@ -406,14 +407,14 @@ TEST_F(TorrentMetainfoTest, piecesKeyTest)
 
     {
         auto tm = tr_torrent_metainfo{};
-        static auto constexpr Path = LIBTRANSMISSION_TEST_ASSETS_DIR "/perfect-pieces.torrent"sv;
-        EXPECT_TRUE(tm.parse_torrent_file(Path));
+        auto constexpr Path = "perfect-pieces.torrent"sv;
+        EXPECT_TRUE(tm.parse_torrent_file(assetPath(Path)));
     }
 
     for (auto const& [name, errmsg] : BadTorrents) {
         auto error = tr_error{};
         auto tm = tr_torrent_metainfo{};
-        auto const path = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, '/', name };
+        auto const path = assetPath(name);
         EXPECT_FALSE(tm.parse_torrent_file(path, nullptr, &error));
         EXPECT_EQ(error.code(), EINVAL);
         EXPECT_EQ(error.message(), errmsg);
@@ -426,7 +427,7 @@ TEST_F(TorrentMetainfoTest, pathKeyTest)
 
     for (auto const& name : BadTorrents) {
         auto tm = tr_torrent_metainfo{};
-        auto const path = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, '/', name };
+        auto const path = assetPath(name);
         EXPECT_FALSE(tm.parse_torrent_file(path));
     }
 }
@@ -437,7 +438,7 @@ TEST_F(TorrentMetainfoTest, utf8Test)
 #if (defined(__APPLE__) && defined(__clang__))
     GTEST_SKIP();
 #endif
-    auto const src_filename = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR "/bad-utf8-path.torrent"sv };
+    auto const src_filename = assetPath("bad-utf8-path.torrent"sv);
     auto tm = tr_torrent_metainfo{};
     EXPECT_TRUE(tm.parse_torrent_file(src_filename));
 
@@ -463,7 +464,7 @@ TEST_F(TorrentMetainfoTest, preservesInfoDictOrder)
 
     for (auto const& [name, v1hash] : Tests) {
         auto tm = tr_torrent_metainfo{};
-        auto const path = tr_pathbuf{ LIBTRANSMISSION_TEST_ASSETS_DIR, '/', name };
+        auto const path = assetPath(name);
         EXPECT_TRUE(tm.parse_torrent_file(path)) << name;
 
         EXPECT_EQ(tm.info_hash_string(), v1hash);

@@ -55,6 +55,7 @@
 #include "libtransmission-app/torrent-list.h"
 #include "libtransmission-app/torrent.h"
 
+#include "../libtransmission/test-assets.h"
 #include "mock-rpc-server.h"
 #include "mock-rpc-session-test.h"
 #include "session-fixtures.h"
@@ -437,7 +438,7 @@ auto constexpr Arch = "archlinux-2025.05.01-x86_64.iso.torrent"sv;
 [[nodiscard]] std::string asset_contents(std::string_view const asset)
 {
     auto contents = std::vector<char>{};
-    EXPECT_TRUE(tr_file_read(fmt::format("{:s}/{:s}", LIBTRANSMISSION_TEST_ASSETS_DIR, asset), contents));
+    EXPECT_TRUE(tr_file_read(tr::test::assetPath(asset), contents));
     return std::string{ std::data(contents), std::size(contents) };
 }
 
@@ -457,7 +458,7 @@ protected:
     [[nodiscard]] tr_torrent_id_t add_torrent(std::string_view const filename, std::string_view const download_dir = {})
     {
         auto builder = tr_torrent_builder{ core_ };
-        EXPECT_TRUE(builder.set_metainfo_from_file(fmt::format("{:s}/{:s}", LIBTRANSMISSION_TEST_ASSETS_DIR, filename)));
+        EXPECT_TRUE(builder.set_metainfo_from_file(tr::test::assetPath(filename)));
         if (!std::empty(download_dir)) {
             builder.set_download_dir(download_dir);
         }
@@ -479,7 +480,7 @@ protected:
     [[nodiscard]] std::string copy_asset(std::string_view const asset, std::string_view const name = {}) const
     {
         auto path = fmt::format("{:s}/{:s}", sandbox_dir(), std::empty(name) ? asset : name);
-        EXPECT_TRUE(tr_sys_path_copy(fmt::format("{:s}/{:s}", LIBTRANSMISSION_TEST_ASSETS_DIR, asset), path));
+        EXPECT_TRUE(tr_sys_path_copy(tr::test::assetPath(asset), path));
         return path;
     }
 
@@ -2264,7 +2265,7 @@ protected:
     [[nodiscard]] bool add_over_rpc(std::string_view const filename, bool const paused)
     {
         auto params = tr_variant::Map{ 2U };
-        params.try_emplace(TR_KEY_filename, fmt::format("{:s}/{:s}", LIBTRANSMISSION_TEST_ASSETS_DIR, filename));
+        params.try_emplace(TR_KEY_filename, tr::test::assetPath(filename));
         params.try_emplace(TR_KEY_paused, paused);
         auto added = false;
         session_.send(TR_KEY_torrent_add, std::move(params), [&added](RpcResponse const& response) {
@@ -2398,7 +2399,7 @@ TEST_F(AppSessionLifecycleTest, theFirstTorrentInAnEmptyEmbeddedSessionIsReporte
         added.insert(std::end(added), std::begin(changes.added), std::end(changes.added));
     });
     auto builder = tr_torrent_builder{ session_.embedded_session() };
-    ASSERT_TRUE(builder.set_metainfo_from_file(fmt::format("{:s}/{:s}", LIBTRANSMISSION_TEST_ASSETS_DIR, Arch)));
+    ASSERT_TRUE(builder.set_metainfo_from_file(tr::test::assetPath(Arch)));
     builder.set_paused(true);
     auto const* const tor = tr_torrentNew(&builder, nullptr);
     ASSERT_NE(nullptr, tor);
@@ -2757,7 +2758,7 @@ TEST_F(AppSessionLifecycleTest, addTorrentKeepsTheSessionsOwnCopyAndRenamesAWatc
         auto const dir = fmt::format("{:s}/{:s}", session_.config_dir(), subdir);
         ASSERT_TRUE(tr_sys_dir_create(dir, TR_SYS_DIR_CREATE_PARENTS, 0777));
         auto const source = fmt::format("{:s}/{:s}", dir, asset);
-        ASSERT_TRUE(tr_sys_path_copy(fmt::format("{:s}/{:s}", LIBTRANSMISSION_TEST_ASSETS_DIR, asset), source));
+        ASSERT_TRUE(tr_sys_path_copy(tr::test::assetPath(asset), source));
 
         auto add = AddData{ source };
         add.trash_source = !from_watch_dir;
@@ -2781,7 +2782,7 @@ TEST_F(AppSessionLifecycleTest, addTorrentSendsLinksByNameAndFilesByContents)
     EXPECT_TRUE(magnet_body.contains(R"("filename":"magnet:)")) << magnet_body;
     EXPECT_FALSE(magnet_body.contains(R"("metainfo")")) << magnet_body;
 
-    session_.add_torrent(AddData{ fmt::format("{:s}/{:s}", LIBTRANSMISSION_TEST_ASSETS_DIR, Debian) });
+    session_.add_torrent(AddData{ tr::test::assetPath(Debian) });
     auto const file_body = next_add_body(server);
     EXPECT_TRUE(file_body.contains(R"("metainfo")")) << file_body;
     EXPECT_FALSE(file_body.contains(R"("filename")")) << file_body;

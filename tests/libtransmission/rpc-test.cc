@@ -42,6 +42,7 @@
 #include <libtransmission/values.h>
 
 #include "session-fixtures.h"
+#include "test-assets.h"
 
 struct tr_session;
 
@@ -1294,16 +1295,16 @@ TEST_F(RpcTest, torrentGetKnownPeersListsConnectedFirst)
 
 TEST_F(RpcTest, recentlyActiveEmptyOnStartup)
 {
-    static auto constexpr TorrentFile = LIBTRANSMISSION_TEST_ASSETS_DIR "/debian-11.2.0-amd64-DVD-1.iso.torrent"sv;
-    static auto constexpr ResumeFile = LIBTRANSMISSION_TEST_ASSETS_DIR "/debian-11.2.0-amd64-DVD-1.iso.resume"sv;
+    auto constexpr TorrentFile = "debian-11.2.0-amd64-DVD-1.iso.torrent"sv;
+    auto constexpr ResumeFile = "debian-11.2.0-amd64-DVD-1.iso.resume"sv;
 
     if (auto error = tr_error{};
         !tr_sys_path_copy(
-            TorrentFile,
+            assetPath(TorrentFile),
             tr_pathbuf{ session_->torrentDir(), "/c9a337562cb0360fd6f5ab40fd2b1b81d5325dbd.torrent"sv },
             &error) ||
         !tr_sys_path_copy(
-            ResumeFile,
+            assetPath(ResumeFile),
             tr_pathbuf{ session_->resumeDir(), "/c9a337562cb0360fd6f5ab40fd2b1b81d5325dbd.resume"sv },
             &error)) {
         GTEST_SKIP() << fmt::format("Failed to setup torrents and resume dir: {} ({})", error.message(), error.code());

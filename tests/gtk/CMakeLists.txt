@@ -56,9 +56,9 @@ add_trgtk_test(serializer-test.cc)
 add_trgtk_test(rpc-client-test.cc)
 
 add_trgtk_test(session-test.cc)
-target_compile_definitions(gtk-test-session
+target_link_libraries(gtk-test-session
     PRIVATE
-        -DLIBTRANSMISSION_TEST_ASSETS_DIR="${PROJECT_SOURCE_DIR}/tests/libtransmission/assets")
+        test-assets)
 
 add_trgtk_test(shutdown-status-test.cc)
 
