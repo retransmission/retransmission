@@ -36,7 +36,8 @@
     _scrollView.hasHorizontalScroller = NO;
     _scrollView.hasVerticalScroller = YES;
     _scrollView.translatesAutoresizingMaskIntoConstraints = NO;
-    [self addSubview:_scrollView];
+    _listView = [[NSView alloc] init];
+    [_listView addSubview:_scrollView];
 
     _tableView = [[TorrentTableView alloc] init];
     _tableView.intercellSpacing = NSMakeSize(2, 3);
@@ -93,6 +94,19 @@
     return button;
 }
 
+- (void)installSplitView:(NSView*)splitView
+{
+    splitView.translatesAutoresizingMaskIntoConstraints = NO;
+    [self addSubview:splitView];
+    [NSLayoutConstraint activateConstraints:@[
+        [splitView.topAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.topAnchor],
+        [splitView.leadingAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.leadingAnchor],
+        [splitView.trailingAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.trailingAnchor],
+        [splitView.bottomAnchor constraintEqualToAnchor:self.bottomBar.topAnchor],
+        [splitView.heightAnchor constraintGreaterThanOrEqualToConstant:240],
+    ]];
+}
+
 - (void)setupLayout
 {
     // Yields to the required 16pt inset Controller adds on macOS 26.
@@ -101,10 +115,10 @@
     globalActionsLeading.priority = NSLayoutPriorityDefaultHigh;
 
     [NSLayoutConstraint activateConstraints:@[
-        [_scrollView.topAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.topAnchor],
-        [_scrollView.leadingAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.leadingAnchor],
-        [_scrollView.trailingAnchor constraintEqualToAnchor:self.safeAreaLayoutGuide.trailingAnchor],
-        [_scrollView.bottomAnchor constraintEqualToAnchor:_bottomBar.topAnchor],
+        [_scrollView.topAnchor constraintEqualToAnchor:_listView.topAnchor],
+        [_scrollView.leadingAnchor constraintEqualToAnchor:_listView.leadingAnchor],
+        [_scrollView.trailingAnchor constraintEqualToAnchor:_listView.trailingAnchor],
+        [_scrollView.bottomAnchor constraintEqualToAnchor:_listView.bottomAnchor],
         [_bottomBar.leadingAnchor constraintEqualToAnchor:self.leadingAnchor],
         [_bottomBar.trailingAnchor constraintEqualToAnchor:self.trailingAnchor],
         [_bottomBar.bottomAnchor constraintEqualToAnchor:self.bottomAnchor],

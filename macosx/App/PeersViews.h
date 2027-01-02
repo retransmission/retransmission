@@ -9,6 +9,7 @@
 @end
 
 @interface PeerTextView : NSTableCellView
+- (instancetype)initWithHorizontalInset:(CGFloat)inset;
 - (void)updateText:(NSString*)text;
 @end
 

@@ -6,6 +6,7 @@
 #import "FileListNode.h"
 #import "FileOutlineController.h"
 #import "FileOutlineView.h"
+#import "InspectorTableScrollView.h"
 #import "Torrent.h"
 
 @interface InfoFileViewController ()
@@ -60,17 +61,19 @@
 
     [rootView addSubview:self.fFileFilterField];
 
-    self.fScrollView = [[NSScrollView alloc] init];
+    self.fScrollView = [[InspectorTableScrollView alloc] init];
     self.fScrollView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.fScrollView.borderType = NSBezelBorder;
     self.fScrollView.hasVerticalScroller = YES;
+    self.fScrollView.horizontalScrollElasticity = NSScrollElasticityNone;
     self.fScrollView.autohidesScrollers = YES;
     [rootView addSubview:self.fScrollView];
 
     self.fOutlineView = [[FileOutlineView alloc] initWithFrame:NSZeroRect];
-    self.fOutlineView.rowHeight = 34;
+    self.fOutlineView.style = NSTableViewStylePlain;
+    self.fOutlineView.autoresizingMask = NSViewWidthSizable;
+    self.fOutlineView.rowHeight = 38;
     self.fOutlineView.allowsExpansionToolTips = YES;
-    self.fOutlineView.usesAlternatingRowBackgroundColors = YES;
+    self.fOutlineView.backgroundColor = NSColor.clearColor;
     self.fOutlineView.allowsMultipleSelection = YES;
     self.fOutlineView.headerView = nil;
     self.fOutlineView.rowSizeStyle = NSTableViewRowSizeStyleCustom;
@@ -78,14 +81,10 @@
     self.fOutlineView.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
     self.fOutlineView.autoresizesOutlineColumn = NO;
 
-    self.fScrollView.documentView = self.fOutlineView;
-
-    [self.fFileController setupWithOutlineView:self.fOutlineView];
-
     NSTableColumn* nameColumn = [[NSTableColumn alloc] initWithIdentifier:@"Name"];
     nameColumn.editable = NO;
-    nameColumn.width = 218.0;
-    nameColumn.minWidth = 38.599;
+    nameColumn.minWidth = 40;
+    nameColumn.width = nameColumn.minWidth;
     nameColumn.maxWidth = 1000.0;
     nameColumn.resizingMask = NSTableColumnUserResizingMask | NSTableColumnAutoresizingMask;
     [self.fOutlineView addTableColumn:nameColumn];
@@ -107,6 +106,8 @@
     [self.fOutlineView addTableColumn:checkColumn];
 
     self.fOutlineView.outlineTableColumn = nameColumn;
+    self.fScrollView.documentView = self.fOutlineView;
+    [self.fFileController setupWithOutlineView:self.fOutlineView];
 
     self.fCheckAllButton = [[NSButton alloc] init];
     self.fCheckAllButton.translatesAutoresizingMaskIntoConstraints = NO;
@@ -126,44 +127,18 @@
     self.fUncheckAllButton.action = @selector(uncheckAll:);
     [rootView addSubview:self.fUncheckAllButton];
 
-    /// Constraints
-    NSLayoutConstraint* bottomConstraint = [self.fFileFilterField.bottomAnchor constraintEqualToAnchor:rootView.bottomAnchor
-                                                                                              constant:-12.0];
-    bottomConstraint.priority = 249.0;
-
-    NSLayoutConstraint* btnBottomConstraint = [self.fUncheckAllButton.bottomAnchor constraintEqualToAnchor:rootView.bottomAnchor
-                                                                                                  constant:-12.0];
-    btnBottomConstraint.priority = 249.0;
-    NSLayoutConstraint* topConstraint = [self.fFileFilterField.topAnchor constraintEqualToAnchor:self.fScrollView.bottomAnchor
-                                                                                        constant:8.0];
-    topConstraint.priority = 249.0;
-    NSLayoutConstraint* btnTopConstraint = [self.fUncheckAllButton.topAnchor constraintEqualToAnchor:self.fScrollView.bottomAnchor
-                                                                                            constant:8.0];
-    btnTopConstraint.priority = 249.0;
-
     [NSLayoutConstraint activateConstraints:@[
         [self.fScrollView.topAnchor constraintEqualToAnchor:rootView.topAnchor constant:12.0],
         [self.fScrollView.leadingAnchor constraintEqualToAnchor:rootView.leadingAnchor constant:12.0],
         [self.fScrollView.trailingAnchor constraintEqualToAnchor:rootView.trailingAnchor constant:-12.0],
 
-        [self.fScrollView.heightAnchor constraintGreaterThanOrEqualToConstant:150.0],
         [self.fScrollView.widthAnchor constraintGreaterThanOrEqualToConstant:300.0],
 
         [self.fFileFilterField.leadingAnchor constraintEqualToAnchor:self.fScrollView.leadingAnchor],
-        [self.fFileFilterField.topAnchor constraintGreaterThanOrEqualToAnchor:self.fScrollView.bottomAnchor constant:8.0],
-        topConstraint,
-        [self.fFileFilterField.widthAnchor constraintEqualToConstant:110.0],
-
-        bottomConstraint,
-        [self.fFileFilterField.bottomAnchor constraintLessThanOrEqualToAnchor:rootView.bottomAnchor constant:-12.0],
+        [self.fFileFilterField.topAnchor constraintEqualToAnchor:self.fScrollView.bottomAnchor constant:8],
+        [self.fFileFilterField.trailingAnchor constraintEqualToAnchor:self.fCheckAllButton.leadingAnchor constant:-12],
+        [self.fFileFilterField.bottomAnchor constraintEqualToAnchor:rootView.bottomAnchor constant:-12],
         [self.fUncheckAllButton.trailingAnchor constraintEqualToAnchor:self.fScrollView.trailingAnchor],
-        [self.fUncheckAllButton.topAnchor constraintGreaterThanOrEqualToAnchor:self.fScrollView.bottomAnchor constant:8.0],
-
-        btnTopConstraint,
-
-        [self.fUncheckAllButton.bottomAnchor constraintLessThanOrEqualToAnchor:rootView.bottomAnchor constant:-12.0],
-        btnBottomConstraint,
-
         [self.fUncheckAllButton.leadingAnchor constraintEqualToAnchor:self.fCheckAllButton.trailingAnchor constant:8.0],
         [self.fCheckAllButton.widthAnchor constraintEqualToAnchor:self.fUncheckAllButton.widthAnchor],
 
@@ -175,13 +150,6 @@
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-
-    CGFloat const height = [NSUserDefaults.standardUserDefaults floatForKey:@"InspectorContentHeightFiles"];
-    if (height != 0.0) {
-        NSRect viewRect = self.view.frame;
-        viewRect.size.height = height;
-        self.view.frame = viewRect;
-    }
 
     self.fFileFilterField.placeholderString = NSLocalizedString(@"Filter", "inspector -> file filter");
     self.fCheckAllButton.title = NSLocalizedString(@"All", "inspector -> check all");
@@ -214,11 +182,6 @@
             self.fUncheckAllButton.enabled = !torrent.allDownloaded; //if there are any checked files that aren't finished
         }
     }
-}
-
-- (void)saveViewSize
-{
-    [NSUserDefaults.standardUserDefaults setFloat:NSHeight(self.view.frame) forKey:@"InspectorContentHeightFiles"];
 }
 
 - (void)setFileFilterText:(id)sender

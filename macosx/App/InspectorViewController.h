@@ -6,7 +6,7 @@
 
 @class Torrent;
 
-@interface InfoWindowController : NSWindowController
+@interface InspectorViewController : NSViewController
 
 @property(nonatomic, readonly) NSArray<NSURL*>* quickLookURLs;
 @property(nonatomic, readonly) BOOL canQuickLook;

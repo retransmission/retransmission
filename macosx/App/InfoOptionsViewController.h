@@ -8,16 +8,8 @@
 
 @interface InfoOptionsViewController : NSViewController<InfoViewController>
 
-- (NSRect)viewRect;
-- (void)checkLayout;
-- (void)checkWindowSize;
-- (void)updateWindowLayout;
-
 - (void)setInfoForTorrents:(NSArray<Torrent*>*)torrents;
 - (void)updateInfo;
 - (void)updateOptions;
-
-@property(nonatomic, readonly) NSView* fPriorityView;
-@property(nonatomic) CGFloat oldHeight;
 
 @end

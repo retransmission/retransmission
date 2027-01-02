@@ -4,20 +4,20 @@
 
 #import "QuickLookController.h"
 
-#import "InfoWindowController.h"
+#import "InspectorViewController.h"
 #import "Torrent.h"
 #import "TorrentTableView.h"
 
 @interface QuickLookController ()
 
 @property(nonatomic, readonly) TorrentTableView* fTableView;
-@property(nonatomic, readonly) InfoWindowController* fInfoController;
+@property(nonatomic, readonly) InspectorViewController* fInfoController;
 
 @end
 
 @implementation QuickLookController
 
-- (instancetype)initWithTableView:(TorrentTableView*)tableView infoController:(InfoWindowController*)infoController
+- (instancetype)initWithTableView:(TorrentTableView*)tableView infoController:(InspectorViewController*)infoController
 {
     if ((self = [super init])) {
         _fTableView = tableView;

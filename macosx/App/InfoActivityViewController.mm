@@ -16,8 +16,7 @@ typedef NS_ENUM(NSUInteger, PiecesControlSegment) {
 };
 
 static CGFloat const kStackViewInset = 12.0;
-static CGFloat const kStackViewHorizontalSpacing = 20.0;
-static CGFloat const kStackViewVerticalSpacing = 8.0;
+static CGFloat const kStackViewVerticalSpacing = 16.0;
 
 @interface InfoActivityViewController ()
 
@@ -37,7 +36,7 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
 @property(nonatomic) NSTextField* fRatioField;
 @property(nonatomic) NSTextField* fDownloadTimeField;
 @property(nonatomic) NSTextField* fSeedTimeField;
-@property(nonatomic) NSTextView* fErrorMessageView;
+@property(nonatomic) NSTextField* fErrorMessageView;
 
 @property(nonatomic) PiecesView* fPiecesView;
 @property(nonatomic) NSSegmentedControl* fPiecesControl;
@@ -45,12 +44,6 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
 @property(nonatomic) NSStackView* fActivityStackView;
 @property(nonatomic) NSView* fTransferView;
 @property(nonatomic) NSView* fDatesView;
-@property(nonatomic, readonly) CGFloat fHeightChange;
-@property(nonatomic, readwrite) CGFloat fCurrentHeight;
-@property(nonatomic, readonly) CGFloat fHorizLayoutHeight;
-@property(nonatomic, readonly) CGFloat fHorizLayoutWidth;
-@property(nonatomic, readonly) CGFloat fVertLayoutHeight;
-
 @end
 
 @implementation InfoActivityViewController
@@ -73,8 +66,15 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
 
     self.fTransferView = [self makeTransferView];
     self.fDatesView = [self makeDatesView];
+    self.fErrorMessageView = [NSTextField wrappingLabelWithString:@""];
+    self.fErrorMessageView.selectable = YES;
+    self.fErrorMessageView.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
+    self.fErrorMessageView.textColor = NSColor.systemRedColor;
+    self.fErrorMessageView.hidden = YES;
+    [self.fErrorMessageView setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow
+                                                     forOrientation:NSLayoutConstraintOrientationHorizontal];
 
-    self.fActivityStackView = [NSStackView stackViewWithViews:@[ self.fTransferView, self.fDatesView ]];
+    self.fActivityStackView = [NSStackView stackViewWithViews:@[ self.fTransferView, self.fErrorMessageView, self.fDatesView ]];
     self.fActivityStackView.orientation = NSUserInterfaceLayoutOrientationVertical;
     self.fActivityStackView.alignment = NSLayoutAttributeLeading;
     self.fActivityStackView.distribution = NSStackViewDistributionGravityAreas;
@@ -84,21 +84,20 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
     [root addSubview:self.fActivityStackView];
 
     [NSLayoutConstraint activateConstraints:@[
+        [root.bottomAnchor constraintEqualToAnchor:self.fActivityStackView.bottomAnchor constant:kStackViewInset],
         [self.fActivityStackView.topAnchor constraintEqualToAnchor:root.topAnchor constant:kStackViewInset],
         [self.fActivityStackView.leadingAnchor constraintEqualToAnchor:root.leadingAnchor constant:kStackViewInset],
-        [root.trailingAnchor constraintGreaterThanOrEqualToAnchor:self.fActivityStackView.trailingAnchor constant:kStackViewInset],
+        [root.trailingAnchor constraintEqualToAnchor:self.fActivityStackView.trailingAnchor constant:kStackViewInset],
+        [self.fTransferView.widthAnchor constraintEqualToAnchor:self.fActivityStackView.widthAnchor],
+        [self.fErrorMessageView.widthAnchor constraintEqualToAnchor:self.fActivityStackView.widthAnchor],
+        [self.fDatesView.widthAnchor constraintEqualToAnchor:self.fActivityStackView.widthAnchor],
+        [self.fStateField.leadingAnchor constraintEqualToAnchor:self.fDateAddedField.leadingAnchor],
     ]];
-
-    // keeps the sections at their fitting width when the window is wider
-    NSLayoutConstraint* compact = [self.fActivityStackView.widthAnchor constraintEqualToConstant:0.0];
-    compact.priority = NSLayoutPriorityDefaultLow;
-    compact.active = YES;
 }
 
 - (void)viewDidLoad
 {
     [super viewDidLoad];
-    [self checkWindowSize];
 
     NSClickGestureRecognizer* gesture = [[NSClickGestureRecognizer alloc] initWithTarget:self
                                                                                   action:@selector(togglePiecesViewAvailability:)];
@@ -114,23 +113,12 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
 
     NSGridView* grid = [self makeTransferGrid];
     NSView* piecesColumn = [self makePiecesColumn];
-    NSView* errorRow = [self makeErrorRow];
 
     grid.translatesAutoresizingMaskIntoConstraints = NO;
     piecesColumn.translatesAutoresizingMaskIntoConstraints = NO;
-    errorRow.translatesAutoresizingMaskIntoConstraints = NO;
 
     [container addSubview:grid];
     [container addSubview:piecesColumn];
-    [container addSubview:errorRow];
-
-    NSLayoutConstraint* errorInValueColumn = [self.fErrorMessageView.enclosingScrollView.leadingAnchor
-        constraintEqualToAnchor:self.fStateField.leadingAnchor];
-    errorInValueColumn.priority = NSLayoutPriorityDefaultHigh;
-
-    // the value column takes the room left of the pieces column, so Have truncates only when it must
-    NSLayoutConstraint* gridFillsRoom = [piecesColumn.leadingAnchor constraintEqualToAnchor:grid.trailingAnchor constant:8.0];
-    gridFillsRoom.priority = NSLayoutPriorityDefaultLow + 1;
 
     [NSLayoutConstraint activateConstraints:@[
         // grid — top-left
@@ -140,22 +128,15 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
         // pieces — right of grid
         [piecesColumn.topAnchor constraintEqualToAnchor:container.topAnchor constant:16.0],
         [piecesColumn.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
-        gridFillsRoom,
+        [piecesColumn.leadingAnchor constraintEqualToAnchor:grid.trailingAnchor constant:8],
 
-        // error — full width
-        [errorRow.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
-        [errorRow.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
-        [errorRow.bottomAnchor constraintEqualToAnchor:container.bottomAnchor constant:-12.0],
-
-        // the error row sits directly under the taller of the grid and the pieces column
-        [errorRow.topAnchor constraintGreaterThanOrEqualToAnchor:grid.bottomAnchor constant:2.0],
-        [errorRow.topAnchor constraintGreaterThanOrEqualToAnchor:piecesColumn.bottomAnchor constant:1.0],
-        errorInValueColumn
+        [container.bottomAnchor constraintGreaterThanOrEqualToAnchor:grid.bottomAnchor],
+        [container.bottomAnchor constraintGreaterThanOrEqualToAnchor:piecesColumn.bottomAnchor],
     ]];
 
-    NSLayoutConstraint* errorBelowGrid = [errorRow.topAnchor constraintEqualToAnchor:grid.bottomAnchor constant:2.0];
-    errorBelowGrid.priority = NSLayoutPriorityDefaultHigh - 1;
-    errorBelowGrid.active = YES;
+    NSLayoutConstraint* fit = [container.bottomAnchor constraintEqualToAnchor:grid.bottomAnchor];
+    fit.priority = NSLayoutPriorityDefaultLow;
+    fit.active = YES;
 
     return container;
 }
@@ -172,12 +153,9 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
     [NSLayoutConstraint activateConstraints:@[
         [grid.topAnchor constraintEqualToAnchor:container.topAnchor],
         [grid.leadingAnchor constraintEqualToAnchor:container.leadingAnchor],
-        [grid.trailingAnchor constraintLessThanOrEqualToAnchor:container.trailingAnchor constant:-12.0],
+        [grid.trailingAnchor constraintEqualToAnchor:container.trailingAnchor],
         [grid.bottomAnchor constraintEqualToAnchor:container.bottomAnchor],
-        [container.widthAnchor constraintGreaterThanOrEqualToConstant:139.0],
     ]];
-
-    [container.heightAnchor constraintEqualToConstant:128.0].active = YES;
 
     return container;
 }
@@ -198,15 +176,13 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
 
     self.fStateField = [self makeValueField];
     self.fProgressField = [self makeValueField];
+    self.fProgressField.font = [NSFont monospacedDigitSystemFontOfSize:12 weight:NSFontWeightSemibold];
+    self.fProgressField.textColor = NSColor.controlAccentColor;
     self.fHaveField = [self makeValueField];
     self.fDownloadedTotalField = [self makeValueField];
     self.fUploadedTotalField = [self makeValueField];
     self.fFailedHashField = [self makeValueField];
     self.fRatioField = [self makeValueField];
-
-    // the longest value: truncates rather than widening the inspector window
-    [self.fHaveField setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow - 1
-                                              forOrientation:NSLayoutConstraintOrientationHorizontal];
 
     NSGridView* grid = [NSGridView gridViewWithViews:@[
         @[ header ],
@@ -219,7 +195,7 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
         @[ ratioLabel, self.fRatioField ],
     ]];
 
-    grid.rowSpacing = 2.0;
+    grid.rowSpacing = 4.0;
     grid.columnSpacing = 8.0;
     grid.rowAlignment = NSGridRowAlignmentFirstBaseline;
 
@@ -258,8 +234,8 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
 
     [NSLayoutConstraint activateConstraints:@[
         [self.fPiecesView.topAnchor constraintEqualToAnchor:column.topAnchor],
-        [self.fPiecesView.leadingAnchor constraintEqualToAnchor:column.leadingAnchor],
-        [self.fPiecesView.trailingAnchor constraintEqualToAnchor:column.trailingAnchor],
+        [self.fPiecesView.centerXAnchor constraintEqualToAnchor:column.centerXAnchor],
+        [column.widthAnchor constraintGreaterThanOrEqualToAnchor:self.fPiecesView.widthAnchor],
         [self.fPiecesView.widthAnchor constraintEqualToConstant:93.0],
         [self.fPiecesView.heightAnchor constraintEqualToConstant:93.0],
 
@@ -270,40 +246,6 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
     ]];
 
     return column;
-}
-
-- (NSView*)makeErrorRow
-{
-    NSView* row = [[NSView alloc] initWithFrame:NSZeroRect];
-    row.translatesAutoresizingMaskIntoConstraints = NO;
-
-    NSTextField* errorLabel = [self makeCaptionLabel:LStr(@"Error:")];
-
-    NSScrollView* scroll = [NSTextView scrollableTextView];
-    scroll.translatesAutoresizingMaskIntoConstraints = NO;
-    scroll.borderType = NSBezelBorder;
-    scroll.verticalScroller.controlSize = NSControlSizeSmall;
-
-    self.fErrorMessageView = scroll.documentView;
-    self.fErrorMessageView.editable = NO;
-    self.fErrorMessageView.richText = NO;
-
-    [row addSubview:errorLabel];
-    [row addSubview:scroll];
-
-    [NSLayoutConstraint activateConstraints:@[
-        [errorLabel.leadingAnchor constraintGreaterThanOrEqualToAnchor:row.leadingAnchor],
-        [errorLabel.topAnchor constraintEqualToAnchor:row.topAnchor],
-
-        [scroll.leadingAnchor constraintEqualToAnchor:errorLabel.trailingAnchor constant:8.0],
-        [scroll.trailingAnchor constraintEqualToAnchor:row.trailingAnchor],
-        [scroll.topAnchor constraintEqualToAnchor:row.topAnchor],
-        [scroll.bottomAnchor constraintEqualToAnchor:row.bottomAnchor],
-        [scroll.heightAnchor constraintEqualToConstant:58.0],
-        [scroll.widthAnchor constraintGreaterThanOrEqualToConstant:247.0],
-    ]];
-
-    return row;
 }
 
 #pragma mark - Dates grid
@@ -335,14 +277,14 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
         @[ seedingLabel, self.fSeedTimeField ],
     ]];
 
-    grid.rowSpacing = 2.0;
+    grid.rowSpacing = 4.0;
     grid.columnSpacing = 8.0;
     grid.rowAlignment = NSGridRowAlignmentFirstBaseline;
 
     [grid mergeCellsInHorizontalRange:NSMakeRange(0, 2) verticalRange:NSMakeRange(0, 1)];
     [grid mergeCellsInHorizontalRange:NSMakeRange(0, 2) verticalRange:NSMakeRange(4, 1)];
 
-    [grid rowAtIndex:4].topPadding = 18.0;
+    [grid rowAtIndex:4].topPadding = 12.0;
 
     [grid columnAtIndex:0].xPlacement = NSGridCellPlacementTrailing;
     [grid columnAtIndex:1].xPlacement = NSGridCellPlacementFill;
@@ -357,7 +299,7 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
 - (NSTextField*)makeSectionLabel:(NSString*)title
 {
     NSTextField* tf = [NSTextField labelWithString:title];
-    tf.font = [NSFont boldSystemFontOfSize:NSFont.smallSystemFontSize];
+    tf.font = [NSFont systemFontOfSize:12 weight:NSFontWeightSemibold];
     tf.translatesAutoresizingMaskIntoConstraints = NO;
     return tf;
 }
@@ -366,6 +308,7 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
 {
     NSTextField* tf = [NSTextField labelWithString:title];
     tf.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
+    tf.textColor = NSColor.secondaryLabelColor;
     tf.alignment = NSTextAlignmentRight;
     tf.translatesAutoresizingMaskIntoConstraints = NO;
     [tf setContentHuggingPriority:NSLayoutPriorityRequired forOrientation:NSLayoutConstraintOrientationHorizontal];
@@ -382,7 +325,10 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
 
     tf.drawsBackground = NO;
     tf.font = [NSFont systemFontOfSize:NSFont.smallSystemFontSize];
-    tf.lineBreakMode = NSLineBreakByTruncatingTail;
+    tf.usesSingleLineMode = NO;
+    tf.cell.wraps = YES;
+    tf.lineBreakMode = NSLineBreakByWordWrapping;
+    [tf setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow forOrientation:NSLayoutConstraintOrientationHorizontal];
     tf.placeholderString = LStr(@"N/A");
     [tf setContentHuggingPriority:249 forOrientation:NSLayoutConstraintOrientationHorizontal];
     [tf setContentHuggingPriority:750 forOrientation:NSLayoutConstraintOrientationVertical];
@@ -398,75 +344,6 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
     formatter.doesRelativeDateFormatting = YES;
     tf.formatter = formatter;
     return tf;
-}
-
-- (CGFloat)fHorizLayoutHeight
-{
-    return self.fTransferView.fittingSize.height + 2 * kStackViewInset;
-}
-
-- (CGFloat)fHorizLayoutWidth
-{
-    return self.fTransferView.fittingSize.width + self.fDatesView.fittingSize.width + (2 * kStackViewInset) + kStackViewHorizontalSpacing;
-}
-
-- (CGFloat)fVertLayoutHeight
-{
-    return self.fTransferView.fittingSize.height + self.fDatesView.fittingSize.height + (2 * kStackViewInset) + kStackViewVerticalSpacing;
-}
-
-- (CGFloat)fHeightChange
-{
-    return self.oldHeight - self.fCurrentHeight;
-}
-
-- (NSRect)viewRect
-{
-    NSRect viewRect = self.view.frame;
-
-    CGFloat difference = self.fHeightChange;
-    viewRect.size.height -= difference;
-
-    return viewRect;
-}
-
-- (void)checkLayout
-{
-    if (NSWidth(self.view.window.frame) >= self.fHorizLayoutWidth + 1) {
-        self.fActivityStackView.orientation = NSUserInterfaceLayoutOrientationHorizontal;
-
-        //add some padding between views in horizontal layout
-        self.fActivityStackView.spacing = kStackViewHorizontalSpacing;
-        self.fCurrentHeight = self.fHorizLayoutHeight;
-    } else {
-        self.fActivityStackView.orientation = NSUserInterfaceLayoutOrientationVertical;
-        self.fActivityStackView.spacing = kStackViewVerticalSpacing;
-        self.fCurrentHeight = self.fVertLayoutHeight;
-    }
-}
-
-- (void)checkWindowSize
-{
-    self.oldHeight = self.fCurrentHeight;
-
-    [self updateWindowLayout];
-}
-
-- (void)updateWindowLayout
-{
-    [self checkLayout];
-
-    CGFloat difference = self.fHeightChange;
-
-    NSRect windowRect = self.view.window.frame;
-    windowRect.origin.y += difference;
-    windowRect.size.height -= difference;
-
-    self.view.window.minSize = NSMakeSize(self.view.window.minSize.width, NSHeight(windowRect));
-    self.view.window.maxSize = NSMakeSize(FLT_MAX, NSHeight(windowRect));
-
-    self.view.frame = [self viewRect];
-    [self.view.window setFrame:windowRect display:YES animate:YES];
 }
 
 - (void)setInfoForTorrents:(NSArray<Torrent*>*)torrents
@@ -544,8 +421,10 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
         self.fProgressField.stringValue = progressString;
 
         NSString* errorMessage = torrent.errorMessage;
-        if (![errorMessage isEqualToString:self.fErrorMessageView.string])
-            self.fErrorMessageView.string = errorMessage;
+        self.fErrorMessageView.hidden = errorMessage.length == 0;
+        if (errorMessage.length > 0) {
+            self.fErrorMessageView.stringValue = [NSString stringWithFormat:@"%@ %@", LStr(@"Error:"), errorMessage];
+        }
 
         self.fDateCompletedField.objectValue = torrent.dateCompleted;
 
@@ -623,7 +502,7 @@ static CGFloat const kStackViewVerticalSpacing = 8.0;
         self.fStateField.stringValue = @"";
         self.fProgressField.stringValue = @"";
 
-        self.fErrorMessageView.string = @"";
+        self.fErrorMessageView.hidden = YES;
 
         //using [field setStringValue: @""] causes "December 31, 1969 7:00 PM" to be displayed, at least on 10.7.3
         self.fDateAddedField.objectValue = @"";

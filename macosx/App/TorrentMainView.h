@@ -8,6 +8,7 @@
 
 @interface TorrentMainView : NSView
 
+@property(nonatomic, strong, readonly) NSView* listView;
 @property(nonatomic, strong, readonly) NSScrollView* scrollView;
 @property(nonatomic, strong, readonly) TorrentTableView* tableView;
 @property(nonatomic, strong, readonly) NSView* bottomBar;
@@ -17,5 +18,7 @@
 @property(nonatomic, strong, readonly) NSButton* speedLimitButton;
 @property(nonatomic, strong, readonly) NSButton* clearCompletedButton;
 @property(nonatomic, strong, readonly) NSBox* separator;
+
+- (void)installSplitView:(NSView*)splitView;
 
 @end

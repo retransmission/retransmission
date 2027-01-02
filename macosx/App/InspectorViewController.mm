@@ -2,7 +2,7 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
-#import "InfoWindowController.h"
+#import "InspectorViewController.h"
 #import "InfoViewController.h"
 #import "InfoGeneralViewController.h"
 #import "InfoActivityViewController.h"
@@ -23,8 +23,6 @@ static TabIdentifier const TabIdentifierPeers = @"Peers";
 static TabIdentifier const TabIdentifierFiles = @"Files";
 static TabIdentifier const TabIdentifierOptions = @"Options";
 
-static CGFloat const kTabMinHeight = 250;
-
 static NSInteger const kInvalidTag = -99;
 
 typedef NS_ENUM(NSUInteger, TabTag) {
@@ -36,11 +34,11 @@ typedef NS_ENUM(NSUInteger, TabTag) {
     TabTagOptions = 5
 };
 
-@interface InfoWindowController ()<NSWindowDelegate>
+@interface InspectorViewController ()
 
 @property(nonatomic, copy) NSArray<Torrent*>* fTorrents;
 
-@property(nonatomic) CGFloat fMinWindowWidth;
+@property(nonatomic) NSView* fTabContent;
 
 @property(nonatomic) NSViewController<InfoViewController>* fViewController;
 @property(nonatomic) NSInteger fCurrentTabTag;
@@ -57,47 +55,31 @@ typedef NS_ENUM(NSUInteger, TabTag) {
 @property(nonatomic) NSTextField* fNameField;
 @property(nonatomic) NSTextField* fBasicInfoField;
 @property(nonatomic) NSTextField* fNoneSelectedField;
+@property(nonatomic) NSStackView* fEmptyState;
 
 @end
 
-@implementation InfoWindowController
+@implementation InspectorViewController
 
-- (instancetype)init
+- (void)loadView
 {
-    self = [super initWithWindow:nil];
-    if (self) {
-        [self setupWindow];
-        [self setupUI];
-        [self setupConstraints];
-        [self configureInitialState];
-    }
-    return self;
+    self.view = [[NSView alloc] initWithFrame:NSMakeRect(0, 0, 350, 480)];
+    [self setupUI];
+    [self setupConstraints];
 }
 
-- (void)setupWindow
+- (void)viewDidLoad
 {
-    NSPanel* window = [[NSPanel alloc] initWithContentRect:NSMakeRect(897, 867, 403, 77)
-                                                 styleMask:(NSWindowStyleMaskTitled | NSWindowStyleMaskClosable | NSWindowStyleMaskMiniaturizable |
-                                                            NSWindowStyleMaskResizable | NSWindowStyleMaskUtilityWindow)
-                                                   backing:NSBackingStoreBuffered
-                                                     defer:YES];
-
-    window.title = NSLocalizedString(@"Inspector", "Inspector -> title");
-    window.restorable = NO;
-    window.tabbingMode = NSWindowTabbingModeDisallowed;
-    window.minSize = NSMakeSize(350, 77);
-    window.delegate = self;
-
-    self.window = window;
+    [super viewDidLoad];
+    [self configureInitialState];
 }
 
 - (void)setupUI
 {
-    NSView* contentView = self.window.contentView;
+    NSView* contentView = self.view;
 
     self.fImageView = [[NSImageView alloc] init];
     self.fImageView.translatesAutoresizingMaskIntoConstraints = NO;
-    self.fImageView.image = [NSImage imageNamed:NSImageNameApplicationIcon];
     [contentView addSubview:self.fImageView];
 
     self.fNameField = [NSTextField labelWithString:@""];
@@ -110,17 +92,23 @@ typedef NS_ENUM(NSUInteger, TabTag) {
     [contentView addSubview:self.fNameField];
     self.fNoneSelectedField = [NSTextField labelWithString:@""];
     self.fNoneSelectedField.translatesAutoresizingMaskIntoConstraints = NO;
-    self.fNoneSelectedField.lineBreakMode = NSLineBreakByTruncatingTail;
-    [self.fNoneSelectedField setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow - 1
-                                                      forOrientation:NSLayoutConstraintOrientationHorizontal];
-    self.fNoneSelectedField.font = [NSFont systemFontOfSize:0 weight:NSFontWeightBold];
-    [contentView addSubview:self.fNoneSelectedField];
+    self.fNoneSelectedField.textColor = NSColor.secondaryLabelColor;
+    self.fNoneSelectedField.font = [NSFont systemFontOfSize:0 weight:NSFontWeightSemibold];
+    NSImageView* symbol = [NSImageView imageViewWithImage:[NSImage re_symbolNamed:@"sidebar.right" pointSize:32
+                                                                           weight:NSFontWeightRegular]];
+    symbol.contentTintColor = NSColor.tertiaryLabelColor;
+    self.fEmptyState = [NSStackView stackViewWithViews:@[ symbol, self.fNoneSelectedField ]];
+    self.fEmptyState.orientation = NSUserInterfaceLayoutOrientationVertical;
+    self.fEmptyState.translatesAutoresizingMaskIntoConstraints = NO;
+    [contentView addSubview:self.fEmptyState];
+
     self.fBasicInfoField = [NSTextField labelWithString:@""];
     self.fBasicInfoField.translatesAutoresizingMaskIntoConstraints = NO;
     self.fBasicInfoField.selectable = YES;
     self.fBasicInfoField.lineBreakMode = NSLineBreakByTruncatingTail;
     [self.fBasicInfoField setContentCompressionResistancePriority:NSLayoutPriorityDefaultLow - 1
                                                    forOrientation:NSLayoutConstraintOrientationHorizontal];
+    self.fBasicInfoField.textColor = NSColor.secondaryLabelColor;
     self.fBasicInfoField.font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
     [contentView addSubview:self.fBasicInfoField];
 
@@ -137,7 +125,7 @@ typedef NS_ENUM(NSUInteger, TabTag) {
 
 - (void)setupConstraints
 {
-    NSView* contentView = self.window.contentView;
+    NSView* contentView = self.view;
 
     [NSLayoutConstraint activateConstraints:@[
         [self.fImageView.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:10],
@@ -153,43 +141,20 @@ typedef NS_ENUM(NSUInteger, TabTag) {
         [self.fBasicInfoField.topAnchor constraintEqualToAnchor:self.fNameField.bottomAnchor],
         [contentView.trailingAnchor constraintEqualToAnchor:self.fBasicInfoField.trailingAnchor constant:10],
 
-        [self.fNoneSelectedField.leadingAnchor constraintEqualToAnchor:self.fImageView.trailingAnchor constant:8],
-        [self.fNoneSelectedField.centerYAnchor constraintEqualToAnchor:self.fImageView.centerYAnchor],
-        [contentView.trailingAnchor constraintEqualToAnchor:self.fNoneSelectedField.trailingAnchor constant:10],
+        [self.fEmptyState.centerXAnchor constraintEqualToAnchor:contentView.centerXAnchor],
+        [self.fEmptyState.centerYAnchor constraintEqualToAnchor:contentView.centerYAnchor],
+        [self.fEmptyState.widthAnchor constraintLessThanOrEqualToAnchor:contentView.widthAnchor constant:-20],
 
         [self.fTabs.leadingAnchor constraintEqualToAnchor:contentView.leadingAnchor constant:10],
         [contentView.trailingAnchor constraintEqualToAnchor:self.fTabs.trailingAnchor constant:10],
-        [self.fTabs.topAnchor constraintEqualToAnchor:contentView.topAnchor constant:48],
-        [self.fTabs.heightAnchor constraintEqualToConstant:22]
+        [self.fTabs.topAnchor constraintEqualToAnchor:contentView.topAnchor constant:52],
+        [self.fTabs.heightAnchor constraintEqualToConstant:24]
     ]];
 }
 
 - (void)configureInitialState
 {
-    NSPanel* window = (NSPanel*)self.window;
-
     self.fNoneSelectedField.stringValue = NSLocalizedString(@"No Torrents Selected", "Inspector -> selected torrents");
-
-    window.floatingPanel = NO;
-    CGFloat const windowHeight = NSHeight(window.frame);
-    self.fMinWindowWidth = window.minSize.width;
-
-    [window setFrameAutosaveName:@"InspectorWindow"];
-    [window setFrameUsingName:@"InspectorWindow"];
-
-    NSRect windowRect = window.frame;
-    windowRect.origin.y -= windowHeight - NSHeight(windowRect);
-    windowRect.size.height = windowHeight;
-    [window setFrame:windowRect display:NO];
-
-    // Any click makes the inspector the key window.
-    // Table views return NO from needsPanelToBecomeKey.
-    // Without this, the file, tracker and web seed lists would not focus it.
-    window.becomesKeyOnlyIfNeeded = NO;
-
-    //disable green maximise window button
-    //https://github.com/transmission/transmission/issues/3486
-    [[window standardWindowButton:NSWindowZoomButton] setEnabled:NO];
 
     void (^setImageAndToolTipForSegment)(NSImage*, NSString*, NSInteger) = ^(NSImage* image, NSString* toolTip, NSInteger segment) {
         image.accessibilityDescription = toolTip;
@@ -244,31 +209,13 @@ typedef NS_ENUM(NSUInteger, TabTag) {
 
     self.fTabs.selectedSegment = tag;
     [self setTab:nil];
-    [self setInfoForTorrents:@[]];
+    self.fTorrents = self.fTorrents ?: @[];
+    [self resetInfo];
 
     NSNotificationCenter* nc = NSNotificationCenter.defaultCenter;
     [nc addObserver:self selector:@selector(resetInfoForTorrent:) name:@"ResetInspector" object:nil];
     [nc addObserver:self selector:@selector(updateInfoStats) name:@"UpdateStats" object:nil];
     [nc addObserver:self selector:@selector(updateOptions) name:@"UpdateOptions" object:nil];
-
-    // setTab: removes this observer while it resizes the window and re-adds it afterward.
-    [nc addObserver:self selector:@selector(windowWasResized:) name:NSWindowDidResizeNotification object:self.window];
-}
-
-- (void)dealloc
-{
-    if ([_fViewController respondsToSelector:@selector(saveViewSize)]) {
-        [_fViewController saveViewSize];
-    }
-}
-
-- (void)windowWasResized:(NSNotification*)notification
-{
-    if (self.fViewController == self.fOptionsViewController) {
-        [self.fOptionsViewController checkWindowSize];
-    } else if (self.fViewController == self.fActivityViewController) {
-        [self.fActivityViewController checkWindowSize];
-    }
 }
 
 - (void)setInfoForTorrents:(NSArray<Torrent*>*)torrents
@@ -293,20 +240,6 @@ typedef NS_ENUM(NSUInteger, TabTag) {
     [self setInfoForTorrents:remaining];
 }
 
-- (NSRect)windowWillUseStandardFrame:(NSWindow*)window defaultFrame:(NSRect)defaultFrame
-{
-    NSRect windowRect = window.frame;
-    windowRect.size.width = window.minSize.width;
-    return windowRect;
-}
-
-- (void)windowWillClose:(NSNotification*)notification
-{
-    if (self.fCurrentTabTag == TabTagFile && ([QLPreviewPanel sharedPreviewPanelExists] && [QLPreviewPanel sharedPreviewPanel].visible)) {
-        [[QLPreviewPanel sharedPreviewPanel] reloadData];
-    }
-}
-
 - (void)setTab:(id)sender
 {
     NSInteger const oldTabTag = self.fCurrentTabTag;
@@ -315,25 +248,14 @@ typedef NS_ENUM(NSUInteger, TabTag) {
         return;
     }
 
-    //remove window resize notification
-    [NSNotificationCenter.defaultCenter removeObserver:self name:NSWindowDidResizeNotification object:self.window];
-
-    //take care of old view
-    CGFloat oldHeight = 0;
     if (oldTabTag != kInvalidTag) {
-        if ([self.fViewController respondsToSelector:@selector(saveViewSize)]) {
-            [self.fViewController saveViewSize];
-        }
-
         if ([self.fViewController respondsToSelector:@selector(clearView)]) {
             [self.fViewController clearView];
         }
 
-        NSView* oldView = self.fViewController.view;
-        oldHeight = NSHeight(oldView.frame);
-
-        //remove old view
-        [oldView removeFromSuperview];
+        [self.fViewController.view removeFromSuperview];
+        [self.fTabContent removeFromSuperview];
+        [self.fViewController removeFromParentViewController];
     }
 
     //set new tab item
@@ -400,97 +322,56 @@ typedef NS_ENUM(NSUInteger, TabTag) {
 
     [NSUserDefaults.standardUserDefaults setObject:identifier forKey:@"InspectorSelected"];
 
-    NSWindow* window = self.window;
-
-    window.title = [NSString stringWithFormat:@"%@ — %@", self.fViewController.title, NSLocalizedString(@"Inspector", "Inspector -> title")];
-
+    [self addChildViewController:self.fViewController];
     NSView* view = self.fViewController.view;
-
+    view.translatesAutoresizingMaskIntoConstraints = NO;
     [self.fViewController updateInfo];
 
-    NSRect windowRect = window.frame, viewRect = view.frame;
-    CGFloat minWindowWidth = MAX(self.fMinWindowWidth, view.fittingSize.width);
+    if (self.fCurrentTabTag == TabTagGeneral || self.fCurrentTabTag == TabTagActivity || self.fCurrentTabTag == TabTagOptions) {
+        NSScrollView* scroll = [[NSScrollView alloc] init];
+        scroll.translatesAutoresizingMaskIntoConstraints = NO;
+        scroll.hasVerticalScroller = YES;
+        scroll.autohidesScrollers = YES;
+        scroll.drawsBackground = NO;
+        // Keep short forms at the top even when the clip view is taller than the form.
+        NSView* document = [[NSView alloc] init];
+        document.translatesAutoresizingMaskIntoConstraints = NO;
+        scroll.documentView = document;
+        [document addSubview:view];
 
-    //special case for Activity and Options views
-    if (self.fViewController == self.fActivityViewController) {
-        [self.fActivityViewController setOldHeight:oldHeight];
-        [self.fActivityViewController checkLayout];
-
-        minWindowWidth = MAX(self.fMinWindowWidth, self.fActivityViewController.fTransferView.frame.size.width);
-        viewRect = [self.fActivityViewController viewRect];
-    } else if (self.fViewController == self.fOptionsViewController) {
-        [self.fOptionsViewController setOldHeight:oldHeight];
-        [self.fOptionsViewController checkLayout];
-
-        minWindowWidth = MAX(self.fMinWindowWidth, self.fOptionsViewController.fPriorityView.fittingSize.width);
-        viewRect = [self.fOptionsViewController viewRect];
-    }
-
-    CGFloat const viewHeightDifference = NSHeight(viewRect) - oldHeight;
-    windowRect.origin.y -= viewHeightDifference;
-    windowRect.size.height += viewHeightDifference;
-    windowRect.size.width = MAX(NSWidth(windowRect), minWindowWidth);
-
-    if ([self.fViewController respondsToSelector:@selector(saveViewSize)]) //a little bit hacky, but avoids requiring an extra method
-    {
-        if (window.screen) {
-            CGFloat const screenHeight = NSHeight(window.screen.visibleFrame);
-            if (NSHeight(windowRect) > screenHeight) {
-                CGFloat const windowHeightDifference = screenHeight - NSHeight(windowRect);
-                windowRect.origin.y -= windowHeightDifference;
-                windowRect.size.height += windowHeightDifference;
-
-                viewRect.size.height += windowHeightDifference;
-            }
-        }
-
-        window.minSize = NSMakeSize(minWindowWidth, NSHeight(windowRect) - NSHeight(viewRect) + kTabMinHeight);
-        window.maxSize = NSMakeSize(FLT_MAX, FLT_MAX);
+        NSClipView* clip = scroll.contentView;
+        NSLayoutConstraint* height = [document.heightAnchor constraintEqualToAnchor:clip.heightAnchor];
+        height.priority = NSLayoutPriorityDefaultLow;
+        [NSLayoutConstraint activateConstraints:@[
+            [document.leadingAnchor constraintEqualToAnchor:clip.leadingAnchor],
+            [document.topAnchor constraintEqualToAnchor:clip.topAnchor],
+            [document.widthAnchor constraintEqualToAnchor:clip.widthAnchor],
+            [document.heightAnchor constraintGreaterThanOrEqualToAnchor:clip.heightAnchor],
+            height,
+            [view.leadingAnchor constraintEqualToAnchor:document.leadingAnchor],
+            [view.trailingAnchor constraintEqualToAnchor:document.trailingAnchor],
+            [view.topAnchor constraintEqualToAnchor:document.topAnchor],
+            [document.heightAnchor constraintGreaterThanOrEqualToAnchor:view.heightAnchor],
+        ]];
+        self.fTabContent = scroll;
     } else {
-        window.minSize = NSMakeSize(minWindowWidth, NSHeight(windowRect));
-        window.maxSize = NSMakeSize(FLT_MAX, NSHeight(windowRect));
+        self.fTabContent = view;
     }
 
-    viewRect.size.width = NSWidth(windowRect);
-    view.frame = viewRect;
-
-    if (self.fViewController == self.fActivityViewController) {
-        self.fActivityViewController.view.hidden = YES;
-
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [self.fActivityViewController updateWindowLayout];
-            self.fActivityViewController.view.hidden = NO;
-        });
-    } else if (self.fViewController == self.fOptionsViewController) {
-        self.fOptionsViewController.view.hidden = YES;
-
-        dispatch_async(dispatch_get_main_queue(), ^{
-            [self.fOptionsViewController updateWindowLayout];
-            self.fOptionsViewController.view.hidden = NO;
-        });
-    } else {
-        [window setFrame:windowRect display:YES animate:oldTabTag != kInvalidTag];
-    }
-
-    [window.contentView addSubview:view];
-
-    [window.contentView addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"H:|-0-[view]-0-|" options:0 metrics:nil
-                                                                                 views:@{ @"view" : view }]];
-    [window.contentView
-        addConstraints:[NSLayoutConstraint constraintsWithVisualFormat:@"V:[tabs]-0-[view]-0-|" options:0 metrics:nil
-                                                                 views:@{ @"tabs" : self.fTabs, @"view" : view }]];
+    NSView* content = self.fTabContent;
+    content.hidden = self.fTorrents.count == 0;
+    [self.view addSubview:content];
+    [NSLayoutConstraint activateConstraints:@[
+        [content.leadingAnchor constraintEqualToAnchor:self.view.leadingAnchor],
+        [content.trailingAnchor constraintEqualToAnchor:self.view.trailingAnchor],
+        [content.topAnchor constraintEqualToAnchor:self.fTabs.bottomAnchor constant:6],
+        [content.bottomAnchor constraintEqualToAnchor:self.view.bottomAnchor],
+    ]];
 
     if ((self.fCurrentTabTag == TabTagFile || oldTabTag == TabTagFile) &&
         ([QLPreviewPanel sharedPreviewPanelExists] && [QLPreviewPanel sharedPreviewPanel].visible)) {
         [[QLPreviewPanel sharedPreviewPanel] reloadData];
     }
-
-    //add window resize notification
-    dispatch_async(dispatch_get_main_queue(), ^{
-        [NSNotificationCenter.defaultCenter addObserver:self selector:@selector(windowWasResized:)
-                                                   name:NSWindowDidResizeNotification
-                                                 object:self.window];
-    });
 }
 
 - (void)setNextTab
@@ -541,7 +422,9 @@ typedef NS_ENUM(NSUInteger, TabTag) {
 
 - (BOOL)canQuickLook
 {
-    if (self.fCurrentTabTag != TabTagFile || !self.window.visible) {
+    NSResponder* responder = self.isViewLoaded ? self.view.window.firstResponder : nil;
+    if (self.fCurrentTabTag != TabTagFile || ![responder isKindOfClass:NSView.class] ||
+        ![(NSView*)responder isDescendantOf:self.fFileViewController.view]) {
         return NO;
     }
 
@@ -558,6 +441,11 @@ typedef NS_ENUM(NSUInteger, TabTag) {
 - (void)resetInfo
 {
     NSUInteger const numberSelected = self.fTorrents.count;
+    BOOL const empty = numberSelected == 0;
+    self.fEmptyState.hidden = !empty;
+    self.fImageView.hidden = empty;
+    self.fTabContent.hidden = empty;
+    self.fTabs.hidden = empty;
     if (numberSelected != 1) {
         if (numberSelected > 0) {
             self.fImageView.image = [NSImage re_symbolNamed:@"doc.on.doc.fill" pointSize:20.0 weight:NSFontWeightBold];
@@ -616,11 +504,7 @@ typedef NS_ENUM(NSUInteger, TabTag) {
             }
             self.fBasicInfoField.hidden = NO;
 
-            self.fNoneSelectedField.hidden = YES;
         } else {
-            self.fImageView.image = [NSImage imageNamed:NSImageNameApplicationIcon];
-            self.fNoneSelectedField.hidden = NO;
-
             self.fNameField.hidden = YES;
             self.fBasicInfoField.hidden = YES;
         }
@@ -659,8 +543,6 @@ typedef NS_ENUM(NSUInteger, TabTag) {
             self.fBasicInfoField.toolTip = nil;
         }
         self.fBasicInfoField.hidden = NO;
-
-        self.fNoneSelectedField.hidden = YES;
     }
 
     [self.fGeneralViewController setInfoForTorrents:self.fTorrents];

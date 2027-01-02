@@ -2,20 +2,77 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
-@import QuartzCore;
-
 #include <libtransmission/types.h>
 
 #import "InfoPeersViewController.h"
 #import "NSStringAdditions.h"
+#import "InspectorTableScrollView.h"
 #import "Torrent.h"
 #import "NSImageAdditions.h"
 #import "PeersViews.h"
 
-static NSString* const kAnimationIdKey = @"animationId";
-static NSString* const kWebSeedAnimationId = @"webSeed";
+@interface WebSeedTableView : NSTableView
+@end
 
-@interface InfoPeersViewController ()<CAAnimationDelegate, NSTableViewDataSource, NSTableViewDelegate, NSMenuItemValidation>
+@implementation WebSeedTableView
+
+- (void)layout
+{
+    [super layout];
+
+    CGFloat const width = NSWidth(self.enclosingScrollView.contentView.bounds);
+    if (width > 0 && self.numberOfColumns == 2) {
+        NSTableColumn* address = [self tableColumnWithIdentifier:@"Address"];
+        // Restored column widths can exceed the viewport even without a horizontal scroller.
+        CGFloat const delta = width - NSMaxX([self rectOfColumn:self.numberOfColumns - 1]);
+        CGFloat const target = MAX(address.minWidth, address.width + delta);
+        if (address.width != target) {
+            address.width = target;
+        }
+    }
+}
+
+@end
+
+@interface PeerTablesSplitView : NSSplitView
+@property(nonatomic) CGFloat dragOffset;
+@end
+
+@implementation PeerTablesSplitView
+
+- (BOOL)mouseDownCanMoveWindow
+{
+    return NO;
+}
+
+- (void)mouseDown:(NSEvent*)event
+{
+    self.dragOffset = [self convertPoint:event.locationInWindow fromView:nil].y - NSMaxY(self.arrangedSubviews.firstObject.frame);
+}
+
+- (void)mouseDragged:(NSEvent*)event
+{
+    if (self.arrangedSubviews.count == 2) {
+        CGFloat const y = [self convertPoint:event.locationInWindow fromView:nil].y;
+        [self setPosition:y - self.dragOffset ofDividerAtIndex:0];
+    }
+}
+
+- (CGFloat)dividerThickness
+{
+    return 12;
+}
+
+- (void)drawDividerInRect:(NSRect)rect
+{
+    [NSColor.tertiaryLabelColor setFill];
+    NSRect const grip = NSMakeRect(NSMidX(rect) - 14, NSMidY(rect) - 1.5, 28, 3);
+    [[NSBezierPath bezierPathWithRoundedRect:grip xRadius:1.5 yRadius:1.5] fill];
+}
+
+@end
+
+@interface InfoPeersViewController ()<NSSplitViewDelegate, NSTableViewDataSource, NSTableViewDelegate, NSMenuItemValidation>
 
 @property(nonatomic, copy) NSArray<Torrent*>* fTorrents;
 
@@ -29,8 +86,9 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
 
 @property(nonatomic) NSTextField* fConnectedPeersField;
 
-@property(nonatomic) CGFloat fViewTopMargin;
-@property(nonatomic) NSLayoutConstraint* fWebSeedTableTopConstraint;
+@property(nonatomic) NSSplitView* fTables;
+@property(nonatomic) NSScrollView* fWebSeedScrollView;
+@property(nonatomic) CGFloat fWebSeedFraction;
 @property(nonatomic, readonly) NSArray<NSSortDescriptor*>* peerSortDescriptors;
 
 @end
@@ -75,24 +133,29 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
     containerView.wantsLayer = YES;
     self.view = containerView;
 
-    // setWebSeedTableHidden: reads this height before the first layout pass
-    NSScrollView* webSeedScrollView = [[NSScrollView alloc] initWithFrame:NSMakeRect(0, 0, 300, 72)];
-    webSeedScrollView.translatesAutoresizingMaskIntoConstraints = NO;
-    webSeedScrollView.autohidesScrollers = YES;
-    webSeedScrollView.hasHorizontalScroller = YES;
-    webSeedScrollView.hasVerticalScroller = YES;
-    webSeedScrollView.horizontalScroller.controlSize = NSControlSizeSmall;
-    webSeedScrollView.verticalScroller.controlSize = NSControlSizeSmall;
-    webSeedScrollView.borderType = NSBezelBorder;
-    [containerView addSubview:webSeedScrollView];
+    self.fWebSeedFraction = 1.0 / 3.0;
+    self.fTables = [[PeerTablesSplitView alloc] initWithFrame:containerView.bounds];
+    self.fTables.translatesAutoresizingMaskIntoConstraints = NO;
+    self.fTables.vertical = NO;
+    self.fTables.delegate = self;
+    [containerView addSubview:self.fTables];
 
-    NSTableView* webSeedTable = [[NSTableView alloc] init];
+    NSScrollView* webSeedScrollView = [[InspectorTableScrollView alloc] init];
+    self.fWebSeedScrollView = webSeedScrollView;
+    webSeedScrollView.autohidesScrollers = YES;
+    webSeedScrollView.horizontalScrollElasticity = NSScrollElasticityNone;
+    webSeedScrollView.hasVerticalScroller = YES;
+    webSeedScrollView.verticalScroller.controlSize = NSControlSizeSmall;
+
+    NSTableView* webSeedTable = [[WebSeedTableView alloc] init];
+    webSeedTable.style = NSTableViewStylePlain;
+    webSeedTable.intercellSpacing = NSMakeSize(3, 2);
     webSeedTable.allowsExpansionToolTips = YES;
-    webSeedTable.usesAlternatingRowBackgroundColors = YES;
+    webSeedTable.backgroundColor = NSColor.clearColor;
     webSeedTable.allowsMultipleSelection = YES;
     webSeedTable.allowsTypeSelect = NO;
-    webSeedTable.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
-    webSeedTable.rowHeight = 14;
+    webSeedTable.columnAutoresizingStyle = NSTableViewFirstColumnOnlyAutoresizingStyle;
+    webSeedTable.rowHeight = 20;
     webSeedTable.dataSource = self;
     webSeedTable.delegate = self;
 
@@ -100,7 +163,7 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
 
     [self addColumnToTable:webSeedTable identifier:@"Address"
                      title:NSLocalizedString(@"Web Seeds", "inspector -> web seed table -> header")
-                     width:246
+                     width:215
                   minWidth:10
                   maxWidth:10000
             sortDescriptor:[NSSortDescriptor sortDescriptorWithKey:@"Address" ascending:YES
@@ -109,42 +172,48 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
 
     [self addColumnToTable:webSeedTable identifier:@"DL From"
                      title:NSLocalizedString(@"Down", "inspector -> web seed table -> header")
-                     width:38
+                     width:43
                   minWidth:18
                   maxWidth:60
             sortDescriptor:[NSSortDescriptor sortDescriptorWithKey:@"DL From Rate" ascending:YES selector:@selector(compare:)]
               resizingMask:NSTableColumnUserResizingMask];
 
     webSeedTable.autosaveTableColumns = YES;
-    webSeedTable.autosaveName = @"InspectorTableWebSeeds";
+    webSeedTable.autosaveName = @"InspectorSidebarWebSeeds";
+
+    NSTableColumn* downColumn = [webSeedTable tableColumnWithIdentifier:@"DL From"];
+    CGFloat const sortIndicatorWidth = 16;
+    CGFloat const headerWidth = ceil(downColumn.headerCell.cellSize.width) + sortIndicatorWidth;
+    downColumn.maxWidth = MAX(downColumn.maxWidth, headerWidth);
+    downColumn.minWidth = headerWidth;
 
     webSeedScrollView.documentView = webSeedTable;
     _fWebSeedTable = webSeedTable;
 
-    NSScrollView* peerScrollView = [[NSScrollView alloc] init];
-    peerScrollView.translatesAutoresizingMaskIntoConstraints = NO;
+    NSScrollView* peerScrollView = [[InspectorTableScrollView alloc] init];
     peerScrollView.autohidesScrollers = YES;
     peerScrollView.hasHorizontalScroller = YES;
     peerScrollView.hasVerticalScroller = YES;
     peerScrollView.horizontalScroller.controlSize = NSControlSizeSmall;
     peerScrollView.verticalScroller.controlSize = NSControlSizeSmall;
-    peerScrollView.borderType = NSBezelBorder;
-    [containerView addSubview:peerScrollView];
+    [self.fTables addArrangedSubview:peerScrollView];
 
     NSTableView* peerTable = [[NSTableView alloc] init];
+    peerTable.style = NSTableViewStylePlain;
+    peerTable.intercellSpacing = NSMakeSize(3, 2);
     peerTable.allowsExpansionToolTips = YES;
-    peerTable.usesAlternatingRowBackgroundColors = YES;
+    peerTable.backgroundColor = NSColor.clearColor;
     peerTable.allowsMultipleSelection = NO;
     peerTable.allowsTypeSelect = NO;
     peerTable.columnAutoresizingStyle = NSTableViewUniformColumnAutoresizingStyle;
-    peerTable.rowHeight = 16;
+    peerTable.rowHeight = 20;
     peerTable.dataSource = self;
     peerTable.delegate = self;
 
     peerTable.headerView = [[NSTableHeaderView alloc] initWithFrame:NSMakeRect(0, 0, 0, 23)];
 
     [self addColumnToTable:peerTable identifier:@"IP" title:NSLocalizedString(@"Address", "inspector -> peer table -> header")
-                     width:111
+                     width:98
                   minWidth:10
                   maxWidth:250
             sortDescriptor:[NSSortDescriptor sortDescriptorWithKey:@"IP" ascending:YES selector:@selector(compareNumeric:)]
@@ -152,8 +221,8 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
 
     [self addColumnToTable:peerTable identifier:@"Client"
                      title:NSLocalizedString(@"Client", "inspector -> peer table -> header")
-                     width:20
-                  minWidth:20
+                     width:48
+                  minWidth:36
                   maxWidth:10000
             sortDescriptor:[NSSortDescriptor sortDescriptorWithKey:@"Client" ascending:YES
                                                           selector:@selector(localizedStandardCompare:)]
@@ -168,21 +237,21 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
               resizingMask:NSTableColumnUserResizingMask];
 
     [self addColumnToTable:peerTable identifier:@"DL From" title:NSLocalizedString(@"Down", "inspector -> peer table -> header")
-                     width:47
+                     width:40
                   minWidth:18
                   maxWidth:120
             sortDescriptor:[NSSortDescriptor sortDescriptorWithKey:@"DL From Rate" ascending:NO selector:@selector(compare:)]
               resizingMask:NSTableColumnUserResizingMask];
 
     [self addColumnToTable:peerTable identifier:@"UL To" title:NSLocalizedString(@"Up", "inspector -> peer table -> header")
-                     width:47
+                     width:40
                   minWidth:18
                   maxWidth:120
             sortDescriptor:[NSSortDescriptor sortDescriptorWithKey:@"UL To Rate" ascending:NO selector:@selector(compare:)]
               resizingMask:NSTableColumnUserResizingMask];
 
     peerTable.autosaveTableColumns = YES;
-    peerTable.autosaveName = @"InspectorTable";
+    peerTable.autosaveName = @"InspectorSidebarPeers";
 
     peerScrollView.documentView = peerTable;
     _fPeerTable = peerTable;
@@ -194,56 +263,36 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
     connectedPeersField.selectable = NO;
     connectedPeersField.drawsBackground = NO;
     connectedPeersField.alignment = NSTextAlignmentCenter;
+    connectedPeersField.textColor = NSColor.secondaryLabelColor;
     connectedPeersField.font = [NSFont systemFontOfSize:[NSFont smallSystemFontSize]];
     connectedPeersField.cell.lineBreakMode = NSLineBreakByTruncatingTail;
     connectedPeersField.cell.usesSingleLineMode = NO;
     [containerView addSubview:connectedPeersField];
     _fConnectedPeersField = connectedPeersField;
 
-    _fWebSeedTableTopConstraint = [webSeedScrollView.topAnchor constraintEqualToAnchor:containerView.topAnchor constant:12];
-
-    NSLayoutConstraint* peerTopConstraint = [peerScrollView.topAnchor constraintEqualToAnchor:webSeedScrollView.bottomAnchor
-                                                                                     constant:4];
-    peerTopConstraint.priority = 998;
-
-    NSLayoutConstraint* fieldTopConstraint = [connectedPeersField.topAnchor constraintEqualToAnchor:peerScrollView.bottomAnchor
-                                                                                           constant:4];
-    fieldTopConstraint.priority = 998;
-
-    NSLayoutConstraint* peerBackupTopConstraint = [peerScrollView.topAnchor constraintEqualToAnchor:containerView.topAnchor
-                                                                                           constant:12];
-    peerBackupTopConstraint.priority = 999;
-
+    CGFloat const lineHeight = connectedPeersField.intrinsicContentSize.height;
     [NSLayoutConstraint activateConstraints:@[
-        _fWebSeedTableTopConstraint,
-        [webSeedScrollView.leadingAnchor constraintEqualToAnchor:containerView.leadingAnchor constant:12],
-        [webSeedScrollView.trailingAnchor constraintEqualToAnchor:containerView.trailingAnchor constant:-12],
-        [webSeedScrollView.heightAnchor constraintEqualToConstant:72],
-
-        peerTopConstraint,
-        peerBackupTopConstraint,
-        [peerScrollView.leadingAnchor constraintEqualToAnchor:containerView.leadingAnchor constant:12],
-        [peerScrollView.trailingAnchor constraintEqualToAnchor:containerView.trailingAnchor constant:-12],
-        [peerScrollView.topAnchor constraintGreaterThanOrEqualToAnchor:webSeedScrollView.bottomAnchor constant:4],
-
-        fieldTopConstraint,
+        [connectedPeersField.heightAnchor constraintGreaterThanOrEqualToConstant:2 * lineHeight],
+        [self.fTables.topAnchor constraintEqualToAnchor:containerView.topAnchor constant:12],
+        [self.fTables.leadingAnchor constraintEqualToAnchor:containerView.leadingAnchor constant:12],
+        [self.fTables.trailingAnchor constraintEqualToAnchor:containerView.trailingAnchor constant:-12],
+        [connectedPeersField.topAnchor constraintEqualToAnchor:self.fTables.bottomAnchor constant:4],
         [connectedPeersField.leadingAnchor constraintEqualToAnchor:containerView.leadingAnchor constant:12],
         [connectedPeersField.trailingAnchor constraintEqualToAnchor:containerView.trailingAnchor constant:-12],
         [connectedPeersField.bottomAnchor constraintEqualToAnchor:containerView.bottomAnchor constant:-12]
     ]];
+
+    webSeedTable.autoresizingMask = NSViewWidthSizable;
+    peerTable.autoresizingMask = NSViewWidthSizable;
+    for (NSTableColumn* column in peerTable.tableColumns) {
+        column.resizingMask |= NSTableColumnAutoresizingMask;
+    }
 
     [self setupUI];
 }
 
 - (void)setupUI
 {
-    CGFloat const height = [NSUserDefaults.standardUserDefaults floatForKey:@"InspectorContentHeightPeers"];
-    if (height != 0.0) {
-        NSRect viewRect = self.view.frame;
-        viewRect.size.height = height;
-        self.view.frame = viewRect;
-    }
-
     [self.fPeerTable tableColumnWithIdentifier:@"Encryption"].headerToolTip = NSLocalizedString(
         @"Encrypted connection",
         "inspector -> peer table -> header tool tip");
@@ -254,18 +303,6 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
         @"Downloading from web seed",
         "inspector -> web seed table -> header tool tip");
     self.fConnectedPeersField.placeholderString = NSLocalizedString(@"no peer info available", "Inspector -> Peers tab -> peers");
-
-    self.fViewTopMargin = self.fWebSeedTableTopConstraint.constant;
-
-    CABasicAnimation* webSeedTableAnimation = [CABasicAnimation animation];
-    webSeedTableAnimation.timingFunction = [CAMediaTimingFunction functionWithName:kCAMediaTimingFunctionLinear];
-    webSeedTableAnimation.duration = 0.125;
-    webSeedTableAnimation.delegate = self;
-    [webSeedTableAnimation setValue:kWebSeedAnimationId forKey:kAnimationIdKey];
-
-    self.fWebSeedTableTopConstraint.animations = @{ @"constant" : webSeedTableAnimation };
-
-    [self setWebSeedTableHidden:YES animate:NO];
 
     self.fPeerTable.target = self;
     self.fPeerTable.action = @selector(tableViewDidClick:);
@@ -477,11 +514,6 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
     return [fromComponents componentsJoinedByString:@", "];
 }
 
-- (void)saveViewSize
-{
-    [NSUserDefaults.standardUserDefaults setFloat:NSHeight(self.view.frame) forKey:@"InspectorContentHeightPeers"];
-}
-
 - (void)clearView
 {
     self.fPeers = nil;
@@ -501,10 +533,17 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
 {
     PeerTextView* view = [tableView makeViewWithIdentifier:column.identifier owner:self];
     if (view == nil) {
-        view = [[PeerTextView alloc] init];
+        BOOL const webAddress = tableView == self.fWebSeedTable && [column.identifier isEqualToString:@"Address"];
+        view = [[PeerTextView alloc] initWithHorizontalInset:webAddress ? 6 : 0];
         view.identifier = column.identifier;
+        if ([column.identifier isEqualToString:@"Client"]) {
+            view.textField.textColor = NSColor.secondaryLabelColor;
+        } else {
+            view.textField.font = [NSFont monospacedDigitSystemFontOfSize:11 weight:NSFontWeightMedium];
+        }
     }
     [view updateText:text];
+    view.textField.toolTip = text;
     return view;
 }
 
@@ -713,22 +752,46 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
     return nil;
 }
 
-- (void)animationDidStart:(CAAnimation*)animation
-{
-    if (![[animation valueForKey:kAnimationIdKey] isEqualToString:kWebSeedAnimationId]) {
-        return;
-    }
+#pragma mark - NSSplitViewDelegate
 
-    self.fWebSeedTable.enclosingScrollView.hidden = NO;
+- (CGFloat)minimumTableHeight
+{
+    // Keep a header and one row visible when the window has room.
+    CGFloat const available = MAX(0, NSHeight(self.fTables.bounds) - self.fTables.dividerThickness);
+    return MIN(46, floor(available / 2));
 }
 
-- (void)animationDidStop:(CAAnimation*)animation finished:(BOOL)finished
+- (CGFloat)splitView:(NSSplitView*)splitView constrainMinCoordinate:(CGFloat)minimum ofSubviewAt:(NSInteger)index
 {
-    if (![[animation valueForKey:kAnimationIdKey] isEqualToString:kWebSeedAnimationId]) {
-        return;
-    }
+    return minimum + self.minimumTableHeight;
+}
 
-    self.fWebSeedTable.enclosingScrollView.hidden = finished && self.fWebSeedTableTopConstraint.constant < 0;
+- (CGFloat)splitView:(NSSplitView*)splitView constrainMaxCoordinate:(CGFloat)maximum ofSubviewAt:(NSInteger)index
+{
+    return maximum - self.minimumTableHeight;
+}
+
+- (CGFloat)splitView:(NSSplitView*)splitView constrainSplitPosition:(CGFloat)position ofSubviewAt:(NSInteger)index
+{
+    CGFloat const available = NSHeight(splitView.bounds) - splitView.dividerThickness;
+    if (available > 0) {
+        self.fWebSeedFraction = position / available;
+    }
+    return position;
+}
+
+- (void)splitView:(NSSplitView*)splitView resizeSubviewsWithOldSize:(NSSize)oldSize
+{
+    NSRect bounds = splitView.bounds;
+    if (splitView.arrangedSubviews.count == 2) {
+        CGFloat const available = MAX(0, NSHeight(bounds) - splitView.dividerThickness);
+        CGFloat const minimum = self.minimumTableHeight;
+        CGFloat const height = MAX(minimum, MIN(round(available * self.fWebSeedFraction), available - minimum));
+        self.fWebSeedScrollView.frame = NSMakeRect(0, 0, NSWidth(bounds), height);
+        bounds.origin.y = height + splitView.dividerThickness;
+        bounds.size.height = available - height;
+    }
+    splitView.arrangedSubviews.lastObject.frame = bounds;
 }
 
 #pragma mark - Private
@@ -758,20 +821,16 @@ static NSString* const kWebSeedAnimationId = @"webSeed";
     } else {
         [self.fWebSeedTable deselectAll:self];
     }
-    [self setWebSeedTableHidden:!hasWebSeeds animate:YES];
-
-    self.fSet = YES;
-}
-
-- (void)setWebSeedTableHidden:(BOOL)hide animate:(BOOL)animate
-{
-    if (animate && (!self.view.window || !self.view.window.visible)) {
-        animate = NO;
+    if (hasWebSeeds != (self.fWebSeedScrollView.superview != nil)) {
+        if (hasWebSeeds) {
+            [self.fTables insertArrangedSubview:self.fWebSeedScrollView atIndex:0];
+        } else {
+            [self.fWebSeedScrollView removeFromSuperview];
+        }
+        [self.fTables resizeSubviewsWithOldSize:self.fTables.bounds.size];
     }
 
-    CGFloat const webSeedTableTopMargin = hide ? -NSHeight(self.fWebSeedTable.enclosingScrollView.frame) : self.fViewTopMargin;
-
-    (animate ? [self.fWebSeedTableTopConstraint animator] : self.fWebSeedTableTopConstraint).constant = webSeedTableTopMargin;
+    self.fSet = YES;
 }
 
 - (NSArray<NSSortDescriptor*>*)peerSortDescriptors

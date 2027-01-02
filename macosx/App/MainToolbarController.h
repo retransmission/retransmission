@@ -37,5 +37,6 @@
 - (instancetype)initWithDelegate:(id<MainToolbarControllerDelegate>)delegate NS_DESIGNATED_INITIALIZER;
 
 - (void)validate;
+- (void)updateInspectorButton;
 
 @end

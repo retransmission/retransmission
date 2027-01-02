@@ -35,7 +35,7 @@
 #import "TorrentContextMenuProvider.h"
 #import "CreatorWindowController.h"
 #import "StatsWindowController.h"
-#import "InfoWindowController.h"
+#import "InspectorViewController.h"
 #import "PrefsController.h"
 #import "QuickLookController.h"
 #import "RpcController.h"
@@ -240,7 +240,6 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 
 @interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSURLSessionDataDelegate, NSURLSessionDownloadDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, UNUserNotificationCenterDelegate>
 
-@property(nonatomic) NSLayoutConstraint* fMinHeightConstraint;
 @property(nonatomic) TorrentMainWindow* fWindow;
 @property(nonatomic) TorrentMainView* fMainView;
 @property(nonatomic) SPUStandardUpdaterController* fUpdaterController;
@@ -258,7 +257,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic, readonly) NSMutableArray* fDisplayedTorrents;
 @property(nonatomic, readonly) NSMutableDictionary<NSString*, Torrent*>* fTorrentHashes;
 
-@property(nonatomic, readonly) InfoWindowController* fInfoController;
+@property(nonatomic, readonly) InspectorViewController* fInfoController;
 @property(nonatomic) MessageWindowController* fMessageController;
 
 @property(nonatomic) AutoImportController* fAutoImportController;
@@ -687,7 +686,9 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         });
 
         _fMainView = [[TorrentMainView alloc] initWithFrame:NSZeroRect];
-        _fWindow = [[TorrentMainWindow alloc] initWindowWithContentView:_fMainView];
+        _fInfoController = [[InspectorViewController alloc] init];
+        _fWindow = [[TorrentMainWindow alloc] initWithMainView:_fMainView inspector:_fInfoController];
+        [_fWindow addObserver:self forKeyPath:@"inspectorVisible" options:0 context:nullptr];
 
         [self bindInterfaceActions];
 
@@ -700,8 +701,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         NSURLSessionConfiguration* configuration = NSURLSessionConfiguration.defaultSessionConfiguration;
         configuration.requestCachePolicy = NSURLRequestReloadIgnoringLocalAndRemoteCacheData;
         _fSession = [NSURLSession sessionWithConfiguration:configuration delegate:self delegateQueue:nil];
-
-        _fInfoController = [[InfoWindowController alloc] init];
 
         _prefsController = [[PrefsController alloc] initWithHandle:_fLib];
 
@@ -795,9 +794,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     self.fTableView.rowHeight = small ? kRowHeightSmall : kRowHeightRegular;
     self.fTableView.usesAutomaticRowHeights = NO;
     self.fTableView.floatsGroupRows = YES;
-    self.fMinHeightConstraint = [self.fTableView.enclosingScrollView.heightAnchor
-        constraintGreaterThanOrEqualToConstant:self.fTableView.rowHeight + self.fTableView.intercellSpacing.height];
-    self.fMinHeightConstraint.active = YES;
     //self.fTableView.usesAlternatingRowBackgroundColors = !small;
 
     self.fWindow.movableByWindowBackground = YES;
@@ -916,10 +912,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [NSRunLoop.currentRunLoop addTimer:self.fTimer forMode:NSEventTrackingRunLoopMode];
 
     [self.fWindow makeKeyAndOrderFront:nil];
-
-    if ([self.fDefaults boolForKey:@"InfoVisible"]) {
-        [self showInfo:nil];
-    }
 }
 
 #pragma mark - NSApplicationDelegate
@@ -1090,7 +1082,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [self.fSession invalidateAndCancel];
 
     //remember window states
-    [self.fDefaults setBool:self.fInfoController.window.visible forKey:@"InfoVisible"];
+    [self.fDefaults setBool:self.mainToolbarInfoVisible forKey:@"InfoVisible"];
 
     if ([QLPreviewPanel sharedPreviewPanelExists] && [QLPreviewPanel sharedPreviewPanel].visible) {
         [[QLPreviewPanel sharedPreviewPanel] updateController];
@@ -2196,19 +2188,28 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)showInfo:(id)sender
 {
-    if (self.fInfoController.window.visible) {
-        [self.fInfoController close];
-    } else {
-        [self.fInfoController updateInfoStats];
-        [self.fInfoController.window makeKeyAndOrderFront:nil];
+    if (!self.fWindow.visible) {
+        [self showMainWindow:nil];
+    }
+    self.fWindow.inspectorVisible = !self.fWindow.inspectorVisible;
+}
 
-        if (self.fInfoController.canQuickLook && [QLPreviewPanel sharedPreviewPanelExists] &&
-            [QLPreviewPanel sharedPreviewPanel].visible) {
-            [[QLPreviewPanel sharedPreviewPanel] reloadData];
-        }
+- (void)observeValueForKeyPath:(NSString*)keyPath ofObject:(id)object change:(NSDictionary*)change context:(void*)context
+{
+    if (object != self.fWindow || ![keyPath isEqualToString:@"inspectorVisible"]) {
+        [super observeValueForKeyPath:keyPath ofObject:object change:change context:context];
+        return;
     }
 
-    [self.fToolbarController validate];
+    if (self.mainToolbarInfoVisible) {
+        [self.fInfoController updateInfoStats];
+    } else {
+        [self.fWindow makeFirstResponder:self.fTableView];
+    }
+    if ([QLPreviewPanel sharedPreviewPanelExists] && [QLPreviewPanel sharedPreviewPanel].visible) {
+        [[QLPreviewPanel sharedPreviewPanel] reloadData];
+    }
+    [self.fToolbarController updateInspectorButton];
 }
 
 - (void)resetInfo
@@ -2332,8 +2333,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             self.fClearCompletedButton.hidden = !anyCompleted;
         }
 
-        //update non-constant parts of info window
-        if (self.fInfoController.window.visible) {
+        if (self.mainToolbarInfoVisible) {
             [self.fInfoController updateInfoStats];
         }
 
@@ -3527,8 +3527,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     self.fTableView.rowHeight = makeSmall ? kRowHeightSmall : kRowHeightRegular;
 
-    self.fMinHeightConstraint.constant = self.fTableView.rowHeight + self.fTableView.intercellSpacing.height;
-
     [self.fTableView beginUpdates];
     [self.fTableView
         noteHeightOfRowsWithIndexesChanged:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.fTableView.numberOfRows)]];
@@ -3680,7 +3678,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (BOOL)mainToolbarInfoVisible
 {
-    return self.fInfoController.window.visible;
+    return self.fWindow.inspectorVisible;
 }
 
 - (BOOL)mainToolbarFilterBarVisible
@@ -3709,8 +3707,10 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         return YES;
     }
 
-    //only enable some items if it is in a context menu or the window is usable
-    BOOL canUseTable = self.fWindow.keyWindow || menuItem.menu.supermenu != NSApp.mainMenu;
+    NSResponder* responder = self.fWindow.firstResponder;
+    BOOL const inspectorFocused = self.mainToolbarInfoVisible && [responder isKindOfClass:NSView.class] &&
+        [(NSView*)responder isDescendantOf:self.fInfoController.view];
+    BOOL const canUseTable = (self.fWindow.keyWindow && !inspectorFocused) || menuItem.menu.supermenu != NSApp.mainMenu;
 
     //enable open items
     if (action == @selector(openShowSheet:) || action == @selector(openWithOptionsShowSheet:) || action == @selector(openURLShowSheet:)) {
@@ -3756,8 +3756,8 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     //enable show info
     if (action == @selector(showInfo:)) {
-        NSString* title = self.fInfoController.window.visible ? NSLocalizedString(@"Hide Inspector", "View menu -> Inspector") :
-                                                                NSLocalizedString(@"Show Inspector", "View menu -> Inspector");
+        NSString* title = self.mainToolbarInfoVisible ? NSLocalizedString(@"Hide Inspector", "View menu -> Inspector") :
+                                                        NSLocalizedString(@"Show Inspector", "View menu -> Inspector");
         menuItem.title = title;
 
         return YES;
@@ -3765,7 +3765,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
     //enable prev/next inspector tab
     if (action == @selector(selectNextInfoTab:) || action == @selector(selectPreviousInfoTab:)) {
-        return self.fInfoController.window.visible;
+        return self.mainToolbarInfoVisible;
     }
 
     //enable toggle status bar
