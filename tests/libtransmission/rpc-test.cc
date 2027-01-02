@@ -1217,7 +1217,7 @@ TEST_F(RpcMagnetLocationTest, torrentAddFollowsARedirect)
         // cleanup
         ASSERT_EQ(1U, std::size(session_->torrents())) << status;
         tr_torrentRemove(*std::begin(session_->torrents()), false);
-        ASSERT_TRUE(waitFor([this] { return std::empty(session_->torrents()); }, 5s)) << status;
+        ASSERT_TRUE(waitForInSessionThread([this] { return std::empty(session_->torrents()); }, 5000)) << status;
     }
 }
 
