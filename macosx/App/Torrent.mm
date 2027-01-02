@@ -703,7 +703,7 @@ static tr_torrent_rename_done_func makeRenameDoneCallback(NSDictionary* contextI
         current_tier = tracker.tier;
     }
 
-    BOOL const success = tr_torrentSetTrackerList(self.fHandle, new_list);
+    [[maybe_unused]] BOOL const success = tr_torrentSetTrackerList(self.fHandle, new_list);
     NSAssert(success, @"Removing tracker addresses failed");
 }
 
