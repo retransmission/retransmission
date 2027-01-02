@@ -31,6 +31,7 @@
 #import "AutoImportController.h"
 #import "Torrent.h"
 #import "TorrentActionAvailability.h"
+#import "TorrentActionsController.h"
 #import "TorrentGroup.h"
 #import "TorrentFilter.h"
 #import "TorrentSortDescriptors.h"
@@ -1226,23 +1227,13 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)resumeAllTorrents:(id)sender
 {
-    NSMutableArray<Torrent*>* torrents = [NSMutableArray arrayWithCapacity:self.fTorrents.count];
-
-    for (Torrent* torrent in self.fTorrents) {
-        if (!torrent.finishedSeeding) {
-            [torrents addObject:torrent];
-        }
-    }
-
-    [self resumeTorrents:torrents];
+    [TorrentActionsController resumeAll:self.fTorrents];
+    [self fullUpdateUI];
 }
 
 - (void)resumeTorrents:(NSArray<Torrent*>*)torrents
 {
-    for (Torrent* torrent in torrents) {
-        [torrent startTransfer];
-    }
-
+    [TorrentActionsController resume:torrents];
     [self fullUpdateUI];
 }
 
@@ -1253,24 +1244,13 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)resumeWaitingTorrents:(id)sender
 {
-    NSMutableArray<Torrent*>* torrents = [NSMutableArray arrayWithCapacity:self.fTorrents.count];
-
-    for (Torrent* torrent in self.fTorrents) {
-        if (torrent.waitingToStart) {
-            [torrents addObject:torrent];
-        }
-    }
-
-    [self resumeTorrentsNoWait:torrents];
+    [TorrentActionsController resumeWaiting:self.fTorrents];
+    [self fullUpdateUI];
 }
 
 - (void)resumeTorrentsNoWait:(NSArray<Torrent*>*)torrents
 {
-    //iterate through instead of all at once to ensure no conflicts
-    for (Torrent* torrent in torrents) {
-        [torrent startTransferNoQueue];
-    }
-
+    [TorrentActionsController resumeImmediately:torrents];
     [self fullUpdateUI];
 }
 
@@ -1286,17 +1266,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)stopTorrents:(NSArray<Torrent*>*)torrents
 {
-    //don't want any of these starting then stopping
-    for (Torrent* torrent in torrents) {
-        if (torrent.waitingToStart) {
-            [torrent stopTransfer];
-        }
-    }
-
-    for (Torrent* torrent in torrents) {
-        [torrent stopTransfer];
-    }
-
+    [TorrentActionsController stop:torrents];
     [self fullUpdateUI];
 }
 
@@ -1664,11 +1634,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)announceSelectedTorrents:(id)sender
 {
-    for (Torrent* torrent in self.fTableView.selectedTorrents) {
-        if (torrent.canManualAnnounce) {
-            [torrent manualAnnounce];
-        }
-    }
+    [TorrentActionsController announce:self.fTableView.selectedTorrents];
 }
 
 - (void)verifySelectedTorrents:(id)sender
@@ -1678,10 +1644,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)verifyTorrents:(NSArray<Torrent*>*)torrents
 {
-    for (Torrent* torrent in torrents) {
-        [torrent resetCache];
-    }
-
+    [TorrentActionsController verify:torrents];
     [self requestStats:^{
         [self applyFilter];
     }];
