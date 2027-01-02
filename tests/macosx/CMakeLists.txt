@@ -5,10 +5,12 @@ set(mac_app_dir "${PROJECT_SOURCE_DIR}/macosx/App")
 add_executable(macosx-test
     torrent-action-test.mm
     torrent-filter-test.mm
+    torrent-queue-test.mm
     torrent-removal-test.mm
     "${mac_app_dir}/TorrentActionsController.mm"
     "${mac_app_dir}/TorrentActionAvailability.mm"
     "${mac_app_dir}/TorrentFilter.mm"
+    "${mac_app_dir}/TorrentQueueController.mm"
     "${mac_app_dir}/TorrentRemovalController.mm")
 
 set_property(TARGET macosx-test PROPERTY FOLDER "tests")

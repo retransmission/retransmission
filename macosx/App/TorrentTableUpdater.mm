@@ -3,6 +3,7 @@
 // License text can be found in the licenses/ folder.
 
 #import "TorrentTableUpdater.h"
+#import "NSMutableArrayAdditions.h"
 #import "TorrentTableSorter.h"
 #import "TorrentTableView.h"
 #import "Torrent.h"
@@ -28,6 +29,39 @@
         _addingTransfers = [NSMutableSet set];
     }
     return self;
+}
+
+- (void)moveTorrents:(NSArray<Torrent*>*)movingTorrents toGroup:(TorrentGroup*)group afterTorrent:(Torrent*)preceding
+{
+    // Animate the dragged rows so the surrounding rows stay in place.
+    NSMutableArray* destination = group ? group.torrents : self.rows;
+    [self.tableView beginUpdates];
+
+    NSUInteger insertDisplayIndex = preceding ? [destination indexOfObject:preceding] + 1 : 0;
+
+    for (Torrent* torrent in movingTorrents) {
+        TorrentGroup* oldParent = group ? [self.tableView parentForItem:torrent] : nil;
+        NSMutableArray* oldTorrents = oldParent ? oldParent.torrents : self.rows;
+        NSUInteger const oldIndex = [oldTorrents indexOfObject:torrent];
+
+        if (group == oldParent) {
+            if (oldIndex < insertDisplayIndex) {
+                --insertDisplayIndex;
+            }
+            [oldTorrents moveObjectAtIndex:oldIndex toIndex:insertDisplayIndex];
+        } else {
+            NSAssert(group && oldParent, @"Expected to be dragging between group rows");
+
+            [destination insertObject:torrent atIndex:insertDisplayIndex];
+            [oldTorrents removeObjectAtIndex:oldIndex];
+        }
+
+        [self.tableView moveItemAtIndex:oldIndex inParent:oldParent toIndex:insertDisplayIndex inParent:group];
+
+        ++insertDisplayIndex;
+    }
+
+    [self.tableView endUpdates];
 }
 
 - (void)markTorrentForInsertion:(Torrent*)torrent
