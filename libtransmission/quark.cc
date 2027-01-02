@@ -456,6 +456,7 @@ auto constexpr MyStatic = std::array<std::string_view, TR_N_KEYS>{
     "port-is-open"sv, // rpc
     "port-test"sv, // rpc
     "port_forwarding_enabled"sv, // daemon, rpc, tr_session::Settings
+    "port_forwarding_protocol"sv, // rpc, tr_session::Settings
     "port_is_open"sv, // rpc
     "port_test"sv, // rpc
     "preallocation"sv, // tr_session::Settings

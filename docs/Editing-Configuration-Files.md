@@ -131,6 +131,7 @@ Here is a sample of the three basic types: respectively Boolean, Number and Stri
  * **peer_port_random_low:** Number (default = 49152)
  * **peer_port_random_on_start:** Boolean (default = false)
  * **port_forwarding_enabled:** Boolean (default = true) Enable [UPnP](https://en.wikipedia.org/wiki/Universal_Plug_and_Play) or [NAT-PMP](https://en.wikipedia.org/wiki/NAT_Port_Mapping_Protocol).
+ * **port_forwarding_protocol:** String (default = "auto") `auto` tries NAT-PMP first, then UPnP, one at a time; `natpmp` or `upnp` uses only that protocol.
 
 #### Queuing
  * **download_queue_enabled:** Boolean (default = true) When true, Retransmission will only download `download_queue_size` non-stalled torrents at once.

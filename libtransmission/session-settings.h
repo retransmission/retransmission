@@ -137,6 +137,7 @@ public:
         tr_transport_protocol::TCP,
     };
     std::chrono::milliseconds sleep_per_seconds_during_verify = std::chrono::milliseconds{ 100 };
+    std::string port_forwarding_protocol = "auto";
     std::optional<std::string> proxy_url;
     std::string announce_ip;
     std::string bind_address_ipv4;
@@ -209,6 +210,7 @@ public:
         Field<&SessionSettings::peer_socket_diffserv>{ TR_KEY_peer_socket_diffserv },
         Field<&SessionSettings::pex_enabled>{ TR_KEY_pex_enabled },
         Field<&SessionSettings::port_forwarding_enabled>{ TR_KEY_port_forwarding_enabled },
+        Field<&SessionSettings::port_forwarding_protocol>{ TR_KEY_port_forwarding_protocol },
         Field<&SessionSettings::preallocation_mode>{ TR_KEY_preallocation },
         Field<&SessionSettings::preferred_transports>{ TR_KEY_preferred_transports },
         Field<&SessionSettings::proxy_url>{ TR_KEY_proxy_url },

@@ -640,6 +640,7 @@ Response parameters: `path`, `name`, and `id`, holding the torrent ID integer
 | `peer_port` | number | port number
 | `pex_enabled` | boolean | true means allow PEX in public torrents
 | `port_forwarding_enabled` | boolean | true means ask upstream router to forward the configured peer port to transmission using UPnP or NAT-PMP
+| `port_forwarding_protocol` | string | `natpmp` or `upnp` to use only that protocol; `auto` tries NAT-PMP, then UPnP
 | `preferred_transports` | string[] | preference of transport protocols, see [Editing Configuration Files](Editing-Configuration-Files.md#misc) for details
 | `queue_stalled_enabled` | boolean | whether or not to consider idle torrents as stalled
 | `queue_stalled_minutes` | number | torrents that are idle for N minuets aren't counted toward `seed_queue_size` or `download_queue_size`
@@ -1231,6 +1232,8 @@ Transmission 4.2.0 (`rpc_version_semver` 6.1.0, `rpc_version`: 20)
 | `session_set` | new arg `blocklist_updates_enabled`
 | `session_stats` | :warning: **DEPRECATED** `active_torrent_count`. Use `unpaused_torrent_count` instead; it will be removed in Transmission 5.0.0.
 | `session_get` | :warning: **DEPRECATED** `cache_size_mib`. The memory cache is being removed, making this setting moot. The setting will still be gettable and settable via RPC `session_get` and `session_set` until Transmission 5.0.0 to avoid client breakage, but it will be otherwise unused in libtransmission. Clients should stop using this key.
+| `session_get` | new arg `port_forwarding_protocol`
+| `session_set` | new arg `port_forwarding_protocol`
 | `torrent_get` | new arg `known_peers`
 | `torrent_get` | new arg `peers.canonical_priority`
 | `torrent_get` | new arg `peers.is_blocklisted`

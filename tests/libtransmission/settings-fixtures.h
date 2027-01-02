@@ -78,6 +78,7 @@ inline constexpr std::string_view LegacySettingsJson = R"json({
     "pex-enabled": true,
     "pidfile": "",
     "port-forwarding-enabled": true,
+    "port_forwarding_protocol": "auto",
     "preallocation": 1,
     "preferred_transports": [
         "utp",
@@ -225,6 +226,7 @@ inline constexpr std::string_view CurrentSettingsJson = R"json({
     "pex_enabled": true,
     "pidfile": "",
     "port_forwarding_enabled": true,
+    "port_forwarding_protocol": "auto",
     "preallocation": 1,
     "preferred_transports": [
         "utp",

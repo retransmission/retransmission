@@ -758,6 +758,7 @@ TEST_F(RpcTest, sessionGet)
         TR_KEY_peer_port_random_on_start,
         TR_KEY_pex_enabled,
         TR_KEY_port_forwarding_enabled,
+        TR_KEY_port_forwarding_protocol,
         TR_KEY_preferred_transports,
         TR_KEY_queue_stalled_enabled,
         TR_KEY_queue_stalled_minutes,
@@ -816,6 +817,35 @@ TEST_F(RpcTest, sessionGet)
 
     // cleanup
     tr_torrentRemove(tor, false);
+}
+
+TEST_F(RpcTest, sessionSetPortForwardingProtocol)
+{
+    auto const set_protocol = [this](std::string_view value) {
+        return makeRequest(
+            session_,
+            fmt::format(
+                R"json({{"id":1,"jsonrpc":"2.0","method":"session_set","params":{{"port_forwarding_protocol":{}}}}})json",
+                value));
+    };
+    auto const get_protocol = [this] {
+        return makeRequest(
+            session_,
+            R"json({"id":2,"jsonrpc":"2.0","method":"session_get","params":{"fields":["port_forwarding_protocol"]}})json");
+    };
+
+    EXPECT_NE(std::string::npos, get_protocol().find(R"("port_forwarding_protocol": "auto")")) << get_protocol();
+
+    auto response = set_protocol(R"("upnp")");
+    EXPECT_EQ(std::string::npos, response.find("error")) << response;
+    EXPECT_NE(std::string::npos, get_protocol().find(R"("port_forwarding_protocol": "upnp")")) << get_protocol();
+
+    // rejected values leave the setting unchanged
+    for (auto const* const bad : { R"("igd")", R"("")", "1" }) {
+        response = set_protocol(bad);
+        EXPECT_NE(std::string::npos, response.find("port_forwarding_protocol must be auto, natpmp or upnp")) << bad;
+        EXPECT_EQ("upnp", session_->port_forwarding_protocol()) << bad;
+    }
 }
 
 TEST_F(RpcTest, torrentGet)

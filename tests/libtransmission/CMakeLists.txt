@@ -51,6 +51,8 @@ target_sources(libtransmission-test
         peer-socket-tcp-test.cc
         peer-socket-utp-test.cc
         platform-test.cc
+        port-forwarding-natpmp-test.cc
+        port-forwarding-test.cc
         quark-test.cc
         remove-test.cc
         rename-test.cc
@@ -126,10 +128,15 @@ target_link_libraries(libtransmission-test
         transmission::fmt-header-only
         libevent::core
         libevent::extra
+        natpmp::natpmp
         $<$<BOOL:${ENABLE_UTP}>:libutp::libutp>
         wildmat)
 
 tr_setup_gtest_target(libtransmission-test "LT.")
+
+# appended after the discovery include, so it sees the discovered tests
+set_property(DIRECTORY APPEND
+    PROPERTY TEST_INCLUDE_FILES ${CMAKE_CURRENT_SOURCE_DIR}/port-forwarding-natpmp-tests.cmake)
 
 # TCP against µTP throughput through the peer IO alone; see the comment atop the source.
 add_executable(transport-benchmark transport-benchmark.cc)
