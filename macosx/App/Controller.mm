@@ -44,8 +44,7 @@
 #import "GroupsController.h"
 #import "AboutWindowController.h"
 #import "URLSheetWindowController.h"
-#import "AddWindowController.h"
-#import "AddMagnetWindowController.h"
+#import "TorrentAddCoordinator.h"
 #import "MessageWindowController.h"
 #import "GlobalOptionsPopoverViewController.h"
 #import "MainToolbarController.h"
@@ -235,7 +234,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, TorrentURLDownloaderDelegate, UserNotificationControllerDelegate>
+@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, TorrentAddCoordinatorDelegate, TorrentURLDownloaderDelegate, UserNotificationControllerDelegate>
 
 @property(nonatomic) MainWindowLayoutController* fLayout;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -283,7 +282,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 
 @property(nonatomic) NSMutableSet<Torrent*>* fAddingTransfers;
 
-@property(nonatomic) NSMutableSet<NSWindowController*>* fAddWindows;
+@property(nonatomic) TorrentAddCoordinator* fAddCoordinator;
 @property(nonatomic) URLSheetWindowController* fUrlSheetController;
 
 @property(nonatomic) BOOL fGlobalPopoverShown;
@@ -691,6 +690,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         _fDisplayedTorrents = [[NSMutableArray alloc] init];
         _fTorrentHashes = [[NSMutableDictionary alloc] init];
 
+        _fAddCoordinator = [[TorrentAddCoordinator alloc] initWithDelegate:self];
         _fURLDownloader = [[TorrentURLDownloader alloc] initWithDelegate:self];
 
         _fInfoController = [[InfoWindowController alloc] init];
@@ -1202,58 +1202,20 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         //show the add window or add directly
         if (showWindow || !location) {
-            AddWindowController* addController = [[AddWindowController alloc] initWithTorrent:torrent destination:location
-                                                                              lockDestination:lockDestination
-                                                                                   controller:self
-                                                                                  torrentFile:torrentPath
-                                                            deleteTorrentCheckEnableInitially:deleteTorrentFile
-                                                                              canToggleDelete:canToggleDelete];
-            [addController showWindow:self];
-
-            if (!self.fAddWindows) {
-                self.fAddWindows = [[NSMutableSet alloc] init];
-            }
-            [self.fAddWindows addObject:addController];
+            [self.fAddCoordinator showTorrent:torrent destination:location lockDestination:lockDestination
+                                  torrentFile:torrentPath
+                                deleteTorrent:deleteTorrentFile
+                              canToggleDelete:canToggleDelete];
         } else {
             if ([self.fDefaults boolForKey:@"AutoStartDownload"]) {
                 [torrent startTransfer];
             }
 
-            [self.fTorrents addObject:torrent];
-
-            if (!self.fAddingTransfers) {
-                self.fAddingTransfers = [[NSMutableSet alloc] init];
-            }
-            [self.fAddingTransfers addObject:torrent];
+            [self registerAddedTorrent:torrent];
         }
     }
 
     [self fullUpdateUI];
-}
-
-- (void)askOpenConfirmed:(AddWindowController*)addController add:(BOOL)add
-{
-    Torrent* torrent = addController.torrent;
-
-    if (add) {
-        torrent.queuePosition = self.fTorrents.count;
-
-        [self.fTorrents addObject:torrent];
-
-        if (!self.fAddingTransfers) {
-            self.fAddingTransfers = [[NSMutableSet alloc] init];
-        }
-        [self.fAddingTransfers addObject:torrent];
-
-        [self fullUpdateUI];
-    } else {
-        [self removeTorrentsImpl:@[ torrent ] deleteData:NO];
-    }
-
-    [self.fAddWindows removeObject:addController];
-    if (self.fAddWindows.count == 0) {
-        self.fAddWindows = nil;
-    }
 }
 
 - (void)openMagnet:(NSString*)address
@@ -1280,53 +1242,42 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     location = [torrent applyGroupDownloadLocation] ?: location;
 
     if ([self.fDefaults boolForKey:@"MagnetOpenAsk"] || !location) {
-        AddMagnetWindowController* addController = [[AddMagnetWindowController alloc] initWithTorrent:torrent destination:location
-                                                                                           controller:self];
-        [addController showWindow:self];
-
-        if (!self.fAddWindows) {
-            self.fAddWindows = [[NSMutableSet alloc] init];
-        }
-        [self.fAddWindows addObject:addController];
+        [self.fAddCoordinator showMagnet:torrent destination:location];
     } else {
         if ([self.fDefaults boolForKey:@"AutoStartDownload"]) {
             [torrent startTransfer];
         }
 
-        [self.fTorrents addObject:torrent];
-
-        if (!self.fAddingTransfers) {
-            self.fAddingTransfers = [[NSMutableSet alloc] init];
-        }
-        [self.fAddingTransfers addObject:torrent];
+        [self registerAddedTorrent:torrent];
     }
 
     [self fullUpdateUI];
 }
 
-- (void)askOpenMagnetConfirmed:(AddMagnetWindowController*)addController add:(BOOL)add
+- (void)didConfirmAddingTorrent:(Torrent*)torrent
 {
-    Torrent* torrent = addController.torrent;
+    torrent.queuePosition = self.fTorrents.count;
+    [self registerAddedTorrent:torrent];
+    [self fullUpdateUI];
+}
 
-    if (add) {
-        torrent.queuePosition = self.fTorrents.count;
+- (void)didCancelAddingTorrent:(Torrent*)torrent
+{
+    [self removeTorrentsImpl:@[ torrent ] deleteData:NO];
+}
 
-        [self.fTorrents addObject:torrent];
+- (void)registerAddedTorrent:(Torrent*)torrent
+{
+    [self.fTorrents addObject:torrent];
+    [self markTorrentForInsertion:torrent];
+}
 
-        if (!self.fAddingTransfers) {
-            self.fAddingTransfers = [[NSMutableSet alloc] init];
-        }
-        [self.fAddingTransfers addObject:torrent];
-
-        [self fullUpdateUI];
-    } else {
-        [self removeTorrentsImpl:@[ torrent ] deleteData:NO];
+- (void)markTorrentForInsertion:(Torrent*)torrent
+{
+    if (!self.fAddingTransfers) {
+        self.fAddingTransfers = [[NSMutableSet alloc] init];
     }
-
-    [self.fAddWindows removeObject:addController];
-    if (self.fAddWindows.count == 0) {
-        self.fAddWindows = nil;
-    }
+    [self.fAddingTransfers addObject:torrent];
 }
 
 - (void)openCreatedFile:(NSNotification*)notification
@@ -2153,9 +2104,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 {
     // an Add window's torrent is in the session before it is in fTorrents
     NSMutableArray<Torrent*>* torrents = [self.fTorrents mutableCopy];
-    for (id addController in self.fAddWindows) {
-        [torrents addObject:[addController torrent]];
-    }
+    [torrents addObjectsFromArray:self.fAddCoordinator.pendingTorrents];
 
     auto const updateTorrentResult = [Torrent updateTorrents:torrents fromStats:std::move(stats)];
     if (updateTorrentResult & UpdateTorrentsQueuePositionChanged) {
@@ -3902,10 +3851,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)rpcController:(RpcController*)controller didAddTorrent:(Torrent*)torrent
 {
-    if (!self.fAddingTransfers) {
-        self.fAddingTransfers = [[NSMutableSet alloc] init];
-    }
-    [self.fAddingTransfers addObject:torrent];
+    [self markTorrentForInsertion:torrent];
 
     [self fullUpdateUI];
 }

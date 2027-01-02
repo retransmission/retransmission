@@ -5,7 +5,6 @@
 #import "AddMagnetWindowController.h"
 #import "NSImageAdditions.h"
 #import "AddTorrentViewModel.h"
-#import "Controller.h"
 #import "Torrent.h"
 #import "NSImageAdditions.h"
 
@@ -20,7 +19,7 @@
 @property(nonatomic) NSPopUpButton* fGroupPopUp;
 @property(nonatomic) NSPopUpButton* fPriorityPopUp;
 
-@property(nonatomic, readonly) Controller* fController;
+@property(nonatomic, weak) id<TorrentAddWindowDelegate> addDelegate;
 @property(nonatomic) AddTorrentViewModel* viewModel;
 
 @end
@@ -32,10 +31,10 @@
     return self.viewModel.torrent;
 }
 
-- (instancetype)initWithTorrent:(Torrent*)torrent destination:(NSString*)path controller:(Controller*)controller
+- (instancetype)initWithTorrent:(Torrent*)torrent destination:(NSString*)path delegate:(id<TorrentAddWindowDelegate>)delegate
 {
     if ((self = [super initWithWindow:nil])) {
-        _fController = controller;
+        _addDelegate = delegate;
         _viewModel = [[AddTorrentViewModel alloc] initWithTorrent:torrent destination:path lockDestination:NO];
         [self setupWindow];
         [self configureContent];
@@ -252,7 +251,7 @@
     }
 
     [self close];
-    [self.fController askOpenMagnetConfirmed:self add:YES];
+    [self.addDelegate addWindow:self didConfirm:YES];
 }
 
 - (void)setDestination:(id)sender
@@ -283,7 +282,7 @@
 // only called on cancel
 - (BOOL)windowShouldClose:(id)window
 {
-    [self.fController askOpenMagnetConfirmed:self add:NO];
+    [self.addDelegate addWindow:self didConfirm:NO];
     return YES;
 }
 

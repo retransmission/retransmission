@@ -4,7 +4,6 @@
 
 #import "AddWindowController.h"
 #import "AddTorrentViewModel.h"
-#import "Controller.h"
 #import "FileOutlineController.h"
 #import "NSStringAdditions.h"
 #import "Torrent.h"
@@ -36,7 +35,7 @@ static NSTimeInterval const kUpdateSeconds = 1.0;
 @property(nonatomic) FileOutlineController* fFileController;
 @property(nonatomic) NSScrollView* fFileScrollView;
 
-@property(nonatomic, readonly) Controller* fController;
+@property(nonatomic, weak) id<TorrentAddWindowDelegate> addDelegate;
 
 @property(nonatomic) AddTorrentViewModel* viewModel;
 @property(nonatomic, readonly) NSString* fTorrentFile;
@@ -71,7 +70,7 @@ static NSTimeInterval const kUpdateSeconds = 1.0;
 - (instancetype)initWithTorrent:(Torrent*)torrent
                           destination:(NSString*)path
                       lockDestination:(BOOL)lockDestination
-                           controller:(Controller*)controller
+                             delegate:(id<TorrentAddWindowDelegate>)delegate
                           torrentFile:(NSString*)torrentFile
     deleteTorrentCheckEnableInitially:(BOOL)deleteTorrent
                       canToggleDelete:(BOOL)canToggleDelete
@@ -79,7 +78,7 @@ static NSTimeInterval const kUpdateSeconds = 1.0;
     if ((self = [super initWithWindow:nil])) {
         _viewModel = [[AddTorrentViewModel alloc] initWithTorrent:torrent destination:path lockDestination:lockDestination];
 
-        _fController = controller;
+        _addDelegate = delegate;
 
         _fTorrentFile = torrentFile.stringByExpandingTildeInPath;
         _fDeleteTorrentEnableInitially = deleteTorrent;
@@ -419,7 +418,7 @@ static NSTimeInterval const kUpdateSeconds = 1.0;
     self.fFileController.torrent = nil; //avoid a crash when window tries to update
 
     [self close];
-    [self.fController askOpenConfirmed:self add:YES];
+    [self.addDelegate addWindow:self didConfirm:YES];
 }
 
 - (void)setDestination:(id)sender
@@ -454,7 +453,7 @@ static NSTimeInterval const kUpdateSeconds = 1.0;
     self.fTimer = nil;
     self.fFileController.torrent = nil; // avoid a crash when window tries to update
 
-    [self.fController askOpenConfirmed:self add:NO];
+    [self.addDelegate addWindow:self didConfirm:NO];
     return YES;
 }
 
