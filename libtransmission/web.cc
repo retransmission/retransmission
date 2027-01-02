@@ -461,12 +461,33 @@ public:
             return true;
         }
 
-        void add_response_header(std::string_view line)
+        [[nodiscard]] bool add_response_header(std::string_view const line)
         {
+            // Like curl >= 8.4.0, start over after each redirect.
+            // Don't look for response boundaries in the lines: an FTP server can send any line it likes.
+            auto n_redirects = long{};
+            (void)curl_easy_getinfo(easy(), CURLINFO_REDIRECT_COUNT, &n_redirects);
+            if (n_redirects_ != n_redirects) {
+                n_redirects_ = n_redirects;
+                n_header_bytes_ = 0U;
+            }
+
+            // curl's own limit doesn't cover FTP, nor HTTP before 8.3.0, nor HTTP trailers before 8.23.0
+            n_header_bytes_ += std::size(line);
+            if (n_header_bytes_ > MaxResponseHeaderBytes) {
+                tr_logAddWarn(
+                    fmt::format(
+                        "Aborting request: response headers exceeded max size of {max_header_size} bytes",
+                        fmt::arg("max_header_size", MaxResponseHeaderBytes)));
+                return false;
+            }
+
             if (auto const parsed = tr_httpParseHeaderLine(line); parsed) {
                 // store the name lowercased for case-insensitive lookup
                 response.headers.insert_or_assign(tr_strlower(parsed->first), std::string{ parsed->second });
             }
+
+            return true;
         }
 
         void done()
@@ -502,6 +523,9 @@ public:
         CURLM* multi_ = nullptr;
 
         curl_slist* req_header_slist_ = nullptr;
+
+        size_t n_header_bytes_ = 0U; // since the last redirect
+        long n_redirects_ = 0;
     };
 
     static auto constexpr NumIpProtocols = size_t{ 3 }; // FetchOptions::IPProtocol: ANY, V4, V6
@@ -571,6 +595,7 @@ public:
     static auto constexpr BandwidthPauseMsec = long{ 500 };
     static auto constexpr DnsCacheTimeoutSecs = long{ 60 * 60 };
     static auto constexpr MaxRedirects = long{ 10 };
+    static auto constexpr MaxResponseHeaderBytes = size_t{ 300U * 1024U }; // libcurl's limit since 8.3.0
     static auto constexpr MaxCachedConnections = static_cast<long>(MaxTotalConnections);
     static auto constexpr MaxStreamsPerConnection = size_t{ 100 }; // libcurl's default
     static auto constexpr MaxlifetimeConn = long{ 24 * 60 * 60 }; // default since curl 8.17.0, disabled by default before
@@ -689,7 +714,11 @@ public:
         auto* const task = static_cast<Task*>(vtask);
         TR_ASSERT(std::this_thread::get_id() == task->impl.curl_thread->get_id());
 
-        task->add_response_header(std::string_view{ data, bytes });
+        if (!task->add_response_header(std::string_view{ data, bytes })) {
+            // Tell curl to error out. Too many headers
+            return bytes + 1;
+        }
+
         return bytes;
     }
 
