@@ -298,6 +298,16 @@ public:
         end_pos_ += n_bytes;
     }
 
+    // Empties the buffer and frees any heap storage, which clear() keeps.
+    void reset() noexcept
+    {
+        heap_.reset();
+        buf_ = inline_.data();
+        capacity_ = N;
+        begin_pos_ = 0U;
+        end_pos_ = 0U;
+    }
+
 private:
     // Not cleared: writers overwrite whatever they reserve.
     std::array<value_type, N> inline_;

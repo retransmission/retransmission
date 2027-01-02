@@ -41,6 +41,7 @@
 #include <libtransmission/peer-socket-tcp.h>
 #include <libtransmission/peer-socket.h>
 #include <libtransmission/session.h>
+#include <libtransmission/string-utils.h>
 #include <libtransmission/torrent.h>
 #include <libtransmission/tr-buffer.h>
 #include <libtransmission/types.h>
@@ -163,8 +164,10 @@ auto constexpr PeerUtHolepunchId = uint8_t{ 4U };
 
 // message ids
 auto constexpr BtHave = uint8_t{ 4U };
+auto constexpr BtBitfield = uint8_t{ 5U };
 auto constexpr BtPiece = uint8_t{ 7U };
 auto constexpr BtHaveAll = uint8_t{ 14U };
+auto constexpr BtLtep = uint8_t{ 20U };
 
 auto constexpr MetadataRequest0 = "d8:msg_typei0e5:piecei0ee"sv;
 auto constexpr MetadataRequest1 = "d8:msg_typei0e5:piecei1ee"sv;
@@ -1563,6 +1566,92 @@ TEST_F(PeerMsgsTest, eachMetadataReplyAnswersOneRequest)
         waitForInSessionThread([tor] { return tor->get_metadata_percent().have() == uint64_t{ MetadataPieceSize }; }, 5000));
 
     blockingRunInSessionThread([&] { msgs.reset(); });
+}
+
+TEST_F(PeerMsgsTest, longClientNameIsShortened)
+{
+    auto const longest = std::string(128U, 'n');
+    auto const one_short = std::string(127U, 'n');
+    auto const not_utf8 = "Caf\xe9"s;
+    auto const names = std::array{
+        std::pair{ longest + "nnn", longest },
+        std::pair{ one_short + "éé", one_short }, // the limit is inside a character
+        std::pair{ not_utf8, tr_strv_to_utf8_string(not_utf8) }, // short enough to keep whole
+    };
+
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    auto [msgs, sock] = makePeer(*tor);
+
+    for (auto const& [name, expected] : names) {
+        sendAll(sock, makeLtepMessage(0U, fmt::format("d1:v{}:{}e", std::size(name), name)));
+        EXPECT_TRUE(waitForInSessionThread([&] { return msgs->user_agent() == expected; }, 5000));
+    }
+
+    blockingRunInSessionThread([&] { msgs.reset(); });
+}
+
+// Until we have the metainfo, only MaxUnpredictableLen limits a bitfield's length.
+TEST_F(PeerMsgsTest, messagesOfUnpredictableLengthAreLimited)
+{
+    static auto constexpr MaxUnpredictableLen = uint32_t{ 128U * 1024U };
+
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+
+    for (auto const id : { BtBitfield, BtLtep }) {
+        auto [msgs, sock] = makePeer(*tor);
+
+        // The new client name shows that the longest message was read.
+        sendAll(sock, makeMessage(id, std::string(MaxUnpredictableLen - 1U, '\x7f')) + makeLtepMessage(0U, "d1:v4:TESTe"sv));
+        EXPECT_TRUE(waitForInSessionThread([&] { return msgs->user_agent() == "TEST"sv; }, 5000));
+        EXPECT_FALSE(blockingRunInSessionThread([&] { return msgs->is_disconnecting(); }));
+
+        // the header of a longer one is enough to refuse it
+        sendAll(sock, makeUint32(MaxUnpredictableLen + 1U) + static_cast<char>(id));
+        EXPECT_TRUE(waitForInSessionThread([&] { return msgs->is_disconnecting(); }, 5000));
+
+        blockingRunInSessionThread([&] { msgs.reset(); });
+    }
+}
+
+// A bitfield's length is known once the metainfo arrives, even if that is while we read one.
+TEST_F(PeerMsgsTest, metainfoThatArrivesMidBitfieldSetsItsLength)
+{
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+    auto [right, right_sock] = makePeer(*tor);
+    auto [wrong, wrong_sock] = makePeer(*tor);
+
+    auto const right_bitfield = makeMessage(BtBitfield, "\x80\0\0\0\0"sv);
+    auto const wrong_bitfield = makeMessage(BtBitfield, "\x80\0\0\0\0\0"sv);
+
+    // Each peer holds back the last byte of its bitfield.
+    // The client name, sent along with the rest, shows that the rest was read.
+    auto const handshake = makeLtepMessage(0U, "d1:v4:TESTe"sv);
+    sendAll(right_sock, handshake + right_bitfield.substr(0U, std::size(right_bitfield) - 1U));
+    sendAll(wrong_sock, handshake + wrong_bitfield.substr(0U, std::size(wrong_bitfield) - 1U));
+    ASSERT_TRUE(
+        waitForInSessionThread([&] { return right->user_agent() == "TEST"sv && wrong->user_agent() == "TEST"sv; }, 5000));
+
+    blockingRunInSessionThread([&] {
+        auto const info_dict = tr_base64_decode(ZeroTorrentInfoDictBase64);
+        auto const size = static_cast<int64_t>(std::size(info_dict));
+        EXPECT_EQ(0, tor->get_next_metadata_request(size, tr_time()));
+        tor->set_metadata_piece(size, 0, std::data(info_dict), std::size(info_dict));
+    });
+    ASSERT_TRUE(waitForInSessionThread([tor] { return tor->has_metainfo(); }, 5000));
+    ASSERT_EQ(33U, tor->piece_count()); // needs 5 bytes
+
+    sendAll(right_sock, "\0"sv);
+    sendAll(wrong_sock, "\0"sv);
+    EXPECT_TRUE(waitForInSessionThread([&] { return right->has_piece(0U) && wrong->is_disconnecting(); }, 5000));
+    blockingRunInSessionThread([&] {
+        EXPECT_FALSE(right->is_disconnecting());
+        EXPECT_FALSE(wrong->has_piece(0U));
+        right.reset();
+        wrong.reset();
+    });
 }
 
 TEST_F(PeerMsgsPieceTest, wholeBlocksInOneRead)

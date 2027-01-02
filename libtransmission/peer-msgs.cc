@@ -28,6 +28,8 @@
 
 #include <fmt/format.h>
 
+#include <simdutf.h>
+
 #include <small/set.hpp>
 #include <small/vector.hpp>
 
@@ -201,8 +203,14 @@ auto constexpr Reject = 2;
 
 } // namespace MetadataMsgType
 
-// Arbitrary upper size limit to avoid memory exhaustion attacks.
-auto constexpr MaxIncomingMsgBytes = size_t{ 4U * 1024U * 1024U };
+// Upper size limit for messages whose size we can't predict: LTEP messages
+// and, until the metainfo arrives, bitfields. An LTEP message carries at most
+// one metadata piece. A bitfield this long is for a million pieces, more than
+// an info dict of tr_metadata_download::MaxMetadataSize has room to hash.
+auto constexpr MaxIncomingMsgBytes = size_t{ 128U * 1024U };
+
+// most bytes to use of the client name in a peer's LTEP handshake
+auto constexpr MaxClientNameBytes = size_t{ 128U };
 
 auto constexpr MinChokePeriodSec = time_t{ 10 };
 
@@ -1810,7 +1818,11 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
     // Client name and version (as a utf-8 string). This is a much more
     // reliable way of identifying the client than relying on the
     // peer id encoding.
-    if (auto const sv = map->value_if<std::string_view>(TR_KEY_v)) {
+    if (auto sv = map->value_if<std::string_view>(TR_KEY_v)) {
+        if (std::size(*sv) > MaxClientNameBytes) {
+            // don't cut inside a character, which would leave invalid UTF-8
+            *sv = sv->substr(0U, simdutf::trim_partial_utf8(std::data(*sv), MaxClientNameBytes));
+        }
         set_user_agent(tr::shared_string{ tr_strv_to_utf8_string(*sv) });
     }
 
@@ -2322,22 +2334,22 @@ ReadResult tr_peerMsgsImpl::can_read_impl(tr_peerIo* io)
         }
 
         io->read_uint8(&message_type);
-
-        // The header is complete, so the length can be checked
-        // before any payload is buffered.
-        if (!is_message_length_correct(tor_, message_type, *current_message_len)) {
-            logdbg(
-                this,
-                fmt::format(
-                    "bad msg: '{:s}' ({:d}) with len {:d}, disconnecting",
-                    BtPeerMsgs::debug_name(message_type),
-                    static_cast<int>(message_type),
-                    *current_message_len));
-            disconnect_soon();
-            return { ReadState::Err, {} };
-        }
-
         current_message_type = message_type;
+    }
+
+    // The header is complete, so check the length before buffering any payload.
+    // Later reads check it again: if the metainfo arrives while a bitfield is
+    // being read, that bitfield's length is now known.
+    if (!is_message_length_correct(tor_, *current_message_type, *current_message_len)) {
+        logdbg(
+            this,
+            fmt::format(
+                "bad msg: '{:s}' ({:d}) with len {:d}, disconnecting",
+                BtPeerMsgs::debug_name(*current_message_type),
+                static_cast<int>(*current_message_type),
+                *current_message_len));
+        disconnect_soon();
+        return { ReadState::Err, {} };
     }
 
     // read <payload>
@@ -2392,7 +2404,7 @@ ReadResult tr_peerMsgsImpl::can_read_impl(tr_peerIo* io)
 
     current_message_len.reset();
     current_message_type.reset();
-    current_payload.clear();
+    current_payload.reset(); // few messages outgrow the inline storage
 
     return ret;
 }

@@ -69,6 +69,21 @@ TEST_F(BufferTest, reserveSpaceGrowthKeepsLiveBytes)
     EXPECT_EQ(live, buf.to_string_view());
 }
 
+TEST_F(BufferTest, resetReturnsToInlineStorage)
+{
+    auto buf = tr::StackBuffer<16>{};
+    auto const* const inline_storage = buf.reserve_space(1U).first;
+
+    buf.add(std::string(1024U, 'x'));
+    ASSERT_NE(inline_storage, buf.data());
+
+    buf.reset();
+    EXPECT_TRUE(buf.empty());
+    buf.add("hello"sv);
+    EXPECT_EQ("hello"sv, buf.to_string_view());
+    EXPECT_EQ(inline_storage, buf.data());
+}
+
 // A queue that stays nearly full must not move all its data on every write.
 TEST_F(BufferTest, nearlyFullQueueRarelyMovesItsData)
 {
