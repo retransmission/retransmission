@@ -1023,10 +1023,11 @@ a {
     overflow-x: hidden;
     padding: 10px;
     text-overflow: ellipsis;
-    white-space: nowrap;
+    /* the summary wraps instead of being cut off */
+    white-space: normal;
   }
 
-  .encryption[data-encrypted='true'] {
+  td.encryption[data-encrypted='true'] {
     background-color: var(--color-border-starkest);
 
     /* longhands, not the `mask:` shorthand -- see .inspector-info-magnet */
@@ -1037,6 +1038,24 @@ a {
     width: 10px;
   }
 
+  /* a lock of its own, so that the mask leaves the sort arrow visible */
+  th.encryption {
+    width: 26px;
+
+    &::before {
+      background-color: var(--color-border-starkest);
+      content: '';
+      display: inline-block;
+      height: 14px;
+      mask-image: var(--image-lock-fill);
+      mask-position: center;
+      mask-repeat: no-repeat;
+      mask-size: 14px;
+      vertical-align: middle;
+      width: 10px;
+    }
+  }
+
   .peer-address,
   .percent-done,
   .speed-down,
@@ -1044,13 +1063,14 @@ a {
     text-align: right;
   }
 
+  /* room for "Done" plus its sort arrow */
   .percent-done {
-    width: 10%;
+    width: 12%;
   }
 
   .speed-down,
   .speed-up {
-    width: 15%;
+    width: 13%;
   }
 
   .peer-address {
@@ -1067,13 +1087,62 @@ a {
     overflow-x: hidden;
     text-overflow: ellipsis;
     white-space: nowrap;
-    width: 20%;
+    width: 18%;
   }
 
   .status {
     cursor: pointer;
-    width: 10%;
+    /* the state icon and word must stay on one line */
+    overflow-x: hidden;
+    white-space: nowrap;
+    width: 14%;
   }
+
+  /* the sort arrow must not push a narrow header onto a second line */
+  th[data-sort] {
+    cursor: pointer;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .sorted-ascending::after,
+  .sorted-descending::after {
+    font-size: 0.8em;
+    margin-left: 0.2em;
+  }
+
+  .sorted-ascending::after {
+    content: '▲';
+  }
+
+  .sorted-descending::after {
+    content: '▼';
+  }
+
+  .peer-summary {
+    font-weight: normal;
+  }
+
+  /* a fixed box keeps the circles the same size whatever font draws them */
+  .peer-state-icon {
+    display: inline-block;
+    /* symbol fonts with complete, evenly sized Geometric Shapes per platform */
+    font-family: 'DejaVu Sans', 'Segoe UI Symbol', 'Apple Symbols', sans-serif;
+    font-size: 1.2em;
+    line-height: 1;
+    text-align: center;
+    width: 1em;
+    /* one colour for every state, so the shape alone tells them apart */
+    color: var(--color-fg-primary);
+  }
+}
+
+.peer-list-options {
+  display: flex;
+  font-size: smaller;
+  gap: 1rem;
+  margin-bottom: 0.5rem;
 }
 
 /* FILE PRIORITY BUTTONS */

@@ -192,6 +192,14 @@ export class Torrent extends EventTarget {
   getPeers() {
     return this.fields.peers || [];
   }
+  // false until the Peers tab has asked for them
+  hasKnownPeers() {
+    return Boolean(this.fields.known_peers);
+  }
+  // `getPeers()` has the connected ones
+  getNotConnectedPeers() {
+    return (this.fields.known_peers || []).filter((p) => !p.is_connected);
+  }
   getPeerPercent(peer) {
     // `total_size` is 0 until the metadata arrives
     return this.needsMetaData()

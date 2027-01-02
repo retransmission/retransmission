@@ -114,6 +114,9 @@ Prefs.FilterPrivate = 'private';
 Prefs.FilterPublic = 'public';
 Prefs.FilterSeeding = 'seeding';
 Prefs.HighlightColor = 'highlight-color';
+Prefs.PeersSortColumn = 'peers-sort-column';
+Prefs.PeersSortDirection = 'peers-sort-direction';
+Prefs.PeersShowKnown = 'peers-show-known';
 Prefs.RefreshRate = 'refresh-rate-sec';
 Prefs.SortAscending = 'ascending';
 Prefs.SortByActivity = 'activity';
@@ -137,6 +140,9 @@ Prefs._Defaults = {
     : Prefs.ContrastLess,
   [Prefs.FilterMode]: Prefs.FilterAll,
   [Prefs.HighlightColor]: 'AccentColor',
+  [Prefs.PeersSortColumn]: '',
+  [Prefs.PeersSortDirection]: Prefs.SortAscending,
+  [Prefs.PeersShowKnown]: false,
   [Prefs.RefreshRate]: 5,
   [Prefs.SortDirection]: Prefs.SortAscending,
   [Prefs.SortMode]: Prefs.SortByName,

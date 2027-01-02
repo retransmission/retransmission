@@ -5,19 +5,16 @@
 
 import { FileRow } from './file-row.js';
 import { Formatter } from './formatter.js';
+import {
+  knownPeerState,
+  peer_columns,
+  peerSummary,
+  sortPeerRows,
+} from './peers.js';
+import { Prefs } from './prefs.js';
 import { Torrent } from './torrent.js';
 import { createTextualTabsContainer, setTextContent } from './utils.js';
 import { Percent, Ratio } from './values.js';
-
-const peer_column_classes = [
-  'encryption',
-  'speed-up',
-  'speed-down',
-  'percent-done',
-  'status',
-  'peer-address',
-  'peer-app-name',
-];
 
 const webseed_column_classes = ['url', 'speed-down'];
 
@@ -29,7 +26,13 @@ export class Inspector extends EventTarget {
     this.controller = controller;
     this.elements = this._create();
     this.current_page = this.elements.info.root;
-    this.interval = setInterval(this._refreshTorrents.bind(this), 3000);
+    this.interval = setInterval(() => {
+      this._refreshTorrents();
+      // a peer's backoff can end while no field changes
+      if (this.current_page === this.elements.peers.root) {
+        this._updatePeers();
+      }
+    }, 3000);
     this.name = 'inspector';
     this.selection_listener = (event_) =>
       this._setTorrents(event_.selected, true);
@@ -150,10 +153,15 @@ export class Inspector extends EventTarget {
     const webseedsThead = document.createElement('thead');
     const webseedsTr = document.createElement('tr');
     const webseedsHeaders = ['Web Seeds', 'Down'];
+    const webseedsTitles = [
+      'HTTP servers that also serve this torrent',
+      'Download speed from this web seed',
+    ];
     for (const [index, name] of webseedsHeaders.entries()) {
       const th = document.createElement('th');
       th.classList.add(webseed_column_classes[index]);
       setTextContent(th, name);
+      th.setAttribute('title', webseedsTitles[index]);
       webseedsTr.append(th);
     }
     const webseedsTbody = document.createElement('tbody');
@@ -166,15 +174,12 @@ export class Inspector extends EventTarget {
     table.classList.add('peer-list');
     const thead = document.createElement('thead');
     const tr = document.createElement('tr');
-    const names = ['', 'Up', 'Down', 'Done', 'Status', 'Address', 'Client'];
-    for (const [index, name] of names.entries()) {
+    for (const { header, help, id, name } of peer_columns) {
       const th = document.createElement('th');
-      const classname = peer_column_classes[index];
-      if (classname === 'encryption') {
-        th.dataset.encrypted = true;
-      }
-      th.classList.add(classname);
-      setTextContent(th, name);
+      th.classList.add(id);
+      th.dataset.sort = id;
+      setTextContent(th, header);
+      th.setAttribute('title', `${name}\n${help}`);
       tr.append(th);
     }
     const tbody = document.createElement('tbody');
@@ -182,12 +187,27 @@ export class Inspector extends EventTarget {
     table.append(thead);
     table.append(tbody);
 
+    const options = document.createElement('div');
+    options.classList.add('peer-list-options');
+    const makeToggle = (id, text) => {
+      const label = document.createElement('label');
+      const input = document.createElement('input');
+      input.type = 'checkbox';
+      input.id = id;
+      label.append(input, ` ${text}`);
+      options.append(label);
+      return input;
+    };
+    const showKnown = makeToggle('peers-show-known', 'Show not-connected');
+
+    container.append(options);
     container.append(webseedsTable);
     container.append(table);
 
     return {
       peersTable: table,
       root: container,
+      showKnown,
       tbody,
       webseedsTable,
       webseedsTbody,
@@ -205,6 +225,9 @@ export class Inspector extends EventTarget {
     const on_activated = (page) => {
       this.current_page = page;
       this._updateCurrentPage();
+      if (page === pages.peers.root) {
+        this._refreshTorrents(); // the other pages don't ask for the known peers
+      }
     };
 
     const elements = createTextualTabsContainer(
@@ -217,6 +240,32 @@ export class Inspector extends EventTarget {
       ],
       on_activated.bind(this),
     );
+
+    const { prefs } = this.controller;
+    const { showKnown } = pages.peers;
+    showKnown.checked = prefs.peers_show_known;
+    showKnown.addEventListener('change', () => {
+      prefs.peers_show_known = showKnown.checked;
+      this._updatePeers();
+    });
+
+    // clicking a header sorts by it: ascending, then descending, then the
+    // default order
+    pages.peers.peersTable.tHead.addEventListener('click', (event_) => {
+      const key = event_.target.closest('th')?.dataset.sort;
+      if (!key) {
+        return;
+      }
+      if (prefs.peers_sort_column !== key) {
+        prefs.peers_sort_column = key;
+        prefs.peers_sort_direction = Prefs.SortAscending;
+      } else if (prefs.peers_sort_direction === Prefs.SortAscending) {
+        prefs.peers_sort_direction = Prefs.SortDescending;
+      } else {
+        prefs.peers_sort_column = '';
+      }
+      this._updatePeers();
+    });
 
     return { ...elements, ...pages };
   }
@@ -251,6 +300,10 @@ export class Inspector extends EventTarget {
 
     if (ids && ids.length > 0) {
       const fields = ['id', ...Torrent.Fields.StatsExtra];
+      // there can be thousands of them, so ask only while they are shown
+      if (this.current_page === this.elements.peers.root) {
+        fields.push('known_peers');
+      }
       if (Inspector._needsExtraInfo(torrents)) {
         fields.push(...Torrent.Fields.InfoExtra);
       }
@@ -605,63 +658,43 @@ export class Inspector extends EventTarget {
 
   ///  PEERS PAGE
 
-  static _peerStatusTitle(flag_string) {
-    const texts = Object.seal({
-      '?': "We unchoked this peer, but they're not interested",
-      D: 'Downloading from this peer',
-      E: 'Encrypted Connection',
-      H: 'Peer was discovered through Distributed Hash Table (DHT)',
-      I: 'Peer is an incoming connection',
-      K: "Peer has unchoked us, but we're not interested",
-      O: 'Optimistic unchoke',
-      T: 'Peer is connected via uTP',
-      U: 'Uploading to peer',
-      X: 'Peer was discovered through Peer Exchange (PEX)',
-      d: "We would download from this peer if they'd let us",
-      h: 'Peer supports holepunch (BEP 55)',
-      u: "We would upload to this peer if they'd ask",
-    });
-
-    return [...flag_string]
-      .filter((ch) => texts[ch])
-      .map((ch) => `${ch}: ${texts[ch]}`)
-      .join('\n');
-  }
-
   _updatePeers() {
     const fmt = Formatter;
+    const now = Date.now() / 1000;
     const { elements, torrents } = this;
-    const { tbody, webseedsTbody, webseedsTable } = elements.peers;
+    const { peersTable, showKnown, tbody, webseedsTbody, webseedsTable } =
+      elements.peers;
 
-    const cell_setters = [
-      (peer, td) => {
-        td.dataset.encrypted = peer.is_encrypted;
-      },
-      (peer, td) =>
-        setTextContent(
-          td,
-          peer.rate_to_peer ? fmt.speedBps(peer.rate_to_peer) : '',
-        ),
-      (peer, td) =>
-        setTextContent(
-          td,
-          peer.rate_to_client ? fmt.speedBps(peer.rate_to_client) : '',
-        ),
-      (peer, td, tor) =>
-        setTextContent(td, `${tor.getPeerPercent(peer).toWholeString()}%`),
-      (peer, td) => {
-        setTextContent(td, peer.flag_str);
-        td.setAttribute('title', Inspector._peerStatusTitle(peer.flag_str));
-      },
-      (peer, td) => {
-        setTextContent(td, peer.address);
-        td.setAttribute('title', peer.address);
-      },
-      (peer, td) => {
-        setTextContent(td, peer.client_name);
-        td.setAttribute('title', peer.client_name);
-      },
-    ];
+    const { prefs } = this.controller;
+    for (const th of peersTable.tHead.querySelectorAll('th')) {
+      const sorted = th.dataset.sort === prefs.peers_sort_column;
+      th.classList.toggle(
+        'sorted-ascending',
+        sorted && prefs.peers_sort_direction === Prefs.SortAscending,
+      );
+      th.classList.toggle(
+        'sorted-descending',
+        sorted && prefs.peers_sort_direction === Prefs.SortDescending,
+      );
+    }
+
+    const makeRow = (row) => {
+      const tr = document.createElement('tr');
+      for (const { draw, id, text, tip } of peer_columns) {
+        const td = document.createElement('td');
+        td.classList.add(id);
+        if (draw) {
+          draw(td, row);
+        } else {
+          setTextContent(td, text(row));
+        }
+        if (tip) {
+          td.title = tip(row);
+        }
+        tr.append(td);
+      }
+      return tr;
+    };
 
     const webseed_cell_setters = [
       (webseed, td) => {
@@ -714,20 +747,28 @@ export class Inspector extends EventTarget {
 
       // peers
       const tortr = baseTortr.cloneNode(true);
-      tortr.firstChild.setAttribute('colspan', cell_setters.length);
+      tortr.firstChild.setAttribute('colspan', peer_columns.length);
+      const summary = document.createElement('span');
+      summary.classList.add('peer-summary');
+      summary.append(' — ', ...peerSummary(tor, now));
+      tortr.firstChild.append(summary);
       peersRows.push(tortr);
 
       // peers
-      for (const peer of tor.getPeers()) {
-        const tr = document.createElement('tr');
-        for (const [index, setter] of cell_setters.entries()) {
-          const td = document.createElement('td');
-          td.classList.add(peer_column_classes[index]);
-          setter(peer, td, tor);
-          tr.append(td);
+      const rows = tor
+        .getPeers()
+        .map((peer) => ({ now, peer, state: 'connected', tor }));
+      if (showKnown.checked) {
+        for (const peer of tor.getNotConnectedPeers()) {
+          rows.push({ now, peer, state: knownPeerState(peer, now), tor });
         }
-        peersRows.push(tr);
       }
+      const sorted = sortPeerRows(
+        rows,
+        prefs.peers_sort_column,
+        prefs.peers_sort_direction,
+      );
+      peersRows.push(...sorted.map((row) => makeRow(row)));
     }
 
     // TODO: modify instead of rebuilding wholesale?
@@ -739,10 +780,7 @@ export class Inspector extends EventTarget {
       webseedsTbody.append(...webseedsRows);
     }
 
-    while (tbody.firstChild) {
-      tbody.firstChild.remove();
-    }
-    tbody.append(...peersRows);
+    tbody.replaceChildren(...peersRows);
   }
 
   /// TRACKERS PAGE
