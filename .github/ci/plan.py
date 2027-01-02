@@ -73,8 +73,8 @@ DEPENDENTS = {
     "libtransmission": ("libtransmission-app", "android", "cli", "daemon", "macosx", "utils",
                         "tests/libtransmission", "make-core"),
     "libtransmission-app": ("gtk", "qt", "tests/libtransmission-app", "multiarch"),
-    "Transmission.xcodeproj": ("macosx", "test-style"),
-    "macosx": ("make-mac", "build-mac-arm"),
+    "Retransmission.xcodeproj": ("macosx", "test-style"),
+    "macosx": ("make-mac",),
     "android": ("make-android",),
     "cli": ("make-cli", "build-headless"),
     "daemon": ("make-daemon", "build-headless"),
@@ -97,15 +97,14 @@ GROUPS = {
     "test-core-or-qt": ("windows", "test-desktop"),
     "test-desktop": ("build-desktop",),
     "build-headless": ("build-desktop", "windows"),
-    "build-desktop": ("build-mac-arm", "rhel", "make-source-tarball"),
-    "build-mac-arm": ("make-source-tarball",),
+    "build-desktop": ("rhel", "make-source-tarball"),
 }
 
 FLAGS = (
     "make-core", "make-android", "make-cli", "make-daemon", "make-dist", "make-gtk",
     "make-mac", "make-qt", "make-source-tarball", "make-utils", "test-core", "test-desktop",
     "test-core-or-qt", "test-style", "test-translations", "build-headless", "build-desktop",
-    "test-s390x", "test-tsan", "build-mac-arm", "full",
+    "test-s390x", "test-tsan", "full",
 )
 
 

@@ -63,7 +63,6 @@ jobs:
       rhel: ${{ steps.plan.outputs.rhel }}
       test-tsan: ${{ steps.plan.outputs.test-tsan }}
       test-s390x: ${{ steps.plan.outputs.test-s390x }}
-      build-mac-arm: ${{ steps.plan.outputs.build-mac-arm }}
       tidy-linux: ${{ steps.plan.outputs.tidy-linux }}
       tidy-windows: ${{ steps.plan.outputs.tidy-windows }}
     steps:
@@ -1114,7 +1113,7 @@ jobs:
     # macos-cmake-intel-git-15 covers Intel, also with bundled dependencies;
     # sanitizer-tests-macos-26 covers Homebrew's system dependencies.
     needs: [make-source-tarball, what-to-make]
-    if: needs.what-to-make.outputs.build-mac-arm == 'true'
+    if: needs.what-to-make.outputs.build-desktop == 'true'
     runs-on: macos-26
     permissions:
       contents: read

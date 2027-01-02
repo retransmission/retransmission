@@ -29,7 +29,7 @@ class PlanTest(unittest.TestCase):
         self.assertFalse(jobs["full"])
         self.assertEqual([(cell["arch"], cell["ipo"]) for cell in jobs["windows"]], [("x64", "ON")])
         self.assertEqual([(cell["docker-image"], cell["version"]) for cell in jobs["rhel"]], [("almalinux", 9)])
-        self.assertTrue(jobs["build-headless"] and jobs["build-mac-arm"])
+        self.assertTrue(jobs["build-headless"] and jobs["build-desktop"])
         self.assertFalse(jobs["test-s390x"] or jobs["test-core"] or jobs["test-core-or-qt"])
 
     def test_windows_architectures(self):
@@ -47,9 +47,12 @@ class PlanTest(unittest.TestCase):
         self.assertTrue(jobs["test-core"] and jobs["test-core-or-qt"])
 
     def test_mac_pr(self):
-        jobs = plan(["macosx/App/AppController.mm"])
-        self.assertTrue(jobs["make-mac"] and jobs["build-mac-arm"] and jobs["make-source-tarball"])
-        self.assertFalse(jobs["full"] or jobs["windows"] or jobs["rhel"])
+        for path in ("macosx/App/AppController.mm", "Retransmission.xcodeproj/project.pbxproj"):
+            with self.subTest(path=path):
+                jobs = plan([path])
+                self.assertTrue(jobs["make-mac"])
+                self.assertFalse(jobs["build-desktop"] or jobs["make-source-tarball"])
+                self.assertFalse(jobs["full"] or jobs["windows"] or jobs["rhel"])
 
     def test_docs(self):
         self.assertFalse(any(plan(["docs/README.md"]).values()))
@@ -86,9 +89,9 @@ class PlanTest(unittest.TestCase):
         self.assertEqual(toolkits(jobs, "windows"), ["daemon", "utils"])
 
     def test_tidy_config(self):
-        jobs = plan(["qt/.clang-tidy"])
-        for platform in ("linux", "windows"):
-            self.assertEqual(toolkits(jobs, platform), toolkits(plan([], full=True), platform))
+        for path in (".clang-tidy", "qt/.clang-tidy"):
+            for platform in ("linux", "windows"):
+                self.assertEqual(toolkits(plan([path]), platform), toolkits(plan([], full=True), platform))
 
     def test_application_library(self):
         jobs = plan(["libtransmission-app/torrent.cc"])
