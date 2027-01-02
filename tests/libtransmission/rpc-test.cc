@@ -1292,7 +1292,7 @@ TEST_F(RpcTest, torrentGetKnownPeersListsConnectedFirst)
     evutil_closesocket(sockets[1]);
 }
 
-TEST_F(RpcTest, recentlyActiveEmptyOnStartup)
+TEST_F(RpcTest, recentlyActiveOmitsLoadingButNotWhatFollows)
 {
     static auto constexpr TorrentFile = LIBTRANSMISSION_TEST_ASSETS_DIR "/debian-11.2.0-amd64-DVD-1.iso.torrent"sv;
     static auto constexpr ResumeFile = LIBTRANSMISSION_TEST_ASSETS_DIR "/debian-11.2.0-amd64-DVD-1.iso.resume"sv;
@@ -1309,33 +1309,32 @@ TEST_F(RpcTest, recentlyActiveEmptyOnStartup)
         GTEST_SKIP() << fmt::format("Failed to setup torrents and resume dir: {} ({})", error.message(), error.code());
     }
 
-    auto builder = tr_torrent_builder{ session_ };
-    builder.set_paused(false);
-    EXPECT_EQ(tr_sessionLoadTorrents(session_, &builder), 1U);
+    auto const count_recently_active = [this] {
+        auto fields = tr_variant::Vector{};
+        fields.emplace_back(tr_quark_get_string_view(TR_KEY_id));
+        auto params = tr_variant::Map{ 2U };
+        params.try_emplace(TR_KEY_fields, std::move(fields));
+        params.try_emplace(TR_KEY_ids, tr_quark_get_string_view(TR_KEY_recently_active));
 
-    // Query recently_active. Should be empty
-    auto fields = tr_variant::Vector{};
-    fields.emplace_back(tr_quark_get_string_view(TR_KEY_id));
-    auto params = tr_variant::Map{ 2U };
-    params.try_emplace(TR_KEY_fields, std::move(fields));
-    params.try_emplace(TR_KEY_ids, tr_quark_get_string_view(TR_KEY_recently_active));
-    auto request = tr_variant::Map{ 4U };
-    request.try_emplace(TR_KEY_jsonrpc, JsonRpc::Version);
-    request.try_emplace(TR_KEY_method, tr_variant::unmanaged_string(TR_KEY_torrent_get));
-    request.try_emplace(TR_KEY_id, 12345);
-    request.try_emplace(TR_KEY_params, std::move(params));
+        auto const response = rpcCall(session_, TR_KEY_torrent_get, std::move(params));
+        auto const* const result = response.find_if<tr_variant::Map>(TR_KEY_result);
+        auto const* const torrents = result != nullptr ? result->find_if<tr_variant::Vector>(TR_KEY_torrents) : nullptr;
+        return torrents != nullptr ? std::optional{ std::size(*torrents) } : std::nullopt;
+    };
 
-    auto response = tr_variant{};
-    tr_rpc_request_exec(session_, std::move(request), [&response](tr_variant&& resp) { response = std::move(resp); });
+    // in the session thread, so that the torrent's own start can't come in between
+    blockingRunInSessionThread([this, &count_recently_active] {
+        auto builder = tr_torrent_builder{ session_ };
+        builder.set_paused(false);
+        EXPECT_EQ(tr_sessionLoadTorrents(session_, &builder), 1U);
+        EXPECT_EQ(0U, count_recently_active());
+    });
 
-    auto* response_map = response.get_if<tr_variant::Map>();
-    ASSERT_NE(response_map, nullptr);
-    auto* result = response_map->find_if<tr_variant::Map>(TR_KEY_result);
-    ASSERT_NE(result, nullptr);
-
-    auto* torrents = result->find_if<tr_variant::Vector>(TR_KEY_torrents);
-    ASSERT_NE(torrents, nullptr);
-    EXPECT_EQ(0UL, std::size(*torrents));
+    // a torrent that changes right after it loads, in the same second
+    auto const torrents = tr_sessionGetAllTorrents(session_);
+    ASSERT_EQ(1U, std::size(torrents));
+    torrents.front()->set_labels({ tr::shared_string{ "label"sv } });
+    EXPECT_EQ(1U, count_recently_active());
 }
 
 TEST_F(RpcTest, sessionStatsResetZeroesEveryCount)
