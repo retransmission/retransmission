@@ -140,7 +140,8 @@ DWORD WINAPI handle_service_ctrl(DWORD control_code, DWORD /*event_type*/, LPVOI
         return NO_ERROR;
 
     case SERVICE_CONTROL_PARAMCHANGE:
-        daemon->reconfigure();
+        // this is the control dispatcher's thread, not `service_thread`, which runs start()
+        daemon->reconfigure_soon();
         return NO_ERROR;
 
     case SERVICE_CONTROL_INTERROGATE:

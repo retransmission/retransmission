@@ -614,6 +614,10 @@ void tr_daemon::report_status()
 
 void tr_daemon::periodic_update()
 {
+    if (reload_pending_.exchange(false)) {
+        reconfigure();
+    }
+
     pump_log_messages(log_stream_);
     report_status();
 }
@@ -912,41 +916,36 @@ bool tr_daemon::parse_args(int argc, char const* const* argv, bool* dump_setting
 
 void tr_daemon::reconfigure()
 {
-    if (my_session_ == nullptr) {
-        tr_logAddInfo("Deferring reload until session is fully started.");
-        seen_hup_ = true;
-    } else {
 #ifdef WITH_SYSTEMD
-        auto ts = timespec{};
-        if (clock_gettime(CLOCK_MONOTONIC, &ts) < 0) {
-            auto const error_code = errno;
-            tr_logAddError(
-                fmt::format(
-                    "Failed to reload: Failed to get current monotonic time: {errmsg} ({errno})",
-                    fmt::arg("errmsg", tr_strerror(error_code)),
-                    fmt::arg("errno", error_code)));
-            return;
-        }
+    auto ts = timespec{};
+    if (clock_gettime(CLOCK_MONOTONIC, &ts) < 0) {
+        auto const error_code = errno;
+        tr_logAddError(
+            fmt::format(
+                "Failed to reload: Failed to get current monotonic time: {errmsg} ({errno})",
+                fmt::arg("errmsg", tr_strerror(error_code)),
+                fmt::arg("errno", error_code)));
+        return;
+    }
 
-        sd_notifyf(
-            0,
-            "STATUS=Reloading...\nRELOADING=1\nMONOTONIC_USEC=%" PRIu64 "\n",
-            (static_cast<uint64_t>(ts.tv_sec) * 1000000U) + (static_cast<uint64_t>(ts.tv_nsec) / 1000U));
+    sd_notifyf(
+        0,
+        "STATUS=Reloading...\nRELOADING=1\nMONOTONIC_USEC=%" PRIu64 "\n",
+        (static_cast<uint64_t>(ts.tv_sec) * 1000000U) + (static_cast<uint64_t>(ts.tv_nsec) / 1000U));
 #endif
 
-        /* reopen the logfile to allow for log rotation */
-        if (log_file_name_ != nullptr) {
-            reopen_log_file(log_file_name_);
-        }
-
-        auto const config_dir = tr_sessionGetConfigDir(my_session_);
-        tr_logAddInfo(fmt::format("Reloading settings from '{path}'", fmt::arg("path", config_dir)));
-
-        tr_sessionReloadSettings(my_session_, get_default_settings());
-        tr_sessionReloadBlocklists(my_session_);
-
-        sd_notify(0, "STATUS=Reload complete.\nREADY=1\n");
+    /* reopen the logfile to allow for log rotation */
+    if (log_file_name_ != nullptr) {
+        reopen_log_file(log_file_name_);
     }
+
+    auto const config_dir = tr_sessionGetConfigDir(my_session_);
+    tr_logAddInfo(fmt::format("Reloading settings from '{path}'", fmt::arg("path", config_dir)));
+
+    tr_sessionReloadSettings(my_session_, get_default_settings());
+    tr_sessionReloadBlocklists(my_session_);
+
+    sd_notify(0, "STATUS=Reload complete.\nREADY=1\n");
 }
 
 void tr_daemon::stop()
@@ -1055,11 +1054,6 @@ int tr_daemon::start([[maybe_unused]] bool foreground)
 
     my_session_ = session;
 
-    /* If we got a SIGHUP during startup, process that now. */
-    if (seen_hup_) {
-        reconfigure();
-    }
-
     auto timer_maker = tr::EvTimerMaker{ ev_base_.get() };
 
     /* maybe add a watchdir */
@@ -1098,7 +1092,7 @@ int tr_daemon::start([[maybe_unused]] bool foreground)
 
 #endif
 
-    /* Create new timer event to report daemon status */
+    /* Create new timer event to report daemon status and do pending reloads */
     auto status_timer = timer_maker.create([this] { periodic_update(); });
     status_timer->start_repeating(1s);
 
@@ -1127,6 +1121,11 @@ int tr_daemon::start([[maybe_unused]] bool foreground)
     watchdir.reset();
 
     cleanup_signals();
+
+    // a reload that periodic_update() hasn't got to yet
+    if (reload_pending_.exchange(false)) {
+        reconfigure();
+    }
 
     tr_sessionSaveSettings(my_session_, config_dir_, settings_);
     tr_sessionClose(my_session_);
