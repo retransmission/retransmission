@@ -26,15 +26,18 @@ typedef NS_ENUM(NSUInteger, ToolbarGroupTag) { //
 @interface MainToolbarController ()<NSToolbarDelegate>
 
 @property(nonatomic, weak) id<MainToolbarControllerDelegate> delegate;
+@property(nonatomic, weak) id<NSSharingServicePickerToolbarItemDelegate> sharingDelegate;
 
 @end
 
 @implementation MainToolbarController
 
 - (instancetype)initWithDelegate:(id<MainToolbarControllerDelegate>)delegate
+                 sharingDelegate:(id<NSSharingServicePickerToolbarItemDelegate>)sharingDelegate
 {
     if ((self = [super init])) {
         _delegate = delegate;
+        _sharingDelegate = sharingDelegate;
         _toolbar = [[NSToolbar alloc] initWithIdentifier:@"TRMainToolbar"];
         _toolbar.delegate = self;
         _toolbar.allowsUserCustomization = YES;
@@ -205,7 +208,7 @@ typedef NS_ENUM(NSUInteger, ToolbarGroupTag) { //
     } else if ([ident isEqualToString:ToolbarItemIdentifierShare]) {
         NSSharingServicePickerToolbarItem* item = [[NSSharingServicePickerToolbarItem alloc] initWithItemIdentifier:ident];
 
-        item.delegate = self.delegate;
+        item.delegate = self.sharingDelegate;
 
         item.label = NSLocalizedString(@"Share", "Share toolbar item -> label");
         item.paletteLabel = NSLocalizedString(@"Share", "Share toolbar item -> palette label");

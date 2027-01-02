@@ -25,6 +25,7 @@
 #import "CocoaCompatibility.h"
 
 #import "Controller.h"
+#import "TorrentSharingController.h"
 #import "TorrentHistoryController.h"
 #import "TorrentRemovalController.h"
 #import "TorrentFileActionsController.h"
@@ -230,7 +231,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
     return settings;
 }
 
-@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSSharingServiceDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, TorrentFileActionsControllerDelegate, TorrentAddCoordinatorDelegate, TorrentOpeningControllerDelegate, TorrentRemovalControllerDelegate, UserNotificationControllerDelegate>
+@interface Controller ()<AutoImportControllerDelegate, MainToolbarControllerDelegate, NSApplicationDelegate, NSOutlineViewDataSource, NSMenuItemValidation, NSPopoverDelegate, NSWindowDelegate, PowerManagerDelegate, RpcControllerDelegate, SPUUpdaterDelegate, TorrentFileActionsControllerDelegate, TorrentAddCoordinatorDelegate, TorrentOpeningControllerDelegate, TorrentRemovalControllerDelegate, UserNotificationControllerDelegate>
 
 @property(nonatomic) MainWindowLayoutController* fLayout;
 @property(nonatomic) TorrentMainWindow* fWindow;
@@ -250,6 +251,7 @@ static auto getSettingsFromNSUserDefaults(NSUserDefaults* defaults)
 @property(nonatomic, readonly) TorrentFileActionsController* fFileActions;
 @property(nonatomic, readonly) TorrentRemovalController* fRemovalController;
 @property(nonatomic, readonly) TorrentHistoryController* fHistory;
+@property(nonatomic, readonly) TorrentSharingController* fSharingController;
 @property(nonatomic, readonly) TorrentTableUpdater* fTableUpdater;
 
 @property(nonatomic, readonly) InfoWindowController* fInfoController;
@@ -686,6 +688,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         _fRemovalController = [[TorrentRemovalController alloc] initWithWindow:_fWindow defaults:_fDefaults torrents:_fTorrents
                                                                   tableUpdater:_fTableUpdater
                                                                       delegate:self];
+        _fSharingController = [[TorrentSharingController alloc] initWithWindow:_fWindow tableView:self.fTableView];
         _fFileActions = [[TorrentFileActionsController alloc] initWithWindow:_fWindow delegate:self];
         _fAddCoordinator = [[TorrentAddCoordinator alloc] initWithDelegate:self];
         _fOpeningController = [[TorrentOpeningController alloc] initWithDefaults:_fDefaults coordinator:_fAddCoordinator
@@ -768,7 +771,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
 - (void)configureMainWindowLayout
 {
-    self.fToolbarController = [[MainToolbarController alloc] initWithDelegate:self];
+    self.fToolbarController = [[MainToolbarController alloc] initWithDelegate:self sharingDelegate:self.fSharingController];
     self.fWindow.toolbar = self.fToolbarController.toolbar;
     self.fWindow.toolbarStyle = NSWindowToolbarStyleUnified;
     self.fWindow.titleVisibility = NSWindowTitleHidden;
@@ -1786,7 +1789,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             [menu addItem:item];
         }
     } else if (menu.isShareSubmenu) {
-        [self updateShareMenu:menu];
+        [self.fSharingController updateShareMenu:menu];
     }
 }
 
@@ -2178,69 +2181,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     panel.delegate = nil;
     self.fQuickLookController = nil;
     [self.fToolbarController validate];
-}
-
-#pragma mark - Sharing
-
-- (NSArray<NSURL*>*)selectedTorrentFileURLs
-{
-    NSArray<Torrent*>* torrents = self.selectedTorrents;
-    NSMutableArray<NSURL*>* fileURLs = [NSMutableArray arrayWithCapacity:torrents.count];
-    for (Torrent* torrent in torrents) {
-        NSString* location = torrent.torrentLocation;
-        if (location.length > 0) {
-            [fileURLs addObject:[NSURL fileURLWithPath:location]];
-        }
-    }
-    return fileURLs;
-}
-
-- (void)performShareMenuAction:(NSMenuItem*)sender
-{
-    NSSharingService* service = sender.representedObject;
-    service.delegate = self;
-    [service performWithItems:self.selectedTorrentFileURLs];
-}
-
-- (void)updateShareMenu:(NSMenu*)menu
-{
-    [menu removeAllItems];
-    NSArray<NSURL*>* urls = [self selectedTorrentFileURLs];
-    if (urls.count == 0) {
-        return;
-    }
-
-    NSArray<NSSharingService*>* services = [NSSharingService sharingServicesForItems:urls];
-    for (NSSharingService* service in services) {
-        NSMenuItem* item = [[NSMenuItem alloc] initWithTitle:service.title action:@selector(performShareMenuAction:)
-                                               keyEquivalent:@""];
-        item.image = service.image;
-        item.representedObject = service;
-        item.target = self;
-        [menu addItem:item];
-    }
-}
-
-#pragma mark - NSSharingServicePickerDelegate
-
-- (id<NSSharingServiceDelegate>)sharingServicePicker:(NSSharingServicePicker*)sharingServicePicker
-                           delegateForSharingService:(NSSharingService*)sharingService
-{
-    return self;
-}
-
-- (NSWindow*)sharingService:(NSSharingService*)sharingService
-    sourceWindowForShareItems:(NSArray*)items
-          sharingContentScope:(NSSharingContentScope*)sharingContentScope
-{
-    return self.fWindow;
-}
-
-#pragma mark - NSSharingServicePickerToolbarItemDelegate
-
-- (NSArray*)itemsForSharingServicePickerToolbarItem:(NSSharingServicePickerToolbarItem*)pickerToolbarItem
-{
-    return self.selectedTorrentFileURLs;
 }
 
 #pragma mark - MainToolbarControllerDelegate

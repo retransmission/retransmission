@@ -6,7 +6,7 @@
 
 @class Torrent;
 
-@protocol MainToolbarControllerDelegate<NSSharingServicePickerToolbarItemDelegate, NSToolbarItemValidation>
+@protocol MainToolbarControllerDelegate<NSToolbarItemValidation>
 
 @property(nonatomic, readonly) NSArray<Torrent*>* mainToolbarAllTorrents;
 @property(nonatomic, readonly) NSArray<Torrent*>* selectedTorrents;
@@ -34,7 +34,8 @@
 @property(nonatomic, readonly) NSToolbar* toolbar;
 
 - (instancetype)init NS_UNAVAILABLE;
-- (instancetype)initWithDelegate:(id<MainToolbarControllerDelegate>)delegate NS_DESIGNATED_INITIALIZER;
+- (instancetype)initWithDelegate:(id<MainToolbarControllerDelegate>)delegate
+                 sharingDelegate:(id<NSSharingServicePickerToolbarItemDelegate>)sharingDelegate NS_DESIGNATED_INITIALIZER;
 
 - (void)validate;
 
