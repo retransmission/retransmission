@@ -2344,7 +2344,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     [self.fBadger updateBadgeWithDownload:dlRate upload:ulRate];
 }
 
-#warning can this be removed or refined?
 - (void)fullUpdateUI
 {
     [self requestStats:^{
@@ -2664,14 +2663,13 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     }
 }
 
-#warning redo so that we search a copy once again (best explained by changing sorting from ascending to descending)
 - (void)rearrangeTorrentTableArray:(NSMutableArray*)rearrangeArray
                          forParent:parent
                withSortDescriptors:(NSArray*)descriptors
                   beganTableUpdate:(BOOL*)beganTableUpdate
 {
     for (NSUInteger currentIndex = 1; currentIndex < rearrangeArray.count; ++currentIndex) {
-        //manually do the sorting in-place
+        // Keep the sorted prefix in the same order as the outline view after each move.
         NSUInteger const insertIndex = [rearrangeArray indexOfObject:rearrangeArray[currentIndex]
                                                        inSortedRange:NSMakeRange(0, currentIndex)
                                                              options:(NSBinarySearchingInsertionIndex | NSBinarySearchingLastEqual)
@@ -2838,29 +2836,13 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         (self.fDisplayedTorrents.count > 0 && [self.fDisplayedTorrents[0] isKindOfClass:[TorrentGroup class]]);
     BOOL const wasGroupRows = self.fDisplayedTorrents.count > 0 ? [self.fDisplayedTorrents[0] isKindOfClass:[TorrentGroup class]] : groupRows;
 
-#warning could probably be merged with later code somehow
-    //clear display cache for not-shown torrents
-    if (self.fDisplayedTorrents.count > 0) {
-        //for each torrent, removes the previous piece info if it's not in allTorrents, and keeps track of which torrents we already found in allTorrents
-        void (^removePreviousFinishedPieces)(id, NSUInteger, BOOL*) = ^(Torrent* torrent, NSUInteger /*idx*/, BOOL* /*stop*/) {
-            //we used to keep track of which torrents we already found in allTorrents, but it wasn't safe for concurrent enumeration
-            if (![allTorrents containsObject:torrent]) {
-                torrent.previousFinishedPieces = nil;
-            }
-        };
-
-        if (wasGroupRows) {
-            [self.fDisplayedTorrents
-                enumerateObjectsWithOptions:NSEnumerationConcurrent usingBlock:^(id obj, NSUInteger /*idx*/, BOOL* /*stop*/) {
-                    [((TorrentGroup*)obj).torrents enumerateObjectsWithOptions:NSEnumerationConcurrent
-                                                                    usingBlock:removePreviousFinishedPieces];
-                }];
-        } else {
-            [self.fDisplayedTorrents enumerateObjectsWithOptions:NSEnumerationConcurrent usingBlock:removePreviousFinishedPieces];
-        }
-    }
-
     BOOL beganUpdates = NO;
+    auto const beginUpdates = [&] {
+        if (!beganUpdates) {
+            [self.fTableView beginUpdates];
+            beganUpdates = YES;
+        }
+    };
 
     //don't animate torrents when first launching
     static dispatch_once_t onceToken;
@@ -2891,11 +2873,13 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         }];
 
         if (addIndexes.count > 0 || removePreviousIndexes.count > 0) {
-            beganUpdates = YES;
-            [self.fTableView beginUpdates];
+            beginUpdates();
 
             //remove torrents we didn't find
             if (removePreviousIndexes.count > 0) {
+                for (Torrent* torrent in [self.fDisplayedTorrents objectsAtIndexes:removePreviousIndexes]) {
+                    torrent.previousFinishedPieces = nil;
+                }
                 [self.fDisplayedTorrents removeObjectsAtIndexes:removePreviousIndexes];
                 [self.fTableView removeItemsAtIndexes:removePreviousIndexes inParent:nil withAnimation:NSTableViewAnimationSlideDown];
             }
@@ -2934,10 +2918,6 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
     } else if (groupRows && wasGroupRows) {
         NSAssert(groupRows && wasGroupRows, @"Should have had group rows and should remain with group rows");
 
-#warning don't always do?
-        beganUpdates = YES;
-        [self.fTableView beginUpdates];
-
         NSMutableIndexSet* unusedAllTorrentsIndexes = [NSMutableIndexSet indexSetWithIndexesInRange:NSMakeRange(0, allTorrents.count)];
 
         NSMutableDictionary* groupsByIndex = [NSMutableDictionary dictionaryWithCapacity:self.fDisplayedTorrents.count];
@@ -2959,12 +2939,14 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
                                                                         return obj == torrent;
                                                                     }];
                 if (allIndex == NSNotFound) {
+                    torrent.previousFinishedPieces = nil;
                     [removeIndexes addIndex:indexInGroup];
                 } else {
                     BOOL markTorrentAsUsed = YES;
 
                     NSInteger const groupValue = torrent.groupValue;
                     if (groupValue != group.groupIndex) {
+                        beginUpdates();
                         TorrentGroup* newGroup = groupsByIndex[@(groupValue)];
                         if (!newGroup) {
                             newGroup = [[TorrentGroup alloc] initWithGroup:groupValue];
@@ -3001,6 +2983,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
             }
 
             if (removeIndexes.count > 0) {
+                beginUpdates();
                 [group.torrents removeObjectsAtIndexes:removeIndexes];
                 [self.fTableView removeItemsAtIndexes:removeIndexes inParent:group withAnimation:NSTableViewAnimationEffectFade];
             }
@@ -3008,6 +2991,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
 
         //add remaining new torrents
         for (Torrent* torrent in [allTorrents objectsAtIndexes:unusedAllTorrentsIndexes]) {
+            beginUpdates();
             NSInteger const groupValue = torrent.groupValue;
             TorrentGroup* group = groupsByIndex[@(groupValue)];
             if (!group) {
@@ -3035,6 +3019,7 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
                               }];
 
         if (removeGroupIndexes.count > 0) {
+            beginUpdates();
             [self.fDisplayedTorrents removeObjectsAtIndexes:removeGroupIndexes];
             [self.fTableView removeItemsAtIndexes:removeGroupIndexes inParent:nil withAnimation:NSTableViewAnimationEffectFade];
         }
@@ -3052,8 +3037,18 @@ static bool trashDataFile(std::string_view const filename, tr_error* const error
         // we need to remember selected values
         NSArray<Torrent*>* selectedTorrents = self.fTableView.selectedTorrents;
 
-        beganUpdates = YES;
-        [self.fTableView beginUpdates];
+        // Switching layouts replaces every row, including torrents that stay visible.
+        NSSet* visible = [NSSet setWithArray:allTorrents];
+        for (id row in self.fDisplayedTorrents) {
+            NSArray* torrents = wasGroupRows ? [row torrents] : @[ row ];
+            for (Torrent* torrent in torrents) {
+                if (![visible containsObject:torrent]) {
+                    torrent.previousFinishedPieces = nil;
+                }
+            }
+        }
+
+        beginUpdates();
 
         [self.fTableView removeItemsAtIndexes:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.fDisplayedTorrents.count)]
                                      inParent:nil

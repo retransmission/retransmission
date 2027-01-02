@@ -502,11 +502,9 @@ static NSTimeInterval const kUpdateSeconds = 1.0;
 {
     NSString* statusString = [NSString stringForFileSize:self.torrent.size];
     if (self.torrent.folder) {
-        // keep synced with identical code in InfoFileViewController.mm
-        NSControlStateValue const filesCheckState = [self.torrent
-            checkForFiles:[NSIndexSet indexSetWithIndexesInRange:NSMakeRange(0, self.torrent.fileCount)]];
-        self.fCheckAllButton.enabled = filesCheckState != NSControlStateValueOn; // if anything is unchecked
-        self.fUncheckAllButton.enabled = !self.torrent.allDownloaded; // if there are any checked files that aren't finished
+        auto const actions = self.torrent.fileSelectionActions;
+        self.fCheckAllButton.enabled = actions.canCheckAll;
+        self.fUncheckAllButton.enabled = actions.canUncheckAll;
 
         NSString* fileString;
         NSUInteger count = self.torrent.fileCount;

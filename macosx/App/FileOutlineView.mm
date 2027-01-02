@@ -3,9 +3,11 @@
 // License text can be found in the licenses/ folder.
 
 #import "BaseFileNameCellView.h"
+#import "FileListNode.h"
 #import "FileOutlineView.h"
+#import "Torrent.h"
 
-@interface FileOutlineView ()
+@interface FileOutlineView ()<NSMenuItemValidation>
 
 @end
 
@@ -24,6 +26,38 @@
     }
 
     return self.menu;
+}
+
+- (NSString*)fileLocationAtRow:(NSInteger)row
+{
+    FileListNode* node = [self itemAtRow:row];
+    return [node.torrent fileLocation:node];
+}
+
+- (BOOL)validateMenuItem:(NSMenuItem*)item
+{
+    if (item.action != @selector(revealFile:)) {
+        return YES;
+    }
+
+    NSIndexSet* rows = self.selectedRowIndexes;
+    return [rows indexPassingTest:^BOOL(NSUInteger row, BOOL* /*stop*/) {
+               return [self fileLocationAtRow:row] != nil;
+           }] != NSNotFound;
+}
+
+- (void)revealFile:(id)sender
+{
+    NSMutableArray<NSURL*>* urls = [NSMutableArray array];
+    [self.selectedRowIndexes enumerateIndexesUsingBlock:^(NSUInteger row, BOOL* /*stop*/) {
+        if (NSString* path = [self fileLocationAtRow:row]) {
+            [urls addObject:[NSURL fileURLWithPath:path]];
+        }
+    }];
+
+    if (urls.count > 0) {
+        [NSWorkspace.sharedWorkspace activateFileViewerSelectingURLs:urls];
+    }
 }
 
 - (NSRect)iconRectForRow:(NSInteger)row

@@ -147,12 +147,18 @@
 
 - (void)rename:(id)sender
 {
-    void (^completionHandler)(BOOL) = ^(BOOL didRename) {
-        if (didRename) {
+    self.renameButton.enabled = NO;
+    self.cancelButton.enabled = NO;
+    self.inputField.enabled = NO;
+
+    void (^completionHandler)(NSError*) = ^(NSError* error) {
+        if (!error) {
             [NSApp endSheet:self.window returnCode:NSModalResponseOK];
         } else {
-#warning more thorough error
-            NSBeep();
+            self.renameButton.enabled = YES;
+            self.cancelButton.enabled = YES;
+            self.inputField.enabled = YES;
+            [[NSAlert alertWithError:error] beginSheetModalForWindow:self.window completionHandler:nil];
         }
     };
 

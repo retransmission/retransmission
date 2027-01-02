@@ -60,9 +60,9 @@ static dispatch_queue_t timeMachineExcludeQueue;
 
 - (BOOL)canChangeDownloadChecks;
 
-- (void)renameFinished:(BOOL)success
+- (void)renameFinished:(NSError*)error
                  nodes:(NSArray<FileListNode*>*)nodes
-     completionHandler:(void (^)(BOOL))completionHandler
+     completionHandler:(void (^)(NSError*))completionHandler
                oldPath:(NSString*)oldPath
                newName:(NSString*)newName;
 
@@ -83,10 +83,13 @@ static tr_torrent_rename_done_func makeRenameDoneCallback(NSDictionary* contextI
         @autoreleasepool {
             NSString* const oldPath = tr_strv_to_utf8_nsstring(oldpath);
             NSString* const newName = tr_strv_to_utf8_nsstring(newname);
+            NSError* const renameError = error ? [NSError errorWithDomain:NSPOSIXErrorDomain code:error.code()
+                                                                 userInfo:@{ NSFilePathErrorKey : oldPath }] :
+                                                 nil;
 
             dispatch_async(dispatch_get_main_queue(), ^{
                 Torrent* torrentObject = contextInfo[@"Torrent"];
-                [torrentObject renameFinished:error.code() == 0 nodes:contextInfo[@"Nodes"]
+                [torrentObject renameFinished:renameError nodes:contextInfo[@"Nodes"]
                             completionHandler:contextInfo[@"CompletionHandler"]
                                       oldPath:oldPath
                                       newName:newName];
@@ -802,14 +805,14 @@ static tr_torrent_rename_done_func makeRenameDoneCallback(NSDictionary* contextI
     }
 }
 
-- (void)renameTorrent:(NSString*)newName completionHandler:(void (^)(BOOL didRename))completionHandler
+- (void)renameTorrent:(NSString*)newName completionHandler:(void (^)(NSError* error))completionHandler
 {
     NSParameterAssert(newName != nil);
     NSParameterAssert(![newName isEqualToString:@""]);
 
     if (self.fHandle == nullptr) {
         if (completionHandler != nullptr) {
-            completionHandler(NO);
+            completionHandler([NSError errorWithDomain:NSPOSIXErrorDomain code:EINVAL userInfo:nil]);
         }
         return;
     }
@@ -821,7 +824,7 @@ static tr_torrent_rename_done_func makeRenameDoneCallback(NSDictionary* contextI
 
 - (void)renameFileNode:(FileListNode*)node
               withName:(NSString*)newName
-     completionHandler:(void (^)(BOOL didRename))completionHandler
+     completionHandler:(void (^)(NSError* error))completionHandler
 {
     NSParameterAssert(node.torrent == self);
     NSParameterAssert(newName != nil);
@@ -829,7 +832,7 @@ static tr_torrent_rename_done_func makeRenameDoneCallback(NSDictionary* contextI
 
     if (self.fHandle == nullptr) {
         if (completionHandler != nullptr) {
-            completionHandler(NO);
+            completionHandler([NSError errorWithDomain:NSPOSIXErrorDomain code:EINVAL userInfo:nil]);
         }
         return;
     }
@@ -1470,6 +1473,27 @@ static NSArray<NSDictionary*>* peerDicts(std::vector<tr_peer_stat> const& peers,
     return self.fileCount != 1 && !self.complete;
 }
 
+- (FileSelectionActions)fileSelectionActions
+{
+    FileSelectionActions actions;
+    if (![self canChangeDownloadChecks]) {
+        return actions;
+    }
+
+    auto const count = self.fileCount;
+    for (NSUInteger i = 0; i < count; ++i) {
+        auto const file = tr_torrentFile(self.fHandle, i);
+        if (canChangeDownloadCheck(file)) {
+            actions.canCheckAll |= !file.wanted;
+            actions.canUncheckAll |= file.wanted;
+            if (actions.canCheckAll && actions.canUncheckAll) {
+                break;
+            }
+        }
+    }
+    return actions;
+}
+
 - (BOOL)canChangeDownloadCheckForFiles:(NSIndexSet*)indexSet
 {
     if ([self canChangeDownloadChecks]) {
@@ -1959,9 +1983,9 @@ static NSArray<NSDictionary*>* peerDicts(std::vector<tr_peer_stat> const& peers,
     [NSNotificationCenter.defaultCenter postNotificationName:@"ResetInspector" object:self userInfo:@{ @"Torrent" : self }];
 }
 
-- (void)renameFinished:(BOOL)success
+- (void)renameFinished:(NSError*)error
                  nodes:(NSArray<FileListNode*>*)nodes
-     completionHandler:(void (^)(BOOL))completionHandler
+     completionHandler:(void (^)(NSError*))completionHandler
                oldPath:(NSString*)oldPath
                newName:(NSString*)newName
 {
@@ -1971,7 +1995,7 @@ static NSArray<NSDictionary*>* peerDicts(std::vector<tr_peer_stat> const& peers,
 
     NSString* path = oldPath.stringByDeletingLastPathComponent;
 
-    if (success) {
+    if (!error) {
         NSString* oldName = oldPath.lastPathComponent;
 
         using UpdateNodeAndChildrenForRename = void (^)(FileListNode*);
@@ -2009,7 +2033,7 @@ static NSArray<NSDictionary*>* peerDicts(std::vector<tr_peer_stat> const& peers,
         NSLog(@"Error renaming %@ to %@", oldPath, [path stringByAppendingPathComponent:newName]);
     }
 
-    completionHandler(success);
+    completionHandler(error);
 }
 
 - (BOOL)shouldShowEta

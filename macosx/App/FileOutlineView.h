@@ -6,6 +6,7 @@
 
 @interface FileOutlineView : NSOutlineView
 
+- (void)revealFile:(id)sender;
 - (NSRect)iconRectForRow:(NSInteger)row;
 
 @end
