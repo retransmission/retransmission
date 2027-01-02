@@ -49,15 +49,32 @@ The workflow signs the Release app and disk image with Developer ID.
 Apple notarizes both in one submission. The workflow staples each ticket and verifies both downloads before uploading them.
 Publishing is manual. Nightly builds use a separate workflow.
 
+### Retry a notarization check
+
+The `submit` job records Apple's submission ID in the run summary.
+The `check` job waits up to five minutes. If it reports `In Progress`, Apple is still processing the image.
+
+Choose **Re-run failed jobs** later in the same run. This checks the same submission and finishes packaging once Apple accepts it.
+The workflow keeps the signed disk image for 30 days. Only publish the files in `signed-macos`.
+**Re-run all jobs** creates a new submission.
+
+If Apple rejects the image, read the notary log in `check` and fix the reported issues before starting a new run.
+
 ### Set it up from scratch
 
-Create a GitHub environment named `macos-signing`. Restrict deployments to protected `main` and release branches (`*.*.x`).
-Require a maintainer's approval before the signing job can access these environment secrets.
+Restrict both GitHub environments to protected `main` and release branches (`*.*.x`).
+
+Require a maintainer's approval for `macos-signing` and add these secrets.
 
 | Secret | Value |
 | --- | --- |
 | `MACOS_CERTIFICATE_P12` | Base64 of a password-protected PKCS#12 export containing one Developer ID Application certificate and its private key |
 | `MACOS_CERTIFICATE_PASSWORD` | Password for the export |
+
+Store the API credentials in `macos-notarization`. Leave required reviewers off for this environment so submission and retries proceed automatically.
+
+| Secret | Value |
+| --- | --- |
 | `APPLE_API_KEY_P8` | Full text of the App Store Connect team API private key, including the header, footer and line breaks |
 | `APPLE_API_KEY_ID` | Key ID for that team key |
 | `APPLE_API_ISSUER_ID` | Issuer ID from App Store Connect |
