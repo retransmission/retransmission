@@ -36,18 +36,12 @@ static CGFloat const kBorderWidth = 1.25;
 
 - (NSImage*)imageWithColor:(NSColor*)color
 {
-    NSImage* coloredImage = [self copy];
-
-    [coloredImage lockFocus];
-
-    [color set];
-
-    NSSize const size = coloredImage.size;
-    NSRectFillUsingOperation(NSMakeRect(0.0, 0.0, size.width, size.height), NSCompositingOperationSourceAtop);
-
-    [coloredImage unlockFocus];
-
-    return coloredImage;
+    return [NSImage imageWithSize:self.size flipped:NO drawingHandler:^BOOL(NSRect rect) {
+        [self drawInRect:rect];
+        [color setFill];
+        NSRectFillUsingOperation(rect, NSCompositingOperationSourceAtop);
+        return YES;
+    }];
 }
 
 @end
