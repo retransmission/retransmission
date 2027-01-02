@@ -61,6 +61,9 @@ public:
             return;
         }
 
+        // a search still running would go on over the default route
+        tr_upnpStopDiscovery(upnp_);
+
         // unmap as set_enabled(false) does, but keep the setting
         stopForwarding();
     }

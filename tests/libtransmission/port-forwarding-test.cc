@@ -2,17 +2,25 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
+#include <atomic>
+#include <chrono>
 #include <cstddef> // size_t
+#include <memory>
+#include <thread>
 #include <utility>
 
 #include <gtest/gtest.h>
 
 #include <libtransmission/net.h>
+#define LIBTRANSMISSION_PORT_FORWARDING_MODULE
+#include <libtransmission/port-forwarding-upnp.h>
 #include <libtransmission/port-forwarding.h>
 #include <libtransmission/transmission.h>
 
 #include "fake-timer.h"
 #include "test-fixtures.h"
+
+using namespace std::literals;
 
 namespace tr::test
 {
@@ -82,5 +90,36 @@ TEST(PortForwardingTest, runsNoUpnpWhileAnInterfaceIsBound)
     EXPECT_EQ(0U, mediator.n_upnp_pulses);
     EXPECT_TRUE(port_forwarding->is_enabled());
     EXPECT_EQ(TR_PORT_UNMAPPED, port_forwarding->state());
+}
+
+// A change of binding calls this, so that the search doesn't go on over the default route.
+TEST(PortForwardingTest, stopDiscoveryWaitsForTheSearchAndStartsNoOther)
+{
+    struct Searches {
+        std::atomic<size_t> started = 0U;
+        std::atomic<size_t> ended = 0U;
+    };
+    auto const searches = std::make_shared<Searches>();
+
+    // finds nothing, so the discovery would go on with the next device type
+    auto* const upnp = tr_upnpInit([searches](char const* /*device_type*/, char const* /*bindaddr*/) -> UPNPDev* {
+        ++searches->started;
+        std::this_thread::sleep_for(200ms);
+        ++searches->ended;
+        return nullptr;
+    });
+    auto const port = tr_port::from_host(51413);
+    EXPECT_EQ(TR_PORT_UNMAPPED, tr_upnpPulse(upnp, port, port, true, false, {}));
+    ASSERT_TRUE(waitFor([&searches] { return searches->started == 1U; }, 5s));
+
+    tr_upnpStopDiscovery(upnp);
+    EXPECT_EQ(searches->started, searches->ended);
+    auto const n_searches = searches->started.load();
+    EXPECT_LT(n_searches, 4U); // a whole discovery has 4
+
+    std::this_thread::sleep_for(500ms);
+    EXPECT_EQ(n_searches, searches->started);
+
+    tr_upnpClose(upnp);
 }
 } // namespace tr::test

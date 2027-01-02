@@ -4,6 +4,7 @@
 // License text can be found in the licenses/ folder.
 
 #include <array>
+#include <atomic>
 #include <cerrno>
 #include <chrono>
 #include <cstdint>
@@ -91,6 +92,8 @@ struct tr_upnp {
 
     ~tr_upnp()
     {
+        *stop_discovery = true; // its thread can outlive this
+
         TR_ASSERT(!isMapped);
         TR_ASSERT(state == UpnpState::Idle || state == UpnpState::WillDiscover || state == UpnpState::Discovering);
 
@@ -109,6 +112,8 @@ struct tr_upnp {
     // to be processed without blocking in tr_upnpPulse().
     // This will be pending while the state is UpnpState::Discovering.
     std::optional<std::future<std::unique_ptr<UpnpDiscoveryResult>>> discover_future;
+    std::shared_ptr<std::atomic<bool>> stop_discovery = std::make_shared<std::atomic<bool>>(false);
+    tr_upnp_search_func search;
 };
 
 namespace
@@ -134,23 +139,33 @@ namespace
     }
 }
 
-[[nodiscard]] UPNPDev* upnp_discover(int msec, char const* bindaddr)
+#if (MINIUPNPC_API_VERSION >= 14)
+// what upnpDiscover() searches for, in its order
+auto constexpr DeviceTypes = std::array{
+    "urn:schemas-upnp-org:device:InternetGatewayDevice:1",
+    "urn:schemas-upnp-org:service:WANIPConnection:1",
+    "urn:schemas-upnp-org:service:WANPPPConnection:1",
+    "upnp:rootdevice",
+};
+#else
+// upnpDiscover() searches for all types in one call
+auto constexpr DeviceTypes = std::array{ "" };
+#endif
+
+[[nodiscard]] UPNPDev* upnp_discover([[maybe_unused]] char const* device_type, char const* bindaddr)
 {
-    UPNPDev* ret = nullptr;
-    auto have_err = bool{};
+    static auto constexpr SearchMsec = 2000;
 
     // MINIUPNPC_API_VERSION >= 8 (adds ipv6 and error args)
     int err = UPNPDISCOVER_SUCCESS;
 
 #if (MINIUPNPC_API_VERSION >= 14) // adds ttl
-    ret = upnpDiscover(msec, bindaddr, nullptr, 0, 0, 2, &err);
+    auto* const ret = upnpDiscoverDevice(device_type, SearchMsec, bindaddr, nullptr, 0, 0, 2, &err);
 #else
-    ret = upnpDiscover(msec, bindaddr, nullptr, 0, 0, &err);
+    auto* const ret = upnpDiscover(SearchMsec, bindaddr, nullptr, 0, 0, &err);
 #endif
 
-    have_err = err != UPNPDISCOVER_SUCCESS;
-
-    if (have_err) {
+    if (err != UPNPDISCOVER_SUCCESS) {
         tr_logAddDebug(fmt::format("upnpDiscover failed: {} ({})", tr_strerror(errno), errno));
     }
 
@@ -257,15 +272,23 @@ void tr_upnpDeletePortMapping(tr_upnp const* handle, char const* proto, tr_port 
     }
 }
 
-auto discover_and_validate_thread_func(std::string bindaddr) // NOLINT performance-unnecessary-value-param
+// `stop` ends it before its next step
+auto discover_and_validate(std::string const& bindaddr, tr_upnp_search_func const& search, std::atomic<bool> const& stop)
 {
     // If multicastif is not NULL, it will be used instead of the default
     // multicast interface for sending SSDP discover packets.
     char const* multicastif = std::empty(bindaddr) ? nullptr : bindaddr.c_str();
-    auto* const devlist = upnp_discover(2000, multicastif);
+    UPNPDev* devlist = nullptr;
+    for (auto const* const device_type : DeviceTypes) {
+        if (devlist != nullptr || stop) {
+            break;
+        }
+        devlist = search(device_type, multicastif);
+    }
+
     auto result = std::make_unique<UpnpDiscoveryResult>();
     result->did_discover_device = devlist != nullptr;
-    if (result->did_discover_device) {
+    if (result->did_discover_device && !stop) {
         errno = 0;
 #if (MINIUPNPC_API_VERSION >= 18)
         result->igd_status = UPNP_GetValidIGD(
@@ -285,10 +308,9 @@ auto discover_and_validate_thread_func(std::string bindaddr) // NOLINT performan
             static_cast<int>(std::size(result->lanaddr) - 1));
 #endif
         result->error = errno;
-
-        freeUPNPDevlist(devlist);
     }
 
+    freeUPNPDevlist(devlist);
     return result;
 }
 
@@ -301,9 +323,22 @@ template<typename T>
 
 // ---
 
-tr_upnp* tr_upnpInit()
+tr_upnp* tr_upnpInit(tr_upnp_search_func search)
 {
-    return new tr_upnp();
+    auto* const handle = new tr_upnp();
+    handle->search = search ? std::move(search) : upnp_discover;
+    return handle;
+}
+
+void tr_upnpStopDiscovery(tr_upnp* const handle)
+{
+    if (handle == nullptr || !handle->discover_future) {
+        return;
+    }
+
+    *handle->stop_discovery = true;
+    handle->discover_future->wait();
+    *handle->stop_discovery = false; // for the next discovery
 }
 
 void tr_upnpClose(tr_upnp const* const handle)
@@ -322,11 +357,15 @@ tr_port_forwarding_state tr_upnpPulse(
     if (is_enabled && handle->state == UpnpState::WillDiscover) {
         TR_ASSERT(!handle->discover_future);
 
-        auto task = std::packaged_task<std::unique_ptr<UpnpDiscoveryResult>(std::string)>{ discover_and_validate_thread_func };
+        auto task = std::packaged_task<std::unique_ptr<UpnpDiscoveryResult>()>{
+            [bindaddr = std::move(bindaddr), search = handle->search, stop = handle->stop_discovery] {
+                return discover_and_validate(bindaddr, search, *stop);
+            }
+        };
         handle->discover_future = task.get_future();
         handle->state = UpnpState::Discovering;
 
-        std::thread(std::move(task), std::move(bindaddr)).detach();
+        std::thread(std::move(task)).detach();
     }
 
     if (is_enabled && handle->state == UpnpState::Discovering && handle->discover_future &&
