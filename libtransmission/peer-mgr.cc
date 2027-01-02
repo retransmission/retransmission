@@ -634,6 +634,19 @@ public:
         TR_ASSERT(stats.peer_count == 0);
     }
 
+    // Closes the peers' connections and handshakes. A running swarm dials again.
+    void disconnect_all()
+    {
+        auto const lock = unique_lock();
+
+        remove_all_peers();
+        introducer_store_ = {}; // frees it; the next peers' PEX refills it
+        for (auto& [sockaddr, peer_info] : connectable_pool) {
+            peer_info->destroy_handshake();
+            peer_info->reset_holepunch_attempts();
+        }
+    }
+
     [[nodiscard]] constexpr auto is_all_upload_only() const noexcept
     {
         if (!pool_is_all_upload_only_) {
@@ -1028,13 +1041,8 @@ private:
         auto const lock = unique_lock();
 
         is_running = false;
-        remove_all_peers();
+        disconnect_all();
         wishlist_controller.reset();
-        introducer_store_ = {}; // frees it; peers' PEX refills it after a restart
-        for (auto& [sockaddr, peer_info] : connectable_pool) {
-            peer_info->destroy_handshake();
-            peer_info->reset_holepunch_attempts();
-        }
     }
 
     void mark_all_upload_only_flag_dirty() noexcept
@@ -2994,6 +3002,15 @@ void enforceSessionPeerLimit(size_t const global_peer_limit, std::vector<tr_swar
 } // namespace disconnect_helpers
 } // namespace
 
+void tr_peerMgrDisconnectAll(tr_peerMgr* manager)
+{
+    auto const lock = manager->unique_lock();
+    manager->incoming_handshakes.clear();
+    for (auto const* const tor : manager->session->torrents()) {
+        tor->swarm->disconnect_all();
+    }
+}
+
 void tr_peerMgr::reconnect_pulse()
 {
     using namespace disconnect_helpers;
@@ -3019,6 +3036,12 @@ void tr_peerMgr::reconnect_pulse()
 
     // if we're over the per-session peer limits, cull some peers
     enforceSessionPeerLimit(session->peerLimit(), active_swarms_);
+
+    // A dial the binding refuses would count against the peer as unreachable,
+    // and that penalty would outlast the outage: the peer pool survives a rebind.
+    if (session->interface_binding().refuses_sockets()) {
+        return;
+    }
 
     // try to make new peer connections
     make_new_peer_connections();

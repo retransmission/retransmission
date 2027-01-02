@@ -97,6 +97,18 @@ TEST_F(SessionTest, propertiesApi)
         EXPECT_EQ(value, tr_sessionGetDownloadDir(session));
     }
 
+    // bind interface
+
+    {
+        auto constexpr Value = "lo0"sv;
+        EXPECT_EQ(""sv, tr_sessionGetBindInterface(session));
+        tr_sessionSetBindInterface(session, Value);
+        EXPECT_TRUE(waitFor([session, Value] { return tr_sessionGetBindInterface(session) == Value; }, 5s));
+        EXPECT_EQ(Value, tr_sessionGetBindInterface(session));
+        tr_sessionSetBindInterface(session, ""sv);
+        EXPECT_TRUE(waitFor([session] { return tr_sessionGetBindInterface(session).empty(); }, 5s));
+    }
+
     // incomplete dir
 
     for (auto const& value : { "foo"sv, "bar"sv, ""sv }) {
@@ -977,6 +989,10 @@ public:
         return true;
     }
 
+    void reset_connections() noexcept override
+    {
+    }
+
 private:
     Messages& messages_;
 };
@@ -1013,14 +1029,22 @@ protected:
         settings().insert_or_assign(TR_KEY_peer_port_random_on_start, true);
         SessionTest::SetUp();
 
-        // A session whose random port is taken runs without a UDP socket, so draw another. Ports in
-        // the random range are often taken: it overlaps Linux's ephemeral ports, and on WSL with
-        // mirrored networking, the ports of Windows' own sockets too.
+        ASSERT_TRUE(ensureUdpSocket());
+    }
+
+    // A session whose port is taken runs without a UDP socket, so draw another. Ports in
+    // the random range are often taken: it overlaps Linux's ephemeral ports, and on WSL with
+    // mirrored networking, the ports of Windows' own sockets too.
+    [[nodiscard]] testing::AssertionResult ensureUdpSocket()
+    {
         static auto constexpr MaxPorts = 10;
-        for (auto n = 1; n < MaxPorts && !is_valid_socket(udpCore()->socket4()); ++n) {
+        for (auto n = 1; n < MaxPorts && !is_valid_socket(udpSocket4()); ++n) {
             blockingRunInSessionThread([this] { std::ignore = tr_sessionSetPeerPortRandom(session_); });
         }
-        ASSERT_TRUE(is_valid_socket(udpCore()->socket4())) << "no free UDP port in " << MaxPorts << " random tries";
+        if (is_valid_socket(udpSocket4())) {
+            return testing::AssertionSuccess();
+        }
+        return testing::AssertionFailure() << "no free UDP port in " << MaxPorts << " random tries";
     }
 
     void TearDown() override
@@ -1496,7 +1520,57 @@ TEST_F(UdpTest, stopsSegmentingWhenNineAddressesRefuse)
     GTEST_SKIP() << "no UDP_SEGMENT to refuse";
 #endif
 }
+
 #ifdef WITH_UTP
+// A closed µTP socket resends what its peer has not ACKed. Over the next binding,
+// that would show the peer both addresses.
+TEST_F(UdpTest, interfaceChangeEndsClosedUtpConnections)
+{
+    auto const receiver = LoopbackReceiver{ "127.0.0.1" };
+    if (!receiver.ok()) {
+        GTEST_SKIP() << "no IPv4 loopback";
+    }
+
+    UTPSocket* sock = nullptr;
+    blockingRunInSessionThread([&] {
+        sock = utp_create_socket(session_->utp_context);
+        EXPECT_EQ(0, utp_connect(sock, receiver.addr(), receiver.addrLen()));
+    });
+
+    static auto constexpr HeaderSize = size_t{ 20U };
+    auto syn = std::array<char, 2048>{};
+    if (receiver.receive(syn, 5s).value_or(0U) < HeaderSize) {
+        GTEST_SKIP() << "the session's UDP socket can't reach loopback";
+    }
+
+    // accept the connection, then never ACK again
+    auto syn_ack = std::array<uint8_t, HeaderSize>{};
+    syn_ack[0] = 0x21U; // type ST_STATE (2), version 1
+    std::copy_n(std::data(syn) + 2, 2, std::data(syn_ack) + 2); // connection ID
+    syn_ack[13] = 0x10U; // a 1 MiB window
+    syn_ack[17] = 1U; // sequence number
+    std::copy_n(std::data(syn) + 16, 2, std::data(syn_ack) + 18); // ACKs the SYN's sequence number
+    blockingRunInSessionThread([&] {
+        EXPECT_TRUE(tr_utp_packet(std::data(syn_ack), std::size(syn_ack), receiver.addr(), receiver.addrLen(), session_));
+        auto payload = std::array<char, 100>{};
+        EXPECT_GT(utp_write(sock, std::data(payload), std::size(payload)), 0);
+        utp_close(sock);
+    });
+
+    auto buf = std::array<char, 2048>{};
+    EXPECT_TRUE(receiver.receive(buf, 5s));
+
+    // no socket is open while blocked, so what is left to read then came over the old binding
+    tr_sessionSetBindInterface(session_, TrBindInterfaceBlocked);
+    blockingRunInSessionThread([] {});
+    while (receiver.receive(buf, 100ms)) {
+    }
+
+    tr_sessionSetBindInterface(session_, ""sv);
+    ASSERT_TRUE(ensureUdpSocket()); // another process can have taken the port meanwhile
+    EXPECT_EQ(std::nullopt, receiver.receive(buf, 4s)); // longer than the first resend takes
+}
+
 // The UDP sockets open before the µTP context exists, so the context must still get the
 // receive window that fits them: a whole window may arrive at once.
 TEST_F(UdpTest, utpWindowsFitUdpSocketBuffers)

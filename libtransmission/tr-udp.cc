@@ -848,6 +848,11 @@ tr_session::tr_udp_core::tr_udp_core(tr_session& session, tr_port udp_port)
             (void)tr_make_listen_socket_ipv6only(static_cast<evutil_socket_t>(sock));
         }
 
+        if (!tr_netSetSocketInterface(sock, type, session_.interface_binding())) {
+            tr_net_close_socket(sock);
+            continue;
+        }
+
         auto const protocol = tr_ip_protocol_to_sv(type);
         auto const addr = session_.bind_address(type);
         auto const [ss, sslen] = tr_socket_address::to_sockaddr(addr, udp_port_);

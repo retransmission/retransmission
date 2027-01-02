@@ -60,11 +60,34 @@ void tr_natpmp::setCommandTime()
     command_time_ = tr_time() + CommandWaitSecs;
 }
 
+bool tr_natpmp::bindSocket()
+{
+    auto const sock = static_cast<tr_socket_t>(natpmp_.s);
+
+    // initnatpmp() connected the socket before it was bound. Connecting again
+    // gives it a source address of the interface.
+    auto const [ss, sslen] = tr_socket_address::to_sockaddr(gateway_, tr_port::from_host(NATPMP_PORT));
+    if (tr_netSetSocketInterface(sock, TR_AF_INET, binding_) &&
+        connect(sock, reinterpret_cast<sockaddr const*>(&ss), sslen) == 0) {
+        return true;
+    }
+
+    // nothing may leave this socket
+    closenatpmp(&natpmp_);
+    natpmp_.s = static_cast<decltype(natpmp_.s)>(TR_BAD_SOCKET);
+    return false;
+}
+
 tr_natpmp::PulseResult tr_natpmp::pulse(tr_port local_port, bool is_enabled)
 {
     if (is_enabled && state_ == State::Discover) {
-        int val = initnatpmp(&natpmp_, 0, 0);
+        auto const is_bound = binding_.is_set();
+        int val = initnatpmp(&natpmp_, is_bound ? 1 : 0, is_bound ? gateway_.addr.addr4.s_addr : 0);
         log_val("initnatpmp", val);
+        if (is_bound && !bindSocket()) {
+            state_ = State::Err;
+            return { .state = TR_PORT_ERROR, .local_port = {}, .advertised_port = {} };
+        }
         val = sendpublicaddressrequest(&natpmp_);
         log_val("sendpublicaddressrequest", val);
         state_ = val < 0 ? State::Err : State::RecvPub;

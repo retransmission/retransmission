@@ -14,6 +14,7 @@
 #ifdef _WIN32
 #include <ws2tcpip.h>
 #else
+#include <ifaddrs.h>
 #include <netinet/in.h>
 #include <sys/socket.h>
 #endif
@@ -1084,4 +1085,57 @@ TEST_F(NetTest, isValidForPeers)
             EXPECT_EQ(expected, socket_address->is_valid_for_peers(from)) << presentation << " from " << from;
         }
     }
+}
+
+#ifdef __APPLE__
+// NAT-PMP asks this router while bound to the interface.
+TEST_F(NetTest, interfaceGatewayIsItsRouter)
+{
+    EXPECT_FALSE(tr_net_interface_gateway(tr_interface_binding::resolve("lo0"sv)));
+
+    struct ifaddrs* addrs = nullptr;
+    ASSERT_EQ(0, getifaddrs(&addrs));
+    auto has_ipv4 = false;
+    for (auto const* ifa = addrs; ifa != nullptr; ifa = ifa->ifa_next) {
+        has_ipv4 |= ifa->ifa_addr != nullptr && ifa->ifa_addr->sa_family == AF_INET && ifa->ifa_name == "en0"sv;
+    }
+    freeifaddrs(addrs);
+    if (!has_ipv4) {
+        GTEST_SKIP() << "en0 has no IPv4 address";
+    }
+
+    auto const gateway = tr_net_interface_gateway(tr_interface_binding::resolve("en0"sv));
+    ASSERT_TRUE(gateway);
+    EXPECT_TRUE(gateway->is_ipv4());
+}
+#endif
+
+TEST_F(NetTest, interfaceBindingResolves)
+{
+    using Kind = tr_interface_binding::Kind;
+
+    EXPECT_EQ(tr_interface_binding{}, tr_interface_binding::resolve(""sv));
+
+    auto binding = tr_interface_binding::resolve("blocked"sv);
+    EXPECT_EQ(Kind::Blocked, binding.kind);
+    EXPECT_EQ(0U, binding.index);
+    EXPECT_TRUE(binding.refuses_sockets());
+
+    binding = tr_interface_binding::resolve("tr-no-such-interface"sv);
+    EXPECT_EQ(Kind::Unavailable, binding.kind);
+    EXPECT_EQ("tr-no-such-interface"sv, binding.name);
+    EXPECT_EQ(0U, binding.index);
+    EXPECT_TRUE(binding.refuses_sockets());
+
+#if defined(__APPLE__)
+    binding = tr_interface_binding::resolve("lo0"sv);
+    EXPECT_EQ(Kind::Interface, binding.kind);
+    EXPECT_NE(0U, binding.index);
+    EXPECT_FALSE(binding.refuses_sockets());
+#elif defined(__linux__)
+    // only macOS binds sockets to an interface by name
+    binding = tr_interface_binding::resolve("lo"sv);
+    EXPECT_EQ(Kind::Unavailable, binding.kind);
+    EXPECT_EQ(0U, binding.index);
+#endif
 }

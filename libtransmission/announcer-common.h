@@ -104,6 +104,9 @@ struct tr_announce_response {
     /* whether or not we managed to connect to the tracker */
     bool did_connect = false;
 
+    /* whether a binding change ended the request before the tracker answered */
+    bool cancelled = false;
+
     /* whether or not the scrape timed out */
     bool did_timeout = false;
 
@@ -149,6 +152,11 @@ struct tr_announce_response {
         tr_announce_response const& rhs) noexcept
     {
         if (auto const val = static_cast<int>(lhs.did_connect) <=> static_cast<int>(rhs.did_connect); val != 0) {
+            return val;
+        }
+
+        // a cancelled announce says nothing about the tracker, so it must run again
+        if (auto const val = static_cast<int>(lhs.cancelled) <=> static_cast<int>(rhs.cancelled); val != 0) {
             return val;
         }
 
@@ -240,6 +248,9 @@ struct tr_scrape_response_row {
 struct tr_scrape_response {
     /* whether or not we managed to connect to the tracker */
     bool did_connect = false;
+
+    /* whether a binding change ended the request before the tracker answered */
+    bool cancelled = false;
 
     /* whether or not the scrape timed out */
     bool did_timeout = false;

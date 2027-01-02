@@ -780,6 +780,10 @@ enum : uint8_t { TR_PEERS_CONNECTED, TR_PEERS_INTERESTING };
 
 void tr_peerMgrAddTorrent(tr_peerMgr* manager, struct tr_torrent* tor);
 
+// Closes every peer connection and handshake, also those on accepted sockets
+// that no torrent owns yet. Running torrents dial again.
+void tr_peerMgrDisconnectAll(tr_peerMgr* manager);
+
 // return the number of connected peers that have `piece`, or -1 if we already have it
 [[nodiscard]] int8_t tr_peerMgrPieceAvailability(tr_torrent const* tor, tr_piece_index_t piece);
 

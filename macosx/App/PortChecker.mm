@@ -2,9 +2,14 @@
 // It may be used under the MIT (SPDX: MIT) license.
 // License text can be found in the licenses/ folder.
 
-#import "PortChecker.h"
+#include <optional>
+#include <string_view>
 
-#include "libtransmission/macros.h"
+#include "libtransmission/quark.h"
+#include "libtransmission/rpcimpl.h"
+#include "libtransmission/variant.h"
+
+#import "PortChecker.h"
 
 static NSTimeInterval const kCheckFireInterval = 3.0;
 
@@ -13,8 +18,7 @@ static NSTimeInterval const kCheckFireInterval = 3.0;
 @property(nonatomic, weak) id<PortCheckerDelegate> fDelegate;
 @property(nonatomic) PortStatus fStatus;
 
-@property(nonatomic) NSURLSession* fSession;
-@property(nonatomic) NSURLSessionDataTask* fTask;
+@property(nonatomic) tr_session* fSession;
 
 @property(nonatomic) NSTimer* fTimer;
 
@@ -22,18 +26,17 @@ static NSTimeInterval const kCheckFireInterval = 3.0;
 
 @implementation PortChecker
 
-- (instancetype)initForPort:(NSInteger)portNumber delay:(BOOL)delay withDelegate:(id<PortCheckerDelegate>)delegate
+- (instancetype)initForSession:(tr_session*)session delay:(BOOL)delay withDelegate:(id<PortCheckerDelegate>)delegate
 {
     if ((self = [super init])) {
-        _fSession = [NSURLSession sessionWithConfiguration:NSURLSessionConfiguration.ephemeralSessionConfiguration delegate:nil
-                                             delegateQueue:nil];
+        _fSession = session;
         _fDelegate = delegate;
 
         _fStatus = PortStatusChecking;
 
         __weak __auto_type weakSelf = self;
         _fTimer = [NSTimer scheduledTimerWithTimeInterval:kCheckFireInterval repeats:NO block:^(NSTimer* _Nonnull) {
-            [weakSelf startProbe:portNumber];
+            [weakSelf startProbe];
         }];
 
         if (!delay) {
@@ -58,42 +61,30 @@ static NSTimeInterval const kCheckFireInterval = 3.0;
 {
     [self.fTimer invalidate];
     self.fTimer = nil;
-
-    [self.fTask cancel];
 }
 
 #pragma mark - Private
 
-- (void)startProbe:(NSInteger)port
+// The session asks, so that the probe leaves through its interface binding.
+- (void)startProbe
 {
     self.fTimer = nil;
 
-    NSString* urlString = [NSString stringWithFormat:@"%s/%ld", TR_PROJ_URL_PORTCHECK, port];
-    NSURLRequest* portProbeRequest = [NSURLRequest requestWithURL:[NSURL URLWithString:urlString]
-                                                      cachePolicy:NSURLRequestReloadIgnoringLocalAndRemoteCacheData
-                                                  timeoutInterval:15.0];
+    __weak __auto_type weakSelf = self;
+    auto const request = std::string_view{ R"({"jsonrpc":"2.0","method":"port_test","id":1})" };
+    tr_rpc_request_exec(self.fSession, request, [weakSelf](tr_variant&& response) {
+        auto is_open = std::optional<bool>{};
+        if (auto const* const map = response.get_if<tr_variant::Map>(); map != nullptr) {
+            if (auto const* const result = map->find_if<tr_variant::Map>(TR_KEY_result); result != nullptr) {
+                is_open = result->value_if<bool>(TR_KEY_port_is_open);
+            }
+        }
 
-    _fTask = [_fSession dataTaskWithRequest:portProbeRequest
-                          completionHandler:^(NSData* _Nullable data, NSURLResponse* _Nullable, NSError* _Nullable error) {
-                              if (error) {
-                                  NSLog(@"Unable to get port status: connection failed (%@)", error.localizedDescription);
-                                  [self callBackWithStatus:PortStatusError];
-                                  return;
-                              }
-                              NSString* probeString = [[NSString alloc] initWithData:data ?: NSData.data encoding:NSUTF8StringEncoding];
-                              if (!probeString) {
-                                  NSLog(@"Unable to get port status: invalid data received");
-                                  [self callBackWithStatus:PortStatusError];
-                              } else if ([probeString isEqualToString:@"1"]) {
-                                  [self callBackWithStatus:PortStatusOpen];
-                              } else if ([probeString isEqualToString:@"0"]) {
-                                  [self callBackWithStatus:PortStatusClosed];
-                              } else {
-                                  NSLog(@"Unable to get port status: invalid response (%@)", probeString);
-                                  [self callBackWithStatus:PortStatusError];
-                              }
-                          }];
-    [_fTask resume];
+        if (!is_open) {
+            NSLog(@"Unable to get port status");
+        }
+        [weakSelf callBackWithStatus:!is_open ? PortStatusError : *is_open ? PortStatusOpen : PortStatusClosed];
+    });
 }
 
 - (void)callBackWithStatus:(PortStatus)status

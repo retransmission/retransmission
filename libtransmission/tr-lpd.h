@@ -11,6 +11,7 @@
 
 #include <ctime>
 #include <memory>
+#include <optional>
 #include <string_view>
 #include <vector>
 
@@ -40,6 +41,18 @@ public:
 
         [[nodiscard]] virtual tr_address bind_address(tr_address_type type) const = 0;
 
+        [[nodiscard]] virtual tr_interface_binding const& interface_binding() const
+        {
+            static auto const none = tr_interface_binding{};
+            return none;
+        }
+
+        // the address the OS sends from, honoring the interface binding
+        [[nodiscard]] virtual std::optional<tr_address> source_address(tr_address_type /*type*/) const
+        {
+            return {};
+        }
+
         [[nodiscard]] virtual tr_port port() const = 0;
 
         [[nodiscard]] virtual bool allowsLPD() const = 0;
@@ -55,5 +68,10 @@ public:
     };
 
     virtual ~tr_lpd() = default;
+
+    // True when the bound interface has an IPv4 address that this object did not
+    // start with. Its IPv4 socket names that address, so only a new object can use it.
+    [[nodiscard]] virtual bool is_stale() const = 0;
+
     [[nodiscard]] static std::unique_ptr<tr_lpd> create(Mediator& mediator, event_base* event_base);
 };

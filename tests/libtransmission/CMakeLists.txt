@@ -51,6 +51,7 @@ target_sources(libtransmission-test
         peer-socket-tcp-test.cc
         peer-socket-utp-test.cc
         platform-test.cc
+        port-forwarding-test.cc
         quark-test.cc
         remove-test.cc
         rename-test.cc
@@ -60,6 +61,7 @@ target_sources(libtransmission-test
         serializer-tests.cc
         session-alt-speeds-test.cc
         session-fixtures.h
+        session-network-test.cc
         session-test.cc
         settings-fixtures.h
         settings-test.cc

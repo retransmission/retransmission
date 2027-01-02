@@ -106,6 +106,8 @@ target_sources(${TR_NAME}
         makemeta.cc
         makemeta.h
         mime-types.h
+        net-interface.cc
+        net-interface.h
         net.cc
         net.h
         open-files.cc
@@ -151,6 +153,7 @@ target_sources(${TR_NAME}
         session-alt-speeds.h
         session-id.cc
         session-id.h
+        session-network.cc
         session-settings.h
         session-thread.cc
         session-thread.h

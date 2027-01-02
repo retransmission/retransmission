@@ -30,6 +30,7 @@ public:
         [[nodiscard]] virtual tr_port advertised_peer_port() const = 0;
         [[nodiscard]] virtual tr_port local_peer_port() const = 0;
         [[nodiscard]] virtual tr_address incoming_peer_address() const = 0;
+        [[nodiscard]] virtual tr_interface_binding const& interface_binding() const = 0;
         [[nodiscard]] virtual tr::TimerMaker& timer_maker() = 0;
         virtual void on_port_forwarded(tr_port advertised_port) = 0;
     };
@@ -41,5 +42,10 @@ public:
     [[nodiscard]] virtual tr_port_forwarding_state state() const = 0;
 
     virtual void local_port_changed() = 0;
+
+    // Call before a change of the bind_interface setting. It removes the port
+    // mappings while the old binding is in effect, since a UPnP mapping has no
+    // lease to expire. local_port_changed() maps again over the new one.
+    virtual void bind_interface_changing() = 0;
     virtual void set_enabled(bool enabled) = 0;
 };

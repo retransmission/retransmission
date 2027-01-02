@@ -156,7 +156,12 @@ std::optional<tr_socket_option> tr_net_dont_fragment_option(int const family, bo
 
 namespace
 {
-[[nodiscard]] tr_socket_t tr_netBindTCPImpl(tr_address const& addr, tr_port port, bool suppress_msgs, int* err_out)
+[[nodiscard]] tr_socket_t tr_netBindTCPImpl(
+    tr_address const& addr,
+    tr_port port,
+    bool suppress_msgs,
+    int* err_out,
+    tr_interface_binding const& binding)
 {
     TR_ASSERT(addr.is_valid());
 
@@ -179,6 +184,12 @@ namespace
     if (addr.is_ipv6() && tr_make_listen_socket_ipv6only(fd) == -1 &&
         sockerrno != ENOPROTOOPT) // if the kernel doesn't support it, ignore it
     {
+        *err_out = sockerrno;
+        tr_net_close_socket(fd);
+        return TR_BAD_SOCKET;
+    }
+
+    if (!tr_netSetSocketInterface(fd, addr.type, binding)) {
         *err_out = sockerrno;
         tr_net_close_socket(fd);
         return TR_BAD_SOCKET;
@@ -239,10 +250,10 @@ namespace
 }
 } // namespace
 
-tr_socket_t tr_netBindTCP(tr_address const& addr, tr_port port, bool suppress_msgs)
+tr_socket_t tr_netBindTCP(tr_address const& addr, tr_port port, bool suppress_msgs, tr_interface_binding const& binding)
 {
     int unused = 0;
-    return tr_netBindTCPImpl(addr, port, suppress_msgs, &unused);
+    return tr_netBindTCPImpl(addr, port, suppress_msgs, &unused, binding);
 }
 
 std::optional<std::pair<tr_socket_address, tr_socket_t>> tr_netAccept(tr_socket_t const listening_sockfd)

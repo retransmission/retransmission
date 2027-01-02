@@ -468,6 +468,10 @@ public:
         return true;
     }
 
+    void reset_connections() noexcept override
+    {
+    }
+
     std::vector<Announce> announces;
     std::vector<Scrape> scrapes;
 };
@@ -502,6 +506,21 @@ protected:
         return waitForInSessionThread([this, n] { return std::size(tracker_.announces) == n; }, 5000);
     }
 
+    // A torrent whose "stopped", announce 1, waits for its answer. nullptr on failure.
+    [[nodiscard]] tr_torrent* startAndStopTorrent()
+    {
+        auto* const tor = startTorrent();
+        if (!waitForAnnounceCount(1U)) {
+            return nullptr;
+        }
+
+        session_->run_in_session_thread([this, tor] {
+            answerWithSuccess(0U); // its counts keep a scrape from holding back the next announce
+            tor->stop_now();
+        });
+        return waitForAnnounceCount(2U) ? tor : nullptr;
+    }
+
     // Answers announce `index` with a tracker error. Session thread only.
     void answerWithError(size_t const index, std::string_view const errmsg)
     {
@@ -510,6 +529,26 @@ protected:
         response.info_hash = request.info_hash;
         response.did_connect = true;
         response.errmsg = errmsg;
+        on_response(response);
+    }
+
+    // Answers announce `index` as a fetch that a binding change ended. Session thread only.
+    void answerCancelled(size_t const index)
+    {
+        auto const& [request, on_response] = tracker_.announces.at(index);
+        auto response = tr_announce_response{};
+        response.info_hash = request.info_hash;
+        response.cancelled = true;
+        on_response(response);
+    }
+
+    // Answers announce `index` with an empty reply from the tracker. Session thread only.
+    void answerConnected(size_t const index)
+    {
+        auto const& [request, on_response] = tracker_.announces.at(index);
+        auto response = tr_announce_response{};
+        response.info_hash = request.info_hash;
+        response.did_connect = true;
         on_response(response);
     }
 
@@ -533,6 +572,293 @@ protected:
     FakeTrackerUdp tracker_;
 };
 } // namespace
+
+// A flushed "stopped" reports the traffic so far, and the next announce counts from there.
+// Its answer can be lost with the old binding after the tracker got it, so a failure
+// gives the traffic back to nobody.
+TEST_F(AnnouncerTierTest, failedFlushedStopIsNotCountedAgain)
+{
+    static auto constexpr Uploaded = uint32_t{ 12345U };
+
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        answerWithSuccess(0U);
+        tr_announcerAddBytes(tor, TR_ANN_UP, Uploaded);
+        announcer()->leave_binding();
+
+        ASSERT_EQ(2U, std::size(tracker_.announces));
+        auto const& [stop, on_response] = tracker_.announces.at(1U);
+        EXPECT_EQ(Uploaded, stop.up);
+        auto unanswered = tr_announce_response{};
+        unanswered.info_hash = stop.info_hash;
+        on_response(unanswered);
+
+        announcer()->upkeep();
+    });
+
+    ASSERT_TRUE(waitForAnnounceCount(3U));
+    blockingRunInSessionThread([&] { EXPECT_EQ(0U, tracker_.announces.at(2U).request.up); });
+}
+
+// A flush is the last chance to send a "stopped" over the current binding,
+// so neither an announce in flight nor a queued "completed" may hold it back.
+TEST_F(AnnouncerTierTest, flushSendsStopWhileStartIsInFlight)
+{
+    (void)startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        announcer()->leave_binding();
+
+        ASSERT_EQ(2U, std::size(tracker_.announces));
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STOPPED, tracker_.announces.at(1U).request.event);
+    });
+}
+
+TEST_F(AnnouncerTierTest, flushSendsStopAheadOfQueuedCompleted)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        answerWithSuccess(0U);
+        tr_announcerTorrentCompleted(tor);
+        announcer()->leave_binding();
+
+        ASSERT_EQ(2U, std::size(tracker_.announces));
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STOPPED, tracker_.announces.at(1U).request.event);
+    });
+}
+
+// The interface change ended this announce, so its failure says nothing about
+// the tracker: no penalty, and the new binding announces at once.
+TEST_F(AnnouncerTierTest, announceEndedByBindingChangeRunsAgainAtOnce)
+{
+    (void)startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        announcer()->leave_binding();
+
+        answerCancelled(0U);
+    });
+
+    // the flushed "stopped", then "started" again
+    ASSERT_TRUE(waitForAnnounceCount(3U));
+    blockingRunInSessionThread([&] { EXPECT_EQ(TR_ANNOUNCE_EVENT_STARTED, tracker_.announces.at(2U).request.event); });
+}
+
+// From the new binding, this "stopped" would tell the tracker that both
+// addresses are the same peer.
+TEST_F(AnnouncerTierTest, stoppedEndedByBindingChangeIsNotSentAgain)
+{
+    ASSERT_NE(nullptr, startAndStopTorrent());
+
+    blockingRunInSessionThread([&] {
+        announcer()->leave_binding();
+
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STOPPED, tracker_.announces.at(1U).request.event);
+        answerCancelled(1U);
+    });
+
+    // upkeep() would send a queued event within 500 msec
+    EXPECT_FALSE(waitForInSessionThread([this] { return std::size(tracker_.announces) > 2U; }, 2000));
+}
+
+// The change lets a "stopped" in flight finish, so its answer can come after it.
+// The address in that answer is the old binding's.
+TEST_F(AnnouncerTierTest, lateStoppedAnswerDoesNotSetTheGlobalAddress)
+{
+    auto const external_ip = tr_address::from_string("1.2.3.4"sv);
+    ASSERT_TRUE(external_ip);
+
+    ASSERT_NE(nullptr, startAndStopTorrent());
+
+    blockingRunInSessionThread([&] {
+        announcer()->leave_binding();
+
+        auto const& [request, on_response] = tracker_.announces.at(1U);
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STOPPED, request.event);
+        auto response = tr_announce_response{};
+        response.info_hash = request.info_hash;
+        response.did_connect = true;
+        response.external_ip = external_ip;
+        on_response(response);
+
+        EXPECT_NE(external_ip, session_->global_address(TR_AF_INET));
+    });
+}
+
+TEST_F(AnnouncerTierTest, stoppedThatFailsAfterBindingChangeIsNotSentAgain)
+{
+    auto* const tor = startAndStopTorrent();
+    ASSERT_NE(nullptr, tor);
+
+    blockingRunInSessionThread([&] {
+        announcer()->leave_binding();
+
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STOPPED, tracker_.announces.at(1U).request.event);
+        answerWithError(1U, "Some tracker error"sv);
+
+        // a queued retry would go out ahead of the "started"
+        tr_torrentStartNow(tor);
+    });
+    ASSERT_TRUE(waitForAnnounceCount(3U));
+    blockingRunInSessionThread([&] { EXPECT_EQ(TR_ANNOUNCE_EVENT_STARTED, tracker_.announces.at(2U).request.event); });
+}
+
+// Nor does closing the session send another.
+TEST_F(AnnouncerTierTest, stoppedEndedByBindingChangeIsNotSentAgainAtShutdown)
+{
+    ASSERT_NE(nullptr, startAndStopTorrent());
+
+    blockingRunInSessionThread([&] {
+        announcer()->leave_binding();
+        answerCancelled(1U);
+
+        announcer()->startShutdown();
+        EXPECT_EQ(2U, std::size(tracker_.announces));
+    });
+}
+
+// The "stopped" can still wait for its answer when the session closes.
+TEST_F(AnnouncerTierTest, stoppedInFlightAtBindingChangeIsNotSentAgainAtShutdown)
+{
+    ASSERT_NE(nullptr, startAndStopTorrent());
+
+    blockingRunInSessionThread([&] {
+        announcer()->leave_binding();
+
+        announcer()->startShutdown();
+        EXPECT_EQ(2U, std::size(tracker_.announces));
+    });
+}
+
+// The old binding's "stopped" ended what this answer says has started.
+TEST_F(AnnouncerTierTest, lateStartedAnswerSendsNoStoppedAtShutdown)
+{
+    (void)startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        announcer()->leave_binding();
+        ASSERT_EQ(2U, std::size(tracker_.announces));
+        answerWithSuccess(0U);
+
+        announcer()->startShutdown();
+        EXPECT_EQ(2U, std::size(tracker_.announces));
+    });
+}
+
+// Removing a paused torrent stops it again.
+TEST_F(AnnouncerTierTest, pausedTorrentSendsNoStoppedAfterBindingChange)
+{
+    auto* const tor = startAndStopTorrent();
+    ASSERT_NE(nullptr, tor);
+
+    blockingRunInSessionThread([&] {
+        answerWithSuccess(1U);
+        announcer()->leave_binding();
+
+        tor->stop_now();
+        announcer()->upkeep();
+        EXPECT_EQ(2U, std::size(tracker_.announces));
+    });
+}
+
+TEST_F(AnnouncerTierTest, completedEndedByBindingChangeIsNotSentAgainWhilePaused)
+{
+    auto* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+    blockingRunInSessionThread([&] {
+        answerWithSuccess(0U);
+        tr_announcerTorrentCompleted(tor);
+    });
+    ASSERT_TRUE(waitForAnnounceCount(2U));
+
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_COMPLETED, tracker_.announces.at(1U).request.event);
+        tor->stop_now();
+        announcer()->leave_binding(); // sends the "stopped"
+        answerCancelled(1U);
+
+        announcer()->upkeep();
+        EXPECT_EQ(3U, std::size(tracker_.announces));
+    });
+}
+
+TEST_F(AnnouncerTierTest, startedThatFailsAfterBindingChangeIsNotSentAgainWhilePaused)
+{
+    auto* const tor = startTorrent();
+    // the retry goes to the tier's other tracker, at once
+    ASSERT_TRUE(tr_torrentSetTrackerList(tor, "udp://tracker.invalid:6969/announce\nudp://backup.invalid:6969/announce"));
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(TR_ANNOUNCE_EVENT_STARTED, tracker_.announces.at(0U).request.event);
+        tor->stop_now();
+        announcer()->leave_binding(); // sends the "stopped"
+        answerWithError(0U, "Some tracker error"sv);
+
+        announcer()->upkeep();
+        EXPECT_EQ(2U, std::size(tracker_.announces));
+    });
+}
+
+// A paused torrent can still have a "completed" to retry.
+TEST_F(AnnouncerTierTest, bindingChangeDropsWhatAPausedTorrentHasQueued)
+{
+    auto* const tor = startAndStopTorrent();
+    ASSERT_NE(nullptr, tor);
+
+    blockingRunInSessionThread([&] {
+        answerWithSuccess(1U);
+        tr_announcerTorrentCompleted(tor);
+        announcer()->leave_binding();
+
+        announcer()->upkeep();
+        EXPECT_EQ(2U, std::size(tracker_.announces));
+    });
+}
+
+TEST_F(AnnouncerTierTest, scrapeEndedByBindingChangeRunsAgainAtOnce)
+{
+    (void)startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    // an answered "started" makes the tier scrape
+    blockingRunInSessionThread([&] { answerConnected(0U); });
+    ASSERT_TRUE(waitForInSessionThread([this] { return std::size(tracker_.scrapes) == 1U; }, 15000));
+
+    blockingRunInSessionThread([&] {
+        auto const& [request, on_response] = tracker_.scrapes.at(0U);
+        auto response = tr_scrape_response{};
+        response.scrape_url = request.scrape_url;
+        response.row_count = 1;
+        response.rows[0].info_hash = request.info_hash[0];
+        response.cancelled = true;
+        on_response(response);
+    });
+
+    EXPECT_TRUE(waitForInSessionThread([this] { return std::size(tracker_.scrapes) == 2U; }, 5000));
+}
+
+// Only a request that the change ended says nothing about the tracker.
+TEST_F(AnnouncerTierTest, trackerErrorAfterBindingChangeIsReported)
+{
+    auto const* const tor = startTorrent();
+    ASSERT_TRUE(waitForAnnounceCount(1U));
+
+    blockingRunInSessionThread([&] {
+        announcer()->leave_binding();
+        answerWithError(0U, "Some tracker error"sv);
+
+        auto const view = tr_announcerTracker(tor, 0U);
+        EXPECT_EQ("Some tracker error"sv, std::string_view{ std::data(view.lastAnnounceResult) });
+    });
+}
 
 // A tracker that doesn't know the torrent isn't asked again,
 // so it isn't shown as queued to be asked.

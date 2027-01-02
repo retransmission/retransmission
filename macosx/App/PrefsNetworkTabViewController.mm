@@ -3,6 +3,7 @@
 // License text can be found in the licenses/ folder.
 
 #import <libtransmission/transmission.h>
+#include <libtransmission/string-utils.h>
 
 #import "NSImageAdditions.h"
 #import "PrefsNetworkTabViewController.h"
@@ -253,6 +254,29 @@
     tr_sessionSetUTPEnabled(self.fHandle, [self.fDefaults boolForKey:@"UTPGlobal"]);
 }
 
+- (void)updateBindInterfaceFromSession
+{
+    // called for a change of any setting
+    NSString* name = tr_strv_to_utf8_nsstring(tr_sessionGetBindInterface(self.fHandle));
+    if ([name isEqualToString:[self.fDefaults stringForKey:@"BindInterface"]]) {
+        return;
+    }
+
+    [self.fDefaults setObject:name forKey:@"BindInterface"];
+    [self resetPortStatus];
+}
+
+// Forgets the last probe. Only a visible tab probes, so a hidden one waits for viewWillAppear.
+- (void)resetPortStatus
+{
+    self.fPeerPort = -1;
+    self.fNatStatus = -1;
+
+    if (self.viewLoaded && self.view.window != nil) {
+        [self updatePortStatus];
+    }
+}
+
 - (void)updatePortStatus
 {
     auto const fwd = tr_sessionGetPortForwarding(self.fHandle);
@@ -275,13 +299,13 @@
             [self.fPortChecker cancelProbe];
         }
         BOOL const delay = natStatusChanged || tr_sessionIsPortForwardingEnabled(self.fHandle);
-        self.fPortChecker = [[PortChecker alloc] initForPort:self.fPeerPort delay:delay withDelegate:self];
+        self.fPortChecker = [[PortChecker alloc] initForSession:self.fHandle delay:delay withDelegate:self];
     }
 }
 
 - (void)portCheckerDidFinishProbing:(PortChecker*)portChecker
 {
-    // A cancelled probe still reports back (as an error); only the current checker may update the UI.
+    // A cancelled probe may still report back; only the current checker may update the UI.
     if (portChecker != self.fPortChecker) {
         return;
     }

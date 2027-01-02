@@ -755,11 +755,11 @@ void tr_torrent::stop_now()
     seconds_seeding_before_current_start_ = seconds_seeding(now);
 
     // guarded: stop_now() is also called on torrents that are not running
-    if (is_running_) {
+    auto const was_running = std::exchange(is_running_, false);
+    if (was_running) {
         session->remove_started_torrent();
     }
 
-    is_running_ = false;
     is_stopping_ = false;
     mark_changed();
 
@@ -773,7 +773,9 @@ void tr_torrent::stop_now()
     // Cancel pending lazy piece checks after peers disconnect so an in-flight
     // check can't enqueue a read behind the close barrier and reopen a file.
     cancel_piece_checks();
-    session->announcer_->stopTorrent(this);
+    if (was_running) {
+        session->announcer_->stopTorrent(this);
+    }
 
     // Close files and save the resume file once in-flight writes and any
     // piece hashes they trigger have settled, so those hashes can use

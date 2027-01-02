@@ -94,11 +94,13 @@ struct http_announce_data {
 
 [[nodiscard]] bool handleAnnounceResponse(tr_web::FetchResponse const& web_response, tr_announce_response& response)
 {
-    auto const& [url, errmsg, status, headers, body, primary_ip, did_connect, did_timeout, failure, vdata] = web_response;
+    auto const& [url, errmsg, status, headers, body, primary_ip, did_connect, did_timeout, failure, cancelled, vdata] =
+        web_response;
     auto const& log_name = static_cast<http_announce_data const*>(vdata)->log_name;
 
     response.did_connect = did_connect;
     response.did_timeout = did_timeout;
+    response.cancelled = cancelled;
     tr_logAddTrace("Got announce response", log_name);
 
     if (errmsg) {
@@ -260,7 +262,7 @@ void tr_tracker_http_announce(
     auto options = tr_web::FetchOptions{ announce_url_new(session, request), onAnnounceDone, d };
     options.timeout_secs = TrAnnounceTimeoutSec;
     // a "stopped" announce frees the tracker's slot for us
-    options.finish_at_shutdown = request.event == TR_ANNOUNCE_EVENT_STOPPED;
+    options.must_finish = request.event == TR_ANNOUNCE_EVENT_STOPPED;
     options.sndbuf = 4096;
     options.rcvbuf = 4096;
 
@@ -440,12 +442,14 @@ private:
 
 void onScrapeDone(tr_web::FetchResponse const& web_response)
 {
-    auto const& [url, errmsg, status, headers, body, primary_ip, did_connect, did_timeout, failure, vdata] = web_response;
+    auto const& [url, errmsg, status, headers, body, primary_ip, did_connect, did_timeout, failure, cancelled, vdata] =
+        web_response;
     auto* const data = static_cast<scrape_data*>(vdata);
 
     auto& response = data->response();
     response.did_connect = did_connect;
     response.did_timeout = did_timeout;
+    response.cancelled = cancelled;
 
     auto const scrape_url_sv = response.scrape_url.sv();
     tr_logAddTrace(fmt::format("Got scrape response for '{}'", scrape_url_sv), data->log_name());

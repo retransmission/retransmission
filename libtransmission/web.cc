@@ -144,7 +144,7 @@ using str_unique_ptr = std::unique_ptr<char, StrDeleter>;
 }
 
 struct Route {
-    tr_web::BindAddresses bind_addresses;
+    tr_web::Binding binding;
     std::optional<std::string> proxy_url;
     std::optional<std::string> unix_socket_path;
 
@@ -217,8 +217,6 @@ public:
             curl_ca_bundle = std::move(bundle);
         }
 
-        share_setopt();
-
         if (curl_ssl_verify) {
             auto const* bundle = std::empty(curl_ca_bundle) ? "none" : curl_ca_bundle.c_str();
             tr_logAddInfo(
@@ -282,7 +280,7 @@ public:
     void fetch(FetchOptions&& options)
     {
         auto route = curl_helpers::Route{
-            .bind_addresses = mediator.bind_addresses(),
+            .binding = mediator.binding(),
             .proxy_url = mediator.proxyUrl(),
             .unix_socket_path = options.unix_socket_path,
         };
@@ -305,6 +303,7 @@ public:
 
             auto& task = queued_tasks_.emplace_back(*this, std::move(options), std::move(route));
             task.self = std::prev(std::end(queued_tasks_));
+            task.generation = fetch_generation_;
             if (wake_pending_.exchange(true, std::memory_order_release)) {
                 return;
             }
@@ -436,7 +435,7 @@ public:
 
         [[nodiscard]] auto bind_address(tr_address_type const type) const
         {
-            return route.bind_addresses[type].and_then(&tr_address::from_string);
+            return route.binding.bind_addresses[type].and_then(&tr_address::from_string);
         }
 
         [[nodiscard]] bool add_data(void const* data, size_t const n_bytes)
@@ -486,6 +485,8 @@ public:
         // The task's place in whichever list holds it: queued_tasks_, its
         // host's waiting list, or running_tasks_. Splicing keeps it valid.
         std::list<Task>::iterator self;
+
+        uint64_t generation = 0U; // the number of cancel_fetches() calls before this fetch
 
         // The rest are the web thread's, set once the task leaves queued_tasks_.
 
@@ -609,7 +610,7 @@ public:
     std::unique_ptr<std::thread> curl_thread;
 
     // if unset: steady-state, all is good
-    // if set: refuse new tasks and cancel running ones not marked finish_at_shutdown
+    // if set: refuse new tasks and cancel running ones not marked must_finish
     // if set and deadline reached: kill all remaining tasks
     static auto constexpr NoDeadline = std::chrono::nanoseconds::rep{ 0 };
 
@@ -704,6 +705,15 @@ public:
         }
 
         if (address->family == AF_INET || address->family == AF_INET6) {
+            // Pin and bind the socket as peer sockets are, or fail as they do where
+            // interfaces can't be bound. curl's own CURLOPT_INTERFACE isn't enough: on
+            // macOS it binds only the interface's address, leaving the egress interface
+            // to routing.
+            if (!tr_netSetSocketInterface(sock, tr_af_to_ip_protocol(address->family), task->route.binding.bind_interface)) {
+                tr_net_close_socket(sock);
+                return CURL_SOCKET_BAD;
+            }
+
             if (auto const bind_addr = task->bind_address(tr_af_to_ip_protocol(address->family))) {
 #ifdef IP_BIND_ADDRESS_NO_PORT
                 static constexpr int One = 1;
@@ -741,18 +751,19 @@ public:
     [[nodiscard]] bool initEasy(Task& task, std::chrono::milliseconds const timeout)
     {
         TR_ASSERT(std::this_thread::get_id() == curl_thread->get_id());
+        TR_ASSERT(!task.route.binding.bind_interface.refuses_sockets()); // start_task() ended those
         auto* const e = task.init_easy();
         if (e == nullptr) {
             return false;
         }
 
-        // N.B. DO NOT set CURLOPT_INTERFACE, CURLOPT_LOCALPORT or CURLOPT_LOCALPORTRANGE.
+        // N.B. DO NOT set CURLOPT_LOCALPORT, CURLOPT_LOCALPORTRANGE, or CURLOPT_INTERFACE.
         // curl applies them to every socket it opens regardless of the address family it
-        // resolved, so an IPv4 bind address would also be forced onto IPv6 sockets.
-        // open_socket() binds each socket according to its resolved family instead.
+        // resolved, and binds after open_socket(), which has already pinned the interface
+        // and bound the address of the socket's family.
         // Separate multi handles isolate the connection caches for different routes.
 
-        (void)curl_easy_setopt(e, CURLOPT_SHARE, shared());
+        (void)curl_easy_setopt(e, CURLOPT_SHARE, share_for(task.route));
         (void)curl_easy_setopt(e, CURLOPT_DNS_CACHE_TIMEOUT, DnsCacheTimeoutSecs);
         (void)curl_easy_setopt(e, CURLOPT_AUTOREFERER, 1L);
         (void)curl_easy_setopt(e, CURLOPT_ACCEPT_ENCODING, "");
@@ -1004,13 +1015,15 @@ public:
         }
     }
 
-    // ends, as failed connections, the fetches shutdown needn't wait for
-    void cancel_unfinished_at_shutdown()
+    // ends, as failed connections, the fetches older than `generation`,
+    // except those marked must_finish
+    void cancel_older_than(uint64_t const generation, bool const at_shutdown)
     {
-        for_each_unfinished([this](Task& task) {
-            if (!task.options().finish_at_shutdown) {
-                tr_logAddTrace(fmt::format("Cancelled fetch of '{}' at shutdown", task.options().url));
+        for_each_unfinished([this, generation, at_shutdown](Task& task) {
+            if (task.generation < generation && !task.options().must_finish) {
+                tr_logAddTrace(fmt::format("Cancelled fetch of '{}'", task.options().url));
                 task.set_error(CURLE_ABORTED_BY_CALLBACK);
+                task.response.cancelled = !at_shutdown;
                 remove_task(task);
             }
         });
@@ -1029,6 +1042,18 @@ public:
             wake_pending_.store(true, std::memory_order_release);
         }
         wake_curl_thread();
+    }
+
+    void cancel_fetches()
+    {
+        {
+            auto const lock = std::unique_lock{ tasks_mutex_ };
+            ++fetch_generation_;
+        }
+
+        // The interface can come back as it was, and then the per-binding
+        // connection caches can't tell its two instances apart.
+        network_changed();
     }
 
     [[nodiscard]] bool push_multi(curl_helpers::Route const& route)
@@ -1470,6 +1495,16 @@ public:
     // gives a waiting task its easy handle and adds it to a multi
     void start_task(Task& task, Clock::time_point const now)
     {
+        // A binding that refuses every socket is refused before curl sees the
+        // request. It fails here, not in fetch(): a webseed records its request
+        // only after fetch() returns, so the callback must not run before that.
+        if (auto const& binding = task.route.binding.bind_interface; binding.refuses_sockets()) {
+            task.response.errmsg = fmt::format("fetch refused: no socket can use interface binding '{}'", binding.name);
+            tr_logAddTrace(fmt::format("Refusing fetch of '{}': {}", task.options().url, *task.response.errmsg));
+            remove_task(task);
+            return;
+        }
+
         auto timeout = 0ms; // none
         if (auto& entry = task.waiting_deadline; entry) {
             // never 0, which curl reads as none
@@ -1626,6 +1661,7 @@ public:
         for (;;) {
             auto drained_all = false;
             auto network_changed = false;
+            auto generation = uint64_t{};
             if (auto lock = std::unique_lock{ tasks_mutex_ }; lock.owns_lock()) {
                 // sleep until there's something to do.
                 // NB: a pending shutdown must stop the wait; if it prolonged
@@ -1646,6 +1682,7 @@ public:
                 new_tasks.splice(std::end(new_tasks), queued_tasks_);
                 drained_all = deadline_exists();
                 network_changed = std::exchange(network_changed_, false);
+                generation = fetch_generation_;
             }
 
             if (network_changed) {
@@ -1656,8 +1693,12 @@ public:
             add_waiting(new_tasks, now);
 
             // before any of them starts
+            if (std::exchange(cancelled_generation_, generation) != generation) {
+                cancel_older_than(generation, false);
+            }
+
             if (!cancelled_unfinished_ && deadline_exists()) {
-                cancel_unfinished_at_shutdown();
+                cancel_older_than(std::numeric_limits<uint64_t>::max(), true); // all of them
                 cancelled_unfinished_ = drained_all;
             }
 
@@ -1731,11 +1772,13 @@ public:
         }
     }
 
-    curl_helpers::shared_unique_ptr const curlsh_{ curl_share_init() };
+    // One share per binding. Declared before the multis, so it outlives their easy handles.
+    std::map<tr_web::Binding, curl_helpers::shared_unique_ptr> shares_;
 
     small::vector<curl_helpers::MultiPoolNode, 2U> multi_pool_;
     std::atomic<bool> wake_pending_{ false };
     bool network_changed_ = false;
+    uint64_t fetch_generation_ = 0U; // cancel_fetches() calls; under tasks_mutex_
 
     // Only the curl thread modifies multi_pool_, all other threads read it. We only need
     // to lock exclusively for writes in the curl thread and reads from any other thread,
@@ -1758,28 +1801,50 @@ public:
     std::map<curl_helpers::Route, Pool> pools_;
     Deadlines waiting_deadlines_;
     bool cancelled_unfinished_ = false;
+    uint64_t cancelled_generation_ = 0U;
 
-    [[nodiscard]] CURLSH* shared()
+    // TLS sessions and cookies stay with their binding, so servers such as webseeds
+    // and the IP query service can't use them to link the addresses of two bindings.
+    // Trackers still can, by the announce key and peer ID.
+    [[nodiscard]] CURLSH* share_for(curl_helpers::Route const& route)
     {
-        return curlsh_.get();
+        auto& share = shares_[route.binding];
+        if (!share) {
+            share = make_share();
+        }
+        return share.get();
     }
 
-    void share_setopt()
+    [[nodiscard]] static curl_helpers::shared_unique_ptr make_share()
     {
         // Do *not* share HSTS cache
         // https://github.com/transmission/transmission/issues/5199
 
         // Each multi owns its connection cache to isolate different routes.
 
-        auto* const sh = shared();
-        curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE);
-        curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
-        curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
-        curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_PSL);
+        auto share = curl_helpers::shared_unique_ptr{ curl_share_init() };
+        if (auto* const sh = share.get(); sh != nullptr) {
+            curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_COOKIE);
+            curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_DNS);
+            curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_SSL_SESSION);
+            curl_share_setopt(sh, CURLSHOPT_SHARE, CURL_LOCK_DATA_PSL);
+        }
+        return share;
     }
 
     std::map<CURL*, uint64_t /*tr_time_msec()*/> paused_easy_handles;
 };
+
+std::optional<std::string_view> tr_web_fetch_response::magnet_redirect() const
+{
+    static auto constexpr RedirectStatuses = std::array<long, 5U>{ 301, 302, 303, 307, 308 };
+    if (std::ranges::find(RedirectStatuses, status) == std::end(RedirectStatuses)) {
+        return std::nullopt;
+    }
+
+    auto const location = header("location");
+    return location && location->starts_with("magnet:"sv) ? location : std::nullopt;
+}
 
 std::optional<std::string_view> tr_web_fetch_response::header(std::string_view const name) const
 {
@@ -1817,6 +1882,11 @@ void tr_web::startShutdown(std::chrono::milliseconds deadline)
 void tr_web::stop()
 {
     impl_->stop();
+}
+
+void tr_web::cancel_fetches()
+{
+    impl_->cancel_fetches();
 }
 
 void tr_web::network_changed()

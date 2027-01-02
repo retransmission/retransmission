@@ -101,7 +101,13 @@ private:
     {
     public:
         using IncomingCallback = void (*)(tr_socket_t, void*);
-        BoundSocket(struct event_base* base, tr_address const& addr, tr_port port, IncomingCallback cb, void* cb_data);
+        BoundSocket(
+            struct event_base* base,
+            tr_address const& addr,
+            tr_port port,
+            tr_interface_binding const& binding,
+            IncomingCallback cb,
+            void* cb_data);
         BoundSocket(BoundSocket&&) = delete;
         BoundSocket(BoundSocket const&) = delete;
         BoundSocket operator=(BoundSocket&&) = delete;
@@ -173,7 +179,7 @@ private:
         }
 
         [[nodiscard]] std::optional<std::string> cookieFile() const override;
-        [[nodiscard]] tr_web::BindAddresses bind_addresses() const override;
+        [[nodiscard]] tr_web::Binding binding() const override;
         [[nodiscard]] std::optional<std::string_view> userAgent() const override;
         [[nodiscard]] size_t clamp(int torrent_id, size_t byte_count) const override;
         [[nodiscard]] std::optional<std::string> proxyUrl() const override;
@@ -533,6 +539,20 @@ public:
     [[nodiscard]] bool useRpcWhitelist() const;
 
     // peer networking
+
+    // session thread, or under unique_lock()
+    [[nodiscard]] constexpr auto const& bind_interface() const noexcept
+    {
+        return settings().bind_interface;
+    }
+
+    // What the sockets are bound to. It follows the bind_interface setting
+    // when apply_network_bindings() has rebuilt them.
+    // session thread, or under unique_lock()
+    [[nodiscard]] constexpr auto const& interface_binding() const noexcept
+    {
+        return interface_binding_;
+    }
 
     [[nodiscard]] constexpr auto const& peerCongestionAlgorithm() const noexcept
     {
@@ -1087,11 +1107,40 @@ private:
     void setSettings(tr::Settings const& settings_map, bool force);
     void setSettings(Settings&& settings, bool force);
 
+    // What apply_network_bindings() must rebuild.
+    struct BindingChanges {
+        bool force = false; // everything
+        bool port_changed = false;
+        bool utp_changed = false;
+        bool bind_address_ipv4_changed = false;
+        bool bind_address_ipv6_changed = false;
+        bool port_forwarding_changed = false;
+        bool lpd_changed = false;
+        bool interface_changed = false; // needs leave_network_binding() first
+    };
+
+    // Rebuild the sockets and services that depend on the peer port and
+    // the bind address/interface settings.
+    void apply_network_bindings(BindingChanges const& changes);
+
+    // Closes every peer connection, tells the trackers "stopped" and removes the
+    // port mappings. Call it before anything of the current binding changes, the
+    // settings included: this must leave the way the connections were made.
+    void leave_network_binding();
+
+    // Replace lpd_ with one for the current settings, or with none if they rule it out.
+    void restart_lpd();
+
+    // Make dht_ on the UDP core's sockets.
+    void start_dht();
+
     void closeImplPart1(std::promise<void>* closed_promise, std::chrono::milliseconds tracker_wait);
     void closeImplPart2(std::promise<void>* closed_promise);
     void log_slow_close();
 
     void on_now_timer();
+    // Rebinds when the bound interface appears, goes away or gets a new index.
+    void check_bind_interface();
     void on_queue_timer();
     void on_save_timer();
 
@@ -1155,6 +1204,7 @@ private:
     friend void tr_sessionSetAltSpeedEnd(tr_session* session, size_t minutes_since_midnight);
     friend void tr_sessionSetAltSpeedFunc(tr_session* session, tr_altSpeedFunc func);
     friend void tr_sessionSetAltSpeed_KBps(tr_session* session, tr_direction dir, size_t limit_kbyps);
+    friend void tr_sessionSetBindInterface(tr_session* session, std::string_view bind_interface);
     friend void tr_sessionSetCompleteVerifyEnabled(tr_session* session, bool enabled);
     friend void tr_sessionSetDHTEnabled(tr_session* session, bool enabled);
     friend void tr_sessionSetDeleteSource(tr_session* session, bool delete_source);
@@ -1271,6 +1321,10 @@ private:
     /// but are self-contained / don't hold references to others
 
     mutable std::recursive_mutex session_mutex_;
+
+    // settings_.bind_interface as it resolved just before the sockets were bound.
+    // check_bind_interface() rebinds when it no longer resolves to this.
+    tr_interface_binding interface_binding_;
 
     tr_stats session_stats_{ config_dir_, time(nullptr), mayWriteConfigDir() };
 

@@ -11,6 +11,7 @@
 
 #define LIBTRANSMISSION_PORT_FORWARDING_MODULE
 #include "libtransmission/log.h"
+#include "libtransmission/net.h"
 #include "libtransmission/port-forwarding-natpmp.h"
 #include "libtransmission/port-forwarding-upnp.h"
 #include "libtransmission/port-forwarding.h"
@@ -35,7 +36,6 @@ public:
     // NOLINTNEXTLINE(bugprone-exception-escape): logging throws
     ~tr_port_forwarding_impl() override
     {
-        is_shutting_down_ = true;
         stopForwarding();
     }
 
@@ -51,8 +51,21 @@ public:
         }
 
         stopTimer();
-        natPulse(false);
+        natPulse(false, is_enabled_);
         startTimer();
+    }
+
+    void bind_interface_changing() override
+    {
+        if (!is_enabled_) {
+            return;
+        }
+
+        // a search still running would go on over the default route
+        tr_upnpStopDiscovery(upnp_);
+
+        // unmap as set_enabled(false) does, but keep the setting
+        stopForwarding();
     }
 
     void set_enabled(bool enabled) override
@@ -85,7 +98,7 @@ private:
     void stopForwarding()
     {
         tr_logAddTrace("stopped");
-        natPulse(false);
+        natPulse(false, false);
 
         natpmp_.reset();
         natpmp_state_ = TR_PORT_UNMAPPED;
@@ -115,7 +128,7 @@ private:
             // if we're mapped, everything is fine... check back at `renew_time`
             // to renew the port forwarding if it's expired
             do_port_check_ = true;
-            if (auto const now = tr_time(); natpmp_->renewTime() > now) {
+            if (auto const now = tr_time(); natpmp_ && natpmp_->renewTime() > now) {
                 timer_->start_single_shot(std::chrono::seconds{ natpmp_->renewTime() - now });
             } else // ???
             {
@@ -140,7 +153,7 @@ private:
         TR_ASSERT(timer_);
 
         // do something
-        natPulse(do_port_check_);
+        natPulse(do_port_check_, is_enabled_);
         do_port_check_ = false;
 
         // set up the timer for the next pulse
@@ -167,38 +180,56 @@ private:
         }
     }
 
-    void natPulse(bool do_check)
+    // `is_enabled` false removes the mappings
+    void natPulse(bool const do_check, bool const is_enabled)
     {
-        auto const is_enabled = is_enabled_ && !is_shutting_down_;
+        auto const& binding = mediator_.interface_binding();
+        auto const is_interface_bound = binding.is_set();
 
-        if (!natpmp_) {
+        // NAT-PMP asks one router. Bound, it is the interface's own, and without one there
+        // is nobody to ask. The interface can get another router, e.g. on another Wi-Fi
+        // network. A change of binding drops natpmp_ in bind_interface_changing().
+        if (is_interface_bound) {
+            if (auto const gateway = tr_net_interface_gateway(binding);
+                gateway && (!natpmp_ || natpmp_->gateway() != *gateway)) {
+                natpmp_ = std::make_unique<tr_natpmp>(binding, *gateway);
+            }
+        } else if (!natpmp_) {
             natpmp_ = std::make_unique<tr_natpmp>();
-        }
-
-        if (upnp_ == nullptr) {
-            upnp_ = tr_upnpInit();
         }
 
         auto const old_state = state();
 
-        auto const result = natpmp_->pulse(mediator_.local_peer_port(), is_enabled);
-        natpmp_state_ = result.state;
-        if (!std::empty(result.local_port) && !std::empty(result.advertised_port)) {
-            mediator_.on_port_forwarded(result.advertised_port);
-            tr_logAddInfo(
-                fmt::format(
-                    "Mapped private port {private_port} to public port {public_port}",
-                    fmt::arg("private_port", result.local_port.host()),
-                    fmt::arg("public_port", result.advertised_port.host())));
+        if (natpmp_) {
+            auto const result = natpmp_->pulse(mediator_.local_peer_port(), is_enabled);
+            natpmp_state_ = result.state;
+            if (!std::empty(result.local_port) && !std::empty(result.advertised_port)) {
+                mediator_.on_port_forwarded(result.advertised_port);
+                tr_logAddInfo(
+                    fmt::format(
+                        "Mapped private port {private_port} to public port {public_port}",
+                        fmt::arg("private_port", result.local_port.host()),
+                        fmt::arg("public_port", result.advertised_port.host())));
+            }
+        } else {
+            natpmp_state_ = TR_PORT_UNMAPPED;
         }
 
-        upnp_state_ = tr_upnpPulse(
-            upnp_,
-            mediator_.advertised_peer_port(),
-            mediator_.local_peer_port(),
-            is_enabled,
-            do_check,
-            mediator_.incoming_peer_address().display_name());
+        // miniupnpc can't bind its sockets to an interface, so a binding turns UPnP off.
+        // bind_interface_changing() removed the mapping that it had before.
+        if (!is_interface_bound) {
+            if (upnp_ == nullptr) {
+                upnp_ = tr_upnpInit();
+            }
+
+            upnp_state_ = tr_upnpPulse(
+                upnp_,
+                mediator_.advertised_peer_port(),
+                mediator_.local_peer_port(),
+                is_enabled,
+                do_check,
+                mediator_.incoming_peer_address().display_name());
+        }
 
         if (auto const new_state = state(); new_state != old_state) {
             tr_logAddInfo(
@@ -212,7 +243,6 @@ private:
     Mediator& mediator_;
 
     bool is_enabled_ = false;
-    bool is_shutting_down_ = false;
     bool do_port_check_ = false;
 
     tr_port_forwarding_state natpmp_state_ = TR_PORT_UNMAPPED;

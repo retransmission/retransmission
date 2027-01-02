@@ -39,6 +39,8 @@ using tr_socket_t = SOCKET;
 #define ECONNRESET WSAECONNRESET
 #undef EHOSTUNREACH
 #define EHOSTUNREACH WSAEHOSTUNREACH
+#undef ENETDOWN
+#define ENETDOWN WSAENETDOWN
 #undef EINPROGRESS
 #define EINPROGRESS WSAEINPROGRESS
 #undef ENOTCONN
@@ -55,7 +57,7 @@ using tr_socket_t = SOCKET;
 #define ETIMEDOUT WSAETIMEDOUT
 
 #define sockerrno WSAGetLastError()
-#define set_sockerrno(save)
+#define set_sockerrno(save) WSASetLastError(save)
 #else
 /** @brief Platform-specific socket descriptor type. */
 using tr_socket_t = int;
@@ -71,6 +73,7 @@ using tr_socket_t = int;
     return s != static_cast<tr_socket_t>(TR_BAD_SOCKET);
 }
 
+#include "libtransmission/net-interface.h"
 #include "libtransmission/tr-assert.h"
 #include "libtransmission/types.h"
 
@@ -508,7 +511,22 @@ struct tr_socket_address {
 
 // --- Sockets
 
-[[nodiscard]] tr_socket_t tr_netBindTCP(tr_address const& addr, tr_port port, bool suppress_msgs);
+// the IPv4 router that the bound interface reaches the internet through; nullopt when
+// it has none, and on platforms that can't bind to an interface
+[[nodiscard]] std::optional<tr_address> tr_net_interface_gateway(tr_interface_binding const& binding);
+
+// The MTU of the bound interface. A socket bound to it sends through it, whatever
+// route the table has for the peer. nullopt on platforms that can't bind to an interface.
+[[nodiscard]] std::optional<uint32_t> tr_net_interface_mtu(tr_interface_binding const& binding);
+
+// false, with sockerrno set, when `binding` refuses the socket or the OS does
+[[nodiscard]] bool tr_netSetSocketInterface(tr_socket_t sock, tr_address_type type, tr_interface_binding const& binding);
+
+[[nodiscard]] tr_socket_t tr_netBindTCP(
+    tr_address const& addr,
+    tr_port port,
+    bool suppress_msgs,
+    tr_interface_binding const& binding = {});
 
 [[nodiscard]] std::optional<std::pair<tr_socket_address, tr_socket_t>> tr_netAccept(tr_socket_t listening_sockfd);
 

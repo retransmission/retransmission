@@ -1523,7 +1523,8 @@ void onPortTested(tr_web::FetchResponse const& web_response)
 {
     using namespace JsonRpc;
 
-    auto const& [url, errmsg, status, headers, body, primary_ip, did_connect, did_timeout, failure, user_data] = web_response;
+    auto const& [url, errmsg, status, headers, body, primary_ip, did_connect, did_timeout, failure, cancelled, user_data] =
+        web_response;
     auto* data = static_cast<tr_rpc_idle_data*>(user_data);
 
     if (auto const addr = tr_address::from_string(primary_ip);
@@ -1669,7 +1670,8 @@ struct add_torrent_idle_data {
 
 void onMetadataFetched(tr_web::FetchResponse const& web_response)
 {
-    auto const& [url, errmsg, status, headers, body, primary_ip, did_connect, did_timeout, failure, user_data] = web_response;
+    auto const& [url, errmsg, status, headers, body, primary_ip, did_connect, did_timeout, failure, cancelled, user_data] =
+        web_response;
     auto* data = static_cast<struct add_torrent_idle_data*>(user_data);
 
     auto const parsed_url = tr_urlParse(url);
@@ -1685,7 +1687,9 @@ void onMetadataFetched(tr_web::FetchResponse const& web_response)
             status,
             std::size(body)));
 
-    if (errmsg) {
+    if (auto const magnet = web_response.magnet_redirect(); magnet && data->builder.set_metainfo_from_magnet_link(*magnet)) {
+        add_torrent_impl(data->data, data->builder);
+    } else if (errmsg) {
         tr_rpc_idle_done(
             data->data,
             JsonRpc::Error::FETCH_ERROR,
@@ -2136,6 +2140,15 @@ using SessionAccessors = std::pair<SessionGetter, SessionSetter>;
         [](tr_session& tgt, tr_variant const& src, ErrorInfo& /*err*/) {
             if (auto const val = src.value_if<size_t>()) {
                 tgt.set_anti_brute_force_limit(*val);
+            }
+        });
+
+    map.try_emplace(
+        TR_KEY_bind_interface,
+        [](tr_session const& src) -> tr_variant { return src.bind_interface(); },
+        [](tr_session& tgt, tr_variant const& src, ErrorInfo& /*err*/) {
+            if (auto const val = src.value_if<std::string_view>()) {
+                tr_sessionSetBindInterface(&tgt, *val);
             }
         });
 

@@ -15,11 +15,13 @@ typedef NS_ENUM(NSUInteger, PortStatus) { //
 
 @protocol PortCheckerDelegate;
 
+struct tr_session;
+
 @interface PortChecker : NSObject
 
 @property(nonatomic, readonly) PortStatus status;
 
-- (instancetype)initForPort:(NSInteger)portNumber delay:(BOOL)delay withDelegate:(id<PortCheckerDelegate>)delegate;
+- (instancetype)initForSession:(struct tr_session*)session delay:(BOOL)delay withDelegate:(id<PortCheckerDelegate>)delegate;
 - (void)cancelProbe;
 
 @end
