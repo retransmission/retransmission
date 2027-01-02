@@ -27,6 +27,8 @@
 #include <sigslot/signal.hpp>
 
 #include <libtransmission/announce-list.h>
+#include <libtransmission/crypto-utils.h> // tr_sha1_from_string()
+#include <libtransmission/digest.h>
 #include <libtransmission/quark.h>
 #include <libtransmission/types.h> // tr_torrent_id_t
 #include <libtransmission/variant.h>
@@ -147,14 +149,21 @@ protected:
         return session_.torrents().find(ids);
     }
 
-    // the `tracker_list` set by each `torrent_set` among `requests`
-    [[nodiscard]] static TrackerListSets sets_sent(std::vector<Request> const& requests)
+    // the `tracker_list` set by each `torrent_set` among `requests`, and the ids of the listed torrents it names
+    [[nodiscard]] TrackerListSets sets_sent(std::vector<Request> const& requests) const
     {
         auto sets = TrackerListSets{};
         for (auto const& req : requests) {
             if (req.method == "torrent_set"sv) {
                 auto const list = req.params.value_if<std::string_view>(TR_KEY_tracker_list).value_or(""sv);
-                sets.try_emplace(std::string{ list }, req.ids);
+                auto ids = req.ids;
+                for (auto const& hash : req.hashes) {
+                    if (auto const* const tor = session_.torrents().find(
+                            tr_sha1_from_string(hash).value_or(tr_sha1_digest_t{}))) {
+                        ids.push_back(tor->id());
+                    }
+                }
+                sets.try_emplace(std::string{ list }, std::move(ids));
             }
         }
         return sets;
