@@ -624,6 +624,7 @@ TEST_F(AppTrackerEditsTest, formAddSendsToTheTorrentsItOpenedWith)
     connect();
     add_torrent(1, A);
     add_torrent(2, A);
+    std::ignore = take_requests(2U); // the info fetches for the new, nameless rows
 
     auto form = TrackerTextForm{ session_, TrackerTextForm::Mode::Add, shown({ 1 }) };
     auto results = std::vector<std::optional<RequestError>>{};
@@ -683,6 +684,7 @@ TEST_F(AppTrackerEditsTest, formFollowsItsTorrentToANewId)
     auto form = TrackerTextForm{ session_, TrackerTextForm::Mode::Edit, shown({ 1 }) };
     renumber(1, 7);
     add_torrent(1, C, 99);
+    std::ignore = take_requests(3U); // the info fetches for the new and renumbered, nameless rows
 
     EXPECT_EQ((std::variant<Submitted, ParseError>{ Submitted::Sent }), form.submit(B));
     auto const expected = TrackerListSets{ { fmt::format("{:s}\n", B), { 7 } } };
@@ -905,6 +907,7 @@ TEST_F(AppTrackerEditsTest, removeSendsTheSelectedRowsTrackers)
     connect();
     add_torrent(1, fmt::format("{:s}\n\n{:s}\n", A, B));
     add_torrent(2, A);
+    std::ignore = take_requests(2U); // the info fetches for the new, nameless rows
 
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1, 2 });
@@ -936,6 +939,7 @@ TEST_F(AppTrackerEditsTest, removeOfNoRowSendsNothing)
 {
     connect();
     add_torrent(1, A);
+    std::ignore = take_requests(1U); // the info fetch for the new, nameless row
 
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.set_ids({ 1 });

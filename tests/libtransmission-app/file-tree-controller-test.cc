@@ -96,6 +96,15 @@ protected:
     {
         session_.torrents().update(make_args(std::move(rows)), TorrentList::Coverage::Partial);
     }
+
+    // torrent 1, named, with two files
+    void list_alpha()
+    {
+        update_list(make_list(make_row(
+            1,
+            kv(TR_KEY_name, "alpha"sv),
+            kv(TR_KEY_files, make_list(make_file_row("alpha/one"sv, 10), make_file_row("alpha/two"sv, 20))))));
+    }
 };
 
 TEST_F(AppFileTreeControllerTest, followsTheOneShownTorrent)
@@ -212,8 +221,7 @@ TEST_F(AppFileTreeControllerTest, aFetchThatNeedsOtherRowsBuildsANewTree)
 
 TEST_F(AppFileTreeControllerTest, editsGoToTheSessionAndHoldUntilItAnswers)
 {
-    update_list(make_list(
-        make_row(1, kv(TR_KEY_files, make_list(make_file_row("alpha/one"sv, 10), make_file_row("alpha/two"sv, 20))))));
+    list_alpha();
 
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.show_part(DetailsPart::Files);
@@ -300,6 +308,7 @@ TEST_F(AppFileTreeControllerTest, priorityAndMenuEditsSendTheFilesBelowTheRows)
 {
     update_list(make_list(make_row(
         1,
+        kv(TR_KEY_name, "alpha"sv),
         kv(TR_KEY_files,
            make_list(
                make_file_row("bravo/docs/readme.txt"sv, 1),
@@ -356,7 +365,8 @@ TEST_F(AppFileTreeControllerTest, wantOnlyStopsAtARefusal)
         row.try_emplace(TR_KEY_wanted, wanted);
         return row;
     };
-    update_list(make_list(make_row(1, kv(TR_KEY_files, make_list(file("alpha"sv, true), file("bravo"sv, false))))));
+    update_list(make_list(
+        make_row(1, kv(TR_KEY_name, "alpha"sv), kv(TR_KEY_files, make_list(file("alpha"sv, true), file("bravo"sv, false))))));
 
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.show_part(DetailsPart::Files);
@@ -383,8 +393,7 @@ TEST_F(AppFileTreeControllerTest, wantOnlyStopsAtARefusal)
 
 TEST_F(AppFileTreeControllerTest, renameSendsTheRowsPath)
 {
-    update_list(make_list(
-        make_row(1, kv(TR_KEY_files, make_list(make_file_row("alpha/one"sv, 10), make_file_row("alpha/two"sv, 20))))));
+    list_alpha();
 
     auto details = TorrentDetails{ session_, timer_maker_ };
     details.show_part(DetailsPart::Files);
