@@ -236,6 +236,31 @@ TEST_F(TorrentMagnetTest, sourceIsSavedAfterTheInfoDict)
     expectContents(tor->torrent_file(), fmt::format("d4:info{}6:source3:fooe", InfoDict));
 }
 
+TEST_F(TorrentMagnetTest, keepsWebseeds)
+{
+    static auto constexpr InfoDict = "d6:lengthi1e4:name1:a12:piece lengthi16384e6:pieces20:xxxxxxxxxxxxxxxxxxxxe"sv;
+    static auto constexpr Size = static_cast<int64_t>(std::size(InfoDict));
+
+    auto builder = tr_torrent_builder{ session_ };
+    EXPECT_TRUE(builder.set_metainfo_from_magnet_link(
+        fmt::format(
+            "magnet:?xt=urn:btih:{}&ws=https%3A%2F%2Fexample.com%2Fa",
+            tr_sha1_string{ tr_sha1::digest(InfoDict) }.sv())));
+    builder.set_paused(true);
+    auto* const tor = tr_torrentNew(&builder, nullptr);
+    ASSERT_NE(nullptr, tor);
+
+    blockingRunInSessionThread([&] {
+        EXPECT_EQ(0, tor->get_next_metadata_request(Size, tr_time()));
+        tor->set_metadata_piece(Size, 0, std::data(InfoDict), std::size(InfoDict));
+    });
+
+    EXPECT_TRUE(waitForInSessionThread([tor] { return tor->has_metainfo(); }, 5000));
+    ASSERT_EQ(1U, tor->webseed_count());
+    EXPECT_EQ("https://example.com/a"sv, tor->webseed(0));
+    expectContents(tor->torrent_file(), fmt::format("d4:info{}8:url-listl21:https://example.com/aee", InfoDict));
+}
+
 TEST_F(TorrentMagnetTest, bytesAfterTheInfoDictAreRefused)
 {
     // a whole info dict, then what would parse as the torrent file's next entry
