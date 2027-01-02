@@ -1636,7 +1636,13 @@ std::vector<tr_block_span_t> tr_peerMgrGetNextRequests(tr_torrent* torrent, tr_p
         auto const share_left = share > in_flight ? share - in_flight : size_t{ 0U };
         if (*spare == 0U) {
             budget_full.start();
-            torrent->session->local_data.end_write_hold();
+            // Held writes take budget too, so write them now if this peer has nothing in flight, or if
+            // queued writes take enough to slow the others: on a long round trip, a sender can run out
+            // of requests while its blocks are still in flight.
+            auto const n_queued = torrent->session->local_data.enqueued_write_bytes() / TrBlockSize;
+            if (in_flight == 0U || n_queued >= torrent->session->request_refill_threshold_blocks()) {
+                torrent->session->local_data.end_write_hold();
+            }
         } else {
             budget_full.stop();
         }
