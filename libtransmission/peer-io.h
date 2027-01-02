@@ -391,7 +391,15 @@ private:
     size_t try_read(size_t max);
     size_t try_write(size_t max);
 
+    [[nodiscard]] static std::shared_ptr<tr_peer_socket> new_utp_socket(
+        tr_session& session,
+        tr_socket_address const& socket_address,
+        bool holepunch);
     [[nodiscard]] static std::shared_ptr<tr_peer_socket> utp_factory(
+        tr_session& session,
+        tr_socket_address const& socket_address,
+        bool /*client_is_seed*/);
+    [[nodiscard]] static std::shared_ptr<tr_peer_socket> utp_holepunch_factory(
         tr_session& session,
         tr_socket_address const& socket_address,
         bool /*client_is_seed*/);
