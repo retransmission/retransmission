@@ -61,7 +61,7 @@ std::optional<tr_address> tr_net_interface_ipv4([[maybe_unused]] tr_interface_bi
     auto const ifa_uniq = std::unique_ptr<ifaddrs, void (*)(struct ifaddrs*)>{ ifa, freeifaddrs };
     for (; ifa != nullptr; ifa = ifa->ifa_next) {
         if (ifa->ifa_addr != nullptr && ifa->ifa_addr->sa_family == AF_INET && ifa->ifa_name == binding.name) {
-            return tr_socket_address::from_sockaddr(ifa->ifa_addr)->address();
+            return tr_socket_address::from_sockaddr(ifa->ifa_addr).transform([](auto const& addr) { return addr.address(); });
         }
     }
 #endif
