@@ -82,6 +82,9 @@ namespace
 // our ut_metadata id, which the test peers also announce as theirs
 auto constexpr UtMetadataId = uint8_t{ 3U };
 
+// our ut_pex id
+auto constexpr UtPexId = uint8_t{ 1U };
+
 // our upload_only id
 auto constexpr UploadOnlyId = uint8_t{ 4U };
 
@@ -103,6 +106,16 @@ auto constexpr DontHaveId = uint8_t{ 5U };
 [[nodiscard]] std::string makeLtepHandshake(size_t const metadata_size)
 {
     return makeLtepMessage(0U, fmt::format("d1:md11:ut_metadatai{}ee13:metadata_sizei{}ee", UtMetadataId, metadata_size));
+}
+
+// an LTEP handshake from a peer that listens on the port of `addr`, and has the IPv4 address of `addr` too
+[[nodiscard]] std::string makeAddressHandshake(tr_socket_address const& addr)
+{
+    auto compact = tr::StackBuffer<tr_address::CompactAddrBytes[TR_AF_INET]>{};
+    addr.address().to_compact_buf(compact);
+    return makeLtepMessage(
+        0U,
+        fmt::format("d4:ipv4{}:{}1:pi{}ee", std::size(compact), compact.to_string_view(), addr.port().host()));
 }
 
 [[nodiscard]] std::string makeMetadataData(size_t const total_size, int const piece, std::string_view const data)
@@ -1117,25 +1130,12 @@ TEST_F(PeerMsgsTest, handshakeAddressKeysNeedPeerExchange)
     connectPeer(tor, false);
     ASSERT_FALSE(HasFatalFailure());
 
-    // an LTEP handshake with the peer's listening port and another address for it
-    auto dict = "d4:ipv44:"s;
-    dict.append("\xc0\x00\x02\x01", 4U); // 192.0.2.1
-    dict.append("1:pi6881ee");
-    auto wire = std::string{};
-    auto const length = static_cast<uint32_t>(std::size(dict) + 2U);
-    for (auto const shift : { 24U, 16U, 8U, 0U }) {
-        wire.push_back(static_cast<char>(length >> shift));
-    }
-    wire.push_back('\x14'); // Ltep
-    wire.push_back('\0'); // handshake
-    wire.append(dict);
-    auto const peer_socket = peer_sockets_.back();
     auto const known_from_handshakes = [tor] {
         return tr_torrentStat(tor).known_peers_from[TR_PEER_FROM_LTEP];
     };
 
     // our own handshake goes out once the peer's has been read
-    sendAll(peer_socket, wire);
+    sendAll(peer_sockets_.back(), makeAddressHandshake(*tr_socket_address::from_string("192.0.2.1:6881"sv)));
     auto received = std::string{};
     EXPECT_TRUE(waitForInSessionThread(
         [this, &received] {
@@ -1145,10 +1145,122 @@ TEST_F(PeerMsgsTest, handshakeAddressKeysNeedPeerExchange)
         2000));
     EXPECT_EQ(0U, known_from_handshakes());
 
-    // with peer exchange on, the same handshake adds the address
+    // with peer exchange on, a new peer's handshake adds the address
     tr_sessionSetPexEnabled(session_, true);
-    sendAll(peer_socket, wire);
+    connectPeer(tor, false, 48001U);
+    ASSERT_FALSE(HasFatalFailure());
+    sendAll(peer_sockets_.back(), makeAddressHandshake(*tr_socket_address::from_string("192.0.2.1:6882"sv)));
     EXPECT_TRUE(waitForInSessionThread([&known_from_handshakes] { return known_from_handshakes() == 1U; }, 2000));
+}
+
+TEST_F(PeerMsgsTest, repeatedHandshakeUpdatesThePortButAddsNoAddress)
+{
+    auto* const tor = zeroTorrentInit(ZeroTorrentState::Complete);
+    ASSERT_NE(nullptr, tor);
+    connectPeer(tor, false);
+    ASSERT_FALSE(HasFatalFailure());
+    auto const sock = peer_sockets_.back();
+
+    auto const first = *tr_socket_address::from_string("192.0.2.1:6881"sv);
+    sendAll(sock, makeAddressHandshake(first));
+    ASSERT_TRUE(waitForInSessionThread([&] { return isKnown(tor, first); }, 5000));
+
+    auto const second = *tr_socket_address::from_string("192.0.2.2:6882"sv);
+    sendAll(sock, makeAddressHandshake(second));
+    auto const new_port = *tr_socket_address::from_string("127.0.0.1:6882"sv);
+    EXPECT_TRUE(waitForInSessionThread([&] { return isKnown(tor, new_port); }, 5000));
+    EXPECT_FALSE(isKnown(tor, second));
+}
+
+TEST_F(PeerMsgsTest, repeatedHandshakeSendsNoExtraPeerExchange)
+{
+    static auto constexpr PexId = 7;
+    static auto constexpr OtherPexId = 8;
+    auto const make_handshake = [](int const pex_id, bool const upload_only) {
+        return makeLtepMessage(
+            0U,
+            fmt::format("d1:md12:ut_holepunchi{}e6:ut_pexi{}ee11:upload_onlyi{:d}ee", PeerUtHolepunchId, pex_id, upload_only));
+    };
+    auto const marker_reply = makeLtepMessage(PeerUtHolepunchId, readMarkerReply());
+
+    auto* const tor = startTorrent(zeroTorrentMagnetInit());
+    ASSERT_NE(nullptr, tor);
+    auto [msgs, sock] = makePeer(*tor);
+
+    // the peer leaves PEX off at first
+    ASSERT_TRUE(sendAndWaitForRead(sock, make_handshake(0, false)));
+
+    // turning it on gets the peer its first PEX message
+    auto received = std::string{};
+    sendAll(sock, make_handshake(PexId, false) + makeReadMarker());
+    ASSERT_TRUE(waitForReceived(sock, received, marker_reply));
+    EXPECT_EQ(makeLtepMessage(PexId, "de"sv) + marker_reply, received);
+
+    // the same again, then PEX off and on, then other settings
+    received.clear();
+    sendAll(
+        sock,
+        make_handshake(PexId, false) + make_handshake(0, false) + make_handshake(PexId, false) +
+            make_handshake(OtherPexId, true) + makeReadMarker());
+    ASSERT_TRUE(waitForReceived(sock, received, marker_reply));
+    EXPECT_EQ(marker_reply, received);
+    EXPECT_TRUE(blockingRunInSessionThread([&] { return msgs->peer_info->is_upload_only(); }));
+
+    blockingRunInSessionThread([&] { msgs.reset(); });
+}
+
+TEST_F(PeerMsgsTest, peerThatSendsPeerExchangeTooOftenIsDisconnected)
+{
+    auto* const tor = zeroTorrentMagnetInit();
+    ASSERT_NE(nullptr, tor);
+    auto io = makeIo();
+    ASSERT_TRUE(io);
+    auto const sock = peer_sockets_.back();
+
+    blockingRunInSessionThread([&] {
+        auto info = std::make_shared<tr_peer_info>(*tr_address::from_string("127.0.0.1"), uint8_t{}, TR_PEER_FROM_INCOMING, [] {
+            return tr_port{};
+        });
+        auto const msgs = tr_peerMsgs::create(*tor, std::move(info), io, tr_peer_id_t{}, [](auto...) {}, nullptr);
+
+        auto const start = tr_time();
+        auto const deadline = std::chrono::steady_clock::now() + 3s;
+        auto const read_pex = [&](std::chrono::seconds const when, size_t const n_messages) {
+            auto wire = std::string{};
+            for (size_t i = 0U; i < n_messages; ++i) {
+                wire += makeLtepMessage(UtPexId, "de"sv);
+            }
+            sendAll(sock, wire);
+
+            tr_timeUpdate(start + when.count());
+            auto n_left = std::size(wire);
+            while (n_left > 0U && std::chrono::steady_clock::now() < deadline) {
+                n_left -= io->flush(tr_direction::Down, n_left);
+            }
+            EXPECT_EQ(0U, n_left);
+        };
+
+        // one a minute
+        for (auto when = 0s; when < 10min; when += 1min) {
+            read_pex(when, 1U);
+        }
+        EXPECT_FALSE(msgs->is_disconnecting());
+
+        // as many as a slow connection may deliver at once
+        read_pex(20min, 6U);
+        read_pex(21min, 6U);
+        EXPECT_FALSE(msgs->is_disconnecting());
+
+        // the clock goes back
+        read_pex(0s, 6U);
+        EXPECT_FALSE(msgs->is_disconnecting());
+
+        read_pex(59s, 1U);
+        EXPECT_TRUE(msgs->is_disconnecting());
+
+        tr_timeUpdate(start);
+        io.reset();
+    });
 }
 
 TEST_F(PeerMsgsOneSlotTest, DownloaderBeyondUploadSlotsStaysChoked)

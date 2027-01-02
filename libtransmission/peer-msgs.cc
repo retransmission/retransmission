@@ -234,6 +234,11 @@ auto constexpr RequestBufSecs = time_t{ 10 };
 
 auto constexpr MaxPexPeerCount = size_t{ 50U };
 
+// https://www.bittorrent.org/beps/bep_0011.html
+// Peers should send PEX at most once a minute. A slow connection can deliver a few at once.
+auto constexpr MaxPexMessagesPerPeriod = size_t{ 6U };
+auto constexpr PexMessagesPeriodSecs = time_t{ 60 };
+
 // ---
 
 struct peer_request {
@@ -1023,6 +1028,9 @@ private:
 
     std::array<std::vector<tr_pex>, NUM_TR_AF_INET_TYPES> pex_;
 
+    // when the peer's latest PEX messages came, oldest first
+    std::array<time_t, MaxPexMessagesPerPeriod> pex_received_at_ = {};
+
     std::queue<int64_t> peer_requested_metadata_pieces_;
 
     // metadata pieces we requested from this peer and it hasn't answered
@@ -1311,7 +1319,8 @@ void tr_peerMsgsImpl::parse_ltep(MessageReader& payload)
             std::ranges::for_each(client_lost_pieces_, [this](auto const piece) { protocol_send_dont_have(piece); });
         }
 
-        if (can_ut_pex()) {
+        // later handshakes don't restart the PEX schedule
+        if (can_ut_pex() && !pex_timer_) {
             pex_timer_ = session->timerMaker().create([this] { send_ut_pex(); });
             pex_timer_->start_repeating(SendPexInterval);
             send_ut_pex();
@@ -1339,6 +1348,18 @@ void tr_peerMsgsImpl::parse_ut_pex(MessageReader& payload)
         }
         return;
     }
+
+    auto const now = tr_time();
+    if (now < pex_received_at_.back()) {
+        pex_received_at_ = {}; // the clock went back
+    }
+    if (now - pex_received_at_.front() < PexMessagesPeriodSecs) {
+        logdbg(this, "too many ut_pex messages, disconnecting");
+        disconnect_soon();
+        return;
+    }
+    std::ranges::rotate(pex_received_at_, pex_received_at_.begin() + 1);
+    pex_received_at_.back() = now;
 
     auto const var = tr_variant_serde::benc().inplace().parse(payload.to_string_view());
     if (!var) {
@@ -1839,8 +1860,9 @@ void tr_peerMsgsImpl::parse_ltep_handshake(MessageReader& payload)
         logtrace(this, fmt::format("peer's port is now {:d}", *p));
     }
 
-    // like PEX, these give us an address on a peer's say-so
-    if (io_->is_incoming() && tor_.allows_pex()) {
+    // Like PEX, these give us an address on a peer's say-so.
+    // One set per connection is enough.
+    if (is_first_handshake && io_->is_incoming() && tor_.allows_pex()) {
         if (auto const addr_compact = map->value_if<std::string_view>(TR_KEY_ipv4);
             addr_compact && std::size(*addr_compact) == tr_address::CompactAddrBytes[TR_AF_INET]) {
             auto pex = tr_pex{ peer_info->listen_socket_address(), peer_info->pex_flags() };
